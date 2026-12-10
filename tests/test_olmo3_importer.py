@@ -48,12 +48,24 @@ def test_imports_olmo3_stage4_tensors_and_assets(tmp_path):
         "model.norm.weight": ("F32", (8,), np.ones((8,), dtype=np.float32).tobytes()),
     })
     store = SQLiteModelStore(tmp_path / "models.sqlite3", chunk_bytes=32)
+    store.register_model(
+        "olmo3-1b-stage4-instruct", upstream_name="old-checkpoint",
+        upstream_revision=REVISION, manifest={"model_type": "olmo3", "architecture": "Olmo3ForCausalLM"},
+    )
+    store.put_tensor(
+        "olmo3-1b-stage4-instruct", "stale.old.weight", b"stale",
+        dtype="U8", shape=(5,), compression=False,
+    )
     result = import_olmo3_stage4_sft(
         store, source, upstream_revision=REVISION, read_bytes=32,
     )
     assert result["model_id"] == "olmo3-1b-stage4-instruct"
     assert result["tensor_count"] == 2
     assert result["asset_count"] == 3
+    imported_names = {item["tensor_name"] for item in store.list_tensors("olmo3-1b-stage4-instruct")}
+    assert "stale.old.weight" not in imported_names
+    assert not store.model_info("olmo3-1b-stage4-instruct")["upstream_name"] == "old-checkpoint"
+    assert not store.list_tensors("olmo3-1b-stage4-instruct.__import_staging__")
     assert store.tensor_info(
         "olmo3-1b-stage4-instruct", "model.layers.0.self_attn.q_proj.weight"
     )["layer_index"] == 0
