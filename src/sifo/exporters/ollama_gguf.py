@@ -136,7 +136,7 @@ def _smoke_test_ollama(model_name: str, *, ollama_bin: str = "ollama", require_g
             line for line in ps.stdout.splitlines()
             if model_name in line
         ]
-        if require_gpu and not any(re.search(r"\\b[1-9][0-9]*%\\s*GPU\\b", line, re.IGNORECASE) for line in processor_rows):
+        if require_gpu and not any(re.search(r"\b[1-9][0-9]*%\s*GPU\b", line, re.IGNORECASE) for line in processor_rows):
             raise OllamaGGUFError(
                 "Ollama generated a valid plan, but ollama ps does not show GPU offload for this model. "
                 "Vulkan execution is not verified; check the existing Ollama Vulkan backend."
@@ -146,7 +146,7 @@ def _smoke_test_ollama(model_name: str, *, ollama_bin: str = "ollama", require_g
             "actions": actions,
             "ollama_ps": ps.stdout.strip(),
             "gpu_offload_verified": any(
-                re.search(r"\\b[1-9][0-9]*%\\s*GPU\\b", line, re.IGNORECASE)
+                re.search(r"\b[1-9][0-9]*%\s*GPU\b", line, re.IGNORECASE)
                 for line in processor_rows
             ),
         }
