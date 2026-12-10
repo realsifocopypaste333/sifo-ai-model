@@ -8,7 +8,7 @@
 - Load only active tensor chunks; bounded RAM cache, bounded VRAM staging, layer-at-a-time execution, prefetch/eviction.
 - No mandatory GGUF conversion and no random-weight replacement model as the default.
 - Existing Ollama Vulkan installation is user-managed and must remain untouched.
-- 2 GB RAM + 2 GB VRAM/UMA is the minimum benchmark target, not a guaranteed fit. Quantization, context/KV-cache limits, and measured resource budgets are required.
+- Memory profiles are measured separately: 4 GB system RAM + 2 GB discrete VRAM is the primary constrained benchmark; 2 GB RAM + 2 GB VRAM is a separate stretch profile. UMA shares physical memory and is not counted as two independent pools. None is a guaranteed fit. Quantization, context/KV-cache limits, and measured resource budgets are required.
 - No hidden downloads, telemetry, or destructive actions.
 
 ## Phase 0 — Correct model foundation
@@ -26,7 +26,7 @@
 - [ ] Bounded-size tensor chunks with checksums and optional compression.
 - [ ] Resumable transactional importer and integrity verification.
 - [ ] Lossless reconstruction tests and quantized error tests.
-- [ ] Bounded LRU cache, metrics, and predictable eviction.
+- [ ] Bounded LRU cache, metrics, and predictable eviction.\n- [ ] Keep SQLite chunk BLOBs canonical; do not require a parallel mmap `.data` store. Account for SQLite/OS page cache and decompression/conversion copies in memory measurements.\n- [ ] Validate tensor shape metadata with JSON and strict size bounds; never use `eval` for tensor metadata.
 
 ## Phase 2 — Real inference runtime
 
@@ -39,7 +39,7 @@
 - [ ] Reusable device-local buffers, transfer/compute barriers, fences or timeline semaphores, and safe buffer reuse.
 - [ ] Optional PyVulkan dependency and reproducible GLSL-to-SPIR-V build; keep CPU/import path independent of Vulkan.
 - [ ] Runtime-dimension shader kernels, SPIR-V build/validation, and operator-by-operator reference comparisons.
-- [ ] Vulkan memory admission control covering weights, staging, activations, KV cache, driver overhead, and UMA sharing.
+- [ ] Vulkan memory admission control covering weights, staging, activations, KV cache, driver overhead, and UMA sharing.\n- [ ] Reuse allocations safely with explicit completion synchronization; never assume buffer destruction/reuse is safe immediately after queue submission.\n- [ ] Benchmark distinct 4 GB RAM + 2 GB discrete-VRAM, 2 GB RAM stretch, and UMA profiles; record peak RSS, page-cache effects, device heap use, latency, and tokens/second.
 - [ ] No mandatory GGUF or whole-model loading.
 
 ## Phase 3 — Git orchestration
