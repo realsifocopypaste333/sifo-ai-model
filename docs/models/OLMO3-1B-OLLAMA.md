@@ -1,36 +1,86 @@
-# Small-model runtime plan: OLMo 3 1B Instruct
+# Primary model: OLMo 3 1B Stage 4 Instruct SFT
 
-## Goal
-Evaluate the OLMo 3 1B Stage 4 Instruct checkpoint as an optional specialist model for SIFO workflows, then make it available through the user's already-installed Ollama runtime when the model format and license permit.
+## Exact Hugging Face source
 
-## Important status
-This is an implementation plan, not a claim that weights have been downloaded, converted, imported, or tested. Model weights are not stored in this Git repository.
+- Repository: [ArchSpace-Collection/OLMo3-1B-stage4-instruct](https://huggingface.co/ArchSpace-Collection/OLMo3-1B-stage4-instruct)
+- Model card name: **OLMo 3 1B Baseline — Stage 4 Instruct SFT**
+- Publisher: ArchSpace-Collection (community-hosted HF checkpoint; do not describe this repo as an AllenAI-owned HF upload).
+- Architecture: `Olmo3ForCausalLM`, using the official Transformers implementation without remote code for this baseline.
+- Format: Safetensors, BF16, approximately 1B parameters.
+- Transformers requirement in the model card: `>=4.57.6,<5`.
 
-## Required pipeline
-1. Confirm the exact upstream repository, revision, license, model card, tokenizer, and supported architecture.
-2. Inspect available RAM, GPU/UMA memory, disk space, and the existing Ollama version using read-only commands.
-3. Download the selected checkpoint to a user-chosen model cache only after explicit confirmation.
-4. Validate all downloaded files and checksums; never commit model weights or caches.
-5. Determine whether the checkpoint is directly supported by the installed Ollama version. If conversion is needed, use a documented, reproducible conversion path and preserve tokenizer/config metadata.
-6. Create a local Ollama model definition under a new, clearly named tag. Do not overwrite an existing model.
-7. Run a smoke test through the Ollama HTTP API, then test tool-use reliability separately.
-8. Record model hash, source revision, conversion settings, quantization, context size, and measured RAM/VRAM/UMA use in a local manifest.
-9. Provide an explicit rollback command that removes only the newly created model tag, never the Ollama installation.
+## Verified model-card properties
 
-## 2 GB resource floor
-- 2 GB system RAM and 2 GB GPU/UMA are minimum target constraints, not a promise that this 1B checkpoint fits at every precision or context length.
-- Prefer a compatible quantized artifact if available and license-compliant.
-- Use conservative context length and one concurrent generation initially.
-- Integrated graphics share system memory; do not count shared UMA twice.
-- If measured free memory is insufficient, stop before model import/load and explain the constraint.
+- Training sequence length: 32,768.
+- Model context capacity: 65,536.
+- Sliding-window size: 4,096.
+- Attention schedule: `[SWA, SWA, SWA, Full]`.
+- Vocabulary: 100,278 real tokens; 74 Megatron padding rows removed.
+- Stage 3/4 apply YaRN only to Full-Attention layers.
+- OLMo 3 SWA layers use original RoPE and retain the 4,096-token local window.
+- The checkpoint is the pure OLMo 3 baseline; SiameseNorm and Depth-Attention are disabled.
 
-## Ollama safety contract
-SIFO may query the existing local Ollama API and list models. It must not install, update, rebuild, restart, or rewrite Ollama/Vulkan configuration. Model import is a separate, user-approved action and must not replace existing tags.
+**Model-card inconsistency to guard against:** the HF page identifies the repository as `ArchSpace-Collection/OLMo3-1B-stage4-instruct`, but its embedded loading example assigns a different `repo_id` containing `SiameseNorm-DepthAttention`. Do not copy that different ID. Resolve the actual repo's config and file hashes before download/import.
 
-## Acceptance criteria
-- Exact source and license are documented.
-- Artifact integrity is verified.
-- Import succeeds without changing Ollama installation or Vulkan settings.
-- Model responds through the local API.
-- Resource usage is measured under a documented context size.
-- No weights, credentials, or local cache enter Git.
+## Pin the exact revision
+
+The importer must require a 40-character immutable Hugging Face commit SHA. Resolve it before downloading:
+
+```bash
+hf models info ArchSpace-Collection/OLMo3-1B-stage4-instruct --expand sha,config,siblings
+```
+
+Record the returned SHA in the Git model manifest. Then download only that revision:
+
+```bash
+hf download ArchSpace-Collection/OLMo3-1B-stage4-instruct \
+  --revision <40-character-commit-sha> \
+  --local-dir "$HOME/models/OLMo3-1B-stage4-Instruct"
+```
+
+Inspect `config.json`, tokenizer assets, Safetensors layout and SHA256SUMS before importing. Never use an empty shell variable for `--revision`. Keep the model cache outside Git.
+
+## Required SQLite representation
+
+SQLite remains the canonical local checkpoint store. Preserve:
+- original tensor names, dtype, shape and checksums;
+- full model config and generation config;
+- tokenizer.json, tokenizer_config.json, special_tokens_map.json, vocab/merges if present;
+- chat template and generation settings;
+- source repo ID, immutable revision, license metadata, source hashes and import-tool version;
+- OLMo 3-specific attention schedule, sliding-window and RoPE/YaRN configuration.
+
+Safetensors must be streamed in bounded slices into checksummed SQLite chunks. Do not load the entire checkpoint into RAM merely to import it. Do not use the old `hf_olmo` importer: it validates `OLMoForCausalLM` and `model_type=hf_olmo`, which is a different architecture contract.
+
+## Runtime requirements
+
+The old SIFO `OLMoEngine` is not an OLMo 3 engine. Before enabling generation, implement and validate:
+1. OLMo 3 tensor-name/config adapter.
+2. Correct embedding, projection, normalization and MLP operations.
+3. The 3:1 SWA/full-attention layer pattern.
+4. 4,096-token sliding-window masking.
+5. Original RoPE on SWA layers and YaRN only on Full-Attention layers.
+6. Correct KV-cache behavior and 65,536-token maximum context handling.
+7. Exact tokenizer and chat template.
+8. Numerical parity against the pinned official Transformers implementation.
+
+## Vulkan, memory and hardware
+
+The desired execution backend is Vulkan. The current SIFO Vulkan adapter accelerates tiled matrix multiplication only; it does not yet implement the complete OLMo 3 graph, sliding-window attention, RoPE/YaRN, KV cache or sampling. Do not report full Vulkan inference until every required operator is implemented and validated.
+
+Memory targets:
+- Primary benchmark: 4 GB system RAM + 2 GB discrete VRAM.
+- Stretch benchmark: 2 GB RAM + 2 GB discrete VRAM.
+- UMA shares physical RAM and must not be counted twice.
+
+The BF16 source is larger than a low-memory target can comfortably hold. Quantization may be required, but it must be a separately recorded derivative with measured quality loss, not a silent modification of the canonical source. Keep context length conservative and measure actual peak RSS, Vulkan heap use and KV-cache allocation.
+
+## Ollama and Hermes
+
+Ollama does not directly execute SQLite BLOB checkpoints. Do not overwrite, reinstall, rebuild, restart or reconfigure the user's existing Ollama/Vulkan installation. Verify model-format support against the installed Ollama version before offering any import/pull operation.
+
+For Hermes Agent, the intended long-term route is a separately managed SIFO OpenAI-compatible endpoint backed by the SQLite/Vulkan runtime. The model's chat template and SFT status do not guarantee reliable function calling. Implement a constrained tool-call parser/bridge and validate tool selection, arguments, permissions, cancellation and audit behavior.
+
+## Status
+
+This document defines the target and acceptance criteria. It does **not** claim that the checkpoint has been downloaded, imported, quantized, generated from, loaded by Ollama, accelerated by Vulkan, or verified with Hermes.
