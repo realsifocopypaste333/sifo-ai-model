@@ -134,12 +134,17 @@ class OLMoEngine:
             y = (x32 - mean) / np.sqrt(var + self.norm_eps)
         else:
             raise InferenceError(f"unsupported layer_norm_type: {self.norm_type}")
-        weight = self._tensor(prefix + ".weight", required=False)
-        bias = self._tensor(prefix + ".bias", required=False)
-        if weight is not None:
+        if self.config.get("layer_norm_with_affine", False):
+            weight = self._tensor(prefix + ".weight", required=True)
+            assert weight is not None
             y = y * weight
-        if bias is not None:
-            y = y + bias
+            norm_bias = self.config.get("bias_for_layer_norm")
+            if norm_bias is None:
+                norm_bias = self.config.get("include_bias", False)
+            if norm_bias:
+                bias = self._tensor(prefix + ".bias", required=True)
+                assert bias is not None
+                y = y + bias
         return y.astype(np.float32, copy=False)
 
     def _rope(self, x: np.ndarray, position: int) -> np.ndarray:
@@ -235,6 +240,10 @@ class OLMoEngine:
             weight = self._output_weight
         assert weight is not None
         logits = self._matmul(normalized, weight.T)
+        if not self.weight_tying and self._bias_enabled:
+            output_bias = self._tensor("transformer.ff_out.bias", required=True)
+            assert output_bias is not None
+            logits = logits + output_bias
         logits = logits[..., :int(self.config.get("vocab_size", weight.shape[0]))]
         if self.config.get("scale_logits", False):
             logits = logits / math.sqrt(self.hidden)
