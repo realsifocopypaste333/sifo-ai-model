@@ -99,17 +99,17 @@ The model must never gain unrestricted shell access. “Active like a real AI”
 
 **Design principle:** SIFO is the custom system; Ollama is the model execution backend. Do not try to turn SQLite itself into an Ollama model format, and do not reduce SIFO to a normal Ollama Modelfile. The custom intelligence/agent behavior lives in the SIFO orchestration runtime around the pretrained model.
 
-### Smart compatibility decision: use the best supported native path
+### Smart compatibility decision for this exact OLMo 3 model
 
 1. Keep the complete pretrained source checkpoint and all original files.
 2. Extract every tensor, metadata item and asset into SQLite as the canonical lossless archive.
-3. Probe the installed Ollama version and its supported architecture/import path without modifying the Ollama installation.
-4. **Preferred runtime path:** if that Ollama version can import the exact source architecture from the downloaded Safetensors directory, register the complete source checkpoint directly with Ollama. This avoids an unnecessary conversion.
-5. **Fallback runtime path:** if direct Safetensors import is unsupported, convert/rebuild from the SQLite archive into a compatible GGUF, verify it, then register that GGUF with Ollama.
-6. If the original source is unavailable/incomplete or unsupported and a ready-made pretrained GGUF exists, select that GGUF as the source, extract all of it into SQLite, then register the verified GGUF with Ollama.
-7. Never claim a model is compatible based only on its file extension. Validate architecture, tokenizer, chat template, special tokens, tensor names/types, and a real generation test.
+3. Do not assume direct Safetensors import works: Ollama's documented Safetensors architecture list includes Llama, Mistral, Gemma and Phi-3, but does not list OLMo 3. Probe the user's installed Ollama version, but treat direct Safetensors import as unsupported unless a real test proves otherwise.
+4. The current smart path for `Olmo3ForCausalLM` is the llama.cpp GGUF converter: its converter registers `Olmo3ForCausalLM` and maps it to the OLMo 2 GGUF architecture implementation. Pin a llama.cpp revision that contains this support and run architecture parity tests.
+5. Build a **SQLite → temporary HF Safetensors export → llama.cpp GGUF conversion → Ollama** bridge. Reconstruct every original tensor and required HF asset from SQLite into temporary disk staging in bounded-memory fashion; run the converter on that reconstructed directory; verify the resulting GGUF metadata/tensor inventory and generation behavior. Do not read the original source directory as the conversion input after the SQLite archive has passed verification: SQLite must be the canonical source for rebuild.
+6. If the exact pretrained source is unavailable/incomplete and a ready-made GGUF of the same exact model/variant is found, use that GGUF as the source instead; extract all metadata, tokenizer data, tensor descriptors and every tensor payload into SQLite, preserving unknown fields and raw tensor types. Search results currently establish the complete BF16 Safetensors source, not a ready-made GGUF for this exact 1B checkpoint, so do not silently substitute another OLMo variant.
+7. Never claim compatibility based only on a file extension. Validate architecture, tokenizer, chat template, special tokens, tensor names/types, tensor values, and a real generation test.
 
-Ollama's documented model-creation API supports model creation from Safetensors directories and GGUF files; the API also supports tool calls and JSON-schema structured output. The exact OLMo 3 architecture must still pass compatibility testing against the user's installed Ollama version. (Reference: Ollama API documentation.)
+Ollama documents model creation from GGUF and its API supports tool calls and JSON-schema structured output. The exact OLMo 3 GGUF must still pass compatibility testing against the user's installed Ollama version.
 
 ### SQLite is the complete model vault and active system state
 
@@ -187,6 +187,6 @@ The project is complete only when all four outcomes are demonstrated:
 1. A complete pretrained source or ready-made pretrained GGUF is pinned, downloaded and hash-verified.
 2. Every metadata item, asset and tensor is extracted into SQLite, with a successful zero-omission integrity report and a verified rebuild/export.
 3. SQLite-Git Orchestration performs a persistent multi-turn plan/act/observe/verify cycle using scoped tools, state, memory, approvals and audit records.
-4. The complete pretrained model is registered through a proven compatible Safetensors or GGUF path in the user's existing Ollama; it generates real multi-turn responses and successfully participates in the SIFO orchestration tool loop. Vulkan use is measured and reported separately.
+4. The complete pretrained model is rebuilt from SQLite into GGUF, registered in the user's existing Ollama and generates real multi-turn responses; it successfully participates in the SIFO orchestration tool loop. Vulkan use is measured and reported separately.
 
 Until these acceptance tests pass, mark the corresponding phase incomplete. Never substitute “download succeeded”, “database created”, “GGUF file exists” or “Ollama model created” for a verified end-to-end result.
