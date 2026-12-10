@@ -292,6 +292,42 @@ class SQLiteModelStore:
             "created_at": row[4],
         }
 
+    def delete_model(self, model_id: str) -> bool:
+        """Delete a model and its tensor chunks; returns whether it existed."""
+        with self._connect() as conn:
+            cursor = conn.execute("DELETE FROM models WHERE model_id=?", (model_id,))
+            return cursor.rowcount > 0
+
+    def promote_model(self, staging_model_id: str, model_id: str) -> None:
+        """Atomically replace a canonical model with a fully imported staging model.
+
+        Tensor BLOBs are reassigned inside SQLite; no model payload is copied
+        through Python memory. The previous canonical model remains intact until
+        the promotion transaction commits.
+        """
+        if not staging_model_id or not model_id or staging_model_id == model_id:
+            raise ValueError("distinct staging_model_id and model_id are required")
+        with self._connect() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            staged = conn.execute(
+                """SELECT upstream_name, upstream_revision, license, manifest_json
+                   FROM models WHERE model_id=?""",
+                (staging_model_id,),
+            ).fetchone()
+            if staged is None:
+                raise ModelStoreError(f"staging model not found: {staging_model_id}")
+            conn.execute("DELETE FROM models WHERE model_id=?", (model_id,))
+            conn.execute(
+                """INSERT INTO models(model_id, upstream_name, upstream_revision, license, manifest_json)
+                   VALUES(?, ?, ?, ?, ?)""",
+                (model_id, staged[0], staged[1], staged[2], staged[3]),
+            )
+            conn.execute(
+                "UPDATE tensors SET model_id=? WHERE model_id=?",
+                (model_id, staging_model_id),
+            )
+            conn.execute("DELETE FROM models WHERE model_id=?", (staging_model_id,))
+
     def get_asset_bytes(self, model_id: str, filename: str) -> bytes:
         """Read a small imported model asset (config/tokenizer metadata)."""
         if not filename or "/" in filename or "\\\\" in filename:
