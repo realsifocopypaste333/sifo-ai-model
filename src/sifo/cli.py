@@ -480,7 +480,7 @@ def main() -> None:
         ]
         if not any(path.is_file() for path in quantizer_candidates) and not shutil.which("llama-quantize"):
             raise SystemExit("llama-quantize not found; build the converter/quantizer before downloading the model")
-        revision = args.revision
+        revision = args.revision.lower() if args.revision else None
         if revision is not None and (
             len(revision) != 40 or any(ch not in "0123456789abcdef" for ch in revision.lower())
         ):
