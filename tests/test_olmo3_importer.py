@@ -86,6 +86,10 @@ def test_imports_olmo3_stage4_tensors_and_assets(tmp_path):
     assert store.get_asset_bytes(
         "olmo3-1b-stage4-instruct", "README.md"
     ) == b"Pinned model snapshot"
+    with pytest.raises(ValueError, match="traverse"):
+        store.get_asset_bytes("olmo3-1b-stage4-instruct", "../outside.txt")
+    with pytest.raises(ValueError, match="POSIX-relative"):
+        store.get_asset_bytes("olmo3-1b-stage4-instruct", "metadata\\\\license.txt")
 
 
 def test_imports_bfloat16_as_opaque_bytes_without_numpy_conversion(tmp_path):

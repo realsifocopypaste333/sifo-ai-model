@@ -310,6 +310,16 @@ def import_olmo3_stage4_sft(
 
     if tensor_count == 0:
         raise OLMo3ImportError("checkpoint contains no tensors")
+    # Re-hash every weight shard after streaming its tensors so the source cannot
+    # change between the initial inventory and the completed SQLite import.
+    for source_file in source_files:
+        if source_file["role"] != "weight_shard":
+            continue
+        shard = _safe_shard_path(root, source_file["path"])
+        if _sha256_file(shard, read_bytes) != source_file["sha256"]:
+            raise OLMo3ImportError(
+                f"weight shard changed during import: {source_file['path']}"
+            )
     staged_info = store.model_info(staging_model_id)
     manifest = staged_info["manifest"]
     manifest.update({

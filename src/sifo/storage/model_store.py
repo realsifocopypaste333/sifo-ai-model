@@ -330,7 +330,7 @@ class SQLiteModelStore:
 
     def get_asset_bytes(self, model_id: str, filename: str) -> bytes:
         """Read an imported model asset using its safe POSIX-relative path."""
-        if not isinstance(filename, str) or not filename or "\\\\" in filename:
+        if not isinstance(filename, str) or not filename or "\\" in filename:
             raise ValueError("asset filename must be a non-empty POSIX-relative path")
         relative = PurePosixPath(filename)
         if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
