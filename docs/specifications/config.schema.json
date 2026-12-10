@@ -150,11 +150,7 @@
         "profile": {
           "type": "string",
           "enum": [
-            "ultra_low",
-            "low",
-            "standard",
-            "high",
-            "training_worker"
+            "low"
           ],
           "default": "low"
         },

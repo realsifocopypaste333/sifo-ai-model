@@ -93,13 +93,16 @@ Lowest to highest:
 
 Objects are deep-merged; arrays, if introduced later, replace rather than concatenate. Null is a real value and is not treated as “missing”.
 
-### 4.3 Environment overrides
+### 4.3 File discovery and environment overrides
 
-Environment key form: SIFO__SECTION__KEY, with section and key normalized to lowercase.
+Initial automatic file discovery is deterministic: load /etc/sifo-ai-model/config.json if present, then $XDG_CONFIG_HOME/sifo-ai-model/config.json (or ~/.config/sifo-ai-model/config.json when XDG_CONFIG_HOME is unset). Do not auto-load a file from the current working directory. A project-specific file is loaded only when explicitly selected with --config PATH. The explicit file is merged after system and user files, before environment and CLI overrides.
+
+Environment key form: SIFO__SECTION__NESTED_KEY, with every path segment normalized to lowercase. For example, SIFO__RUNTIME__SERVER__BIND_HOST targets runtime.server.bind_host.
 
 Examples:
 - SIFO__APP__LOG_LEVEL=DEBUG
 - SIFO__RUNTIME__ALLOW_OUTBOUND_NETWORK=false
+- SIFO__RUNTIME__SERVER__BIND_HOST=127.0.0.1
 - SIFO__RESOURCES__MAX_WORKERS=1
 
 Parse booleans, null and numbers as JSON scalar values. Other values remain strings. Reject unknown paths and values that do not match the target type. Environment overrides cannot create arbitrary new configuration keys.
@@ -122,7 +125,7 @@ Network controls are deliberately separate:
 - runtime.server exists only in server mode.
 - allow_remote_clients controls whether the server may bind to a non-loopback address.
 - When allow_remote_clients is false, bind_host must be 127.0.0.1 or ::1.
-- A non-loopback listener requires allow_remote_clients=true and a separate authentication/security policy before release.
+- A non-loopback listener requires allow_remote_clients=true. This flag alone never authorizes release: until the API/security phase implements and tests authentication, authorization, TLS/proxy assumptions and audit behavior, server startup must refuse non-loopback binding.
 - Binding to 0.0.0.0 or :: is never an automatic default.
 
 A server listening on loopback is not the same as granting outbound network access.
@@ -136,7 +139,7 @@ A server listening on loopback is not the same as granting outbound network acce
 - disk_reserve_mb is the minimum free-disk reserve below which disk-consuming operations should be rejected or paused.
 - A profile name selects policy defaults; it must not silently override explicit user settings.
 
-The low profile defaults to one worker and a small bounded queue. Exact model fit is decided only by measured peak memory on the target machine.
+Phase 1 supports only the low profile: one worker and a queue capacity of eight by default. Other profile names are added only when their behavior has been specified and tested. memory_warning_percent is the percentage of total physical RAM in use at which a host-pressure warning is raised. memory_budget_mb, when set, is a separate soft budget for the SIFO process. Exact model fit is decided only by measured peak memory on the target machine.
 
 ## 5. Component lifecycle
 
@@ -285,7 +288,7 @@ An event has an ID, type, schema version, UTC creation time, producer, correlati
 ## 11. Security baseline
 
 - Loopback-only server binding by default.
-- Remote binding disabled unless explicitly enabled and protected by authentication.
+- Remote binding disabled unless explicitly enabled; even then, reject startup until the later API/security phase provides tested authentication, authorization and audit controls.
 - Outbound network disabled by default.
 - No shell execution in core.
 - No runtime auto-install of packages or skills.

@@ -28,7 +28,7 @@
 - Confirmed the nested configuration objects reject unknown properties.
 - Confirmed the repository has no pyproject.toml or source package yet; therefore no Python package build, unit test, type check or runtime test can truthfully be reported.
 - Reviewed the license text header and compared it with the SPDX declarations in project documents.
-- Checked repository-local documentation references against the tracked file tree.
+- Checked relative documentation links in the top-level README, specification index and Phase 1 review against the tracked file tree.
 
 ## 3. Corrections in this revision
 
