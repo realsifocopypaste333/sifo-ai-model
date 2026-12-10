@@ -209,8 +209,10 @@ def import_olmo3_stage4_sft(
             if name not in shard_metadata.get(shard_name, ({}, 0))[0]:
                 raise OLMo3ImportError(f"weight_map points tensor {name} to the wrong shard")
 
+    staging_model_id = f"{model_id}.__import_staging__"
+    store.delete_model(staging_model_id)
     store.register_model(
-        model_id,
+        staging_model_id,
         upstream_name=MODEL_REPO,
         upstream_revision=upstream_revision,
         license=license_id,
@@ -246,7 +248,7 @@ def import_olmo3_stage4_sft(
                         yield part
 
             store.put_tensor_stream(
-                model_id, f"__asset__/{filename}", asset_stream(),
+                staging_model_id, f"__asset__/{filename}", asset_stream(),
                 dtype="BYTES", shape=(asset_size,), layer_index=None,
                 compression=True, compression_codec="zstd",
             )
@@ -262,7 +264,7 @@ def import_olmo3_stage4_sft(
             dtype = spec["dtype"]
             shape = tuple(spec["shape"])
             result = store.put_tensor_stream(
-                model_id, name,
+                staging_model_id, name,
                 _tensor_byte_stream(shard, data_start, spec["data_offsets"], read_bytes),
                 dtype=dtype, shape=shape, layer_index=_layer_index(name),
                 compression=True, compression_codec="zstd",
@@ -272,6 +274,7 @@ def import_olmo3_stage4_sft(
 
     if tensor_count == 0:
         raise OLMo3ImportError("checkpoint contains no tensors")
+    store.promote_model(staging_model_id, model_id)
     return {
         "model_id": model_id,
         "model": MODEL_REPO,
