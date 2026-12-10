@@ -50,3 +50,17 @@ This adds the orchestration subsystem and a starter planner corpus. It does
 not claim that OLMo 3 has been fine-tuned, that its SQLite/Vulkan inference
 runtime is complete, or that end-to-end model generation is working. The
 existing checkpoint importer/exporter remains a separate pipeline.
+
+## Fine-tuning experiment
+
+A starter LoRA training script is available at training/train_lora.py:
+
+```bash
+pip install -e '.[training]'
+python training/train_lora.py --revision <40-character-base-model-commit-sha>
+```
+
+It requires an immutable base revision and writes a PEFT adapter plus a
+dataset-hash/training manifest. This is an experiment pipeline, not a claim
+that an adapter has already been trained or that the adapter is loadable by
+the installed Ollama build. Ollama Vulkan is not used for PyTorch training.
