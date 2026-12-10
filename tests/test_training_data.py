@@ -31,6 +31,14 @@ def test_checked_in_training_dataset_passes_action_validation():
     assert len(records) >= 10
 
 
+
+def test_training_dataset_accepts_empty_clarification_plan(tmp_path):
+    record = _record(json.dumps({"actions": []}))
+    path = tmp_path / "empty-plan.jsonl"
+    _write_dataset(path, [record] * 10)
+
+    assert len(load_records(path)) == 10
+
 def test_training_dataset_rejects_unknown_action(tmp_path):
     bad = _record(json.dumps({
         "actions": [{"action": "run_shell", "args": {"command": "rm -rf /"}}]
