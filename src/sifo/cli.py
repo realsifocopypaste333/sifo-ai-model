@@ -521,8 +521,7 @@ def main() -> None:
             # Keep each immutable HF revision in its own directory. This prevents
             # stale files from a previous snapshot being imported into the new DB.
             download_root = Path(args.download_dir).expanduser().resolve()
-            download_dir = download_root / revision
-            download_dir.mkdir(parents=True, exist_ok=True)
+            download_root.mkdir(parents=True, exist_ok=True)
             last_error = None
             model_info = None
             for endpoint in endpoints:
@@ -538,9 +537,11 @@ def main() -> None:
                         if not resolved_revision or len(resolved_revision) != 40:
                             raise RuntimeError("Hugging Face did not return an immutable commit SHA")
                         revision = resolved_revision
+                        download_dir = download_root / resolved_revision
+                        download_dir.mkdir(parents=True, exist_ok=True)
                         print(
                             f"Downloading {repo_id}@{resolved_revision} via {endpoint} "
-                            f"(attempt {attempt}/3)...", flush=True,
+                            f"(attempt {attempt}/3) into {download_dir}...", flush=True,
                         )
                         snapshot_download(
                             repo_id=repo_id, revision=resolved_revision,
