@@ -311,7 +311,7 @@ def test_ollama_compat_api_tags_and_non_streaming_chat(tmp_path):
         base = f"http://127.0.0.1:{server.server_port}"
         with urlopen(base + "/api/tags") as response:
             tags = json.loads(response.read())
-        assert tags["models"][0]["name"] == "sifo-olmo3"
+        assert tags["models"][0]["name"] == "sifo-olmo3:latest"
         assert tags["models"][0]["size"] == 123456
         with urlopen(base + "/api/version") as response:
             assert json.loads(response.read())["version"].endswith("-sifo")
