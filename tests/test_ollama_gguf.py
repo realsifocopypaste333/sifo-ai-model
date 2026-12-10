@@ -1,4 +1,6 @@
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -46,3 +48,48 @@ def test_rejects_unknown_quantization_before_conversion(tmp_path):
         ollama_gguf.export_olmo3_sqlite_to_ollama_gguf(
             object(), tmp_path / "out", llama_cpp_dir=tmp_path, quantize="int4",
         )
+
+
+def test_ollama_smoke_test_requires_valid_status_action(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            content = json.dumps({"actions": [{"action": "status", "args": {}}]})
+            return json.dumps({"message": {"content": content}}).encode()
+
+    monkeypatch.setattr(
+        ollama_gguf.urllib.request, "urlopen", lambda *_args, **_kwargs: FakeResponse()
+    )
+    monkeypatch.setattr(
+        ollama_gguf.subprocess, "run",
+        lambda *_args, **_kwargs: SimpleNamespace(stdout="PROCESSOR 100% GPU", returncode=0),
+    )
+
+    result = ollama_gguf._smoke_test_ollama("sifo-sqlite-git-orchestrator")
+    assert result["ok"] is True
+    assert result["actions"] == [{"action": "status", "args": {}}]
+    assert "100% GPU" in result["ollama_ps"]
+
+
+def test_ollama_smoke_test_rejects_wrong_action(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            content = json.dumps({"actions": [{"action": "commit", "args": {"message": "bad"}}]})
+            return json.dumps({"message": {"content": content}}).encode()
+
+    monkeypatch.setattr(
+        ollama_gguf.urllib.request, "urlopen", lambda *_args, **_kwargs: FakeResponse()
+    )
+    with pytest.raises(ollama_gguf.OllamaGGUFError, match="expected status action"):
+        ollama_gguf._smoke_test_ollama("sifo-sqlite-git-orchestrator")
