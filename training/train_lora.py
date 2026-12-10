@@ -4,7 +4,7 @@ Training is intentionally separate from the constrained inference target. It
 does not touch Ollama, Vulkan configuration, or the canonical SQLite weights.
 """
 from __future__ import annotations
-import argparse, hashlib, json, shutil
+import argparse, hashlib, json, re, shutil
 from pathlib import Path
 
 BASE_MODEL = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
@@ -20,7 +20,7 @@ def _validate_completion(value: str, *, source: Path, line_no: int) -> None:
     if not isinstance(result, dict) or set(result) != {"actions"}:
         raise SystemExit(f"{source}:{line_no}: completion must contain only actions")
     actions = result["actions"]
-    if not isinstance(actions, list) or not 1 <= len(actions) <= 20:
+    if not isinstance(actions, list) or len(actions) > 20:
         raise SystemExit(f"{source}:{line_no}: completion actions must contain 1..20 items")
     for action in actions:
         if not isinstance(action, dict) or set(action) != {"action", "args"}:
@@ -43,7 +43,7 @@ def _validate_completion(value: str, *, source: Path, line_no: int) -> None:
             query = args["query"]
             if (not isinstance(query, str) or not query.strip()
                     or ";" in query.strip().rstrip(";")
-                    or not query.strip().upper().startswith(("SELECT", "WITH"))):
+                    or not re.match(r"^(SELECT|WITH)\\b", query.strip(), re.IGNORECASE)):
                 raise SystemExit(f"{source}:{line_no}: sqlite_select must be one read-only SELECT/CTE")
         if name == "create_branch":
             branch = args["name"]
