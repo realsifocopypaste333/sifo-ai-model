@@ -32,7 +32,7 @@ python -m pip install -e '.[dev]'
 sifo doctor
 sifo init
 sifo ollama status
-sifo db check
+sifo db-check
 ```
 
 The CLI must not modify Ollama or GPU settings. `sifo ollama status` is read-only.
