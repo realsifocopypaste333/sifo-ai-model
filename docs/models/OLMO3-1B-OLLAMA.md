@@ -113,6 +113,15 @@ Do not feed the OLMo 3 Safetensors directory directly to Ollama's Safetensors im
 
 Build or obtain the standalone conversion tools separately from Ollama. This does not install, rebuild, restart, or reconfigure the user's Ollama service or Vulkan backend. The converter/quantizer may run on CPU; Ollama performs inference using whatever backend its existing installation supports.
 
+On Debian Testing, the repository includes `scripts/setup-ollama-olmo3.sh`. It creates a dedicated SIFO virtualenv and an isolated llama.cpp conversion checkout under `~/.local/share/sifo`, builds the converter quantizer for CPU only, reuses an existing SQLite checkpoint if present, then creates the model through the already-running Ollama API:
+
+```bash
+sudo apt install git cmake build-essential python3-venv
+bash scripts/setup-ollama-olmo3.sh
+```
+
+It does not install, restart or reconfigure Ollama or its Vulkan backend. The script defaults to Q4_K_M and refuses to overwrite an existing export unless `SIFO_OVERWRITE=1` is explicitly set.
+
 Example after llama.cpp is available locally:
 
 ```bash
