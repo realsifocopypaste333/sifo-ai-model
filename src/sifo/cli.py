@@ -106,6 +106,15 @@ def main() -> None:
     )
     model_info_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
 
+    model_verify_olmo3 = sub.add_parser(
+        "model-verify-olmo3",
+        help="stream-verify all OLMo 3 SQLite tensors, assets, layers and tokenizer",
+    )
+    model_verify_olmo3.add_argument(
+        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
+    )
+    model_verify_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
+
 
     model_export_olmo3 = sub.add_parser(
         "model-export-ollama-olmo3",
@@ -267,6 +276,13 @@ def main() -> None:
             upstream_revision=args.revision, read_bytes=args.read_bytes,
         )
         print(json.dumps(result, indent=2))
+    elif args.command == "model-verify-olmo3":
+        from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
+        from sifo.storage.model_store import SQLiteModelStore
+
+        checkpoint = SQLiteOLMo3Checkpoint(SQLiteModelStore(args.db), args.model_id)
+        print(json.dumps(checkpoint.verify_integrity(), indent=2))
+
     elif args.command == "model-info-olmo3":
         from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
         from sifo.storage.model_store import SQLiteModelStore
