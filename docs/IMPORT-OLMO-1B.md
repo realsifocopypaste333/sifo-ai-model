@@ -61,6 +61,7 @@ architecture and model type before ingesting tensors.
   slice. Current OLMo 1B matrix row sizes are expected to be much smaller than
   a multi-megabyte target; actual peak memory still needs measurement.
 - The importer preserves source tensor dtype and bytes. It does not quantize.
+- Tensor and asset chunks are compressed independently with Zstandard inside SQLite BLOBs; there is no separate `.data` file. Install the `import` extra to enable this codec.
 - The tokenizer/config assets are stored as reserved tensor names beginning
   with `__asset__/`.
 - This stage does not perform inference. The layer loader, quantization,
