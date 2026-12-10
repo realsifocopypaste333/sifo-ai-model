@@ -255,16 +255,29 @@ def export_olmo3_sqlite_to_ollama_gguf(
                 shutil.rmtree(backup)
             destination.rename(backup)
         final_stage.rename(destination)
-        if backup:
-            shutil.rmtree(backup)
 
         smoke_test = None
         if create:
+            # Validate a staging tag first. Do not replace the user's existing
+            # Ollama model name until generation and the requested GPU check pass.
+            staging_name = f"{model_name}-sifo-staging"
             _run(
-                [ollama_bin, "create", model_name, "-f", str(destination / "Modelfile")],
-                label="Ollama GGUF model creation",
+                [ollama_bin, "create", staging_name, "-f", str(destination / "Modelfile")],
+                label="Ollama staging model creation",
             )
-            smoke_test = _smoke_test_ollama(model_name, ollama_bin=ollama_bin, require_gpu=require_gpu)
+            smoke_test = _smoke_test_ollama(
+                staging_name, ollama_bin=ollama_bin, require_gpu=require_gpu
+            )
+            _run(
+                [ollama_bin, "cp", staging_name, model_name],
+                label="Promoting validated Ollama model",
+            )
+            _run(
+                [ollama_bin, "rm", staging_name],
+                label="Removing temporary Ollama staging model",
+            )
+        if backup:
+            shutil.rmtree(backup)
         return {
             **manifest,
             "output_dir": str(destination),
@@ -274,7 +287,12 @@ def export_olmo3_sqlite_to_ollama_gguf(
             "smoke_test": smoke_test,
         }
     except Exception:
-        if backup and backup.exists() and not destination.exists():
+        # Preserve the previous exported checkpoint if model creation or
+        # validation fails. Keep the new directory only when there was no
+        # previous export to restore.
+        if backup and backup.exists():
+            if destination.exists():
+                shutil.rmtree(destination, ignore_errors=True)
             backup.rename(destination)
         raise
     finally:
