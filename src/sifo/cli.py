@@ -134,8 +134,9 @@ def main() -> None:
                 for index in range(checkpoint.num_layers)
             },
             "tokenizer_asset_present": True,
-            "inference_ready": False,
-            "note": "Checkpoint and tokenizer are readable; a validated OLMo execution backend is still required.",
+            "inference_code_available": True,
+            "checkpoint_validated": False,
+            "note": "Run sifo generate on this checkpoint; numerical parity and target Vulkan execution have not been validated.",
         }, indent=2))
     elif args.command == "model-import-olmo1b":
         from sifo.importers.olmo_safetensors import import_olmo1b_safetensors
