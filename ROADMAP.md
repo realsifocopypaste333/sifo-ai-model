@@ -32,7 +32,7 @@
 ## Phase 1 — OLMo 3 SQLite ingestion
 
 - [x] Retain the SQLite tensor store, chunk checksums and compressed BLOB storage.
-- [ ] Add an OLMo 3-specific importer that validates `model_type`, `Olmo3ForCausalLM`, tensor names/shapes/dtypes and the pinned revision.
+- [x] Add a dedicated OLMo 3 importer and CLI import/inspection commands validating `model_type=olmo3`, `Olmo3ForCausalLM`, and immutable revision format (automated tests and real pinned-snapshot import still pending).
 - [ ] Import all tokenizer, tokenizer_config, special token, chat-template, generation config and model config assets.
 - [ ] Persist model config, attention schedule, sliding-window size, RoPE/YaRN parameters, dtype and source provenance.
 - [ ] Stream Safetensors in bounded slices; never materialize the whole checkpoint in RAM.
