@@ -169,3 +169,54 @@ memory, cancellation, concurrency, and compatibility tests.
 - [Ollama OpenAI compatibility](https://docs.ollama.com/api/openai-compatibility):
   supported OpenAI-compatible client endpoints and request fields.
 
+
+
+## 8. Review of the proposed `ollama_adapter.py` and Modelfile
+
+The proposed adapter is not an Ollama integration merely because it reads
+newline-delimited JSON from stdin and prints a JSON object. That is a
+user-defined subprocess protocol. It is not a documented generic extension
+point that stock Ollama discovers from a Modelfile.
+
+Specific problems in the example:
+
+- There is no documented Modelfile instruction that registers an arbitrary
+  Python executable as a model runner. `ADAPTER` refers to a supported
+  model adapter, not an executable. Adding `ollama_adapter.py` to the
+  repository does not cause Ollama to launch it.
+- Do not assume a request schema containing only `prompt`, or a response
+  containing only `response` and `done`, matches any internal runner
+  contract. The public Ollama HTTP API and its internal runner protocol are
+  different interfaces.
+- The shown `ENV MODEL_DB=...` line is not a documented Modelfile directive.
+  Runtime configuration belongs in the SIFO service environment/configuration,
+  not in an invented Modelfile instruction.
+- The sample catches every exception and returns its raw text. A production
+  service must return structured, sanitized errors and log diagnostics
+  separately; it must not expose paths, secrets, or stack traces to clients.
+- The sample creates storage and Vulkan objects without explicit lifecycle,
+  cleanup, cancellation, device-loss handling, admission control, or
+  concurrency policy. A long-running server must own one managed runtime
+  lifecycle rather than initialize an engine for every request.
+- It assumes `engine.generate(prompt)` already exists and works. Until real
+  SQLite-backed autoregressive inference passes the acceptance tests, this
+  wrapper would only conceal a missing runtime.
+
+### Supported implementation choices
+
+1. Implement SIFO's own HTTP service first, on its separate loopback port,
+   using the OpenAI-compatible contract in this document. This is the
+   supported initial integration and can be connected to clients that accept
+   a custom OpenAI base URL.
+2. Optionally implement selected Ollama *public HTTP API* routes on the SIFO
+   service for compatible clients. This is API emulation, not a model
+   registered in the user's Ollama daemon; compatibility must be tested
+   against a pinned Ollama client version.
+3. Only if native `ollama run` integration remains a hard requirement, create
+   a separate, version-pinned Ollama fork/backend project. First document and
+   test the exact upstream extension boundary and process contract, then
+   implement lifecycle, streaming, cancellation, concurrency, and resource
+   management there. Never patch the user's installed Ollama deployment.
+
+Do not add a misleading root-level `Modelfile` or label a stdin JSON-lines
+script as an Ollama adapter until an actual supported host contract exists.
