@@ -291,7 +291,6 @@ def main() -> None:
         if args.create:
             if not args.llama_cpp_dir:
                 raise SystemExit("--create requires --llama-cpp-dir or LLAMA_CPP_DIR")
-            from sifo.exporters.ollama_gguf import export_olmo3_sqlite_to_ollama_gguf
             result = export_olmo3_sqlite_to_ollama_gguf(
                 store, args.output_dir, llama_cpp_dir=args.llama_cpp_dir,
                 model_id=args.model_id, quantize=args.quantize,
@@ -305,8 +304,6 @@ def main() -> None:
         print(json.dumps(result, indent=2))
 
     elif args.command == "model-setup-ollama-olmo3":
-        import time
-
         from huggingface_hub import HfApi, snapshot_download
         from sifo.importers.olmo3_safetensors import import_olmo3_stage4_sft
         from sifo.exporters.ollama_gguf import export_olmo3_sqlite_to_ollama_gguf
@@ -343,41 +340,25 @@ def main() -> None:
         revision = None
         last_error = None
         for endpoint in endpoints:
-            for attempt in range(1, 2):
-                try:
-                    print(
-                        f"Resolving {repo_id} via {endpoint} "
-                        f"(attempt {attempt}/1)...",
-                        flush=True,
-                    )
-                    model_info = HfApi(endpoint=endpoint).model_info(
-                        repo_id, timeout=20
-                    )
-                    revision = model_info.sha
-                    if not revision or len(revision) != 40:
-                        raise RuntimeError(
-                            "Hub did not return an immutable 40-character revision"
-                        )
-                    print(
-                        f"Downloading pinned revision {revision} via {endpoint}...",
-                        flush=True,
-                    )
-                    snapshot_download(
-                        repo_id=repo_id,
-                        revision=revision,
-                        local_dir=str(download_dir),
-                        endpoint=endpoint,
-                        max_workers=2,
-                        etag_timeout=20,
-                    )
-                    last_error = None
-                    break
-                except Exception as exc:
-                    last_error = exc
-                    if attempt < 1:
-                        time.sleep(min(2 ** (attempt - 1), 4))
-            if last_error is None:
+            try:
+                print(f"Resolving {repo_id} via {endpoint} (one bounded attempt)...", flush=True)
+                model_info = HfApi(endpoint=endpoint).model_info(repo_id, timeout=20)
+                revision = model_info.sha
+                if not revision or len(revision) != 40:
+                    raise RuntimeError("Hub did not return an immutable 40-character revision")
+                print(f"Downloading pinned revision {revision} via {endpoint}...", flush=True)
+                snapshot_download(
+                    repo_id=repo_id,
+                    revision=revision,
+                    local_dir=str(download_dir),
+                    endpoint=endpoint,
+                    max_workers=2,
+                    etag_timeout=20,
+                )
+                last_error = None
                 break
+            except Exception as exc:
+                last_error = exc
 
         if last_error is not None or model_info is None or revision is None:
             raise SystemExit(
