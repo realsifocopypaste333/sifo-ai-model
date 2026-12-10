@@ -36,6 +36,7 @@ def main():
     parser.add_argument("--batch-size",type=int,default=1)
     parser.add_argument("--gradient-accumulation",type=int,default=16)
     parser.add_argument("--learning-rate",type=float,default=2e-4)
+    parser.add_argument("--allow-cpu",action="store_true",help="explicitly allow CPU fine-tuning; requires substantial system RAM")
     args=parser.parse_args()
     if len(args.revision)!=40 or any(ch not in "0123456789abcdef" for ch in args.revision.lower()):
         raise SystemExit("--revision must be a 40-character immutable commit SHA")
@@ -53,6 +54,9 @@ def main():
     tokenizer=AutoTokenizer.from_pretrained(args.base_model,revision=args.revision,use_fast=True)
     if not tokenizer.chat_template:
         raise SystemExit("Pinned tokenizer has no chat_template; refusing to invent one")
+    if not torch.cuda.is_available() and not args.allow_cpu:
+        raise SystemExit("No CUDA/ROCm training device detected. Ollama Vulkan is not a PyTorch training backend. Use a supported training GPU or explicitly pass --allow-cpu on a sufficiently large-RAM host.")
+    torch.manual_seed(42)
     dtype=(torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported()
            else torch.float16 if torch.cuda.is_available() else torch.float32)
     model=AutoModelForCausalLM.from_pretrained(
@@ -106,7 +110,7 @@ def main():
         logging_steps=5,save_strategy="epoch",eval_strategy="epoch",
         gradient_checkpointing=True,gradient_checkpointing_kwargs={"use_reentrant":False},
         bf16=dtype==torch.bfloat16,fp16=dtype==torch.float16,
-        optim="adamw_torch",report_to="none",remove_unused_columns=False,
+        optim="adamw_torch",report_to="none",remove_unused_columns=False,seed=42,data_seed=42,
         load_best_model_at_end=False
     )
     trainer=Trainer(model=model,args=training_args,train_dataset=train_rows,
@@ -120,9 +124,11 @@ def main():
         "base_model":args.base_model,"base_revision":args.revision,
         "dataset":str(dataset_path),"dataset_sha256":digest,
         "adapter":"PEFT LoRA; r=8; alpha=16; dropout=0.05; target_modules=all-linear",
-        "max_length":args.max_length,"epochs":args.epochs,
+        "max_length":args.max_length,"epochs":args.epochs,"seed":42,
+        "batch_size":args.batch_size,"gradient_accumulation":args.gradient_accumulation,
+        "learning_rate":args.learning_rate,"torch_version":torch.__version__,
         "training_examples":len(train_rows),"evaluation_examples":len(eval_rows),
-        "note":"Adapter is not merged, not imported into SQLite, and not an Ollama model."
+        "note":"Adapter is not merged, not imported into SQLite, and not an Ollama model. PyTorch CUDA/ROCm training is separate from the user-managed Ollama Vulkan runtime."
     },indent=2)+"\n",encoding="utf-8")
     print(json.dumps({"adapter_dir":str(adapter_dir),"manifest":str(out/"training_manifest.json"),
                       "training_examples":len(train_rows),"evaluation_examples":len(eval_rows)},indent=2))
