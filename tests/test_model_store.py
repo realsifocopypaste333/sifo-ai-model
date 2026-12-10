@@ -53,3 +53,29 @@ def test_zstd_chunk_round_trip_when_available(tmp_path):
     )
     assert b"".join(store.iter_tensor_chunks("m", "compressed")) == original
     assert store.verify_tensor("m", "compressed")
+
+
+def test_promote_model_atomically_replaces_old_tensor_payloads(tmp_path):
+    store = SQLiteModelStore(tmp_path / "promote.sqlite3", chunk_bytes=2)
+    store.register_model("canonical", upstream_name="old-source", upstream_revision="old")
+    store.put_tensor(
+        "canonical", "stale.weight", b"old", dtype="U8", shape=(3,), compression=False
+    )
+    store.register_model("staging", upstream_name="new-source", upstream_revision="new")
+    store.put_tensor(
+        "staging", "fresh.weight", b"new-model", dtype="U8", shape=(9,), compression=False
+    )
+
+    store.promote_model("staging", "canonical")
+
+    assert store.model_info("canonical")["upstream_name"] == "new-source"
+    assert store.get_tensor_bytes("canonical", "fresh.weight") == b"new-model"
+    assert [item["tensor_name"] for item in store.list_tensors("canonical")] == ["fresh.weight"]
+    with pytest.raises(KeyError, match="staging"):
+        store.model_info("staging")
+
+
+def test_promote_model_requires_existing_staging_model(tmp_path):
+    store = SQLiteModelStore(tmp_path / "promote.sqlite3")
+    with pytest.raises(ModelStoreError, match="staging model not found"):
+        store.promote_model("missing-stage", "canonical")
