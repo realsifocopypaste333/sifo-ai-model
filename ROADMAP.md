@@ -17,7 +17,7 @@
 - [x] Set the model target to pretrained OLMo 1B, not OLMo 3 7B and not a from-scratch model.
 - [ ] Pin official OLMo source and checkpoint revisions; record license and provenance.
 - [ ] Define SQLite tensor schema, chunk format, quantization metadata, checksums, and migrations.
-- [ ] Implement resumable checkpoint-to-SQLite ingestion without loading the full checkpoint into RAM.
+- [x] Implement incremental Safetensors checkpoint-to-SQLite ingestion using bounded tensor slices (per-tensor commits; persisted job resume remains pending).
 - [ ] Exclude model databases, checkpoints, caches, and generated artifacts from Git.
 
 ## Phase 1 — SQLite out-of-core storage
