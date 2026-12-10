@@ -35,7 +35,9 @@
 - [ ] Separate RAM, VRAM/UMA, activation, and KV-cache budgets.
 - [ ] Optional prefetch with backpressure and cancellation.
 - [ ] First correctness/reference backend, then Vulkan compute backend with capability-based device/queue/memory selection.
-- [ ] Vulkan staging ring, reusable device-local buffers, transfer/compute barriers, fences or timeline semaphores, and safe buffer reuse.
+- [ ] Vulkan backend modules: device discovery, resource manager, staging ring, pipeline/descriptor management, kernels, and explicit cleanup.
+- [ ] Reusable device-local buffers, transfer/compute barriers, fences or timeline semaphores, and safe buffer reuse.
+- [ ] Optional PyVulkan dependency and reproducible GLSL-to-SPIR-V build; keep CPU/import path independent of Vulkan.
 - [ ] Runtime-dimension shader kernels, SPIR-V build/validation, and operator-by-operator reference comparisons.
 - [ ] Vulkan memory admission control covering weights, staging, activations, KV cache, driver overhead, and UMA sharing.
 - [ ] No mandatory GGUF or whole-model loading.
