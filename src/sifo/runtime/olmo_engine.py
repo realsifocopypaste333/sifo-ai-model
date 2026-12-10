@@ -7,6 +7,7 @@ weight-tied logits. Weights are fetched one layer at a time from SQLite.
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from typing import Any
 
 import numpy as np
@@ -59,6 +60,14 @@ class OLMoEngine:
         self.weight_tying = bool(self.config.get("weight_tying", True))
         self.embedding_size = int(self.config.get("embedding_size") or self.config.get("vocab_size"))
         self._embedding: np.ndarray | None = None
+        self._weight_cache: OrderedDict[str, np.ndarray] = OrderedDict()
+        try:
+            from sifo.runtime.adaptive import read_linux_ram
+            _, available_ram = read_linux_ram()
+        except Exception:
+            available_ram = 512 * 1024**2
+        self._weight_cache_limit = min(1024 * 1024**2, max(128 * 1024**2, int(available_ram * 0.30)))
+        self._weight_cache_bytes = 0
         self._output_weight: np.ndarray | None = None
         if self.config.get("model_type") != "hf_olmo":
             raise InferenceError("only original hf_olmo checkpoints are supported")
@@ -76,17 +85,31 @@ class OLMoEngine:
             self._bias_enabled = False
 
     def _matmul(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
+        left32 = np.asarray(left, dtype=np.float32)
+        right32 = np.asarray(right, dtype=np.float32)
         if self.backend is not None:
-            return self.backend.matmul(left, right)
-        return np.matmul(left, right)
+            return self.backend.matmul(left32, right32)
+        return np.matmul(left32, right32)
 
     def _tensor(self, name: str, *, required: bool = True) -> np.ndarray | None:
+        cached = self._weight_cache.pop(name, None)
+        if cached is not None:
+            self._weight_cache[name] = cached
+            return cached
         try:
-            return self.ckpt.tensor_array(name)
+            array = self.ckpt.tensor_array(name, output_dtype="float16")
         except KeyError:
             if required:
                 raise InferenceError(f"checkpoint tensor missing: {name}") from None
             return None
+        size = int(array.nbytes)
+        if size <= self._weight_cache_limit:
+            while self._weight_cache and self._weight_cache_bytes + size > self._weight_cache_limit:
+                _, evicted = self._weight_cache.popitem(last=False)
+                self._weight_cache_bytes -= int(evicted.nbytes)
+            self._weight_cache[name] = array
+            self._weight_cache_bytes += size
+        return array
 
     def _linear(self, x: np.ndarray, prefix: str, *, bias: bool | None = None) -> np.ndarray:
         weight = self._tensor(prefix + ".weight")
@@ -265,6 +288,8 @@ class OLMoEngine:
         # future token can leak into earlier positions and KV cache is populated.
         for position, token_id in enumerate(input_ids):
             hidden = self._embed_token(token_id, position).reshape(1, self.hidden)
+            if self.config.get("embedding_layer_norm", False):
+                hidden = self._norm(hidden, "transformer.emb_norm")
             for layer_index in range(self.n_layers):
                 hidden = self._layer_step(hidden, layer_index, position, kv_cache)
             logits = self._logits(hidden)
@@ -279,6 +304,8 @@ class OLMoEngine:
                 break
             position = len(input_ids) + step
             hidden = self._embed_token(next_id, position).reshape(1, self.hidden)
+            if self.config.get("embedding_layer_norm", False):
+                hidden = self._norm(hidden, "transformer.emb_norm")
             for layer_index in range(self.n_layers):
                 hidden = self._layer_step(hidden, layer_index, position, kv_cache)
             logits = self._logits(hidden)
