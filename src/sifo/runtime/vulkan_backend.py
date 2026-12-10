@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 
 # Select Vulkan for this process only; no system or user configuration is changed.
-os.environ.setdefault("WGPU_BACKEND_TYPE", "Vulkan")
+os.environ["WGPU_BACKEND_TYPE"] = "Vulkan"
 
 import numpy as np
 
