@@ -2,60 +2,68 @@
 
 ## Principles
 
-- Deterministic local execution before AI.
-- SQLite owns operational state; Git owns versioned definitions.
-- Ollama Vulkan is treated as an existing user-managed runtime. Detection is read-only by default.
-- 2 GB RAM + 2 GB GPU/UMA is the minimum design target; publish measured limits per model and workload.
-- No hidden network calls, telemetry, auto-downloads, or destructive actions.
+- User-defined SQLite + Git architecture, not conventional whole-model GGUF serving.
+- SQLite is the canonical model/tensor store; Git versions code, schemas, manifests, workflows, policies, and skills.
+- Initial model: already-trained AllenAI OLMo 1B checkpoint and its tokenizer/configuration.
+- Load only active tensor chunks; bounded RAM cache, bounded VRAM staging, layer-at-a-time execution, prefetch/eviction.
+- No mandatory GGUF conversion and no random-weight replacement model as the default.
+- Existing Ollama Vulkan installation is user-managed and must remain untouched.
+- 2 GB RAM + 2 GB VRAM/UMA is the minimum benchmark target, not a guaranteed fit. Quantization, context/KV-cache limits, and measured resource budgets are required.
+- No hidden downloads, telemetry, or destructive actions.
 
-## Phase 0 — Clean foundation
-- [x] Reset tracked source tree on the default branch for a clean rebuild.
-- [ ] Establish packaging, CLI, CI, linting, and test baseline.
-- [ ] Adopt the official OLMo 3 architecture source from `allenai/OLMo-core` (source code only; do not download OLMo 3 pretrained checkpoints or weights).
-- [ ] Build a compact OLMo-derived configuration with newly initialized weights, sized by parameter/memory budget; document that it is OLMo-derived, not an official released OLMo 3 model.
-- [ ] Implement SQLite tensor-chunk storage, lazy layer loader, bounded cache, prefetch, and PyTorch runtime adapter.
-- [ ] Define threat model, permissions, and configuration schema.
+## Phase 0 — Correct model foundation
 
-## Phase 1 — SQLite orchestration core
-- [ ] Versioned SQLite migrations and integrity checks.
-- [ ] Runs, tasks, dependencies, events, locks, retries, and idempotency.
-- [ ] Deterministic scheduler and state-machine validation.
-- [ ] Crash recovery and concurrent writer tests.
+- [x] Keep the existing clean Python/CLI foundation.
+- [x] Set the model target to pretrained OLMo 1B, not OLMo 3 7B and not a from-scratch model.
+- [ ] Pin official OLMo source and checkpoint revisions; record license and provenance.
+- [ ] Define SQLite tensor schema, chunk format, quantization metadata, checksums, and migrations.
+- [ ] Implement resumable checkpoint-to-SQLite ingestion without loading the full checkpoint into RAM.
+- [ ] Exclude model databases, checkpoints, caches, and generated artifacts from Git.
 
-## Phase 2 — Git orchestration
-- [ ] Git-backed workflow, policy, and skill registry.
-- [ ] Validate before commit; atomic change sets; rollback and provenance.
-- [ ] Never track runtime DBs, credentials, virtualenvs, caches, or model weights.
-- [ ] Local and remote sync with clean-tree checks and safe fast-forward behavior.
+## Phase 1 — SQLite out-of-core storage
 
-## Phase 3 — Deterministic local coding engine
+- [ ] Tensor catalog and per-layer tensor metadata.
+- [ ] Bounded-size tensor chunks with checksums and optional compression.
+- [ ] Resumable transactional importer and integrity verification.
+- [ ] Lossless reconstruction tests and quantized error tests.
+- [ ] Bounded LRU cache, metrics, and predictable eviction.
+
+## Phase 2 — Real inference runtime
+
+- [ ] OLMo 1B model adapter using the pinned source/config/tokenizer.
+- [ ] Layer-at-a-time tensor loading and execution.
+- [ ] Separate RAM, VRAM/UMA, activation, and KV-cache budgets.
+- [ ] Optional prefetch with backpressure and cancellation.
+- [ ] First correctness backend, then Vulkan backend only with verified operator support.
+- [ ] No mandatory GGUF or whole-model loading.
+
+## Phase 3 — Git orchestration
+
+- [ ] Versioned model manifests, upstream revisions, workflows, policies, and skills.
+- [ ] Safe import/conversion provenance and reproducible operations.
+- [ ] Atomic schema migrations, rollback, and audit trail.
+- [ ] Keep large binary weights and runtime databases outside Git.
+
+## Phase 4 — Deterministic local coding engine
+
 - [ ] Python AST inspection, Ruff, pytest, and LSP diagnostics.
 - [ ] C/C++ (clangd), Rust (rust-analyzer), Go (gopls) adapters.
 - [ ] Rule engine and bounded repair proposals.
-- [ ] Verify every repair with tests; no AI token required for deterministic checks.
+- [ ] Verify every repair with tests; no model token required for deterministic checks.
 
-## Phase 4 — Existing Ollama integration
-- [ ] Read-only detection of existing Ollama endpoint and installed models.
-- [ ] Vulkan remains user-managed; no reinstall, rebuild, or configuration mutation.
-- [ ] Model capability and memory preflight; graceful no-model mode.
-- [ ] Download only after explicit model selection and confirmation.
-- [ ] Benchmark 2 GB RAM / 2 GB GPU-or-UMA profile before claiming compatibility.
+## Phase 5 — Existing services and agent adapters
 
-## Phase 5 — Hermes Agent bridge
-- [ ] Real tool-call request/response loop, not text-only imitation.
-- [ ] Tool schemas, permission scopes, timeouts, cancellation, and audit trail.
-- [ ] Local deterministic tools remain available when Hermes/model is offline.
+- [ ] Read-only Ollama detection/status; no install or Vulkan configuration changes.
+- [ ] Optional bridge to the existing Ollama service, separate from SQLite-native execution.
+- [ ] Hermes Agent tool-call bridge with permission scopes, timeouts, cancellation, and audit.
 
-## Phase 6 — Memory and adaptive workflows
-- [ ] SQLite-backed searchable project memory with provenance.
-- [ ] Explicit retention, export, and deletion policies.
-- [ ] Feedback-driven policy suggestions; human approval before activation.
+## Phase 6 — Benchmarks and hardening
 
-## Phase 7 — Hardening and release
-- [ ] Security review, reproducible builds, offline tests, packaging.
-- [ ] Resource benchmarks on low-memory hardware.
-- [ ] Debian Testing install/upgrade/uninstall documentation.
+- [ ] End-to-end generation from SQLite-resident OLMo 1B.
+- [ ] Measure peak RSS, VRAM/UMA, I/O, latency, tokens/s, and output quality.
+- [ ] Test 2 GB RAM + 2 GB VRAM/UMA constraints honestly.
+- [ ] Offline tests, security review, reproducible Debian Testing packaging.
 
 ## Acceptance gates
 
-A phase is complete only when tests, documentation, and reproducible verification pass. Never mark a feature complete merely because its interface or placeholder exists.
+A feature is complete only after its implementation and tests pass. Never claim out-of-core support based only on storing BLOBs: the real inference runtime must consume the SQLite chunks and demonstrate bounded memory.
