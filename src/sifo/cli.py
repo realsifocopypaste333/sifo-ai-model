@@ -257,18 +257,77 @@ def main() -> None:
             print(json.dumps({"ollama_model": args.name, "quantization": args.quantize}, indent=2))
 
     elif args.command == "model-setup-ollama-olmo3":
+        import time
+
         from huggingface_hub import HfApi, snapshot_download
         from sifo.importers.olmo3_safetensors import import_olmo3_stage4_sft
         from sifo.exporters.ollama_safetensors import export_olmo3_to_safetensors
         from sifo.storage.model_store import SQLiteModelStore
 
         repo_id = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
-        model_info = HfApi().model_info(repo_id)
-        revision = model_info.sha
-        if not revision or len(revision) != 40:
-            raise SystemExit("Hugging Face did not return an immutable 40-character revision")
         download_dir = Path(args.download_dir).expanduser().resolve()
-        snapshot_download(repo_id=repo_id, revision=revision, local_dir=str(download_dir))
+
+        # Try the configured endpoint first, then the official Hub and a public
+        # mirror. snapshot_download uses the Hub cache, so interrupted transfers
+        # can resume instead of restarting the entire checkpoint.
+        endpoints = []
+        for endpoint in (
+            os.environ.get("HF_ENDPOINT"),
+            "https://huggingface.co",
+            "https://hf-mirror.com",
+        ):
+            if endpoint:
+                endpoint = endpoint.rstrip("/")
+                if endpoint not in endpoints:
+                    endpoints.append(endpoint)
+
+        model_info = None
+        revision = None
+        last_error = None
+        for endpoint in endpoints:
+            for attempt in range(1, 4):
+                try:
+                    print(
+                        f"Resolving {repo_id} via {endpoint} "
+                        f"(attempt {attempt}/3)...",
+                        flush=True,
+                    )
+                    model_info = HfApi(endpoint=endpoint).model_info(
+                        repo_id, timeout=60
+                    )
+                    revision = model_info.sha
+                    if not revision or len(revision) != 40:
+                        raise RuntimeError(
+                            "Hub did not return an immutable 40-character revision"
+                        )
+                    print(
+                        f"Downloading pinned revision {revision} via {endpoint}...",
+                        flush=True,
+                    )
+                    snapshot_download(
+                        repo_id=repo_id,
+                        revision=revision,
+                        local_dir=str(download_dir),
+                        endpoint=endpoint,
+                        max_workers=2,
+                        etag_timeout=60,
+                    )
+                    last_error = None
+                    break
+                except Exception as exc:
+                    last_error = exc
+                    if attempt < 3:
+                        time.sleep(min(2 ** (attempt - 1), 4))
+            if last_error is None:
+                break
+
+        if last_error is not None or model_info is None or revision is None:
+            raise SystemExit(
+                "Model download could not complete through the configured Hugging "
+                "Face endpoints. Any completed files are retained for resumption. "
+                f"Last error: {last_error}"
+            )
+
         store = SQLiteModelStore(args.db, chunk_bytes=args.chunk_bytes)
         imported = import_olmo3_stage4_sft(
             store, download_dir, model_id=args.model_id, upstream_revision=revision,
