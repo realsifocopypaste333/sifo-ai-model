@@ -130,11 +130,24 @@ class SQLiteModelStore:
         shape: tuple[int, ...] | list[int],
         layer_index: int | None = None,
         compression: bool = True,
+        compression_codec: str = "zlib",
     ) -> dict[str, Any]:
         if not tensor_name.strip() or not dtype.strip():
             raise ValueError("tensor_name and dtype are required")
         if any(int(dim) < 0 for dim in shape):
             raise ValueError("tensor dimensions cannot be negative")
+
+        if compression_codec not in {"zlib", "zstd"}:
+            raise ValueError("compression_codec must be 'zlib' or 'zstd'")
+        zstd_compressor = None
+        if compression and compression_codec == "zstd":
+            try:
+                import zstandard
+            except ImportError as exc:
+                raise ModelStoreError(
+                    "Zstandard support requires the optional 'zstandard' package"
+                ) from exc
+            zstd_compressor = zstandard.ZstdCompressor(level=3)
 
         digest = hashlib.sha256()
         total = 0
@@ -158,8 +171,13 @@ class SQLiteModelStore:
                 digest.update(raw)
                 total += len(raw)
                 checksum = hashlib.sha256(raw).hexdigest()
-                codec = "zlib" if compression else "none"
-                payload = zlib.compress(raw, level=3) if compression else raw
+                codec = compression_codec if compression else "none"
+                if not compression:
+                    payload = raw
+                elif codec == "zlib":
+                    payload = zlib.compress(raw, level=3)
+                else:
+                    payload = zstd_compressor.compress(raw)
                 conn.execute(
                     """INSERT INTO tensor_chunks
                        (tensor_id, chunk_index, raw_size, codec, checksum, payload)
@@ -197,6 +215,16 @@ class SQLiteModelStore:
                     raise ModelStoreError(f"missing chunk {expected_index} for {tensor_name}")
                 if codec == "zlib":
                     raw = zlib.decompress(payload)
+                elif codec == "zstd":
+                    try:
+                        import zstandard
+                    except ImportError as exc:
+                        raise ModelStoreError(
+                            "Reading this tensor requires the optional 'zstandard' package"
+                        ) from exc
+                    raw = zstandard.ZstdDecompressor().decompress(
+                        payload, max_output_size=raw_size
+                    )
                 elif codec == "none":
                     raw = bytes(payload)
                 else:
