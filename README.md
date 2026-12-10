@@ -13,7 +13,7 @@ SIFO's initial model target is the **already-trained AllenAI OLMo 1B** release. 
 - Read only active tensor chunks from SQLite; bounded RAM cache, bounded VRAM staging, layer-at-a-time execution, optional prefetch and eviction.
 - Do not require GGUF conversion or conventional whole-model loading.
 - Existing Ollama Vulkan installation is user-managed and must never be reinstalled, rebuilt, or reconfigured by SIFO.
-- Minimum design target: 2 GB RAM + 2 GB VRAM/UMA. This is a benchmark target, not a guarantee; quantization, short context, batch 1, and KV-cache budgeting are necessary.
+- Primary benchmark target: 4 GB system RAM + 2 GB discrete VRAM. Stretch target: 2 GB RAM + 2 GB discrete VRAM. UMA is measured as one shared physical pool. These are benchmarks, not guarantees; quantization, short context, batch 1, and KV-cache budgeting are necessary.
 - FLOSS-first, no hidden downloads or telemetry.
 
 ## Model source
@@ -32,7 +32,7 @@ Pin the exact upstream revision and verify licenses and checksums before importi
 4. **Git orchestration** — versions code, manifests, schemas, workflows, policies, and skills.
 5. **Compute backend** — explicit backend adapter. SQLite is storage, not compute; a real tensor runtime is required.
 6. **Resource manager** — measures RAM and GPU/UMA, limits cache/staging/context, and reports actual memory/latency.
-7. **Hybrid Vulkan–SQLite backend** — optional compute path with bounded upload staging, reusable device buffers, explicit synchronization, and layer paging. It does not change Ollama or assume the first Vulkan device is suitable. See [Vulkan–SQLite runtime design](docs/VULKAN-SQLITE-RUNTIME.md), including the review of the proposed Python/Vulkan prototype and required production module boundaries. For the separate HTTP integration path and the limitations of stock Ollama Modelfiles, see [Ollama integration](docs/OLLAMA-INTEGRATION.md).
+7. **Hybrid Vulkan–SQLite backend** — planned optional compute path with bounded upload staging, reusable device buffers, explicit synchronization, and layer paging. The current adaptive planner and tile estimator are groundwork only; they are not an inference backend. It does not change Ollama or assume the first Vulkan device is suitable. See [Vulkan–SQLite runtime design](docs/VULKAN-SQLITE-RUNTIME.md), including the review of the proposed Python/Vulkan prototype and required production module boundaries. For the separate HTTP integration path and the limitations of stock Ollama Modelfiles, see [Ollama integration](docs/OLLAMA-INTEGRATION.md).
 
 ## Quick start
 
