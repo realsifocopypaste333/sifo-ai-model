@@ -175,6 +175,9 @@ class OLMoEngine:
         x = hidden
         normed = x if self.norm_after else self._norm(x, prefix + ".attn_norm")
         qkv = self._linear(normed, prefix + ".att_proj")
+        clip_qkv = self.config.get("clip_qkv")
+        if clip_qkv is not None:
+            qkv = np.clip(qkv, -float(clip_qkv), float(clip_qkv))
         q_width = self.hidden
         kv_width = self.n_kv_heads * self.head_dim
         if qkv.shape[-1] != q_width + 2 * kv_width:
