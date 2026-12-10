@@ -283,7 +283,7 @@ def main() -> None:
         }, indent=2))
 
     elif args.command == "model-export-ollama-olmo3":
-        from sifo.exporters.ollama_safetensors import export_olmo3_to_safetensors
+        from sifo.exporters.ollama_gguf import export_olmo3_sqlite_to_ollama_gguf
         from sifo.storage.model_store import SQLiteModelStore
 
         store = SQLiteModelStore(args.db)
@@ -310,6 +310,16 @@ def main() -> None:
         from sifo.importers.olmo3_safetensors import import_olmo3_stage4_sft
         from sifo.exporters.ollama_safetensors import export_olmo3_to_safetensors
         from sifo.storage.model_store import SQLiteModelStore
+
+        llama_cpp_dir = Path(args.llama_cpp_dir).expanduser().resolve()
+        if not (llama_cpp_dir / "convert_hf_to_gguf.py").is_file():
+            raise SystemExit(f"llama.cpp converter not found in {llama_cpp_dir}")
+        quantizer_candidates = [
+            llama_cpp_dir / "build" / "bin" / "llama-quantize",
+            llama_cpp_dir / "llama-quantize",
+        ]
+        if not any(path.is_file() for path in quantizer_candidates) and not shutil.which("llama-quantize"):
+            raise SystemExit("llama-quantize not found; build llama.cpp before downloading the model")
 
         repo_id = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
         download_dir = Path(args.download_dir).expanduser().resolve()
@@ -381,15 +391,12 @@ def main() -> None:
             license_id=(getattr(model_info, "cardData", None) or {}).get("license"),
         )
         print(json.dumps({"downloaded_revision": revision, "sqlite_import": imported}, indent=2))
-        exported = export_olmo3_to_safetensors(
-            store, args.output_dir, model_id=args.model_id, overwrite=args.overwrite,
+        exported = export_olmo3_sqlite_to_ollama_gguf(
+            store, args.output_dir, llama_cpp_dir=llama_cpp_dir,
+            model_id=args.model_id, quantize=args.quantize,
+            model_name=args.name, create=True, overwrite=args.overwrite,
         )
-        print(json.dumps({"ollama_export": exported}, indent=2))
-        command = ["ollama", "create", args.name, "-f",
-            str(Path(args.output_dir).expanduser().resolve() / "Modelfile"),
-            "--quantize", args.quantize]
-        subprocess.run(command, check=True)
-        print(json.dumps({"ollama_model": args.name, "quantization": args.quantize}, indent=2))
+        print(json.dumps({"ollama_model": exported}, indent=2))
     elif args.command == "doctor":
         import platform
         print(json.dumps({
