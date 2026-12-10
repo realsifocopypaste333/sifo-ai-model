@@ -200,6 +200,19 @@ def main() -> None:
     model_setup_olmo3.add_argument("--overwrite", action="store_true")
     model_setup_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
     model_setup_olmo3.add_argument("--allow-cpu-smoke-test", action="store_true", help="CI only: allow model prompt test without GPU offload")
+
+    model_setup_virtual_gguf = sub.add_parser(
+        "model-setup-virtual-gguf",
+        help="download/import OLMo 3, build per-tensor SQLite GGUF, and remove temporary GGUF files",
+    )
+    model_setup_virtual_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
+    model_setup_virtual_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    model_setup_virtual_gguf.add_argument("--revision", default=os.environ.get("SIFO_MODEL_REVISION"))
+    model_setup_virtual_gguf.add_argument("--download-dir", default=str(DEFAULT_HOME / "downloads" / "OLMo3-1B-stage4-Instruct"))
+    model_setup_virtual_gguf.add_argument("--llama-cpp-dir", required=True)
+    model_setup_virtual_gguf.add_argument("--quantize", choices=["q4_K_M", "q8_0"], default="q4_K_M")
+    model_setup_virtual_gguf.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+    model_setup_virtual_gguf.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
     orch = sub.add_parser("orch", help="SQLite-backed, approval-gated Git orchestration")
     orch.add_argument("--db", default=str(DEFAULT_HOME / "orchestration.sqlite3"))
     orch_sub = orch.add_subparsers(dest="orch_command", required=True)
@@ -431,6 +444,112 @@ def main() -> None:
                 max_chunk_bytes=args.chunk_bytes, overwrite=args.overwrite,
             )
         print(json.dumps(result, indent=2))
+
+    elif args.command == "model-setup-virtual-gguf":
+        from huggingface_hub import HfApi, snapshot_download
+        from sifo.importers.olmo3_safetensors import import_olmo3_stage4_sft
+        from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
+        from sifo.runtime.virtual_gguf import build_virtual_gguf, SQLiteVirtualGGUF
+        from sifo.storage.model_store import SQLiteModelStore
+
+        repo_id = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
+        revision = args.revision
+        if revision is not None and (
+            len(revision) != 40 or any(ch not in "0123456789abcdef" for ch in revision.lower())
+        ):
+            raise SystemExit("--revision must be a 40-character immutable Hugging Face commit SHA")
+        store = SQLiteModelStore(args.db, chunk_bytes=args.chunk_bytes)
+        imported = None
+        try:
+            existing = SQLiteOLMo3Checkpoint(store, args.model_id)
+            integrity = existing.verify_integrity()
+            stored_revision = existing.provenance["upstream_revision"]
+            if revision and revision != stored_revision:
+                raise SystemExit(
+                    f"SQLite already contains revision {stored_revision}; requested {revision}. "
+                    "Use a separate model ID/database for another revision."
+                )
+            revision = stored_revision
+            print("Using the already verified SQLite OLMo 3 checkpoint.", flush=True)
+        except KeyError:
+            integrity = None
+
+        if integrity is None:
+            endpoints = []
+            for endpoint in (
+                os.environ.get("HF_ENDPOINT"),
+                "https://huggingface.co",
+                "https://hf-mirror.com",
+            ):
+                if endpoint:
+                    endpoint = endpoint.rstrip("/")
+                    if endpoint not in endpoints:
+                        endpoints.append(endpoint)
+            if not endpoints:
+                endpoints = ["https://huggingface.co"]
+            download_dir = Path(args.download_dir).expanduser().resolve()
+            last_error = None
+            model_info = None
+            for endpoint in endpoints:
+                for attempt in range(1, 4):
+                    try:
+                        api = HfApi(endpoint=endpoint)
+                        model_info = api.model_info(repo_id, revision=revision, timeout=30)
+                        resolved_revision = revision or model_info.sha
+                        if not resolved_revision or len(resolved_revision) != 40:
+                            raise RuntimeError("Hugging Face did not return an immutable commit SHA")
+                        print(
+                            f"Downloading {repo_id}@{resolved_revision} via {endpoint} "
+                            f"(attempt {attempt}/3)...", flush=True,
+                        )
+                        snapshot_download(
+                            repo_id=repo_id, revision=resolved_revision,
+                            local_dir=str(download_dir), endpoint=endpoint,
+                            max_workers=2, etag_timeout=30,
+                        )
+                        revision = resolved_revision
+                        last_error = None
+                        break
+                    except Exception as exc:
+                        last_error = exc
+                        if attempt < 3:
+                            delay = min(5 * (2 ** (attempt - 1)), 20)
+                            print(
+                                f"Download attempt failed: {exc}; retrying in {delay}s.",
+                                flush=True,
+                            )
+                            time.sleep(delay)
+                if last_error is None:
+                    break
+            if last_error is not None or revision is None:
+                raise SystemExit(f"OLMo 3 snapshot download failed: {last_error}")
+            license_id = (getattr(model_info, "cardData", None) or {}).get("license") if model_info else None
+            imported = import_olmo3_stage4_sft(
+                store, download_dir, model_id=args.model_id,
+                upstream_revision=revision, license_id=license_id,
+                read_bytes=args.read_bytes,
+            )
+            checkpoint = SQLiteOLMo3Checkpoint(store, args.model_id)
+            integrity = checkpoint.verify_integrity()
+
+        existing_virtual = store.model_info(args.model_id)["manifest"].get("virtual_gguf")
+        if existing_virtual and existing_virtual.get("quantization") == args.quantize.upper():
+            virtual_info = SQLiteVirtualGGUF(store, args.model_id).verify()
+            built = {"reused_existing_virtual_gguf": True, "virtual_gguf": virtual_info}
+        else:
+            built = build_virtual_gguf(
+                store, llama_cpp_dir=args.llama_cpp_dir,
+                model_id=args.model_id, quantize=args.quantize,
+                read_bytes=args.read_bytes,
+            )
+        print(json.dumps({
+            "model_id": args.model_id,
+            "revision": revision,
+            "sqlite_import": imported,
+            "source_checkpoint_verified": integrity,
+            "virtual_gguf": built,
+            "ollama_service_modified": False,
+        }, indent=2))
 
     elif args.command == "model-setup-ollama-olmo3":
         from huggingface_hub import HfApi, snapshot_download
