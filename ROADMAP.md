@@ -86,9 +86,12 @@
 
 ## Phase 6 — Ollama integration boundary
 
-- [ ] Keep existing Ollama and Vulkan installation untouched.
-- [ ] Verify whether a compatible OLMo 3 model artifact and exact installed Ollama version support this architecture before offering an Ollama pull/import path.
-- [ ] If an export is required, treat it as a derivative; SQLite remains canonical and export settings/hashes are recorded.
+- [x] Keep the pipeline separate from the user's installed Ollama/Vulkan service; no service, environment or Vulkan configuration changes are made.
+- [x] Add a SQLite-canonical export path: temporary Safetensors staging, OLMo 3 GGUF conversion through llama.cpp, Q4_K_M/Q8_0 quantization, and Ollama GGUF model creation.
+- [x] Add a SIFO SQLite-Git system profile to the generated Modelfile and a post-create /api/chat smoke test that requires a valid typed status action.
+- [ ] Run the full conversion against the pinned source checkpoint and verify the exact installed Ollama build loads it.
+- [ ] Run the prompt smoke test on the user's target machine and inspect ollama ps; this is not yet proof of Vulkan execution.
+- [ ] Keep SQLite as canonical; record source revision and quantization settings for every exported derivative.
 - [ ] Do not claim stock Ollama can load SQLite BLOBs or arbitrary Python runners.
 - [ ] Prefer SIFO's separate OpenAI-compatible endpoint for Hermes if the SQLite/Vulkan runtime is the inference engine. A direct Ollama path is a separate backend and must be tested.
 
