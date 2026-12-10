@@ -17,8 +17,15 @@ def test_olmo3_checkpoint_adapter_exposes_model_metadata_and_layers(tmp_path):
     source.mkdir()
     (source / "config.json").write_text(json.dumps({
         "architectures": ["Olmo3ForCausalLM"], "model_type": "olmo3",
-        "num_hidden_layers": 16, "hidden_size": 2048, "num_attention_heads": 16,
+        "num_hidden_layers": 16, "hidden_size": 2048, "intermediate_size": 8192,
+        "num_attention_heads": 16, "num_key_value_heads": 16,
         "max_position_embeddings": 65536, "sliding_window": 4096,
+        "layer_types": [kind for _ in range(4) for kind in (
+            "sliding_attention", "sliding_attention", "sliding_attention", "full_attention"
+        )],
+        "rope_scaling": {"rope_type": "yarn", "factor": 8.0},
+        "rope_theta": 500000.0, "qk_norm": True,
+        "qk_norm_mode": "full_projection", "rms_norm_eps": 1e-6,
     }))
     (source / "tokenizer.json").write_text('{"version":"1.0","truncation":null,"padding":null,"added_tokens":[],"normalizer":null,"pre_tokenizer":null,"post_processor":null,"decoder":null,"model":{"type":"WordLevel","vocab":{"hello":0},"unk_token":"[UNK]"}}')
     safetensors.save_file({
