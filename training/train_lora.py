@@ -1,0 +1,130 @@
+"""LoRA SFT for the SIFO SQLite-Git planner.
+
+Training is intentionally separate from the constrained inference target. It
+does not touch Ollama, Vulkan configuration, or the canonical SQLite weights.
+"""
+from __future__ import annotations
+import argparse, hashlib, json
+from pathlib import Path
+
+BASE_MODEL = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
+
+def load_records(path: Path):
+    rows=[]
+    for line_no,line in enumerate(path.read_text(encoding="utf-8").splitlines(),1):
+        if not line.strip(): continue
+        try: item=json.loads(line)
+        except json.JSONDecodeError as exc: raise SystemExit(f"{path}:{line_no}: invalid JSON: {exc}")
+        if not isinstance(item.get("messages"),list) or not isinstance(item.get("completion"),str):
+            raise SystemExit(f"{path}:{line_no}: expected messages[] and completion string")
+        try: result=json.loads(item["completion"])
+        except json.JSONDecodeError as exc: raise SystemExit(f"{path}:{line_no}: completion must be JSON: {exc}")
+        if not isinstance(result,dict) or not isinstance(result.get("actions"),list):
+            raise SystemExit(f"{path}:{line_no}: completion must contain actions[]")
+        rows.append(item)
+    if len(rows)<10: raise SystemExit("At least 10 reviewed examples are required")
+    return rows
+
+def main():
+    parser=argparse.ArgumentParser(description="Fine-tune an OLMo3 LoRA adapter for typed SIFO planning")
+    parser.add_argument("--dataset",default="training/sqlite_git_orchestration.jsonl")
+    parser.add_argument("--base-model",default=BASE_MODEL)
+    parser.add_argument("--revision",required=True,help="immutable 40-character Hugging Face commit SHA")
+    parser.add_argument("--output-dir",default="artifacts/sifo-sqlite-git-lora")
+    parser.add_argument("--max-length",type=int,default=1024)
+    parser.add_argument("--epochs",type=float,default=3)
+    parser.add_argument("--batch-size",type=int,default=1)
+    parser.add_argument("--gradient-accumulation",type=int,default=16)
+    parser.add_argument("--learning-rate",type=float,default=2e-4)
+    args=parser.parse_args()
+    if len(args.revision)!=40 or any(ch not in "0123456789abcdef" for ch in args.revision.lower()):
+        raise SystemExit("--revision must be a 40-character immutable commit SHA")
+    if args.max_length<128 or args.batch_size<1 or args.gradient_accumulation<1:
+        raise SystemExit("invalid training memory/sequence parameters")
+    try:
+        import torch
+        from peft import LoraConfig, TaskType, get_peft_model
+        from transformers import AutoModelForCausalLM, AutoTokenizer, Trainer, TrainingArguments
+    except ImportError as exc:
+        raise SystemExit("Install training dependencies with: pip install -e '.[training]'") from exc
+
+    dataset_path=Path(args.dataset).resolve()
+    records=load_records(dataset_path)
+    tokenizer=AutoTokenizer.from_pretrained(args.base_model,revision=args.revision,use_fast=True)
+    if not tokenizer.chat_template:
+        raise SystemExit("Pinned tokenizer has no chat_template; refusing to invent one")
+    dtype=(torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported()
+           else torch.float16 if torch.cuda.is_available() else torch.float32)
+    model=AutoModelForCausalLM.from_pretrained(
+        args.base_model,revision=args.revision,torch_dtype=dtype,low_cpu_mem_usage=True
+    )
+    model.config.use_cache=False
+    model.gradient_checkpointing_enable()
+    lora=LoraConfig(r=8,lora_alpha=16,lora_dropout=0.05,bias="none",
+                    task_type=TaskType.CAUSAL_LM,target_modules="all-linear")
+    model=get_peft_model(model,lora)
+    model.print_trainable_parameters()
+
+    encoded=[]
+    for item in records:
+        prompt=tokenizer.apply_chat_template(item["messages"],tokenize=False,add_generation_prompt=True)
+        answer=item["completion"]+(tokenizer.eos_token or "")
+        full=prompt+answer
+        full_ids=tokenizer(full,truncation=True,max_length=args.max_length,add_special_tokens=False)["input_ids"]
+        prompt_ids=tokenizer(prompt,truncation=True,max_length=args.max_length,add_special_tokens=False)["input_ids"]
+        if len(full_ids)<=len(prompt_ids):
+            continue
+        labels=list(full_ids)
+        labels[:min(len(prompt_ids),len(labels))]=[-100]*min(len(prompt_ids),len(labels))
+        encoded.append({"input_ids":full_ids,"attention_mask":[1]*len(full_ids),"labels":labels})
+    if len(encoded)<10: raise SystemExit("Too few usable prompt/completion examples after tokenization")
+    split=max(1,int(len(encoded)*0.2))
+    train_rows,eval_rows=encoded[:-split],encoded[-split:]
+
+    class Collator:
+        def __call__(self,features):
+            width=max(len(x["input_ids"]) for x in features)
+            pad=tokenizer.pad_token_id
+            if pad is None: raise ValueError("Tokenizer has no pad_token_id")
+            ids=[]; masks=[]; labels=[]
+            for x in features:
+                n=width-len(x["input_ids"])
+                ids.append(x["input_ids"]+[pad]*n)
+                masks.append(x["attention_mask"]+[0]*n)
+                labels.append(x["labels"]+[-100]*n)
+            return {"input_ids":torch.tensor(ids,dtype=torch.long),
+                    "attention_mask":torch.tensor(masks,dtype=torch.long),
+                    "labels":torch.tensor(labels,dtype=torch.long)}
+
+    out=Path(args.output_dir)
+    training_args=TrainingArguments(
+        output_dir=str(out),num_train_epochs=args.epochs,
+        per_device_train_batch_size=args.batch_size,
+        per_device_eval_batch_size=1,
+        gradient_accumulation_steps=args.gradient_accumulation,
+        learning_rate=args.learning_rate,warmup_ratio=0.03,
+        logging_steps=5,save_strategy="epoch",eval_strategy="epoch",
+        gradient_checkpointing=True,gradient_checkpointing_kwargs={"use_reentrant":False},
+        bf16=dtype==torch.bfloat16,fp16=dtype==torch.float16,
+        optim="adamw_torch",report_to="none",remove_unused_columns=False,
+        load_best_model_at_end=False
+    )
+    trainer=Trainer(model=model,args=training_args,train_dataset=train_rows,
+                    eval_dataset=eval_rows,data_collator=Collator(),processing_class=tokenizer)
+    trainer.train()
+    adapter_dir=out/"adapter"
+    trainer.save_model(str(adapter_dir))
+    tokenizer.save_pretrained(adapter_dir)
+    digest=hashlib.sha256(dataset_path.read_bytes()).hexdigest()
+    (out/"training_manifest.json").write_text(json.dumps({
+        "base_model":args.base_model,"base_revision":args.revision,
+        "dataset":str(dataset_path),"dataset_sha256":digest,
+        "adapter":"PEFT LoRA; r=8; alpha=16; dropout=0.05; target_modules=all-linear",
+        "max_length":args.max_length,"epochs":args.epochs,
+        "training_examples":len(train_rows),"evaluation_examples":len(eval_rows),
+        "note":"Adapter is not merged, not imported into SQLite, and not an Ollama model."
+    },indent=2)+"\n",encoding="utf-8")
+    print(json.dumps({"adapter_dir":str(adapter_dir),"manifest":str(out/"training_manifest.json"),
+                      "training_examples":len(train_rows),"evaluation_examples":len(eval_rows)},indent=2))
+
+if __name__=="__main__": main()
