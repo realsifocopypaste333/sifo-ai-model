@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -55,6 +57,63 @@ def _run(command: list[str], *, label: str) -> None:
         raise OllamaGGUFError(f"{label}: executable not found: {command[0]}") from exc
     except subprocess.CalledProcessError as exc:
         raise OllamaGGUFError(f"{label} failed with exit code {exc.returncode}") from exc
+
+
+def _smoke_test_ollama(model_name: str, *, timeout: int = 180) -> dict[str, Any]:
+    """Run one constrained planner request against the newly created local Ollama model."""
+    base_url = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
+    if "://" not in base_url:
+        base_url = "http://" + base_url
+    schema = {
+        "type": "object",
+        "properties": {
+            "actions": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "action": {"type": "string"},
+                        "args": {"type": "object"},
+                    },
+                    "required": ["action", "args"],
+                    "additionalProperties": False,
+                },
+            }
+        },
+        "required": ["actions"],
+        "additionalProperties": False,
+    }
+    body = json.dumps({
+        "model": model_name,
+        "messages": [{
+            "role": "user",
+            "content": "Check repository status. Return exactly one status action.",
+        }],
+        "stream": False,
+        "keep_alive": "5m",
+        "format": schema,
+        "options": {"temperature": 0, "num_predict": 128},
+    }).encode("utf-8")
+    request = urllib.request.Request(
+        base_url + "/api/chat", data=body,
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        content = payload["message"]["content"]
+        parsed = json.loads(content)
+        actions = parsed.get("actions")
+        if not isinstance(actions, list) or not actions:
+            raise OllamaGGUFError("Ollama smoke test returned no typed actions")
+        ps = subprocess.run(
+            ["ollama", "ps"], capture_output=True, text=True, check=False, timeout=10
+        )
+        return {"ok": True, "actions": actions, "ollama_ps": ps.stdout.strip()}
+    except OllamaGGUFError:
+        raise
+    except (OSError, urllib.error.URLError, KeyError, TypeError, ValueError) as exc:
+        raise OllamaGGUFError(f"Ollama prompt smoke test failed: {exc}") from exc
 
 
 def export_olmo3_sqlite_to_ollama_gguf(
@@ -156,17 +215,20 @@ def export_olmo3_sqlite_to_ollama_gguf(
         if backup:
             shutil.rmtree(backup)
 
+        smoke_test = None
         if create:
             _run(
                 [ollama_bin, "create", model_name, "-f", str(destination / "Modelfile")],
                 label="Ollama GGUF model creation",
             )
+            smoke_test = _smoke_test_ollama(model_name)
         return {
             **manifest,
             "output_dir": str(destination),
             "model_file_path": str(destination / quant_file.name),
             "model_bytes": (destination / quant_file.name).stat().st_size,
             "created_in_ollama": create,
+            "smoke_test": smoke_test,
         }
     except Exception:
         if backup and backup.exists() and not destination.exists():
