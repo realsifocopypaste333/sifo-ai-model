@@ -278,10 +278,13 @@ def import_olmo3_stage4_sft(
             conversion_manifest = json.loads(conversion_manifest_path.read_text(encoding="utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
             raise OLMo3ImportError(f"invalid conversion_manifest.json: {exc}") from exc
-        target = conversion_manifest.get("target") if isinstance(conversion_manifest, dict) else None
+        if not isinstance(conversion_manifest, dict):
+            raise OLMo3ImportError("conversion_manifest.json must contain a JSON object")
+        target = conversion_manifest.get("target")
         expected_tensor_sha256 = target.get("tensor_sha256") if isinstance(target, dict) else None
         if (
             conversion_manifest.get("schema") != "olmo3.base.hf_export/v1"
+            or not isinstance(target, dict)
             or target.get("format") != "huggingface_olmo3_safetensors"
             or target.get("tensor_count") != len(seen_names)
             or not isinstance(expected_tensor_sha256, dict)
