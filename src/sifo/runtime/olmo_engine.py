@@ -118,9 +118,9 @@ class OLMoEngine:
         result = self._matmul(x.astype(np.float32, copy=False), weight.T)
         use_bias = self._bias_enabled if bias is None else bias
         if use_bias:
-            b = self._tensor(prefix + ".bias", required=False)
-            if b is not None:
-                result = result + b
+            b = self._tensor(prefix + ".bias", required=True)
+            assert b is not None
+            result = result + b
         return result
 
     def _norm(self, x: np.ndarray, prefix: str) -> np.ndarray:
@@ -270,7 +270,10 @@ class OLMoEngine:
     ) -> str:
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("prompt must be a non-empty string")
-        if max_new_tokens < 1 or top_k < 0 or not 0.0 <= top_p <= 1.0:
+        if (
+            max_new_tokens < 1 or top_k < 0 or not 0.0 <= top_p <= 1.0
+            or not math.isfinite(temperature) or temperature < 0
+        ):
             raise ValueError("invalid generation parameters")
         input_ids = self.ckpt.encode(prompt)
         if not input_ids:
