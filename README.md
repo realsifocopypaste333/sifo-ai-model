@@ -150,7 +150,7 @@ The server exposes an OpenAI-compatible API at `http://127.0.0.1:11435/v1`. It v
 - SQLite storage and bounded Safetensors ingestion primitives exist.
 - A dedicated OLMo 3 Safetensors importer and CLI import/inspection commands have been added. They have not yet been run against the real pinned HF snapshot. The legacy `hf_olmo` importer and NumPy inference engine remain specific to the older `OLMoForCausalLM` checkpoint and are **not OLMo 3 compatible**.
 - The existing Vulkan adapter currently accelerates tiled matrix multiplication only; attention, RoPE, KV cache and sampling are not a complete OLMo 3 Vulkan runtime.
-- GGUF virtual-file code now parses GGUF v2/v3 metadata, stores individual GGML tensors in SQLite, rebuilds the header and exposes read-only FUSE access. The llama.cpp launcher is implemented; CI tests use synthetic GGUF fixtures, not the real OLMo 3 quantized checkpoint.
+- GGUF virtual-file code now parses GGUF v2/v3 metadata, stores individual GGML tensors in SQLite, rebuilds the header and exposes read-only FUSE access. The llama.cpp launcher and Ollama CLI public-API compatibility shim are implemented; CI tests use synthetic GGUF fixtures, not the real OLMo 3 quantized checkpoint.
 - The OLMo 3 Safetensors importer has not yet been run against the real pinned HF snapshot. Real-checkpoint GGUF import, FUSE mmap behavior, actual Vulkan prompt-to-text generation, memory measurements, numerical parity and Hermes tool calling remain unverified.
 - Do not claim the model runs until a real prompt produces verified output from the imported SQLite checkpoint on the target device.
 

@@ -92,7 +92,7 @@ The BF16 source is larger than a low-memory target can comfortably hold. Quantiz
 
 ## Ollama and Hermes
 
-Ollama does not directly execute SQLite BLOB checkpoints. Do not overwrite, reinstall, rebuild, restart or reconfigure the user's existing Ollama/Vulkan installation. Verify model-format support against the installed Ollama version before offering any import/pull operation.
+Stock Ollama does not directly execute SQLite BLOB checkpoints. The repository now includes a SQLite-backed virtual GGUF reader, a read-only FUSE mount, a llama.cpp server launcher and an Ollama public-API compatibility shim. The CLI can target that shim with `OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3`; this is not the stock Ollama daemon and does not place the model in its default model store. The real model still needs to be imported, quantized into per-tensor SQLite records, mounted and run on the target Vulkan device before inference can be called verified. Do not overwrite, reinstall, rebuild, restart or reconfigure the user's existing Ollama/Vulkan installation.
 
 For Hermes Agent, the intended long-term route is a separately managed SIFO OpenAI-compatible endpoint backed by the SQLite/Vulkan runtime. The model's chat template and SFT status do not guarantee reliable function calling. Implement a constrained tool-call parser/bridge and validate tool selection, arguments, permissions, cancellation and audit behavior.
 

@@ -22,7 +22,12 @@
     "training_sequence_length": 32768,
     "max_context_length": 65536,
     "sliding_window": 4096,
-    "attention_pattern": ["SWA", "SWA", "SWA", "Full"],
+    "attention_pattern": [
+      "SWA",
+      "SWA",
+      "SWA",
+      "Full"
+    ],
     "vocabulary_size": 100278,
     "rope_policy": "Original RoPE for SWA layers; YaRN only for Full-Attention layers."
   },
@@ -36,7 +41,10 @@
     "target_backend": "vulkan",
     "inference_ready": false,
     "ollama_direct_sqlite_support": false,
-    "hermes_tool_calling_verified": false
+    "hermes_tool_calling_verified": false,
+    "virtual_gguf_reader_implemented": true,
+    "ollama_cli_compatibility_shim_implemented": true,
+    "native_ollama_sqlite_backend": false
   },
   "verification": {
     "license_verified": false,
@@ -45,7 +53,11 @@
     "sqlite_import_verified": false,
     "transformers_parity_verified": false,
     "vulkan_operator_parity_verified": false,
-    "end_to_end_generation_verified": false
+    "end_to_end_generation_verified": false,
+    "virtual_gguf_fixture_tests": true,
+    "real_checkpoint_virtual_gguf_verified": false,
+    "vulkan_generation_verified": false,
+    "ollama_cli_end_to_end_verified": false
   },
   "notes": [
     "This is a community-hosted HF checkpoint, not an AllenAI-owned upload.",
