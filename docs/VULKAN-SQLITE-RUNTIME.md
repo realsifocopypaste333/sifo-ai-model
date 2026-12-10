@@ -363,3 +363,49 @@ not a safe implementation and must not replace the existing SQLite chunk store.
    and safe buffer reuse.
 7. Report separate results for 4 GB RAM + 2 GB discrete VRAM and UMA/shared
    memory configurations. Never infer success from allocation alone.
+
+
+## 9. Review of the proposed persistent 1.8 GB layer buffer
+
+The suggested `_create_persistent_buffer(1800 * 1024 * 1024)` is not a safe
+default for a device advertised as having 2 GB VRAM. It leaves too little or
+no headroom for the driver, compute intermediates, activations, KV cache,
+descriptor/pipeline allocations, alignment, and other applications. A single
+large allocation may also fail even when the sum of nominal heap bytes appears
+sufficient.
+
+Use a configurable budget derived from queried heap sizes and, where
+available, current memory-budget extensions. Reserve explicit headroom and
+admit each resource only after querying its Vulkan memory requirements.
+Allocate reusable buffers sized for actual working tiles/layers, not an
+arbitrary 1.8 GB slab. If the active layer cannot fit, tile its operations
+along dimensions supported by the kernel; fail with a measured capacity
+diagnostic if no valid tiling strategy exists.
+
+The sample's `get_layer_weights()` also implies materializing a whole layer
+in host RAM. The production loader must iterate verified SQLite chunks and
+prepare bounded tiles. A chunk size is not automatically a compute tile:
+tensor layout, dtype, strides, quantization block boundaries, and operator
+requirements determine the correct tile mapping.
+
+Do not hard-code `range(16)`. Read layer count and tensor naming/layout from
+the immutable checkpoint manifest/config, validate them against the imported
+tensor catalog, and reject inconsistent checkpoints before inference.
+
+Finally, `_run_compute_shader(hidden, buffer)` cannot stand in for a
+transformer layer. It must execute the complete checkpoint-specific layer
+graph, including normalization, Q/K/V or fused projections as applicable,
+causal attention, positional behavior, output projection, MLP, residuals,
+and KV-cache updates. The final hidden state must pass through final norm and
+vocabulary projection to logits; sampling selects token IDs and the tokenizer
+decodes generated tokens. Returning `_detokenize(hidden)` is not a valid
+generation implementation.
+
+### Buffer reuse correctness
+
+Persistent allocations are useful only when they have explicit suballocation
+and ownership rules. Track capacity, offsets, alignment, descriptor references,
+and the last GPU completion value for every region. Do not overwrite a layer's
+weight region until all dispatches using it have completed. Use fences or
+timeline semaphores and handle timeout/device-loss paths. A buffer being
+persistent does not itself prevent leaks, races, or out-of-bounds access.
