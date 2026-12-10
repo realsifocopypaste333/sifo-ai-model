@@ -17,7 +17,7 @@
 - Preserve exact model/tokenizer/chat-template provenance and checksums.
 - Existing Ollama Vulkan installation is user-managed: never install, update, rebuild, restart, patch or reconfigure it.
 - User requires Vulkan as the target compute backend. Do not silently switch the intended runtime to CPU. A CPU/reference implementation may be used only as a correctness oracle when explicitly requested, never as a replacement for the Vulkan target.
-- Benchmark 4 GB RAM + 2 GB discrete VRAM; 2 GB RAM + 2 GB VRAM is stretch-only. UMA is one shared physical pool. These are targets, not guarantees.
+- Minimum constrained-device test target: 2 GB RAM + 2 GB discrete VRAM; 4 GB system RAM is preferred. UMA is one shared physical pool. UMA is one shared physical pool. These are targets, not guarantees.
 - No hidden downloads, telemetry, destructive actions or model substitutions.
 
 ## Phase 0 — Model identity and reproducibility
@@ -102,7 +102,7 @@
 - [ ] Vulkan compilation and target-device operator parity.
 - [ ] Prompt-to-text end-to-end generation from SQLite.
 - [ ] Hermes tool-call integration tests.
-- [ ] Benchmark 4 GB RAM + 2 GB discrete VRAM and 2 GB stretch profile; include UMA as shared memory.
+- [ ] Benchmark the 2 GB RAM + 2 GB discrete VRAM minimum target; 4 GB system RAM is preferred. Include UMA as shared memory.
 - [ ] Security review, Debian Testing packaging and reproducible operation docs.
 
 ## Acceptance gates
