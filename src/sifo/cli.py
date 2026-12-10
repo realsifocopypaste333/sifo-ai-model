@@ -101,7 +101,20 @@ def main() -> None:
     )
     model_info_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
 
-    args = parser.parse_args()
+
+    model_export_olmo3 = sub.add_parser(
+        "model-export-ollama-olmo3",
+        help="stream OLMo 3 SQLite weights to an Ollama Safetensors folder",
+    )
+    model_export_olmo3.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
+    model_export_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    model_export_olmo3.add_argument("--output-dir", default=str(DEFAULT_HOME / "exports" / "olmo3-1b-stage4-instruct"))
+    model_export_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+    model_export_olmo3.add_argument("--overwrite", action="store_true")
+    model_export_olmo3.add_argument("--create", action="store_true", help="run ollama create after export")
+    model_export_olmo3.add_argument("--name", default="sifo-olmo3-1b-stage4")
+    model_export_olmo3.add_argument("--quantize", choices=["int4", "int8"], default="int4")
+\n    args = parser.parse_args()
 
     if args.command == "init":
         initialize(DEFAULT_HOME)
@@ -212,6 +225,22 @@ def main() -> None:
             "inference_ready": False,
             "note": "This command verifies SQLite checkpoint metadata only; it does not claim OLMo 3 generation or Vulkan parity.",
         }, indent=2))
+
+    elif args.command == "model-export-ollama-olmo3":
+        from sifo.exporters.ollama_safetensors import export_olmo3_to_safetensors
+        from sifo.storage.model_store import SQLiteModelStore
+
+        result = export_olmo3_to_safetensors(
+            SQLiteModelStore(args.db), args.output_dir, model_id=args.model_id,
+            max_chunk_bytes=args.chunk_bytes, overwrite=args.overwrite,
+        )
+        print(json.dumps(result, indent=2))
+        if args.create:
+            command = ["ollama", "create", args.name, "-f",
+                str(Path(args.output_dir).expanduser().resolve() / "Modelfile"),
+                "--quantize", args.quantize]
+            subprocess.run(command, check=True)
+            print(json.dumps({"ollama_model": args.name, "quantization": args.quantize}, indent=2))
     elif args.command == "doctor":
         import platform
         print(json.dumps({
