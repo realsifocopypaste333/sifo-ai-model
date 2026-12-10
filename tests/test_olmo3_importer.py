@@ -35,6 +35,7 @@ def _config():
         "num_hidden_layers": 16, "hidden_size": 2048, "intermediate_size": 8192,
         "num_attention_heads": 16, "num_key_value_heads": 16,
         "max_position_embeddings": 65536, "sliding_window": 4096,
+        "padded_vocab_size": 100352, "true_vocab_size": 100278,
         "layer_types": [kind for _ in range(4) for kind in (
             "sliding_attention", "sliding_attention", "sliding_attention", "full_attention"
         )],
@@ -170,13 +171,14 @@ def test_rejects_conversion_manifest_tensor_hash_mismatch(tmp_path):
     source = tmp_path / "manifest-snapshot"
     source.mkdir()
     (source / "config.json").write_text(json.dumps(_config()))
-    raw = np.arange(8, dtype=np.float16).tobytes()
+    raw = np.arange(8, dtype=np.uint16).tobytes()
     name = "model.layers.0.self_attn.q_proj.weight"
-    _write_safetensors(source / "model.safetensors", {name: ("F16", (2, 4), raw)})
+    _write_safetensors(source / "model.safetensors", {name: ("BF16", (2, 4), raw)})
     manifest = {
         "schema": "olmo3.base.hf_export/v1",
         "target": {
             "format": "huggingface_olmo3_safetensors", "tensor_count": 1,
+            "parameter_count": 8, "padded_vocab_size": 100352,
             "tensor_sha256": {name: hashlib.sha256(raw).hexdigest()},
         },
     }

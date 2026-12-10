@@ -282,16 +282,24 @@ def import_olmo3_stage4_sft(
             raise OLMo3ImportError("conversion_manifest.json must contain a JSON object")
         target = conversion_manifest.get("target")
         expected_tensor_sha256 = target.get("tensor_sha256") if isinstance(target, dict) else None
+        actual_parameter_count = sum(
+            math.prod(spec["shape"])
+            for metadata, _data_start in shard_metadata.values()
+            for spec in metadata.values()
+        )
         if (
             conversion_manifest.get("schema") != "olmo3.base.hf_export/v1"
             or not isinstance(target, dict)
             or target.get("format") != "huggingface_olmo3_safetensors"
             or target.get("tensor_count") != len(seen_names)
+            or target.get("parameter_count") != actual_parameter_count
+            or target.get("padded_vocab_size") != config.get("padded_vocab_size")
             or not isinstance(expected_tensor_sha256, dict)
             or set(expected_tensor_sha256) != seen_names
+            or any(spec["dtype"] != "BF16" for metadata, _start in shard_metadata.values() for spec in metadata.values())
         ):
             raise OLMo3ImportError(
-                "conversion_manifest.json tensor inventory does not match the Safetensors checkpoint"
+                "conversion_manifest.json tensor inventory, dtype or parameter count does not match the Safetensors checkpoint"
             )
         if any(
             not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
