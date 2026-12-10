@@ -626,6 +626,34 @@ def build_virtual_gguf(
         }
 
 
+def _require_vulkan_device(binary: str, help_text: str) -> list[str]:
+    """Fail closed when GPU offload was requested but no Vulkan device is exposed."""
+    if "--list-devices" not in help_text:
+        raise VirtualGGUFError(
+            "cannot verify Vulkan support: this llama-server build lacks --list-devices; "
+            "rebuild llama.cpp with -DGGML_VULKAN=ON"
+        )
+    try:
+        result = subprocess.run(
+            [binary, "--list-devices"], capture_output=True, text=True,
+            check=False, timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise VirtualGGUFError(f"cannot inspect llama.cpp GPU devices: {exc}") from exc
+    output = (result.stdout or "") + "\\n" + (result.stderr or "")
+    if result.returncode != 0:
+        raise VirtualGGUFError(
+            f"llama-server --list-devices failed (exit {result.returncode}): {output.strip()}"
+        )
+    devices = [line.strip() for line in output.splitlines() if "vulkan" in line.lower()]
+    if not devices:
+        raise VirtualGGUFError(
+            "no Vulkan device is visible to this llama-server build; refusing silent CPU fallback. "
+            "Check the Vulkan driver and rebuild llama.cpp with -DGGML_VULKAN=ON."
+        )
+    return devices
+
+
 def serve_virtual_gguf(
     store: SQLiteModelStore,
     model_id: str,
@@ -698,6 +726,9 @@ def serve_virtual_gguf(
             raise VirtualGGUFError(
                 "llama-server build is missing required options: " + ", ".join(missing)
             )
+        if str(gpu_layers).strip().lower() not in {"0", "none", "false"}:
+            devices = _require_vulkan_device(binary, help_text)
+            print("Vulkan device(s): " + "; ".join(devices), flush=True)
         upstream_port = port + 1 if ollama_compat else port
         if ollama_compat and upstream_port > 65535:
             raise ValueError("Ollama compatibility mode requires port <= 65534")
