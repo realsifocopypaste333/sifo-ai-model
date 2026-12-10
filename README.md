@@ -166,4 +166,12 @@ sifo model-export-ollama-olmo3 \
   --name sifo-sqlite-git-orchestrator
 ```
 
-The generated Ollama Modelfile installs a SIFO SQLite-Git system prompt and conservative 2,048-token context. This is a prompt-specialized model package, **not yet a LoRA-fine-tuned model**. Ollama must successfully load the GGUF and generate a real response before it is considered usable. The existing SIFO OLMo 3 SQLite-native Vulkan runtime is still a separate unfinished path.
+The generated Ollama Modelfile installs a SIFO SQLite-Git system prompt and conservative 2,048-token context. That setup alone is a prompt-specialized baseline, not a fine-tuned model.
+
+To produce actual specialized weights, use the LoRA build pipeline after preparing the conversion tools:
+
+```bash
+bash scripts/build-specialized-olmo3.sh <40-character-base-model-revision>
+```
+
+This trains the adapter, merges it into standalone OLMo 3 weights, imports those weights into a separate SQLite model ID, converts the SQLite model to GGUF, and creates the Ollama model. It requires a supported PyTorch CUDA/ROCm training GPU or a separately provisioned high-memory CPU machine. Vulkan in the existing Ollama installation is used for inference only, not PyTorch training. The 2 GB RAM + 2 GB VRAM target applies to inference, not fine-tuning or conversion. The native SIFO SQLite-to-Vulkan inference runtime remains a separate unfinished path.
