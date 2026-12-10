@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")/.." && pwd)"
-PYTHON="\${SIFO_PYTHON:-python3}"
-LLAMA_CPP_DIR="\${LLAMA_CPP_DIR:-$HOME/.local/share/sifo/tools/llama.cpp-converter}"
+ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+PYTHON="${SIFO_PYTHON:-python3}"
+SIFO_VENV="${SIFO_VENV:-$HOME/.local/share/sifo/venv}"
+SIFO_BIN="$SIFO_VENV/bin/sifo"
+LLAMA_CPP_DIR="${LLAMA_CPP_DIR:-$HOME/.local/share/sifo/tools/llama.cpp-converter}"
 CONVERTER_VENV="$LLAMA_CPP_DIR/.venv-convert"
-DB="\${SIFO_MODEL_DB:-$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3}"
-DOWNLOAD_DIR="\${SIFO_MODEL_DOWNLOAD_DIR:-$HOME/.local/share/sifo/downloads/OLMo3-1B-stage4-Instruct}"
-OUTPUT_DIR="\${SIFO_MODEL_OUTPUT_DIR:-$HOME/.local/share/sifo/exports/olmo3-1b-stage4-instruct}"
-MODEL_ID="\${SIFO_MODEL_ID:-olmo3-1b-stage4-instruct}"
-MODEL_NAME="\${SIFO_OLLAMA_MODEL_NAME:-sifo-sqlite-git-orchestrator}"
-QUANTIZE="\${SIFO_QUANTIZE:-q4_K_M}"
+DB="${SIFO_MODEL_DB:-$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3}"
+DOWNLOAD_DIR="${SIFO_MODEL_DOWNLOAD_DIR:-$HOME/.local/share/sifo/downloads/OLMo3-1B-stage4-Instruct}"
+OUTPUT_DIR="${SIFO_MODEL_OUTPUT_DIR:-$HOME/.local/share/sifo/exports/olmo3-1b-stage4-instruct}"
+MODEL_ID="${SIFO_MODEL_ID:-olmo3-1b-stage4-instruct}"
+MODEL_NAME="${SIFO_OLLAMA_MODEL_NAME:-sifo-sqlite-git-orchestrator}"
+QUANTIZE="${SIFO_QUANTIZE:-q4_K_M}"
 
 for command in git cmake c++ "$PYTHON"; do
   if ! command -v "$command" >/dev/null 2>&1; then
@@ -27,7 +29,7 @@ fi
 "$SIFO_VENV/bin/python" -m pip install --upgrade pip
 "$SIFO_VENV/bin/python" -m pip install -e "$ROOT[import]"
 
-if [[ -e "$OUTPUT_DIR" && "\${SIFO_OVERWRITE:-0}" != "1" ]]; then
+if [[ -e "$OUTPUT_DIR" && "${SIFO_OVERWRITE:-0}" != "1" ]]; then
   printf 'Output already exists: %s\n' "$OUTPUT_DIR" >&2
   printf 'Set SIFO_OVERWRITE=1 to replace the previous export.\n' >&2
   exit 1
@@ -53,7 +55,7 @@ if [[ ! -x "$QUANTIZER" ]]; then
     -DGGML_VULKAN=OFF -DGGML_CUDA=OFF \
     -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_SERVER=OFF
   cmake --build "$LLAMA_CPP_DIR/build" --target llama-quantize \
-    -j"\${LLAMA_BUILD_JOBS:-1}"
+    -j"${LLAMA_BUILD_JOBS:-1}"
 fi
 
 if [[ ! -x "$CONVERTER_VENV/bin/python" ]]; then
@@ -73,16 +75,16 @@ COMMON_ARGS=(
   --quantize "$QUANTIZE"
   --name "$MODEL_NAME"
 )
-if [[ "\${SIFO_OVERWRITE:-0}" == "1" ]]; then
+if [[ "${SIFO_OVERWRITE:-0}" == "1" ]]; then
   COMMON_ARGS+=(--overwrite)
 fi
 
 if "$SIFO_BIN" model-info-olmo3 --db "$DB" --model-id "$MODEL_ID" >/dev/null 2>&1; then
   printf 'Found an imported OLMo 3 checkpoint in SQLite; skipping Hugging Face download/import.\n'
-  "$SIFO_BIN" model-export-ollama-olmo3 "\${COMMON_ARGS[@]}" --create
+  "$SIFO_BIN" model-export-ollama-olmo3 "${COMMON_ARGS[@]}" --create
 else
   printf 'No imported OLMo 3 checkpoint found; downloading, importing, converting and creating the model.\n'
   "$SIFO_BIN" model-setup-ollama-olmo3 \
     --download-dir "$DOWNLOAD_DIR" \
-    "\${COMMON_ARGS[@]}"
+    "${COMMON_ARGS[@]}"
 fi
