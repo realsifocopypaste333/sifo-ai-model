@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -74,7 +75,7 @@ def _run(command: list[str], *, label: str) -> None:
         raise OllamaGGUFError(f"{label} failed with exit code {exc.returncode}") from exc
 
 
-def _smoke_test_ollama(model_name: str, *, ollama_bin: str = "ollama", timeout: int = 180) -> dict[str, Any]:
+def _smoke_test_ollama(model_name: str, *, ollama_bin: str = "ollama", require_gpu: bool = True, timeout: int = 180) -> dict[str, Any]:
     """Run one constrained planner request against the newly created local Ollama model."""
     base_url = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
     if "://" not in base_url:
@@ -129,7 +130,26 @@ def _smoke_test_ollama(model_name: str, *, ollama_bin: str = "ollama", timeout: 
         ps = subprocess.run(
             [ollama_bin, "ps"], capture_output=True, text=True, check=False, timeout=10
         )
-        return {"ok": True, "actions": actions, "ollama_ps": ps.stdout.strip()}
+        if ps.returncode != 0:
+            raise OllamaGGUFError(f"ollama ps failed: {ps.stderr.strip()}")
+        processor_rows = [
+            line for line in ps.stdout.splitlines()
+            if model_name in line
+        ]
+        if require_gpu and not any(re.search(r"\\b[1-9][0-9]*%\\s*GPU\\b", line, re.IGNORECASE) for line in processor_rows):
+            raise OllamaGGUFError(
+                "Ollama generated a valid plan, but ollama ps does not show GPU offload for this model. "
+                "Vulkan execution is not verified; check the existing Ollama Vulkan backend."
+            )
+        return {
+            "ok": True,
+            "actions": actions,
+            "ollama_ps": ps.stdout.strip(),
+            "gpu_offload_verified": any(
+                re.search(r"\\b[1-9][0-9]*%\\s*GPU\\b", line, re.IGNORECASE)
+                for line in processor_rows
+            ),
+        }
     except OllamaGGUFError:
         raise
     except (OSError, urllib.error.URLError, KeyError, TypeError, ValueError) as exc:
