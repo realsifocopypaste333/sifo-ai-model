@@ -116,3 +116,46 @@ class SQLiteOLMoCheckpoint:
 
     def decode(self, token_ids: list[int], *, skip_special_tokens: bool = True) -> str:
         return self.tokenizer().decode(token_ids, skip_special_tokens=skip_special_tokens)
+
+
+class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
+    """Validated read-only view of the selected OLMo 3 checkpoint in SQLite.
+
+    Tensor decoding and tokenizer access reuse the storage-safe primitives
+    from the legacy checkpoint class; no legacy OLMo graph assumptions are
+    inherited or applied.
+    """
+
+    def __init__(self, store: SQLiteModelStore, model_id: str = "olmo3-1b-stage4-instruct"):
+        self.store = store
+        self.model_id = model_id
+        try:
+            self.provenance = store.model_info(model_id)
+            self.config = json.loads(store.get_asset_bytes(model_id, "config.json"))
+        except (KeyError, ValueError, json.JSONDecodeError) as exc:
+            raise CheckpointError(f"cannot open OLMo 3 checkpoint {model_id!r}: {exc}") from exc
+        manifest = self.provenance["manifest"]
+        if manifest.get("model_type") != "olmo3" or self.config.get("model_type") != "olmo3":
+            raise CheckpointError("SQLite model is not an OLMo 3 checkpoint")
+        if "Olmo3ForCausalLM" not in self.config.get("architectures", []):
+            raise CheckpointError("checkpoint architecture must be Olmo3ForCausalLM")
+        self.num_layers = int(self.config.get("num_hidden_layers", 0))
+        self.hidden_size = int(self.config.get("hidden_size", 0))
+        self.max_context = int(
+            self.config.get("max_position_embeddings")
+            or self.config.get("max_sequence_length", 0)
+        )
+        self.sliding_window = int(self.config.get("sliding_window", 0))
+        if min(self.num_layers, self.hidden_size, self.max_context, self.sliding_window) <= 0:
+            raise CheckpointError(
+                "OLMo 3 config is missing num_hidden_layers, hidden_size, "
+                "max_position_embeddings or sliding_window"
+            )
+
+    def layer_tensors(self, layer_index: int) -> list[dict[str, Any]]:
+        if not 0 <= layer_index < self.num_layers:
+            raise IndexError(f"layer index out of range: {layer_index}")
+        tensors = self.store.list_layer_tensors(self.model_id, layer_index)
+        if not tensors:
+            raise CheckpointError(f"no tensors imported for OLMo 3 layer {layer_index}")
+        return tensors
