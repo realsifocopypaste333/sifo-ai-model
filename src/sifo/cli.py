@@ -453,6 +453,15 @@ def main() -> None:
         from sifo.storage.model_store import SQLiteModelStore
 
         repo_id = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
+        llama_cpp_dir = Path(args.llama_cpp_dir).expanduser().resolve()
+        if not (llama_cpp_dir / "convert_hf_to_gguf.py").is_file():
+            raise SystemExit(f"llama.cpp converter not found in {llama_cpp_dir}")
+        quantizer_candidates = [
+            llama_cpp_dir / "build" / "bin" / "llama-quantize",
+            llama_cpp_dir / "llama-quantize",
+        ]
+        if not any(path.is_file() for path in quantizer_candidates) and not shutil.which("llama-quantize"):
+            raise SystemExit("llama-quantize not found; build the converter/quantizer before downloading the model")
         revision = args.revision
         if revision is not None and (
             len(revision) != 40 or any(ch not in "0123456789abcdef" for ch in revision.lower())
