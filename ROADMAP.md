@@ -95,69 +95,87 @@ Git versions source code, schema migrations, orchestration policies, tool defini
 
 The model must never gain unrestricted shell access. “Active like a real AI” means a functioning observe/plan/act/observe loop with persistent state and tools, not unrestricted execution.
 
-## Non-standard SQLite-Git Agent with Ollama as the inference engine
+## SQLite-native model with Ollama reading it as a virtual GGUF
 
-**Design principle:** SIFO is the custom system; Ollama is the model execution backend. Do not try to turn SQLite itself into an Ollama model format, and do not reduce SIFO to a normal Ollama Modelfile. The custom intelligence/agent behavior lives in the SIFO orchestration runtime around the pretrained model.
+**This is the required architecture. The model must remain outside GGUF.** SQLite is the only canonical model container. Do not permanently convert/export the model into GGUF, and do not use standard Ollama create-from-GGUF as the final integration because Ollama imports and stores the file as a model blob.
 
-### Smart compatibility decision for this exact OLMo 3 model
+### Core design: SQLite-backed virtual GGUF (zero persistent GGUF copy)
 
-1. Keep the complete pretrained source checkpoint and all original files.
-2. Extract every tensor, metadata item and asset into SQLite as the canonical lossless archive.
-3. Do not assume direct Safetensors import works: Ollama's documented Safetensors architecture list includes Llama, Mistral, Gemma and Phi-3, but does not list OLMo 3. Probe the user's installed Ollama version, but treat direct Safetensors import as unsupported unless a real test proves otherwise.
-4. The current smart path for `Olmo3ForCausalLM` is the llama.cpp GGUF converter: its converter registers `Olmo3ForCausalLM` and maps it to the OLMo 2 GGUF architecture implementation. Pin a llama.cpp revision that contains this support and run architecture parity tests.
-5. Build a **SQLite → temporary HF Safetensors export → llama.cpp GGUF conversion → Ollama** bridge. Reconstruct every original tensor and required HF asset from SQLite into temporary disk staging in bounded-memory fashion; run the converter on that reconstructed directory; verify the resulting GGUF metadata/tensor inventory and generation behavior. Do not read the original source directory as the conversion input after the SQLite archive has passed verification: SQLite must be the canonical source for rebuild.
-6. If the exact pretrained source is unavailable/incomplete and a ready-made GGUF of the same exact model/variant is found, use that GGUF as the source instead; extract all metadata, tokenizer data, tensor descriptors and every tensor payload into SQLite, preserving unknown fields and raw tensor types. Search results currently establish the complete BF16 Safetensors source, not a ready-made GGUF for this exact 1B checkpoint, so do not silently substitute another OLMo variant.
-7. Never claim compatibility based only on a file extension. Validate architecture, tokenizer, chat template, special tokens, tensor names/types, tensor values, and a real generation test.
+1. Download the complete pretrained source checkpoint (prefer original full Safetensors; if unavailable, use an existing pretrained GGUF as the import source).
+2. Fully extract every source component into SQLite: all tensors and exact values, all metadata, tokenizer/vocabulary, special tokens, chat template, configs, generation settings, assets, provenance and hashes.
+3. Verify the SQLite model against the complete source inventory. No skipped tensors, metadata entries, unknown sections or unverified assets.
+4. Build a read-only **virtual GGUF file view** backed directly by SQLite. It synthesizes the GGUF header, metadata, tensor descriptors and offsets from SQLite records. Tensor reads resolve directly to SQLite BLOB chunks; the system must not materialize a complete GGUF file.
+5. Expose that virtual file to the inference loader using a seekable file interface. Prototype a FUSE mount first, but measure and test mmap/page-cache behavior, random reads, alignment, concurrency and large-file offsets. If FUSE mmap behavior is unsuitable, implement an in-process virtual file/provider in the runner instead.
+6. Integrate this provider into a **small, maintained Ollama fork/patch**:
+   - Add a SIFO SQLite model media type / manifest layer referencing the SQLite model ID and database path.
+   - Teach Ollama model-store/import logic to recognize that layer without hashing/copying the database into an Ollama GGUF blob.
+   - Teach the model runner launcher to open the SQLite-backed virtual GGUF view and pass its virtual path/provider to the GGUF runtime.
+   - Keep the SQLite database as the model payload; Ollama manifests store only a reference/descriptor to it.
+   - Handle database locking, read-only access, model lifetime, unload, process restart, missing DB, corruption and path permissions.
+   - Do not modify the user's installed Ollama binary or Vulkan setup automatically; build/test this integration in an isolated SIFO-managed Ollama fork/runtime first.
+7. The inference backend sees the same GGUF metadata/tensor interface it expects, while the actual bytes remain in SQLite. No persistent GGUF file is created. A temporary in-memory page cache is allowed; it is not a second model archive.
 
-Ollama documents model creation from GGUF and its API supports tool calls and JSON-schema structured output. The exact OLMo 3 GGUF must still pass compatibility testing against the user's installed Ollama version.
+### Important technical truth / compatibility gate
 
-### SQLite is the complete model vault and active system state
+Stock Ollama's documented create path for Safetensors/GGUF uploads expects file blobs and stores model layers in its own model store. Therefore the stock import route cannot satisfy the "no GGUF copy" requirement. A virtual file alone is also insufficient if standard Ollama create copies it. The Ollama store and runner must be extended to understand the SQLite-backed model provider.
 
-SQLite stores:
-- Complete model tensors and all tensor payload bytes, chunked and checksummed.
-- All model metadata, tokenizer/vocabulary, special tokens, chat template, generation configuration and source assets.
-- Model manifests, provenance, import/export history, hashes and verification reports.
-- Agent conversations, long-term memory, project/repository indexes, plans, tasks, tool registry, task dependencies, execution checkpoints, results, approvals and audit trail.
+The GGUF view is a compatibility protocol, not the storage format. The source model remains SQLite-native. The virtual reader must preserve exact tensor payload bytes/types from the chosen source; it must not silently quantize, dequantize or alter weights.
 
-Git versions:
-- SIFO engine source, schema migrations, model manifests, agent/tool definitions, skills, policies, workflows, tests and reproducible build instructions.
-- Never commit multi-GB model weights, live SQLite databases, secrets, caches or generated runtime blobs.
+### Model acquisition and complete extraction
 
-### Active agent loop — not just a static prompt
+- [ ] Primary source: complete pretrained OLMo 3 1B Stage 4 Instruct BF16 Safetensors repository, pinned to immutable revision.
+- [ ] If full source is unavailable/incomplete, choose an already-built pretrained GGUF of the same exact model/variant; never silently substitute another model.
+- [ ] For Safetensors: import every shard, tensor, tokenizer/config/template/generation asset, source index and license/provenance file.
+- [ ] For GGUF source: parse all header fields, all metadata key/values, tokenizer data, every tensor descriptor and every tensor payload byte range; preserve unknown keys/types and fail on unhandled content.
+- [ ] Store exact raw tensor data in ordered SQLite BLOB chunks with per-chunk and whole-tensor checksums.
+- [ ] Reconstruct the virtual GGUF header and tensor table from SQLite metadata; calculate aligned offsets without allocating full payload files.
+- [ ] Verify virtual reads byte-for-byte against the original source payload for every tensor.
+- [ ] Test random seeks and partial reads across chunk boundaries, alignment padding, first/last tensor, large offsets and concurrent reader processes.
+- [ ] Provide integrity report: original bytes, SQLite bytes, metadata count, asset count, tensor count, tensor payload bytes, checksums and zero-unhandled status.
 
-- [ ] Use Ollama's local `/api/chat` as the inference endpoint; preserve multi-turn message history from SQLite and manage context budgets/compaction.
-- [ ] Implement model capability negotiation: native tool-call mode only when the selected model/runtime actually emits valid tool calls; otherwise use strict JSON-schema output and the same SIFO tool dispatcher.
-- [ ] Define versioned tools with JSON schemas, typed inputs/outputs, scoped permissions, timeouts, cancellation and bounded retries.
-- [ ] Implement the continuous observe → reason → plan → validate → act → observe → re-plan → verify loop. Tool results must be fed back to the model before it decides the next step.
-- [ ] Keep task state, dependencies, progress, resumable checkpoints, memory and tool results in SQLite.
-- [ ] Provide retrieval across project files, code symbols, repository state, previous work, SQLite data and registered skills.
-- [ ] Support multi-agent roles as isolated profiles sharing the same permissioned tool registry and task database; coordinate through explicit task handoffs rather than uncontrolled parallel tool calls.
-- [ ] Add structured-output validation, schema repair, loop detection, max-step/token/time budgets, context compaction and graceful clarification.
-- [ ] Require explicit approval for destructive file operations, Git mutations, external network actions, credentials and other sensitive operations.
-- [ ] No arbitrary shell access for model-generated plans. Use narrow typed executors and registered workspace boundaries.
-- [ ] Test restart recovery, multi-turn memory, multiple tool rounds, invalid tool arguments, denied approvals, tool failures, cancellation and final-result verification.
+### Active SQLite-Git orchestration
 
-### Register the runtime model in Ollama
+SIFO is not a standard Ollama chat wrapper. Ollama is the pretrained model inference engine; SQLite-Git is the persistent active agent runtime.
 
-- [ ] Implement an Ollama adapter that detects server version, available model-import mechanisms and architecture support.
-- [ ] For direct Safetensors import, pass the complete model directory and required files using the documented Ollama create flow, only after compatibility preflight.
-- [ ] For GGUF fallback, rebuild from SQLite or use the pinned ready-made GGUF; preserve split shard names and register every shard required by the model.
-- [ ] Keep original pretrained source/GGUF immutable. Quantization, if needed for constrained inference, is a separately named runtime derivative; never replace the lossless archive.
-- [ ] Generate the correct template/stop-token configuration from the source tokenizer/chat template. Do not blindly apply a generic chat template.
-- [ ] Create a unique SIFO model tag and never overwrite unrelated Ollama models.
-- [ ] Test model metadata, tokenizer behavior, stop tokens, multi-turn chat, structured JSON output and tool round-trips.
-- [ ] Connect the active SIFO agent loop to that Ollama model and prove that it can call a permitted tool, consume the result, choose a next action and return a verified final answer.
-- [ ] Check actual Vulkan usage with the running process/device telemetry; do not assume it from Ollama installation alone.
-- [ ] Do not reinstall, rebuild, restart, patch or reconfigure the user's existing Ollama/Vulkan installation.
+- [ ] Ollama-compatible chat endpoint invokes the selected model using the SQLite-backed virtual GGUF loader.
+- [ ] SQLite stores conversation history, memory, project/repository indexes, plans, tasks, dependencies, tool registry, execution checkpoints, tool results, approvals and audit history.
+- [ ] Git versions engine source, schema migrations, policies, tools, skills, workflows and manifests. Model weights and live database stay outside Git.
+- [ ] Implement observe → reason → plan → validate → act → observe → re-plan → verify as a continuous multi-turn loop.
+- [ ] Tool calls use versioned JSON schemas, typed arguments/results, bounded retries, timeout/cancellation and scoped permissions.
+- [ ] Tool outputs are fed back to the model so it can select subsequent actions, not just return one static plan.
+- [ ] Include persistent memory retrieval, context budgeting/compaction, task scheduling, dependency graphs, restart recovery, idempotency and loop detection.
+- [ ] Support multiple agent roles sharing controlled task/tool infrastructure.
+- [ ] Require approval for destructive file operations, Git writes, credentials, external network actions and other sensitive operations.
+- [ ] No arbitrary shell access; use constrained executors and registered workspace boundaries.
+- [ ] Test multi-turn tool loops, memory persistence, restart recovery, denied permissions, corrupted SQLite chunks, concurrent reads and final-result verification.
 
-### Runtime compatibility and proof
+### Ollama/Vulkan runtime acceptance
 
-- [ ] Maintain a compatibility report per exact model revision, Ollama version, import path, GGUF converter revision and quantization.
-- [ ] Distinguish archive completeness from runtime compatibility: an unsupported tensor architecture may still be fully archived in SQLite, but must not be marked runnable in Ollama.
-- [ ] Test the model with a known prompt and known tokenizer/chat-template behavior; record output, load errors, peak RAM/VRAM, context length and Vulkan offload.
-- [ ] Test the SIFO tool loop with at least two sequential tool calls and a final response, persisting every transition in SQLite.
-- [ ] Provide one SIFO command to inspect, verify, register, run and connect the selected model to orchestration. It must not change Ollama's global configuration.
+- [ ] Build an isolated Ollama integration branch with a SIFO SQLite model layer and SQLite-backed virtual GGUF reader.
+- [ ] Register the model by SQLite database/model ID without creating a GGUF blob in Ollama storage.
+- [ ] Run the exact pretrained OLMo 3 model through Ollama's API and CLI using the virtual provider.
+- [ ] Prove that Ollama's runner reads tensor payloads from SQLite on demand.
+- [ ] Prove no persistent GGUF file/blob exists after registration, model load, unload and restart.
+- [ ] Verify tokenizer/chat template, multi-turn responses, context handling and stop tokens.
+- [ ] Verify an end-to-end active SIFO tool loop with at least two sequential tool calls and persisted audit/task state.
+- [ ] Measure actual RAM/VRAM and Vulkan offload; do not infer Vulkan use from configuration.
+- [ ] Preserve the user's existing Ollama/Vulkan installation; do not replace or reconfigure it without explicit approval.
 
+### Explicitly out of scope
+
+- Training, fine-tuning, LoRA, SFT or adapter training.
+- Permanent GGUF export as the model's runtime or canonical storage.
+- Standard Ollama GGUF import as the final no-copy solution.
+- Partial extraction, tensor omission, unknown-section discard or unverified conversion.
+- Claiming success from a mounted filename alone; Ollama must actually generate tokens from SQLite-backed weights.
+
+### Completion criteria
+
+1. Full pretrained model is stored losslessly in SQLite with zero omitted tensors/assets/metadata.
+2. SQLite-backed virtual GGUF passes byte-for-byte tensor read and GGUF parser tests without creating a full GGUF file.
+3. Patched Ollama loads the SQLite model provider and generates real tokens without copying weights into its GGUF blob store.
+4. The active SQLite-Git agent completes a persistent multi-turn tool loop through that Ollama model.
+5. Vulkan, RAM and VRAM usage are measured on the actual target system. Until all gates pass, mark the work incomplete.
 
 ## Hardware and resource policy
 
