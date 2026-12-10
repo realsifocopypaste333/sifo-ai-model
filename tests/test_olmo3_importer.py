@@ -32,7 +32,7 @@ def test_imports_olmo3_stage4_tensors_and_assets(tmp_path):
     )
     assert result["model_id"] == "olmo3-1b-stage4-instruct"
     assert result["tensor_count"] == 2
-    assert result["asset_count"] == 2
+    assert result["asset_count"] == 3
     assert store.tensor_info(
         "olmo3-1b-stage4-instruct", "model.layers.0.self_attn.q_proj.weight"
     )["layer_index"] == 0
