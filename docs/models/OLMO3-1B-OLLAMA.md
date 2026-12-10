@@ -99,3 +99,37 @@ For Hermes Agent, the intended long-term route is a separately managed SIFO Open
 ## Status
 
 This document defines the target and acceptance criteria. It does **not** claim that the checkpoint has been downloaded, imported, quantized, generated from, loaded by Ollama, accelerated by Vulkan, or verified with Hermes.
+
+
+## Ollama packaging path for OLMo 3
+
+Do not feed the OLMo 3 Safetensors directory directly to Ollama's Safetensors importer. That importer is architecture-limited and is not a generic Transformers loader. Use the supported GGUF route:
+
+1. Keep the imported SQLite checkpoint as the canonical copy.
+2. Export its tensors/assets to a temporary Hugging Face-style Safetensors directory.
+3. Convert that directory with a current `llama.cpp/convert_hf_to_gguf.py` build that includes OLMo 3 conversion support.
+4. Quantize the F16 GGUF with `llama-quantize` (default `Q4_K_M`, optional `Q8_0`).
+5. Create the Ollama model from the resulting GGUF Modelfile. The generated system prompt defines the SIFO SQLite-Git planner profile; it is prompt-specialization, not a LoRA fine-tune.
+
+Build or obtain the standalone conversion tools separately from Ollama. This does not install, rebuild, restart, or reconfigure the user's Ollama service or Vulkan backend. The converter/quantizer may run on CPU; Ollama performs inference using whatever backend its existing installation supports.
+
+Example after llama.cpp is available locally:
+
+```bash
+sifo model-setup-ollama-olmo3 \
+  --llama-cpp-dir "$HOME/src/llama.cpp" \
+  --quantize q4_K_M \
+  --name sifo-sqlite-git-orchestrator
+```
+
+For an already-imported SQLite checkpoint, skip download/import and run:
+
+```bash
+sifo model-export-ollama-olmo3 \
+  --create \
+  --llama-cpp-dir "$HOME/src/llama.cpp" \
+  --quantize q4_K_M \
+  --name sifo-sqlite-git-orchestrator
+```
+
+The setup command now bounds Hugging Face metadata/etag waits and checks for the converter and quantizer before starting the model download. It still needs a reachable Hub endpoint, sufficient disk space for the source/export/conversion stages, and an Ollama build that can load the resulting OLMo 3 GGUF. A successful GGUF conversion is not proof of successful Ollama loading or Vulkan inference; run a real prompt and inspect the active backend before claiming readiness.
