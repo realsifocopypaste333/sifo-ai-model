@@ -20,7 +20,7 @@ _LAYER_RE = re.compile(r"(?:layers|blocks)\.(\d+)\.")
 _ASSET_NAMES = (
     "config.json", "generation_config.json", "tokenizer.json",
     "tokenizer_config.json", "special_tokens_map.json", "chat_template.jinja",
-    "vocab.json", "merges.txt", "added_tokens.json",
+    "vocab.json", "merges.txt", "added_tokens.json", "sifo_training_manifest.json",
 )
 _DTYPE_BYTES = {
     "BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1,
@@ -218,7 +218,7 @@ def import_olmo3_stage4_sft(
             "format": "safetensors",
             "architecture": "Olmo3ForCausalLM",
             "model_type": "olmo3",
-            "variant": "OLMo 3 1B Baseline — Stage 4 Instruct SFT",
+            "variant": ("SIFO SQLite-Git Orchestrator — LoRA merged" if model_id.startswith("sifo-sqlite-git-orchestrator") else "OLMo 3 1B Baseline — Stage 4 Instruct SFT"),
             "parameter_scale": "1B",
             "weight_dtype": "BF16",
             "num_hidden_layers": config.get("num_hidden_layers"),
