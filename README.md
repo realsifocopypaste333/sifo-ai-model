@@ -138,6 +138,28 @@ sifo model-verify-gguf \
   --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
 ```
 
+## One-command Debian Testing setup
+
+The dedicated setup script installs the Python extras, checks FUSE/Vulkan prerequisites, checks out a pinned llama.cpp revision, builds a separate Vulkan-enabled `llama-server` and `llama-quantize`, imports the selected OLMo 3 checkpoint into SQLite, converts it to Q4_K_M, and verifies the virtual GGUF. The build defaults to one job to reduce peak build memory.
+
+```bash
+bash scripts/setup-sqlite-virtual-olmo3.sh
+```
+
+Start the isolated SIFO server (it does not touch the stock Ollama daemon):
+
+```bash
+bash scripts/run-sqlite-virtual-olmo3.sh
+```
+
+In another terminal, direct the Ollama CLI to SIFO:
+
+```bash
+OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3
+```
+
+The setup script refuses to continue if the separate llama.cpp build cannot see a Vulkan device. Override paths with `SIFO_HOME`, `SIFO_MODEL_DB`, `LLAMA_CPP_DIR`, or the documented `SIFO_*` environment variables; the upstream llama.cpp commit is pinned and can be overridden with `SIFO_LLAMA_CPP_COMMIT`.
+
 Install the optional read-only FUSE bridge. On Debian Testing, `fusepy` needs the FUSE 2 compatibility library while the mount helper is provided by FUSE 3:
 
 ```bash
