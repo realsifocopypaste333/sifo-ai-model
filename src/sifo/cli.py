@@ -284,6 +284,7 @@ def main() -> None:
 
     elif args.command == "model-export-ollama-olmo3":
         from sifo.exporters.ollama_gguf import export_olmo3_sqlite_to_ollama_gguf
+        from sifo.exporters.ollama_safetensors import export_olmo3_to_safetensors
         from sifo.storage.model_store import SQLiteModelStore
 
         store = SQLiteModelStore(args.db)
@@ -308,7 +309,7 @@ def main() -> None:
 
         from huggingface_hub import HfApi, snapshot_download
         from sifo.importers.olmo3_safetensors import import_olmo3_stage4_sft
-        from sifo.exporters.ollama_safetensors import export_olmo3_to_safetensors
+        from sifo.exporters.ollama_gguf import export_olmo3_sqlite_to_ollama_gguf
         from sifo.storage.model_store import SQLiteModelStore
 
         llama_cpp_dir = Path(args.llama_cpp_dir).expanduser().resolve()
