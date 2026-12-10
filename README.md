@@ -138,9 +138,12 @@ sifo model-verify-gguf \
   --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
 ```
 
-Install the optional read-only FUSE bridge (Debian may also require the system FUSE package and permission to mount):
+Install the optional read-only FUSE bridge. On Debian Testing, `fusepy` needs the FUSE 2 compatibility library while the mount helper is provided by FUSE 3:
 
 ```bash
+sudo apt update
+sudo apt install fuse3 libfuse2t64
+sudo usermod -aG fuse "$USER"
 python -m pip install -e '.[virtual-gguf]'
 mkdir -p "$HOME/.local/share/sifo/mnt/olmo3"
 sifo model-mount-gguf \
