@@ -84,8 +84,8 @@ The old SIFO `OLMoEngine` is not an OLMo 3 engine. Before enabling generation, i
 The desired execution backend is Vulkan. The current SIFO Vulkan adapter accelerates tiled matrix multiplication only; it does not yet implement the complete OLMo 3 graph, sliding-window attention, RoPE/YaRN, KV cache or sampling. Do not report full Vulkan inference until every required operator is implemented and validated.
 
 Memory targets:
-- Primary benchmark: 4 GB system RAM + 2 GB discrete VRAM.
-- Stretch benchmark: 2 GB RAM + 2 GB discrete VRAM.
+- Minimum constrained-device test target: 2 GB system RAM + 2 GB discrete VRAM.
+- 4 GB system RAM is preferred. More RAM/VRAM is acceptable.
 - UMA shares physical RAM and must not be counted twice.
 
 The BF16 source is larger than a low-memory target can comfortably hold. Quantization may be required, but it must be a separately recorded derivative with measured quality loss, not a silent modification of the canonical source. Keep context length conservative and measure actual peak RSS, Vulkan heap use and KV-cache allocation.
@@ -132,4 +132,4 @@ sifo model-export-ollama-olmo3 \
   --name sifo-sqlite-git-orchestrator
 ```
 
-The setup command now bounds Hugging Face metadata/etag waits and checks for the converter and quantizer before starting the model download. It still needs a reachable Hub endpoint, sufficient disk space for the source/export/conversion stages, and an Ollama build that can load the resulting OLMo 3 GGUF. A successful GGUF conversion is not proof of successful Ollama loading or Vulkan inference; run a real prompt and inspect the active backend before claiming readiness.
+The setup command bounds Hugging Face metadata/etag waits, checks the converter and quantizer, and verifies that the existing Ollama API is already reachable before downloading. The conversion interpreter is selected from llama.cpp/.venv-convert/bin/python when present. The default post-create smoke test requires a valid typed Git status plan and nonzero GPU offload in `ollama ps`. `--allow-cpu-smoke-test` is reserved for isolated CI and must not be used to claim Vulkan readiness. Conversion needs substantially more temporary disk/RAM than final inference. The 2 GB RAM + 2 GB VRAM target applies to inference, not downloading, SQLite import, GGUF conversion or fine-tuning.
