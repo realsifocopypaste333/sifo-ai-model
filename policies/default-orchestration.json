@@ -9,7 +9,10 @@
     "branches",
     "create_branch",
     "stage",
-    "commit"
+    "commit",
+    "sqlite_tables",
+    "sqlite_schema",
+    "sqlite_select"
   ],
   "prohibited": [
     "arbitrary_shell",
@@ -24,6 +27,7 @@
   "rules": [
     "Write actions require explicit approval.",
     "Only registered Git repository roots may be operated on.",
-    "Model weights and local databases must never be committed to Git."
+    "Model weights and local databases must never be committed to Git.",
+    "SQLite inspection is read-only and bounded to 200 rows / 900 KB output; database paths must be explicitly present in the user's request."
   ]
 }
