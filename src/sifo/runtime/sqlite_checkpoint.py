@@ -159,3 +159,51 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         if not tensors:
             raise CheckpointError(f"no tensors imported for OLMo 3 layer {layer_index}")
         return tensors
+
+    def verify_integrity(self, *, require_all_layers: bool = True) -> dict[str, Any]:
+        """Stream-verify every stored tensor and required asset without loading weights into RAM."""
+        rows = self.store.list_tensors(self.model_id)
+        if not rows:
+            raise CheckpointError("checkpoint contains no tensors")
+        names = {row["tensor_name"] for row in rows}
+        required_assets = {"__asset__/config.json", "__asset__/tokenizer.json"}
+        missing_assets = sorted(required_assets - names)
+        if missing_assets:
+            raise CheckpointError(f"checkpoint is missing required assets: {missing_assets}")
+        verified = 0
+        total_bytes = 0
+        for row in rows:
+            try:
+                self.store.verify_tensor(self.model_id, row["tensor_name"])
+            except Exception as exc:
+                raise CheckpointError(
+                    f"tensor verification failed for {row['tensor_name']}: {exc}"
+                ) from exc
+            verified += 1
+            total_bytes += int(row["byte_length"])
+        layer_counts = {
+            str(index): len(self.store.list_layer_tensors(self.model_id, index))
+            for index in range(self.num_layers)
+        }
+        missing_layers = [int(index) for index, count in layer_counts.items() if count == 0]
+        if require_all_layers and missing_layers:
+            raise CheckpointError(f"checkpoint is missing transformer layers: {missing_layers}")
+        try:
+            from tokenizers import Tokenizer
+            tokenizer_bytes = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
+            tokenizer = Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
+            if tokenizer.get_vocab_size() <= 0:
+                raise ValueError("tokenizer vocabulary is empty")
+        except ImportError as exc:
+            raise CheckpointError("full checkpoint verification requires tokenizers") from exc
+        except Exception as exc:
+            raise CheckpointError(f"tokenizer asset is invalid: {exc}") from exc
+        return {
+            "ok": True,
+            "model_id": self.model_id,
+            "verified_tensor_count": verified,
+            "verified_bytes": total_bytes,
+            "layer_tensor_counts": layer_counts,
+            "tokenizer_vocab_size": tokenizer.get_vocab_size(),
+            "upstream_revision": self.provenance["upstream_revision"],
+        }
