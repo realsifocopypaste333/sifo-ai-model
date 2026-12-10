@@ -166,7 +166,23 @@ sifo model-export-ollama-olmo3 \
   --name sifo-sqlite-git-orchestrator
 ```
 
-The generated Ollama Modelfile installs a SIFO SQLite-Git system prompt and conservative 2,048-token context. That setup alone is a prompt-specialized baseline, not a fine-tuned model.
+The generated Ollama Modelfile installs the SIFO SQLite-Git system prompt and a conservative 2,048-token context. This creates a usable prompt-specialized SIFO model from the already instruction-tuned OLMo 3 base; it is not a LoRA fine-tune. LoRA is an optional additional specialization step and requires a separate training-capable machine.
+
+After setup completes, use the model directly:
+
+```bash
+# Ordinary local chat
+scripts/use-sifo-ollama.sh chat
+
+# Ask it to plan actions for a Git repository (planning only)
+scripts/use-sifo-ollama.sh plan /absolute/path/to/repository "Check status"
+
+# Inspect the returned run ID, then explicitly approve it
+scripts/use-sifo-ollama.sh show RUN_ID
+scripts/use-sifo-ollama.sh approve RUN_ID
+```
+
+The wrapper uses the existing Ollama service and never starts, stops, installs or reconfigures Ollama/Vulkan. The model returns typed JSON plans; the SIFO runtime validates them and persists plans/results in SQLite. Git mutations remain approval-gated.
 
 To produce actual specialized weights, use the LoRA build pipeline after preparing the conversion tools:
 
