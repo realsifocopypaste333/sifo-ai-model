@@ -1,3 +1,4 @@
+import hashlib
 import json
 import struct
 
@@ -162,4 +163,25 @@ def test_rejects_wrong_olmo3_attention_or_rope_profile(tmp_path):
         import_olmo3_stage4_sft(
             SQLiteModelStore(tmp_path / "bad-profile.sqlite3"), tmp_path,
             upstream_revision=REVISION,
+        )
+
+
+def test_rejects_conversion_manifest_tensor_hash_mismatch(tmp_path):
+    source = tmp_path / "manifest-snapshot"
+    source.mkdir()
+    (source / "config.json").write_text(json.dumps(_config()))
+    raw = np.arange(8, dtype=np.float16).tobytes()
+    name = "model.layers.0.self_attn.q_proj.weight"
+    _write_safetensors(source / "model.safetensors", {name: ("F16", (2, 4), raw)})
+    (source / "conversion_manifest.json").write_text(json.dumps({
+        "schema": "olmo3.base.hf_export/v1",
+        "target": {
+            "format": "huggingface_olmo3_safetensors", "tensor_count": 1,
+            "tensor_sha256": {name: "0" * 64},
+        },
+    }))
+    with pytest.raises(OLMo3ImportError, match="tensor SHA256"):
+        import_olmo3_stage4_sft(
+            SQLiteModelStore(tmp_path / "manifest.sqlite3"), source,
+            upstream_revision=REVISION, read_bytes=16,
         )

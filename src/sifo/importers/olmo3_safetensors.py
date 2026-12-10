@@ -269,6 +269,33 @@ def import_olmo3_stage4_sft(
             if name not in shard_metadata.get(shard_name, ({}, 0))[0]:
                 raise OLMo3ImportError(f"weight_map points tensor {name} to the wrong shard")
 
+    # The published baseline includes per-tensor SHA256 values. Verify the
+    # imported payloads against this independent manifest, not only the shard.
+    expected_tensor_sha256 = None
+    conversion_manifest_path = root / "conversion_manifest.json"
+    if conversion_manifest_path.is_file():
+        try:
+            conversion_manifest = json.loads(conversion_manifest_path.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise OLMo3ImportError(f"invalid conversion_manifest.json: {exc}") from exc
+        target = conversion_manifest.get("target") if isinstance(conversion_manifest, dict) else None
+        expected_tensor_sha256 = target.get("tensor_sha256") if isinstance(target, dict) else None
+        if (
+            conversion_manifest.get("schema") != "olmo3.base.hf_export/v1"
+            or target.get("format") != "huggingface_olmo3_safetensors"
+            or target.get("tensor_count") != len(seen_names)
+            or not isinstance(expected_tensor_sha256, dict)
+            or set(expected_tensor_sha256) != seen_names
+        ):
+            raise OLMo3ImportError(
+                "conversion_manifest.json tensor inventory does not match the Safetensors checkpoint"
+            )
+        if any(
+            not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            for digest in expected_tensor_sha256.values()
+        ):
+            raise OLMo3ImportError("conversion_manifest.json contains an invalid tensor SHA256")
+
     source_files, asset_paths = _source_inventory(root, shard_paths, read_bytes)
     if not source_files:
         raise OLMo3ImportError("checkpoint snapshot contains no source files")
@@ -334,6 +361,8 @@ def import_olmo3_stage4_sft(
                 dtype=dtype, shape=shape, layer_index=_layer_index(name),
                 compression=True, compression_codec="zstd",
             )
+            if expected_tensor_sha256 is not None and result["sha256"] != expected_tensor_sha256[name]:
+                raise OLMo3ImportError(f"tensor SHA256 does not match conversion_manifest.json: {name}")
             tensor_count += 1
             total_bytes += int(result["byte_length"])
 
