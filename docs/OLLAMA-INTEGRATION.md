@@ -26,12 +26,12 @@ systemd service, Vulkan libraries, or model store as part of this project.
 
 ## 2. Supported integration target: standalone inference HTTP service
 
-The recommended first integration is a separate SIFO inference service:
+The recommended first integration is a separate SIFO inference service. The repository now has a concrete llama.cpp runner path: `model-serve-gguf` verifies the SQLite tensors, mounts a reconstructed GGUF file through read-only FUSE, and launches a separately supplied `llama-server` binary. Build that binary with Vulkan enabled if Vulkan inference is required. This is an OpenAI-compatible SIFO endpoint, not a model registered in stock Ollama.
 
-- SQLite remains the canonical tensor store.
-- The SIFO runtime owns model loading, memory budgets, Vulkan device/queue
-  selection, synchronization, KV cache, sampling, and tokenizer.
-- The HTTP service translates public request/response formats to runtime calls.
+- SQLite remains the canonical tensor store: metadata and each GGML tensor are stored separately as checksummed chunks.
+- The FUSE view synthesizes GGUF headers/descriptors and maps reads to SQLite tensor ranges; no monolithic GGUF file is retained.
+- The llama.cpp runner owns model loading, GPU offload, memory budgets, synchronization, KV cache and sampling.
+- The HTTP server translates public request/response formats to runtime calls.
 - It listens on a separate configurable address/port (default proposal:
   `127.0.0.1:11435`) and does not bind Ollama's default `11434`.
 - It supports an OpenAI-compatible subset, initially
@@ -146,9 +146,9 @@ The server must:
 
 ## 6. Implementation and acceptance order
 
-1. Finish a real CPU reference inference path from SQLite-resident OLMo weights.
-2. Finish and validate the Vulkan compute backend against CPU operator outputs.
-3. Implement a runtime service interface with cancellation and memory admission.
+1. Parse GGUF metadata and tensor descriptors, store every tensor separately in SQLite, and expose a seekable read-only virtual GGUF file. A FUSE prototype and `llama-server` launcher now exist; validate against real OLMo 3 Q4_K_M files and measure mmap/page-cache behavior.
+2. Finish and validate the native SIFO Vulkan compute backend against CPU operator outputs; the llama.cpp runner is a separate interim inference path.
+3. Implement a managed runtime service interface with cancellation and memory admission.
 4. Implement non-streaming `/v1/chat/completions` and `/v1/models`.
 5. Add SSE streaming, usage accounting, timeouts and disconnect cancellation.
 6. Add optional Ollama HTTP API-compatible routes only where useful.

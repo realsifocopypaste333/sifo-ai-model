@@ -252,3 +252,16 @@ def test_virtual_gguf_eof_reads_and_fuse_permissions(tmp_path):
     with pytest.raises(OSError):
         ops.open("/model.gguf", os.O_WRONLY)
     assert ops.read("/model.gguf", 8, 0, 0) == payload[:8]
+
+
+def test_gguf_import_rejects_nonzero_alignment_padding(tmp_path):
+    from sifo.runtime.virtual_gguf import VirtualGGUFError, import_gguf
+
+    source = tmp_path / "bad-padding.gguf"
+    payload = bytearray(_make_test_gguf(source))
+    payload[-9] = 1
+    source.write_bytes(payload)
+    store = SQLiteModelStore(tmp_path / "models.sqlite3")
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    with pytest.raises(VirtualGGUFError, match="padding contains non-zero"):
+        import_gguf(store, source, model_id="m")
