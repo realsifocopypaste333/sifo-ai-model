@@ -1,6 +1,6 @@
 """Stream a SQLite OLMo 3 checkpoint into an Ollama-importable HF Safetensors folder."""
 from __future__ import annotations
-import json, os, shutil, struct, tempfile
+import hashlib, json, os, shutil, struct, tempfile
 from pathlib import Path
 from typing import Any
 from sifo.storage.model_store import SQLiteModelStore
@@ -53,13 +53,16 @@ def export_olmo3_to_safetensors(store: SQLiteModelStore, output_dir: str | Path,
             out.write(struct.pack("<Q", len(raw_header))); out.write(raw_header)
             for item in tensors:
                 count = 0
+                digest = hashlib.sha256()
                 for chunk in store.iter_tensor_chunks(model_id, item["tensor_name"]):
                     view = memoryview(chunk)
                     for start in range(0, len(view), max_chunk_bytes):
                         part = view[start:start + max_chunk_bytes]
-                        out.write(part); count += len(part)
+                        out.write(part); count += len(part); digest.update(part)
                 if count != int(item["byte_length"]):
                     raise OllamaExportError(f"byte count mismatch: {item['tensor_name']}")
+                if digest.hexdigest() != item["sha256"]:
+                    raise OllamaExportError(f"full tensor checksum mismatch: {item['tensor_name']}")
                 total += count
             out.flush(); os.fsync(out.fileno())
         for filename in assets:
