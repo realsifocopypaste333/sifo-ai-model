@@ -9,7 +9,7 @@ def test_vulkan_preflight_detects_available_vulkan_device(monkeypatch):
     monkeypatch.setattr(
         virtual_gguf.subprocess, "run",
         lambda *_args, **_kwargs: SimpleNamespace(
-            returncode=0, stdout="Available devices:\\n  Vulkan0: AMD Radeon Graphics\\n",
+            returncode=0, stdout="Available devices:\n  Vulkan0: AMD Radeon Graphics\n",
             stderr="",
         ),
     )
@@ -22,7 +22,7 @@ def test_vulkan_preflight_rejects_cpu_only_build(monkeypatch):
     monkeypatch.setattr(
         virtual_gguf.subprocess, "run",
         lambda *_args, **_kwargs: SimpleNamespace(
-            returncode=0, stdout="Available devices:\\n  CPU: x86_64\\n", stderr="",
+            returncode=0, stdout="Available devices:\n  CPU: x86_64\n", stderr="",
         ),
     )
     with pytest.raises(virtual_gguf.VirtualGGUFError, match="no Vulkan device"):

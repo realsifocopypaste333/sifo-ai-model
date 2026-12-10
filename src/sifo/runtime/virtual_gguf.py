@@ -640,7 +640,7 @@ def _require_vulkan_device(binary: str, help_text: str) -> list[str]:
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise VirtualGGUFError(f"cannot inspect llama.cpp GPU devices: {exc}") from exc
-    output = (result.stdout or "") + "\\n" + (result.stderr or "")
+    output = (result.stdout or "") + "\n" + (result.stderr or "")
     if result.returncode != 0:
         raise VirtualGGUFError(
             f"llama-server --list-devices failed (exit {result.returncode}): {output.strip()}"
