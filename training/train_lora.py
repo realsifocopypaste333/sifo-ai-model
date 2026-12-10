@@ -8,21 +8,95 @@ import argparse, hashlib, json, shutil
 from pathlib import Path
 
 BASE_MODEL = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
+_ACTIONS = {"status", "diff", "log", "branches", "create_branch", "stage",
+            "commit", "sqlite_tables", "sqlite_schema", "sqlite_select"}
+
+
+def _validate_completion(value: str, *, source: Path, line_no: int) -> None:
+    try:
+        result = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"{source}:{line_no}: completion must be valid JSON: {exc}")
+    if not isinstance(result, dict) or set(result) != {"actions"}:
+        raise SystemExit(f"{source}:{line_no}: completion must contain only actions")
+    actions = result["actions"]
+    if not isinstance(actions, list) or not 1 <= len(actions) <= 20:
+        raise SystemExit(f"{source}:{line_no}: completion actions must contain 1..20 items")
+    for action in actions:
+        if not isinstance(action, dict) or set(action) != {"action", "args"}:
+            raise SystemExit(f"{source}:{line_no}: each action must contain only action and args")
+        name, args = action["action"], action["args"]
+        if name not in _ACTIONS or not isinstance(args, dict):
+            raise SystemExit(f"{source}:{line_no}: unsupported action or invalid args")
+        exact = {
+            "status": set(), "diff": set(), "log": set(), "branches": set(),
+            "create_branch": {"name"}, "stage": {"paths"}, "commit": {"message"},
+            "sqlite_tables": {"database"}, "sqlite_schema": {"database", "table"},
+            "sqlite_select": {"database", "query"},
+        }[name]
+        if set(args) != exact:
+            raise SystemExit(f"{source}:{line_no}: invalid argument fields for {name}")
+        if name.startswith("sqlite_"):
+            if not isinstance(args.get("database"), str) or not args["database"].strip():
+                raise SystemExit(f"{source}:{line_no}: SQLite action needs an explicit database path")
+        if name == "sqlite_select":
+            query = args["query"]
+            if (not isinstance(query, str) or not query.strip()
+                    or ";" in query.strip().rstrip(";")
+                    or not query.strip().upper().startswith(("SELECT", "WITH"))):
+                raise SystemExit(f"{source}:{line_no}: sqlite_select must be one read-only SELECT/CTE")
+        if name == "create_branch":
+            branch = args["name"]
+            if (not isinstance(branch, str) or not branch
+                    or not branch[0].isalnum()
+                    or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-" for ch in branch)
+                    or ".." in branch or "//" in branch or branch.endswith("/")):
+                raise SystemExit(f"{source}:{line_no}: unsafe create_branch name")
+        if name == "stage":
+            paths = args["paths"]
+            if not isinstance(paths, list) or not 1 <= len(paths) <= 100:
+                raise SystemExit(f"{source}:{line_no}: stage paths must contain 1..100 entries")
+            for path in paths:
+                if (not isinstance(path, str) or not path or Path(path).is_absolute()
+                        or ".." in Path(path).parts or path.startswith(("-", ":"))
+                        or any(ch in path for ch in "*?[]")):
+                    raise SystemExit(f"{source}:{line_no}: unsafe stage path")
+        if name == "commit" and (
+            not isinstance(args["message"], str) or not args["message"].strip()
+            or len(args["message"]) > 500
+        ):
+            raise SystemExit(f"{source}:{line_no}: invalid commit message")
+
 
 def load_records(path: Path):
-    rows=[]
-    for line_no,line in enumerate(path.read_text(encoding="utf-8").splitlines(),1):
-        if not line.strip(): continue
-        try: item=json.loads(line)
-        except json.JSONDecodeError as exc: raise SystemExit(f"{path}:{line_no}: invalid JSON: {exc}")
-        if not isinstance(item.get("messages"),list) or not isinstance(item.get("completion"),str):
-            raise SystemExit(f"{path}:{line_no}: expected messages[] and completion string")
-        try: result=json.loads(item["completion"])
-        except json.JSONDecodeError as exc: raise SystemExit(f"{path}:{line_no}: completion must be JSON: {exc}")
-        if not isinstance(result,dict) or not isinstance(result.get("actions"),list):
-            raise SystemExit(f"{path}:{line_no}: completion must contain actions[]")
+    rows = []
+    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"{path}:{line_no}: invalid JSON: {exc}")
+        if not isinstance(item, dict):
+            raise SystemExit(f"{path}:{line_no}: each record must be an object")
+        messages = item.get("messages")
+        if (not isinstance(messages, list) or not messages
+                or not isinstance(item.get("completion"), str)):
+            raise SystemExit(f"{path}:{line_no}: expected non-empty messages[] and completion string")
+        if any(
+            not isinstance(message, dict)
+            or message.get("role") not in {"system", "user"}
+            or not isinstance(message.get("content"), str)
+            or not message["content"].strip()
+            for message in messages
+        ):
+            raise SystemExit(f"{path}:{line_no}: messages must contain non-empty system/user text")
+        if not any(message["role"] == "user" for message in messages):
+            raise SystemExit(f"{path}:{line_no}: at least one user message is required")
+        _validate_completion(item["completion"], source=path, line_no=line_no)
         rows.append(item)
-    if len(rows)<10: raise SystemExit("At least 10 reviewed examples are required")
+    if len(rows) < 10:
+        raise SystemExit("At least 10 reviewed examples are required")
     return rows
 
 def main():
@@ -51,14 +125,14 @@ def main():
     except ImportError as exc:
         raise SystemExit("Install training dependencies with: pip install -e '.[training]'") from exc
 
+    dataset_path=Path(args.dataset).resolve()
+    records=load_records(dataset_path)
     out=Path(args.output_dir).expanduser().resolve()
     if out.exists():
         if not args.overwrite_output:
             raise SystemExit(f"Training output already exists: {out}. Use --overwrite-output to replace it.")
         shutil.rmtree(out)
     out.mkdir(parents=True,exist_ok=True)
-    dataset_path=Path(args.dataset).resolve()
-    records=load_records(dataset_path)
     tokenizer=AutoTokenizer.from_pretrained(
         args.base_model,revision=args.revision,use_fast=True,fix_mistral_regex=False
     )
