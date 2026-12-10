@@ -647,8 +647,12 @@ def serve_virtual_gguf(
     virtual = SQLiteVirtualGGUF(store, model_id)
     verification = virtual.verify()
     target = Path(mountpoint).expanduser().resolve()
+    target.mkdir(parents=True, exist_ok=True)
     if not target.is_dir() or any(target.iterdir()):
         raise VirtualGGUFError("mountpoint must be an existing empty directory")
+    unmount = shutil.which("fusermount3") or shutil.which("fusermount")
+    if not unmount:
+        raise VirtualGGUFError("fusermount3/fusermount is required to cleanly unmount the virtual GGUF")
     mount_command = [
         sys.executable, "-m", "sifo.cli", "model-mount-gguf",
         "--db", str(store.path.resolve()), "--model-id", model_id,
@@ -719,8 +723,7 @@ def serve_virtual_gguf(
             except subprocess.TimeoutExpired:
                 server_process.kill()
                 server_process.wait()
-        unmount = shutil.which("fusermount3") or shutil.which("fusermount")
-        if unmount and os.path.ismount(target):
+        if os.path.ismount(target):
             subprocess.run([unmount, "-u", str(target)], check=False)
         if mount_process.poll() is None:
             try:
