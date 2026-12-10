@@ -34,11 +34,11 @@
 - [ ] Layer-at-a-time tensor execution (checkpoint exposes bounded chunk streams; operator execution remains pending).
 - [x] Implement conservative host/device/UMA admission planner and KV-cache estimator (hardware Vulkan measurements are injected; real Vulkan discovery remains pending).
 - [ ] Optional prefetch with backpressure and cancellation.
-- [ ] First correctness/reference backend, then Vulkan compute backend with capability-based device/queue/memory selection.
+- [x] NumPy FP32 reference generation path and optional wgpu-native Vulkan tiled matmul dispatch are implemented; target-device parity, resource-budget queries, and full GPU layer residency remain pending.
 - [ ] Vulkan backend modules: device discovery, resource manager, staging ring, pipeline/descriptor management, kernels, and explicit cleanup.
 - [ ] Reusable device-local buffers, transfer/compute barriers, fences or timeline semaphores, and safe buffer reuse.
 - [ ] Optional PyVulkan dependency and reproducible GLSL-to-SPIR-V build; keep CPU/import path independent of Vulkan.
-- [ ] Runtime-dimension shader kernels, SPIR-V build/validation, and operator-by-operator reference comparisons.
+- [x] Runtime-dimension 16x16 WGSL matmul kernel compiled by wgpu-native for Vulkan; shader/device execution and operator-by-operator parity validation remain pending.
 - [x] Add dimension-aware matmul scratch estimator with dtype/workspace/double-buffer accounting (planner only; no shader dispatch).
 - [x] Implement initial conservative memory admission and UMA sharing policy; [ ] integrate queried Vulkan heaps, staging allocations, driver overhead, and allocator feedback.\n- [ ] Reuse allocations safely with explicit completion synchronization; never assume buffer destruction/reuse is safe immediately after queue submission.\n- [ ] Benchmark distinct 4 GB RAM + 2 GB discrete-VRAM, 2 GB RAM stretch, and UMA profiles; record peak RSS, page-cache effects, device heap use, latency, and tokens/second.
 - [ ] No mandatory GGUF or whole-model loading.
@@ -77,3 +77,15 @@
 ## Acceptance gates
 
 A feature is complete only after its implementation and tests pass. Never claim out-of-core support based only on storing BLOBs: the real inference runtime must consume the SQLite chunks and demonstrate bounded memory.
+
+## Inference implementation note
+
+The CPU autoregressive engine and optional Vulkan matrix-multiplication backend
+are implemented in `src/sifo/runtime/olmo_engine.py` and
+`src/sifo/runtime/vulkan_backend.py`. The Vulkan kernel is WGSL compiled by
+wgpu-native for Vulkan (not a hand-written SPIR-V binary). Full transformer
+operators currently execute in a hybrid CPU/Vulkan path; attention softmax,
+RoPE, KV cache, and sampling remain host-side. See
+`docs/OLMO-INFERENCE.md`. Do not mark inference validated until generation
+is compared against the pinned official OLMo implementation on the imported
+checkpoint and the target Vulkan device.
