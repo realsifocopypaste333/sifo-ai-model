@@ -48,6 +48,7 @@ It is designed to work independently of Ollama while offering compatibility adap
 
 - [Vision](docs/vision/README.md)
 - [Architecture](docs/architecture/README.md)
+- [Technical specifications](docs/specifications/README.md)
 - [Development roadmap](ROADMAP.md)
 - [Design decisions](docs/design-decisions/README.md)
 - [Memory and knowledge](docs/memory/README.md)
