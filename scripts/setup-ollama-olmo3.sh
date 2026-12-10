@@ -14,7 +14,7 @@ MODEL_ID="${SIFO_MODEL_ID:-olmo3-1b-stage4-instruct}"
 MODEL_NAME="${SIFO_OLLAMA_MODEL_NAME:-sifo-sqlite-git-orchestrator}"
 QUANTIZE="${SIFO_QUANTIZE:-q4_K_M}"
 
-for command in git cmake c++ "$PYTHON"; do
+for command in git cmake make c++ "$PYTHON"; do
   if ! command -v "$command" >/dev/null 2>&1; then
     printf 'Missing required command: %s\n' "$command" >&2
     printf 'On Debian: sudo apt install git cmake build-essential python3-venv\n' >&2
@@ -28,6 +28,12 @@ if [[ ! -x "$SIFO_VENV/bin/python" ]]; then
 fi
 "$SIFO_VENV/bin/python" -m pip install --upgrade pip
 "$SIFO_VENV/bin/python" -m pip install -e "$ROOT[import]"
+
+if ! command -v ollama >/dev/null 2>&1; then
+  printf 'Ollama executable not found; SIFO will not install or configure it.\\n' >&2
+  exit 1
+fi
+"$SIFO_BIN" ollama status
 
 if [[ -e "$OUTPUT_DIR" && "${SIFO_OVERWRITE:-0}" != "1" ]]; then
   printf 'Output already exists: %s\n' "$OUTPUT_DIR" >&2
