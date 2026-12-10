@@ -106,7 +106,7 @@ def main() -> None:
 
     model_export_olmo3 = sub.add_parser(
         "model-export-ollama-olmo3",
-        help="stream OLMo 3 SQLite weights to an Ollama Safetensors folder",
+        help="export OLMo 3 SQLite weights; optionally convert to GGUF and create an Ollama model",
     )
     model_export_olmo3.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
     model_export_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
@@ -343,15 +343,15 @@ def main() -> None:
         revision = None
         last_error = None
         for endpoint in endpoints:
-            for attempt in range(1, 4):
+            for attempt in range(1, 2):
                 try:
                     print(
                         f"Resolving {repo_id} via {endpoint} "
-                        f"(attempt {attempt}/3)...",
+                        f"(attempt {attempt}/1)...",
                         flush=True,
                     )
                     model_info = HfApi(endpoint=endpoint).model_info(
-                        repo_id, timeout=60
+                        repo_id, timeout=20
                     )
                     revision = model_info.sha
                     if not revision or len(revision) != 40:
@@ -368,13 +368,13 @@ def main() -> None:
                         local_dir=str(download_dir),
                         endpoint=endpoint,
                         max_workers=2,
-                        etag_timeout=60,
+                        etag_timeout=20,
                     )
                     last_error = None
                     break
                 except Exception as exc:
                     last_error = exc
-                    if attempt < 3:
+                    if attempt < 1:
                         time.sleep(min(2 ** (attempt - 1), 4))
             if last_error is None:
                 break
