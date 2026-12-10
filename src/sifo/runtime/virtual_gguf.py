@@ -551,7 +551,7 @@ def mount_virtual_gguf(
     """Mount the synthesized GGUF view as a read-only file using optional fusepy."""
     try:
         from fuse import FUSE, Operations
-    except ImportError as exc:
+    except (ImportError, OSError) as exc:
         raise VirtualGGUFError(
             "FUSE support is optional. Install the 'virtual-gguf' extra and system libfuse."
         ) from exc
