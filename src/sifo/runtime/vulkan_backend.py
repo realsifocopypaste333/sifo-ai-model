@@ -66,13 +66,31 @@ class VulkanComputeBackend:
 
     def matmul(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
         a = np.ascontiguousarray(left, dtype=np.float32)
-        b = np.ascontiguousarray(right, dtype=np.float32)
+        b = np.asarray(right, dtype=np.float32)
         if a.ndim != 2 or b.ndim != 2 or a.shape[1] != b.shape[0]:
             raise ValueError(f"matmul shape mismatch: {a.shape} @ {b.shape}")
         m, k = a.shape
         _, n = b.shape
         if not m or not n or not k:
             return np.zeros((m, n), dtype=np.float32)
+        # Keep bound storage buffers below conservative per-binding limits.
+        safe_binding_bytes = 32 * 1024 * 1024
+        row_tile = max(1, min(m, safe_binding_bytes // max(4, k * 4)))
+        output = np.empty((m, n), dtype=np.float32)
+        for row_start in range(0, m, row_tile):
+            row_end = min(m, row_start + row_tile)
+            a_tile = np.ascontiguousarray(a[row_start:row_end])
+            max_cols = max(1, safe_binding_bytes // max(4, k * 4))
+            max_cols = min(max_cols, safe_binding_bytes // max(4, (row_end - row_start) * 4))
+            for col_start in range(0, n, max_cols):
+                col_end = min(n, col_start + max_cols)
+                b_tile = np.ascontiguousarray(b[:, col_start:col_end])
+                output[row_start:row_end, col_start:col_end] = self._dispatch_tile(a_tile, b_tile)
+        return output
+
+    def _dispatch_tile(self, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+        m, k = a.shape
+        _, n = b.shape
         wgpu = self.wgpu
         usage_in = wgpu.BufferUsage.STORAGE
         usage_out = wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC
@@ -85,9 +103,7 @@ class VulkanComputeBackend:
             bc = self.device.create_buffer(size=m * n * 4, usage=usage_out)
             buffers.append(bc)
             params = np.asarray([m, n, k, 0], dtype=np.uint32)
-            bp = self.device.create_buffer_with_data(
-                data=params, usage=wgpu.BufferUsage.UNIFORM
-            )
+            bp = self.device.create_buffer_with_data(data=params, usage=wgpu.BufferUsage.UNIFORM)
             buffers.append(bp)
             bind_group = self.device.create_bind_group(
                 layout=self._pipeline[0],
