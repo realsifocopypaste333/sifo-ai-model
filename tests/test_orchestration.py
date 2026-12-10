@@ -25,6 +25,20 @@ def fake_plan(monkeypatch, actions):
     )
 
 
+
+def test_empty_model_plan_is_persisted_for_clarification(tmp_path, monkeypatch):
+    repo = make_repo(tmp_path / "repo")
+    engine = SQLiteGitOrchestrator(tmp_path / "orchestration.sqlite3")
+    fake_plan(monkeypatch, [])
+
+    plan = engine.plan(repo, "Do something ambiguous", model="local-test-model")
+    assert plan["state"] == "needs_clarification"
+    assert plan["actions"] == []
+    assert plan["approval_required"] is False
+    assert engine.run_info(plan["run_id"])["state"] == "needs_clarification"
+    with pytest.raises(OrchestrationError, match="not awaiting approval"):
+        engine.approve_and_execute(plan["run_id"])
+
 def test_status_plan_is_persisted_and_executed(tmp_path):
     repo = make_repo(tmp_path / "repo")
     engine = SQLiteGitOrchestrator(tmp_path / "orchestration.sqlite3")
