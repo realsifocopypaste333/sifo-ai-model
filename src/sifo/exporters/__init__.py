@@ -1,1 +1,1 @@
-"""SIFO export adapters."""
+"""SIFO export adapters."""\n

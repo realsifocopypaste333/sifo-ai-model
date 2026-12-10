@@ -115,7 +115,20 @@ def main() -> None:
     model_export_olmo3.add_argument("--create", action="store_true", help="run ollama create after export")
     model_export_olmo3.add_argument("--name", default="sifo-olmo3-1b-stage4")
     model_export_olmo3.add_argument("--quantize", choices=["int4", "int8"], default="int4")
-    args = parser.parse_args()
+
+    model_setup_olmo3 = sub.add_parser(
+        "model-setup-ollama-olmo3",
+        help="download pinned OLMo 3, import to SQLite, export and create an int4 Ollama model",
+    )
+    model_setup_olmo3.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
+    model_setup_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    model_setup_olmo3.add_argument("--download-dir", default=str(DEFAULT_HOME / "downloads" / "OLMo3-1B-stage4-Instruct"))
+    model_setup_olmo3.add_argument("--output-dir", default=str(DEFAULT_HOME / "exports" / "olmo3-1b-stage4-instruct"))
+    model_setup_olmo3.add_argument("--name", default="sifo-olmo3-1b-stage4")
+    model_setup_olmo3.add_argument("--quantize", choices=["int4", "int8"], default="int4")
+    model_setup_olmo3.add_argument("--overwrite", action="store_true")
+    model_setup_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+\n    args = parser.parse_args()
 
     if args.command == "init":
         initialize(DEFAULT_HOME)
@@ -242,6 +255,35 @@ def main() -> None:
                 "--quantize", args.quantize]
             subprocess.run(command, check=True)
             print(json.dumps({"ollama_model": args.name, "quantization": args.quantize}, indent=2))
+
+    elif args.command == "model-setup-ollama-olmo3":
+        from huggingface_hub import HfApi, snapshot_download
+        from sifo.importers.olmo3_safetensors import import_olmo3_stage4_sft
+        from sifo.exporters.ollama_safetensors import export_olmo3_to_safetensors
+        from sifo.storage.model_store import SQLiteModelStore
+
+        repo_id = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
+        model_info = HfApi().model_info(repo_id)
+        revision = model_info.sha
+        if not revision or len(revision) != 40:
+            raise SystemExit("Hugging Face did not return an immutable 40-character revision")
+        download_dir = Path(args.download_dir).expanduser().resolve()
+        snapshot_download(repo_id=repo_id, revision=revision, local_dir=str(download_dir))
+        store = SQLiteModelStore(args.db, chunk_bytes=args.chunk_bytes)
+        imported = import_olmo3_stage4_sft(
+            store, download_dir, model_id=args.model_id, upstream_revision=revision,
+            license_id=(getattr(model_info, "cardData", None) or {}).get("license"),
+        )
+        print(json.dumps({"downloaded_revision": revision, "sqlite_import": imported}, indent=2))
+        exported = export_olmo3_to_safetensors(
+            store, args.output_dir, model_id=args.model_id, overwrite=args.overwrite,
+        )
+        print(json.dumps({"ollama_export": exported}, indent=2))
+        command = ["ollama", "create", args.name, "-f",
+            str(Path(args.output_dir).expanduser().resolve() / "Modelfile"),
+            "--quantize", args.quantize]
+        subprocess.run(command, check=True)
+        print(json.dumps({"ollama_model": args.name, "quantization": args.quantize}, indent=2))
     elif args.command == "doctor":
         import platform
         print(json.dumps({
