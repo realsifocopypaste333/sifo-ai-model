@@ -313,6 +313,15 @@ def test_ollama_compat_api_tags_and_non_streaming_chat(tmp_path):
             tags = json.loads(response.read())
         assert tags["models"][0]["name"] == "sifo-olmo3"
         assert tags["models"][0]["size"] == 123456
+        with urlopen(base + "/api/version") as response:
+            assert json.loads(response.read())["version"].endswith("-sifo")
+        show_request = Request(
+            base + "/api/show",
+            data=json.dumps({"model": "sifo-olmo3"}).encode(),
+            headers={"Content-Type": "application/json"}, method="POST",
+        )
+        with urlopen(show_request) as response:
+            assert json.loads(response.read())["details"]["family"] == "olmo"
         request = Request(
             base + "/api/chat",
             data=json.dumps({

@@ -117,6 +117,8 @@ There are two distinct future paths:
    It is not a Modelfile-only change. Do not patch the user's installed
    deployment; build and test an isolated fork first.
 
+The repository includes an optional public-API compatibility shim used with `model-serve-gguf --ollama-compat`. It exposes a SIFO model through `OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3` by translating Ollama `/api/chat` and `/api/generate` requests to a separately running llama.cpp server. This lets the Ollama CLI speak to the SIFO endpoint, but it is **not** the Ollama daemon, does not register the model in the default Ollama store, and does not implement Ollama's internal runner protocol. The model bytes remain in SQLite; llama.cpp reads the reconstructed virtual GGUF over FUSE.
+
 An HTTP service that mimics some Ollama API endpoints may be useful to clients,
 but it is not equivalent to making the stock Ollama CLI load an arbitrary
 SQLite backend. Compatibility must be tested endpoint-by-endpoint and against

@@ -143,7 +143,7 @@ sifo model-serve-gguf \
   --gpu-layers auto
 ```
 
-The server exposes an OpenAI-compatible API at `http://127.0.0.1:11435/v1`. It verifies every SQLite tensor before launch, mounts the virtual file read-only, and unmounts it when the server exits. For Ollama CLI compatibility, start it with `--ollama-compat --model-name sifo-olmo3`; then use `OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3`. This is an Ollama public-API compatibility shim backed by a separate llama.cpp process, **not** the stock Ollama daemon or a model in its default `ollama list`. The installed Ollama/Vulkan service is never changed by these commands.
+The server exposes an OpenAI-compatible API at `http://127.0.0.1:11435/v1`. It verifies every SQLite tensor before launch, mounts the virtual file read-only, and unmounts it when the server exits. For Ollama CLI compatibility, start it with `--ollama-compat --model-name sifo-olmo3`; then use `OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3`. The shim implements model discovery, version/show, chat and generate endpoints, including streaming. It is an Ollama public-API compatibility shim backed by a separate llama.cpp process, **not** the stock Ollama daemon or a model in its default `ollama list`. The installed Ollama/Vulkan service is never changed by these commands.
 
 ## Current implementation status
 
