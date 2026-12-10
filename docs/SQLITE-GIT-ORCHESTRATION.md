@@ -64,3 +64,15 @@ It requires an immutable base revision and writes a PEFT adapter plus a
 dataset-hash/training manifest. This is an experiment pipeline, not a claim
 that an adapter has already been trained or that the adapter is loadable by
 the installed Ollama build. Ollama Vulkan is not used for PyTorch training.
+
+
+After the GGUF conversion step documented in `docs/models/OLMO3-1B-OLLAMA.md`, use the generated local model as the planner:
+
+```bash
+sifo orch plan \
+  --repo /path/to/repository \
+  --request "cek status repository dan tampilkan branch" \
+  --model sifo-sqlite-git-orchestrator
+```
+
+The model only proposes typed actions. Inspect the stored plan with `sifo orch run show <run-id>`; execute it only with the explicit approval command. The Ollama system prompt is a packaging-time instruction profile, not a fine-tuned adapter.
