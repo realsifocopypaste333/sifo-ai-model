@@ -6,6 +6,11 @@ remain on the host. It never installs or configures the system Vulkan stack.
 """
 from __future__ import annotations
 
+import os
+
+# Select Vulkan for this process only; no system or user configuration is changed.
+os.environ.setdefault("WGPU_BACKEND_TYPE", "Vulkan")
+
 import numpy as np
 
 
@@ -26,7 +31,6 @@ class VulkanComputeBackend:
             self.adapter = wgpu.gpu.request_adapter_sync(
                 power_preference="low-power",
                 force_fallback_adapter=force_fallback_adapter,
-                backend_type="Vulkan",
             )
             if self.adapter is None:
                 raise VulkanBackendError("no Vulkan adapter was returned")
@@ -134,10 +138,10 @@ fn main(
     for (var t = 0u; t < tiles; t = t + 1u) {
         let ak = t * 16u + local.x;
         let bk = t * 16u + local.y;
-        tile_a[local.y * 16u + local.x] =
-            select(0.0, a[row * p.k + ak], row < p.m && ak < p.k);
-        tile_b[local.y * 16u + local.x] =
-            select(0.0, b[bk * p.n + col], bk < p.k && col < p.n);
+        if (row < p.m && ak < p.k) { tile_a[local.y * 16u + local.x] = a[row * p.k + ak]; }
+        else { tile_a[local.y * 16u + local.x] = 0.0; }
+        if (bk < p.k && col < p.n) { tile_b[local.y * 16u + local.x] = b[bk * p.n + col]; }
+        else { tile_b[local.y * 16u + local.x] = 0.0; }
         workgroupBarrier();
         for (var j = 0u; j < 16u; j = j + 1u) {
             sum = sum + tile_a[local.y * 16u + j] * tile_b[j * 16u + local.x];
