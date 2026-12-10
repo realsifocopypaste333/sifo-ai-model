@@ -88,8 +88,8 @@ if [[ -n "${SIFO_MODEL_REVISION:-}" ]]; then
   COMMON_ARGS+=(--revision "$SIFO_MODEL_REVISION")
 fi
 
-if "$SIFO_BIN" model-info-olmo3 --db "$DB" --model-id "$MODEL_ID" >/dev/null 2>&1; then
-  printf 'Found an imported OLMo 3 checkpoint in SQLite; skipping Hugging Face download/import.\n'
+if "$SIFO_BIN" model-verify-olmo3 --db "$DB" --model-id "$MODEL_ID"; then
+  printf 'Found a fully verified OLMo 3 checkpoint in SQLite; skipping Hugging Face download/import.\n'
   "$SIFO_BIN" model-export-ollama-olmo3 "${COMMON_ARGS[@]}" --create
 else
   printf 'No imported OLMo 3 checkpoint found; downloading, importing, converting and creating the model.\n'
