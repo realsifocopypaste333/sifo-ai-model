@@ -50,6 +50,21 @@ class OllamaGGUFError(RuntimeError):
     """Raised when conversion or Ollama model creation fails."""
 
 
+def _converter_python(llama_cpp_dir: Path) -> str:
+    """Select the interpreter where llama.cpp conversion requirements were installed."""
+    configured = os.environ.get("LLAMA_CPP_PYTHON")
+    if configured:
+        candidate = Path(configured).expanduser()
+        if not candidate.is_file():
+            raise OllamaGGUFError(f"LLAMA_CPP_PYTHON does not exist: {candidate}")
+        return str(candidate)
+    for relative in (".venv-convert/bin/python", "venv/bin/python"):
+        candidate = llama_cpp_dir / relative
+        if candidate.is_file():
+            return str(candidate)
+    return sys.executable
+
+
 def _run(command: list[str], *, label: str) -> None:
     try:
         subprocess.run(command, check=True)
@@ -170,8 +185,9 @@ def export_olmo3_sqlite_to_ollama_gguf(
         f16_file = work / "model-f16.gguf"
         quant_file = work / f"model-{quantize}.gguf"
 
+        converter_python = _converter_python(source)
         _run(
-            [sys.executable, str(converter), str(hf_dir), "--outfile", str(f16_file), "--outtype", "f16"],
+            [converter_python, str(converter), str(hf_dir), "--outfile", str(f16_file), "--outtype", "f16"],
             label="llama.cpp HF-to-GGUF conversion",
         )
         if not f16_file.is_file() or f16_file.stat().st_size == 0:
@@ -203,6 +219,7 @@ def export_olmo3_sqlite_to_ollama_gguf(
             "quantization": quantize,
             "source_revision": export_info["upstream_revision"],
             "llama_cpp_dir": str(source),
+            "converter_python": converter_python,
             "model_file": quant_file.name,
             "ollama_model": model_name if create else None,
             "system_profile": "SIFO SQLite-Git Orchestrator",
