@@ -17,6 +17,8 @@ OLMO3_MODEL_ID = "olmo3-1b-stage4-instruct"
 
 
 def ollama_status(url: str) -> dict[str, object]:
+    if "://" not in url:
+        url = "http://" + url
     endpoint = url.rstrip("/") + "/api/tags"
     try:
         with urllib.request.urlopen(endpoint, timeout=2) as response:
