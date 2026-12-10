@@ -13,6 +13,8 @@ dependencies = []
 
 [project.optional-dependencies]
 import = ["safetensors>=0.4", "numpy>=1.26", "zstandard>=0.22", "tokenizers>=0.19"]
+inference = ["numpy>=1.26", "tokenizers>=0.19"]
+vulkan = ["numpy>=1.26", "tokenizers>=0.19", "wgpu>=0.20"]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
