@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 import sqlite3
+import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -114,7 +115,7 @@ def main() -> None:
     model_export_olmo3.add_argument("--create", action="store_true", help="run ollama create after export")
     model_export_olmo3.add_argument("--name", default="sifo-olmo3-1b-stage4")
     model_export_olmo3.add_argument("--quantize", choices=["int4", "int8"], default="int4")
-\n    args = parser.parse_args()
+    args = parser.parse_args()
 
     if args.command == "init":
         initialize(DEFAULT_HOME)
