@@ -11,6 +11,7 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_HOME = Path(os.environ.get("SIFO_HOME", Path.home() / ".local" / "share" / "sifo"))
+OLMO3_MODEL_ID = "olmo3-1b-stage4-instruct"
 
 
 def ollama_status(url: str) -> dict[str, object]:
@@ -53,7 +54,8 @@ def main() -> None:
     ollama = sub.add_parser("ollama", help="inspect existing Ollama without changing it")
     ollama.add_argument("action", choices=["status"])
     ollama.add_argument("--url", default=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
-    generate = sub.add_parser("generate", help="generate text from the imported SQLite OLMo checkpoint")
+
+    generate = sub.add_parser("generate", help="generate using the legacy OLMo-1 checkpoint runtime")
     generate.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo-1b.sqlite3"))
     generate.add_argument("--model-id", default="olmo-1b")
     generate.add_argument("--prompt", required=True)
@@ -63,11 +65,13 @@ def main() -> None:
     generate.add_argument("--top-p", type=float, default=0.95)
     generate.add_argument("--seed", type=int)
     generate.add_argument("--backend", choices=["auto", "cpu", "vulkan"], default="auto")
-    model_info = sub.add_parser("model-info", help="inspect an imported SQLite OLMo checkpoint")
+
+    model_info = sub.add_parser("model-info", help="inspect a legacy imported OLMo checkpoint")
     model_info.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo-1b.sqlite3"))
     model_info.add_argument("--model-id", default="olmo-1b")
+
     model_import = sub.add_parser(
-        "model-import-olmo1b", help="import a local pretrained OLMo 1B Safetensors snapshot into SQLite"
+        "model-import-olmo1b", help="legacy: import an original hf_olmo OLMo 1B snapshot"
     )
     model_import.add_argument("--source-dir", required=True)
     model_import.add_argument("--revision", required=True, help="immutable 40-character HF commit SHA")
@@ -75,6 +79,28 @@ def main() -> None:
     model_import.add_argument("--model-id", default="olmo-1b")
     model_import.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
     model_import.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
+
+    model_import_olmo3 = sub.add_parser(
+        "model-import-olmo3",
+        help="import OLMo 3 1B Stage 4 Instruct SFT Safetensors into SQLite",
+    )
+    model_import_olmo3.add_argument("--source-dir", required=True)
+    model_import_olmo3.add_argument("--revision", required=True, help="immutable 40-character HF commit SHA")
+    model_import_olmo3.add_argument(
+        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
+    )
+    model_import_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    model_import_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+    model_import_olmo3.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
+
+    model_info_olmo3 = sub.add_parser(
+        "model-info-olmo3", help="inspect an imported OLMo 3 checkpoint without running inference"
+    )
+    model_info_olmo3.add_argument(
+        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
+    )
+    model_info_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
+
     args = parser.parse_args()
 
     if args.command == "init":
@@ -92,6 +118,11 @@ def main() -> None:
         print(json.dumps(result, indent=2))
         raise SystemExit(0 if result["available"] else 1)
     elif args.command == "generate":
+        if args.model_id == OLMO3_MODEL_ID:
+            raise SystemExit(
+                "OLMo 3 import is supported, but OLMo 3 inference is not implemented yet. "
+                "Do not route this checkpoint through the legacy OLMo-1 engine."
+            )
         from sifo.runtime.olmo_engine import OLMoEngine
         from sifo.runtime.sqlite_checkpoint import SQLiteOLMoCheckpoint
         from sifo.storage.model_store import SQLiteModelStore
@@ -136,7 +167,7 @@ def main() -> None:
             "tokenizer_asset_present": True,
             "inference_code_available": True,
             "checkpoint_validated": False,
-            "note": "Run sifo generate on this checkpoint; numerical parity and target Vulkan execution have not been validated.",
+            "note": "Legacy OLMo inference parity and target Vulkan execution have not been validated.",
         }, indent=2))
     elif args.command == "model-import-olmo1b":
         from sifo.importers.olmo_safetensors import import_olmo1b_safetensors
@@ -148,6 +179,41 @@ def main() -> None:
             upstream_revision=args.revision, read_bytes=args.read_bytes,
         )
         print(json.dumps(result, indent=2))
+    elif args.command == "model-import-olmo3":
+        from sifo.importers.olmo3_safetensors import import_olmo3_stage4_sft
+        from sifo.storage.model_store import SQLiteModelStore
+
+        store = SQLiteModelStore(args.db, chunk_bytes=args.chunk_bytes)
+        result = import_olmo3_stage4_sft(
+            store, args.source_dir, model_id=args.model_id,
+            upstream_revision=args.revision, read_bytes=args.read_bytes,
+        )
+        print(json.dumps(result, indent=2))
+    elif args.command == "model-info-olmo3":
+        from sifo.storage.model_store import SQLiteModelStore
+
+        store = SQLiteModelStore(args.db)
+        provenance = store.model_info(args.model_id)
+        config = json.loads(store.get_asset_bytes(args.model_id, "config.json"))
+        tensors = store.list_tensors(args.model_id)
+        layer_ids = sorted({
+            int(item["layer_index"]) for item in tensors
+            if item.get("layer_index") is not None
+        })
+        print(json.dumps({
+            "provenance": provenance,
+            "architecture": config.get("architectures"),
+            "model_type": config.get("model_type"),
+            "num_hidden_layers": config.get("num_hidden_layers"),
+            "hidden_size": config.get("hidden_size"),
+            "max_position_embeddings": config.get("max_position_embeddings"),
+            "sliding_window": config.get("sliding_window"),
+            "imported_layer_indices": layer_ids,
+            "tensor_count": sum(1 for item in tensors if not item["tensor_name"].startswith("__asset__/")),
+            "assets": [item["tensor_name"] for item in tensors if item["tensor_name"].startswith("__asset__/")],
+            "inference_ready": False,
+            "note": "This command verifies SQLite import metadata only; it does not claim OLMo 3 generation or Vulkan parity.",
+        }, indent=2))
     elif args.command == "doctor":
         import platform
         print(json.dumps({
