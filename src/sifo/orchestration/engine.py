@@ -94,6 +94,8 @@ class SQLiteGitOrchestrator:
         body=json.dumps({"model":model,"stream":False,"format":schema,
           "messages":[{"role":"system","content":system},{"role":"user","content":request}],
           "options":{"temperature":0}}).encode()
+        if "://" not in url:
+            url = "http://" + url
         req=urllib.request.Request(url.rstrip("/")+"/api/chat",data=body,
           headers={"Content-Type":"application/json"})
         try:
