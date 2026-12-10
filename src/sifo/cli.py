@@ -464,6 +464,15 @@ def main() -> None:
         llama_cpp_dir = Path(args.llama_cpp_dir).expanduser().resolve()
         if not (llama_cpp_dir / "convert_hf_to_gguf.py").is_file():
             raise SystemExit(f"llama.cpp converter not found in {llama_cpp_dir}")
+        converter_model = llama_cpp_dir / "conversion" / "olmo.py"
+        if not converter_model.is_file() or '@ModelBase.register("Olmo3ForCausalLM")' not in converter_model.read_text(encoding="utf-8"):
+            raise SystemExit(
+                "This llama.cpp checkout does not register Olmo3ForCausalLM in conversion/olmo.py; "
+                "refusing to download/import a model that cannot be converted."
+            )
+        converter_requirements = llama_cpp_dir / "requirements" / "requirements-convert_hf_to_gguf.txt"
+        if not converter_requirements.is_file():
+            raise SystemExit(f"llama.cpp conversion requirements are missing: {converter_requirements}")
         quantizer_candidates = [
             llama_cpp_dir / "build-vulkan" / "bin" / "llama-quantize",
             llama_cpp_dir / "build" / "bin" / "llama-quantize",
@@ -509,7 +518,11 @@ def main() -> None:
                         endpoints.append(endpoint)
             if not endpoints:
                 endpoints = ["https://huggingface.co"]
-            download_dir = Path(args.download_dir).expanduser().resolve()
+            # Keep each immutable HF revision in its own directory. This prevents
+            # stale files from a previous snapshot being imported into the new DB.
+            download_root = Path(args.download_dir).expanduser().resolve()
+            download_dir = download_root / revision
+            download_dir.mkdir(parents=True, exist_ok=True)
             last_error = None
             model_info = None
             for endpoint in endpoints:
@@ -518,6 +531,10 @@ def main() -> None:
                         api = HfApi(endpoint=endpoint)
                         model_info = api.model_info(repo_id, revision=revision, timeout=30)
                         resolved_revision = revision or model_info.sha
+                        if revision and getattr(model_info, "sha", None) and model_info.sha.lower() != revision.lower():
+                            raise RuntimeError(
+                                f"Hub resolved {repo_id}@{revision} to unexpected commit {model_info.sha}"
+                            )
                         if not resolved_revision or len(resolved_revision) != 40:
                             raise RuntimeError("Hugging Face did not return an immutable commit SHA")
                         revision = resolved_revision
@@ -564,6 +581,7 @@ def main() -> None:
                 store, llama_cpp_dir=args.llama_cpp_dir,
                 model_id=args.model_id, quantize=args.quantize,
                 read_bytes=args.read_bytes,
+                temp_parent=Path(args.db).expanduser().resolve().parent,
             )
         print(json.dumps({
             "model_id": args.model_id,

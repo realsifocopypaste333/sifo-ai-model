@@ -52,6 +52,9 @@ git -C "$LLAMA_CPP_DIR" checkout --detach "$LLAMA_CPP_COMMIT"
 
 BUILD_DIR="$LLAMA_CPP_DIR/build-vulkan"
 cmake -S "$LLAMA_CPP_DIR" -B "$BUILD_DIR" \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_C_FLAGS_RELEASE="-O1 -DNDEBUG -g0" \
+  -DCMAKE_CXX_FLAGS_RELEASE="-O1 -DNDEBUG -g0" \
   -DGGML_VULKAN=ON -DGGML_CUDA=OFF -DGGML_NATIVE=OFF \
   -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF
 cmake --build "$BUILD_DIR" --target llama-server llama-quantize --parallel "$JOBS"
@@ -65,6 +68,7 @@ if [[ ! -x "$CONVERTER_VENV/bin/python" ]]; then "$PYTHON" -m venv "$CONVERTER_V
 "$CONVERTER_VENV/bin/python" -m pip install --upgrade pip
 "$CONVERTER_VENV/bin/python" -m pip install \
   -r "$LLAMA_CPP_DIR/requirements/requirements-convert_hf_to_gguf.txt"
+"$CONVERTER_VENV/bin/python" -c 'import torch; print("Converter PyTorch:", torch.__version__)'
 
 SETUP_ARGS=(
   model-setup-virtual-gguf
