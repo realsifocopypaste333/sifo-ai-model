@@ -36,6 +36,11 @@ tiled to keep storage-buffer bindings bounded.
 
 The current GPU backend accelerates matrix multiplication. RoPE, attention
 softmax, KV-cache management, sampling, and orchestration still run on CPU.
+The `auto` CLI mode currently selects Vulkan when adapter initialization succeeds;
+it does not yet query VK_EXT_memory_budget or call AdaptiveRuntimeController.
+Therefore `auto` is availability-based, not VRAM-budget-aware. Use `--backend
+cpu` when you need a predictable low-VRAM run; use `--backend vulkan` only when
+you explicitly want to require the GPU path.
 This is a hybrid inference implementation, not a claim that the entire
 transformer currently runs on the GPU. It does not modify the host's Vulkan
 installation, ICD, drivers, environment files, or Ollama service.
@@ -69,6 +74,10 @@ discrete-VRAM profile is a benchmark target, not a guarantee; the 2 GB RAM
 profile is stretch-only. CPU mode can be very slow because weights are
 retrieved from SQLite as layer tensors are reused. The Vulkan path accelerates
 matmul but does not yet keep full layer weights resident on the device.
+
+The inference extras include Zstandard because imported tensor chunks are
+stored with Zstandard compression. Installing only NumPy and tokenizers is
+not sufficient to read the imported SQLite model.
 
 The existing Ollama/Vulkan installation is never installed, rebuilt,
 reconfigured, or used as a hidden fallback.
