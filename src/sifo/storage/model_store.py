@@ -1,0 +1,246 @@
+"""SQLite-backed chunk store for trained model tensors.
+
+This module stores opaque tensor bytes; compute/dequantization belongs to a
+separate runtime adapter. Chunks are independently checksummed and optionally
+compressed so callers can stream them without materializing whole tensors.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import sqlite3
+import zlib
+from pathlib import Path
+from typing import Iterable, Iterator, Any
+
+
+SCHEMA_VERSION = 1
+
+
+class ModelStoreError(RuntimeError):
+    """Raised for model-store integrity or metadata errors."""
+
+
+class SQLiteModelStore:
+    def __init__(self, path: str | Path, *, chunk_bytes: int = 4 * 1024 * 1024):
+        if chunk_bytes < 1:
+            raise ValueError("chunk_bytes must be positive")
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.chunk_bytes = chunk_bytes
+        self._initialize()
+
+    def _connect(self) -> sqlite3.Connection:
+        conn = sqlite3.connect(self.path, timeout=30)
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=30000")
+        return conn
+
+    def _initialize(self) -> None:
+        with self._connect() as conn:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS model_store_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS models (
+                    model_id TEXT PRIMARY KEY,
+                    upstream_name TEXT NOT NULL,
+                    upstream_revision TEXT NOT NULL,
+                    license TEXT,
+                    manifest_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE TABLE IF NOT EXISTS tensors (
+                    tensor_id INTEGER PRIMARY KEY,
+                    model_id TEXT NOT NULL REFERENCES models(model_id) ON DELETE CASCADE,
+                    tensor_name TEXT NOT NULL,
+                    dtype TEXT NOT NULL,
+                    shape_json TEXT NOT NULL,
+                    layer_index INTEGER,
+                    byte_length INTEGER NOT NULL DEFAULT 0,
+                    chunk_count INTEGER NOT NULL DEFAULT 0,
+                    sha256 TEXT,
+                    UNIQUE(model_id, tensor_name)
+                );
+                CREATE TABLE IF NOT EXISTS tensor_chunks (
+                    tensor_id INTEGER NOT NULL REFERENCES tensors(tensor_id) ON DELETE CASCADE,
+                    chunk_index INTEGER NOT NULL,
+                    raw_size INTEGER NOT NULL,
+                    codec TEXT NOT NULL,
+                    checksum TEXT NOT NULL,
+                    payload BLOB NOT NULL,
+                    PRIMARY KEY(tensor_id, chunk_index)
+                );
+                CREATE INDEX IF NOT EXISTS idx_tensors_model_layer
+                    ON tensors(model_id, layer_index, tensor_name);
+                """
+            )
+            conn.execute(
+                "INSERT OR IGNORE INTO model_store_meta(key, value) VALUES('schema_version', ?)",
+                (str(SCHEMA_VERSION),),
+            )
+
+    def register_model(
+        self,
+        model_id: str,
+        *,
+        upstream_name: str,
+        upstream_revision: str,
+        manifest: dict[str, Any] | None = None,
+        license: str | None = None,
+    ) -> None:
+        if not model_id.strip() or not upstream_name.strip() or not upstream_revision.strip():
+            raise ValueError("model_id, upstream_name, and upstream_revision are required")
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT INTO models(model_id, upstream_name, upstream_revision, license, manifest_json)
+                   VALUES(?, ?, ?, ?, ?)
+                   ON CONFLICT(model_id) DO UPDATE SET
+                     upstream_name=excluded.upstream_name,
+                     upstream_revision=excluded.upstream_revision,
+                     license=excluded.license,
+                     manifest_json=excluded.manifest_json""",
+                (model_id, upstream_name, upstream_revision, license,
+                 json.dumps(manifest or {}, sort_keys=True)),
+            )
+
+    @staticmethod
+    def _split_chunks(source: Iterable[bytes], chunk_bytes: int) -> Iterator[bytes]:
+        pending = bytearray()
+        for part in source:
+            if not isinstance(part, (bytes, bytearray, memoryview)):
+                raise TypeError("tensor stream must yield bytes-like objects")
+            pending.extend(part)
+            while len(pending) >= chunk_bytes:
+                yield bytes(pending[:chunk_bytes])
+                del pending[:chunk_bytes]
+        if pending:
+            yield bytes(pending)
+
+    def put_tensor_stream(
+        self,
+        model_id: str,
+        tensor_name: str,
+        chunks: Iterable[bytes],
+        *,
+        dtype: str,
+        shape: tuple[int, ...] | list[int],
+        layer_index: int | None = None,
+        compression: bool = True,
+    ) -> dict[str, Any]:
+        if not tensor_name.strip() or not dtype.strip():
+            raise ValueError("tensor_name and dtype are required")
+        if any(int(dim) < 0 for dim in shape):
+            raise ValueError("tensor dimensions cannot be negative")
+
+        digest = hashlib.sha256()
+        total = 0
+        count = 0
+        with self._connect() as conn:
+            model = conn.execute("SELECT 1 FROM models WHERE model_id=?", (model_id,)).fetchone()
+            if model is None:
+                raise ModelStoreError(f"unknown model_id: {model_id}")
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute(
+                "DELETE FROM tensors WHERE model_id=? AND tensor_name=?",
+                (model_id, tensor_name),
+            )
+            cursor = conn.execute(
+                """INSERT INTO tensors(model_id, tensor_name, dtype, shape_json, layer_index)
+                   VALUES(?, ?, ?, ?, ?)""",
+                (model_id, tensor_name, dtype, json.dumps(list(shape)), layer_index),
+            )
+            tensor_id = int(cursor.lastrowid)
+            for raw in self._split_chunks(chunks, self.chunk_bytes):
+                digest.update(raw)
+                total += len(raw)
+                checksum = hashlib.sha256(raw).hexdigest()
+                codec = "zlib" if compression else "none"
+                payload = zlib.compress(raw, level=3) if compression else raw
+                conn.execute(
+                    """INSERT INTO tensor_chunks
+                       (tensor_id, chunk_index, raw_size, codec, checksum, payload)
+                       VALUES(?, ?, ?, ?, ?, ?)""",
+                    (tensor_id, count, len(raw), codec, checksum, payload),
+                )
+                count += 1
+            conn.execute(
+                "UPDATE tensors SET byte_length=?, chunk_count=?, sha256=? WHERE tensor_id=?",
+                (total, count, digest.hexdigest(), tensor_id),
+            )
+        return {"tensor_id": tensor_id, "byte_length": total, "chunk_count": count,
+                "sha256": digest.hexdigest()}
+
+    def put_tensor(self, model_id: str, tensor_name: str, data: bytes, **metadata: Any) -> dict[str, Any]:
+        return self.put_tensor_stream(model_id, tensor_name, (data,), **metadata)
+
+    def iter_tensor_chunks(self, model_id: str, tensor_name: str) -> Iterator[bytes]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT tensor_id FROM tensors WHERE model_id=? AND tensor_name=?""",
+                (model_id, tensor_name),
+            ).fetchone()
+            if row is None:
+                raise KeyError(f"tensor not found: {model_id}/{tensor_name}")
+            tensor_id = int(row[0])
+            chunks = conn.execute(
+                """SELECT chunk_index, raw_size, codec, checksum, payload
+                   FROM tensor_chunks WHERE tensor_id=? ORDER BY chunk_index""",
+                (tensor_id,),
+            )
+            expected_index = 0
+            for index, raw_size, codec, checksum, payload in chunks:
+                if index != expected_index:
+                    raise ModelStoreError(f"missing chunk {expected_index} for {tensor_name}")
+                if codec == "zlib":
+                    raw = zlib.decompress(payload)
+                elif codec == "none":
+                    raw = bytes(payload)
+                else:
+                    raise ModelStoreError(f"unsupported chunk codec: {codec}")
+                if len(raw) != raw_size or hashlib.sha256(raw).hexdigest() != checksum:
+                    raise ModelStoreError(f"chunk integrity failure: {tensor_name}[{index}]")
+                expected_index += 1
+                yield raw
+
+    def get_tensor_bytes(self, model_id: str, tensor_name: str) -> bytes:
+        return b"".join(self.iter_tensor_chunks(model_id, tensor_name))
+
+    def tensor_info(self, model_id: str, tensor_name: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT dtype, shape_json, layer_index, byte_length, chunk_count, sha256
+                   FROM tensors WHERE model_id=? AND tensor_name=?""",
+                (model_id, tensor_name),
+            ).fetchone()
+        if row is None:
+            raise KeyError(f"tensor not found: {model_id}/{tensor_name}")
+        return {"dtype": row[0], "shape": json.loads(row[1]), "layer_index": row[2],
+                "byte_length": row[3], "chunk_count": row[4], "sha256": row[5]}
+
+    def list_tensors(self, model_id: str) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT tensor_name, dtype, shape_json, layer_index, byte_length,
+                          chunk_count, sha256
+                   FROM tensors WHERE model_id=?
+                   ORDER BY COALESCE(layer_index, -1), tensor_name""",
+                (model_id,),
+            ).fetchall()
+        return [{"tensor_name": r[0], "dtype": r[1], "shape": json.loads(r[2]),
+                 "layer_index": r[3], "byte_length": r[4], "chunk_count": r[5],
+                 "sha256": r[6]} for r in rows]
+
+    def verify_tensor(self, model_id: str, tensor_name: str) -> bool:
+        info = self.tensor_info(model_id, tensor_name)
+        digest = hashlib.sha256()
+        total = 0
+        for chunk in self.iter_tensor_chunks(model_id, tensor_name):
+            digest.update(chunk)
+            total += len(chunk)
+        if total != info["byte_length"] or digest.hexdigest() != info["sha256"]:
+            raise ModelStoreError(f"tensor integrity failure: {tensor_name}")
+        return True
