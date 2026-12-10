@@ -78,6 +78,9 @@ COMMON_ARGS=(
 if [[ "${SIFO_OVERWRITE:-0}" == "1" ]]; then
   COMMON_ARGS+=(--overwrite)
 fi
+if [[ -n "${SIFO_MODEL_REVISION:-}" ]]; then
+  COMMON_ARGS+=(--revision "$SIFO_MODEL_REVISION")
+fi
 
 if "$SIFO_BIN" model-info-olmo3 --db "$DB" --model-id "$MODEL_ID" >/dev/null 2>&1; then
   printf 'Found an imported OLMo 3 checkpoint in SQLite; skipping Hugging Face download/import.\n'
