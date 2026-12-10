@@ -90,7 +90,8 @@ class SQLiteGitOrchestrator:
           "Allowed typed actions: status, diff, log, branches, sqlite_tables, sqlite_schema, sqlite_select, create_branch, stage, commit. SQLite actions are read-only; sqlite_tables/sqlite_schema/sqlite_select require an explicit database path. sqlite_select accepts one SELECT or WITH query only. "
           "Never emit shell commands, arbitrary SQL, scripts, or destructive operations. "
           "Use exact repository-relative paths for stage. create_branch needs args.name; "
-          "stage needs args.paths; commit needs args.message. Prefer read-only actions.")
+          "stage needs args.paths; commit needs args.message. Prefer read-only actions. "
+          "If the request is ambiguous, underspecified, or unsafe, return {\"actions\":[]} and let SIFO request clarification.")
         body=json.dumps({"model":model,"stream":False,"format":schema,
           "messages":[{"role":"system","content":system},{"role":"user","content":request}],
           "options":{"temperature":0}}).encode()
