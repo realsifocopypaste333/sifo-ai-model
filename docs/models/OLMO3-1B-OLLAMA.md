@@ -81,14 +81,14 @@ The old SIFO `OLMoEngine` is not an OLMo 3 engine. Before enabling generation, i
 
 ## Vulkan, memory and hardware
 
-The desired execution backend is Vulkan. The current SIFO Vulkan adapter accelerates tiled matrix multiplication only; it does not yet implement the complete OLMo 3 graph, sliding-window attention, RoPE/YaRN, KV cache or sampling. Do not report full Vulkan inference until every required operator is implemented and validated.
+The production inference path in this repository delegates the complete OLMo 3 graph to the pinned llama.cpp runtime. llama.cpp registers `Olmo3ForCausalLM` through its OLMo2 GGUF architecture, including the 3:1 sliding-window pattern and the OLMo 3 RoPE behavior. The separate native SIFO Vulkan adapter remains a tiled-matrix-multiplication component and is not used for this inference path. The setup script now refuses unsupported converters or missing Vulkan devices, and it runs a real generation smoke test that requires llama.cpp to report at least one GPU-offloaded layer. A successful CI run alone is not evidence of hardware inference; the target-machine smoke test is the acceptance check.
 
 Memory targets:
 - Minimum constrained-device test target: 2 GB system RAM + 2 GB discrete VRAM.
 - 4 GB system RAM is preferred. More RAM/VRAM is acceptable.
 - UMA shares physical RAM and must not be counted twice.
 
-The BF16 source is larger than a low-memory target can comfortably hold. Quantization may be required, but it must be a separately recorded derivative with measured quality loss, not a silent modification of the canonical source. Keep context length conservative and measure actual peak RSS, Vulkan heap use and KV-cache allocation.
+The BF16 source snapshot is about 3 GB on the Hub and remains the canonical SQLite checkpoint. The setup pipeline exports it temporarily, converts and quantizes it to Q4_K_M, then stores the quantized GGUF as per-tensor SQLite records and removes temporary GGUF files. The derivative is recorded separately in the model manifest; it does not replace the source weights. The default runtime uses a 2,048-token context, Q8 KV cache, two CPU threads, batch 128 and micro-batch 32. The 2 GB RAM + 2 GB VRAM target is a constrained-device goal, not a guarantee: conversion/build may need more disk and temporary memory, and actual peak RSS, Vulkan heap use and generation speed must be measured on the target machine.
 
 ## Ollama and Hermes
 
