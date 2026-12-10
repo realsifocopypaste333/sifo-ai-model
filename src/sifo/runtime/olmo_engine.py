@@ -85,11 +85,12 @@ class OLMoEngine:
             self._bias_enabled = False
 
     def _matmul(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
-        left32 = np.asarray(left, dtype=np.float32)
-        right32 = np.asarray(right, dtype=np.float32)
         if self.backend is not None:
-            return self.backend.matmul(left32, right32)
-        return np.matmul(left32, right32)
+            return self.backend.matmul(left, right)
+        return np.matmul(
+            np.asarray(left, dtype=np.float32),
+            np.asarray(right, dtype=np.float32),
+        )
 
     def _tensor(self, name: str, *, required: bool = True) -> np.ndarray | None:
         cached = self._weight_cache.pop(name, None)
