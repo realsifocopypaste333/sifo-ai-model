@@ -59,7 +59,10 @@
 ## Phase 5 — Existing services and agent adapters
 
 - [ ] Read-only Ollama detection/status; no install or Vulkan configuration changes.
-- [ ] Optional bridge to the existing Ollama service, separate from SQLite-native execution.
+- [ ] Optional read-only bridge to existing Ollama service, separate from SQLite-native execution.
+- [ ] SIFO standalone OpenAI-compatible HTTP service on a separate port; do not hijack Ollama's 11434.
+- [ ] Optional Ollama HTTP API-compatible routes for clients; document that this does not register SIFO as a stock Ollama model backend.
+- [ ] Native Ollama fork/backend integration only if explicitly requested; isolate it from the user's installed Ollama/Vulkan setup.
 - [ ] Hermes Agent tool-call bridge with permission scopes, timeouts, cancellation, and audit.
 
 ## Phase 6 — Benchmarks and hardening
