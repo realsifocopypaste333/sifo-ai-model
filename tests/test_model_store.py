@@ -321,7 +321,9 @@ def test_ollama_compat_api_tags_and_non_streaming_chat(tmp_path):
             headers={"Content-Type": "application/json"}, method="POST",
         )
         with urlopen(show_request) as response:
-            assert json.loads(response.read())["details"]["family"] == "olmo"
+            shown = json.loads(response.read())
+        assert shown["details"]["family"] == "olmo"
+        assert shown["model_info"]["general.architecture"] == "olmo2"
         request = Request(
             base + "/api/chat",
             data=json.dumps({

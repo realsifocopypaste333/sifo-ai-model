@@ -140,7 +140,7 @@ def create_ollama_compat_server(
                         "template": "",
                         "details": details,
                         "model_info": {
-                            "general.architecture": "olmo3",
+                            "general.architecture": "olmo2",
                             "general.parameter_count": 1_000_000_000,
                         },
                         "capabilities": ["completion"],
