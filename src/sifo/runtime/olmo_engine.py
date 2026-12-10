@@ -66,7 +66,7 @@ class OLMoEngine:
             _, available_ram = read_linux_ram()
         except Exception:
             available_ram = 512 * 1024**2
-        self._weight_cache_limit = min(1024 * 1024**2, max(128 * 1024**2, int(available_ram * 0.30)))
+        self._weight_cache_limit = min(1024 * 1024**2, max(0, int(available_ram * 0.30)))
         self._weight_cache_bytes = 0
         self._output_weight: np.ndarray | None = None
         if self.config.get("model_type") != "hf_olmo":
@@ -239,15 +239,24 @@ class OLMoEngine:
                 self._output_weight = self._tensor("transformer.ff_out.weight")
             weight = self._output_weight
         assert weight is not None
-        logits = self._matmul(normalized, weight.T)
+        vocab_size = min(int(self.config.get("vocab_size", weight.shape[0])), weight.shape[0])
+        output_bias = None
         if not self.weight_tying and self._bias_enabled:
             output_bias = self._tensor("transformer.ff_out.bias", required=True)
             assert output_bias is not None
-            logits = logits + output_bias
-        logits = logits[..., :int(self.config.get("vocab_size", weight.shape[0]))]
+        # Bound temporary FP32 conversion memory for the large tied embedding matrix.
+        # Only a small vocabulary slice is converted/multiplied at a time.
+        logits = np.empty(vocab_size, dtype=np.float32)
+        vocab_tile = 2048
+        for start in range(0, vocab_size, vocab_tile):
+            end = min(vocab_size, start + vocab_tile)
+            tile_logits = self._matmul(normalized, weight[start:end].T).reshape(-1)
+            if output_bias is not None:
+                tile_logits = tile_logits + output_bias[start:end]
+            logits[start:end] = tile_logits
         if self.config.get("scale_logits", False):
-            logits = logits / math.sqrt(self.hidden)
-        return logits.reshape(-1).astype(np.float32, copy=False)
+            logits /= math.sqrt(self.hidden)
+        return logits
 
     @staticmethod
     def _sample(
