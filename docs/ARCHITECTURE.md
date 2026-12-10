@@ -38,3 +38,8 @@ The Vulkan backend is an optional compute adapter behind the same bounded layer-
 ## Proposed runtime module boundaries
 
 The Vulkan implementation is split into device discovery, resources/staging, pipeline/synchronization, and kernels under `sifo.backends.vulkan`. SQLite chunk loading and bounded LRU belong to `sifo.runtime.layer_loader`; the pinned OLMo graph and KV cache belong to `sifo.runtime.olmo`; tokenization and sampling belong to `sifo.runtime.generation`. These are planned boundaries, not existing completed modules. The four-file prototype is a design sketch only; see the review in [Vulkan–SQLite runtime design](VULKAN-SQLITE-RUNTIME.md).
+
+
+## Ollama and client integration boundary
+
+SIFO's SQLite/Vulkan inference engine is independent of Ollama. The preferred integration is a separate OpenAI-compatible HTTP service; stock Ollama Modelfile `ADAPTER` is not an executable backend hook. A native Ollama fork is a separate optional project. See [Ollama integration](OLLAMA-INTEGRATION.md).
