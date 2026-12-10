@@ -84,9 +84,9 @@ The model card's embedded loading snippet contains a different repository ID in 
 ## Current implementation status
 
 - SQLite storage and bounded Safetensors ingestion primitives exist.
-- The current importer and NumPy inference engine are specific to the older `hf_olmo` / `OLMoForCausalLM` checkpoint and are **not OLMo 3 compatible**.
+- A dedicated OLMo 3 Safetensors importer and CLI import/inspection commands have been added. They have not yet been run against the real pinned HF snapshot. The legacy `hf_olmo` importer and NumPy inference engine remain specific to the older `OLMoForCausalLM` checkpoint and are **not OLMo 3 compatible**.
 - The existing Vulkan adapter currently accelerates tiled matrix multiplication only; attention, RoPE, KV cache and sampling are not a complete OLMo 3 Vulkan runtime.
-- OLMo 3 importer, runtime, numerical parity, device-memory admission, prompt-to-text generation, and Hermes tool calling remain implementation/validation work.
+- OLMo 3 importer code is present but unverified. OLMo 3 runtime, numerical parity, device-memory admission, prompt-to-text generation, and Hermes tool calling remain implementation/validation work.
 - Do not claim the model runs until a real prompt produces verified output from the imported SQLite checkpoint on the target device.
 
 ## Safety and data boundaries
