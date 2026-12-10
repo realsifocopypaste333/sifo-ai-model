@@ -189,6 +189,8 @@ def _parse_gguf(path: Path) -> dict:
             })
         tensor_info_end = handle.tell()
         data_start = _align(tensor_info_end, alignment)
+        if not _range_is_zero(path, tensor_info_end, data_start - tensor_info_end):
+            raise VirtualGGUFError("GGUF header alignment padding contains non-zero bytes")
         if data_start > file_size:
             raise VirtualGGUFError("GGUF tensor data section is truncated")
         ordered = sorted(descriptors, key=lambda item: item["source_offset"])
