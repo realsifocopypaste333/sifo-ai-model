@@ -164,6 +164,8 @@ def main() -> None:
     model_serve_gguf.add_argument("--batch-size", type=int, default=128)
     model_serve_gguf.add_argument("--ubatch-size", type=int, default=32)
     model_serve_gguf.add_argument("--cache-type", choices=["f16", "q8_0", "q4_0", "q5_0", "q4_1", "iq4_nl"], default="q8_0")
+    model_serve_gguf.add_argument("--ollama-compat", action="store_true", help="serve an Ollama public-API-compatible endpoint on the requested port")
+    model_serve_gguf.add_argument("--model-name", default="sifo-olmo3")
 
     model_export_olmo3 = sub.add_parser(
         "model-export-ollama-olmo3",
@@ -377,7 +379,8 @@ def main() -> None:
             host=args.host, port=args.port, context_size=args.ctx_size,
             gpu_layers=args.gpu_layers, threads=args.threads,
             batch_size=args.batch_size, ubatch_size=args.ubatch_size,
-            cache_type=args.cache_type,
+            cache_type=args.cache_type, ollama_compat=args.ollama_compat,
+            model_name=args.model_name,
         )
         raise SystemExit(result)
 

@@ -630,6 +630,8 @@ def serve_virtual_gguf(
     batch_size: int = 128,
     ubatch_size: int = 32,
     cache_type: str = "q8_0",
+    ollama_compat: bool = False,
+    model_name: str = "sifo-olmo3",
 ) -> int:
     """Run llama-server against the SQLite-backed FUSE GGUF view; Ollama is untouched."""
     if not (1 <= port <= 65535):
@@ -646,6 +648,7 @@ def serve_virtual_gguf(
 
     virtual = SQLiteVirtualGGUF(store, model_id)
     verification = virtual.verify()
+    self_digest = virtual.manifest["source_sha256"]
     target = Path(mountpoint).expanduser().resolve()
     target.mkdir(parents=True, exist_ok=True)
     if not target.is_dir() or any(target.iterdir()):
@@ -685,9 +688,13 @@ def serve_virtual_gguf(
             raise VirtualGGUFError(
                 "llama-server build is missing required options: " + ", ".join(missing)
             )
+        upstream_port = port + 1 if ollama_compat else port
+        if ollama_compat and upstream_port > 65535:
+            raise ValueError("Ollama compatibility mode requires port <= 65534")
+        server_host = "127.0.0.1" if ollama_compat else host
         command = [
             binary, "--model", str(model_path),
-            "--host", host, "--port", str(port),
+            "--host", server_host, "--port", str(upstream_port),
             "--ctx-size", str(context_size),
             "--n-gpu-layers", str(gpu_layers),
             "--threads", str(threads),
@@ -709,6 +716,40 @@ def serve_virtual_gguf(
         )
         print(f"OpenAI-compatible endpoint: http://{host}:{port}/v1", flush=True)
         server_process = subprocess.Popen(command)
+        if ollama_compat:
+            from urllib.request import urlopen
+            upstream_url = f"http://127.0.0.1:{upstream_port}"
+            ready_deadline = time.monotonic() + 180
+            while time.monotonic() < ready_deadline:
+                if server_process.poll() is not None:
+                    raise VirtualGGUFError("llama-server exited during model startup")
+                try:
+                    with urlopen(upstream_url + "/health", timeout=2) as response:
+                        if response.status == 200:
+                            break
+                except OSError:
+                    time.sleep(0.5)
+            else:
+                raise VirtualGGUFError("timed out waiting for llama-server readiness")
+            from sifo.runtime.ollama_compat import create_ollama_compat_server
+            compat = create_ollama_compat_server(
+                host, port, upstream_url=upstream_url, model_name=model_name,
+                model_size=virtual.size,
+                model_digest=self_digest,
+                quantization=str(virtual.manifest.get("quantization", "Q4_K_M")),
+            )
+            try:
+                print(
+                    f"Use Ollama CLI with: OLLAMA_HOST=http://{host}:{port} "
+                    f"ollama run {model_name}", flush=True,
+                )
+                compat.serve_forever()
+            except KeyboardInterrupt:
+                return 130
+            finally:
+                compat.shutdown()
+                compat.server_close()
+            return 0
         return server_process.wait()
     except KeyboardInterrupt:
         if server_process and server_process.poll() is None:
