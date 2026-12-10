@@ -127,7 +127,18 @@ See [SQLite-Git Orchestration](docs/SQLITE-GIT-ORCHESTRATION.md). The included J
 
 OLMo 3 Safetensors must not be assumed to load through Ollama's limited Safetensors architecture importer. SIFO therefore uses the OLMo 3 conversion support in a current `llama.cpp` checkout, exports the SQLite-canonical checkpoint to a temporary Safetensors folder, converts it to GGUF, quantizes it, then creates an Ollama model from GGUF.
 
-Prepare a local llama.cpp checkout with `convert_hf_to_gguf.py` and the `llama-quantize` executable. The converter/quantizer are separate build tools; they do not alter the existing Ollama installation or its Vulkan configuration. Then run:
+Prepare a local llama.cpp checkout with `convert_hf_to_gguf.py` and the `llama-quantize` executable. These are conversion-only CPU tools; they do not alter the existing Ollama installation or its Vulkan configuration. On Debian, a minimal build is:
+
+```bash
+sudo apt install git cmake build-essential python3-venv
+git clone --depth 1 https://github.com/ggml-org/llama.cpp.git "$HOME/src/llama.cpp"
+cmake -S "$HOME/src/llama.cpp" -B "$HOME/src/llama.cpp/build" -DGGML_VULKAN=OFF
+cmake --build "$HOME/src/llama.cpp/build" --target llama-quantize -j1
+python3 -m venv "$HOME/src/llama.cpp/.venv-convert"
+"$HOME/src/llama.cpp/.venv-convert/bin/pip" install -r "$HOME/src/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt"
+```
+
+The converter environment and the source-to-GGUF step need more disk/RAM than the final inference target. The 2 GB RAM + 2 GB VRAM target applies to inference, not model conversion or LoRA training. Then run:
 
 ```bash
 sifo model-setup-ollama-olmo3 \
