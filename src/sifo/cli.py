@@ -461,6 +461,10 @@ def main() -> None:
         store = SQLiteModelStore(args.db, chunk_bytes=args.chunk_bytes)
         imported = None
         try:
+            existing_info = store.model_info(args.model_id)
+        except KeyError:
+            existing_info = None
+        if existing_info is not None:
             existing = SQLiteOLMo3Checkpoint(store, args.model_id)
             integrity = existing.verify_integrity()
             stored_revision = existing.provenance["upstream_revision"]
@@ -471,7 +475,7 @@ def main() -> None:
                 )
             revision = stored_revision
             print("Using the already verified SQLite OLMo 3 checkpoint.", flush=True)
-        except KeyError:
+        else:
             integrity = None
 
         if integrity is None:
@@ -498,6 +502,7 @@ def main() -> None:
                         resolved_revision = revision or model_info.sha
                         if not resolved_revision or len(resolved_revision) != 40:
                             raise RuntimeError("Hugging Face did not return an immutable commit SHA")
+                        revision = resolved_revision
                         print(
                             f"Downloading {repo_id}@{resolved_revision} via {endpoint} "
                             f"(attempt {attempt}/3)...", flush=True,
