@@ -108,7 +108,7 @@ class SQLiteGitOrchestrator:
         action,args=item["action"],item["args"]
         if action not in ACTIONS or not isinstance(args,dict):
             raise OrchestrationError("Unsupported action or invalid arguments")
-        if action in READ_ACTIONS and args: raise OrchestrationError(f"{action} takes no arguments")
+        if action in {"status","diff","log","branches"} and args: raise OrchestrationError(f"{action} takes no arguments")
         if action=="create_branch":
             name=args.get("name")
             if set(args)!={"name"} or not isinstance(name,str) or not BRANCH_RE.fullmatch(name) or ".." in name or "//" in name or name.endswith("/"):
