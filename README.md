@@ -2,37 +2,53 @@
 
 **SQLite-first, Git-orchestrated local AI model runtime.**
 
-SIFO's initial model target is the **already-trained AllenAI OLMo 1B** release. SIFO manages its source/checkpoint provenance and tokenizer, then ingests trained tensors into SQLite and executes them through bounded, out-of-core loading. The project does not make GGUF the canonical model format and does not require whole-model RAM/VRAM loading.
+The primary checkpoint target is **[ArchSpace-Collection/OLMo3-1B-stage4-instruct](https://huggingface.co/ArchSpace-Collection/OLMo3-1B-stage4-instruct)** — the community-published OLMo 3 1B Baseline, Stage 4 Instruct SFT checkpoint. It is a BF16 Safetensors checkpoint using the official Transformers `Olmo3ForCausalLM` implementation and does not require remote code.
+
+This repository is being migrated from the older `allenai/OLMo-1B` implementation. The existing OLMo-1-specific importer/runtime must **not** be used on OLMo 3 weights. OLMo 3 import, architecture validation, inference parity, Vulkan execution, and agent tool calling have separate acceptance gates; none is considered complete merely because the checkpoint can be downloaded or stored.
+
+## Primary model profile
+
+| Property | Target |
+|---|---|
+| Hugging Face ID | `ArchSpace-Collection/OLMo3-1B-stage4-instruct` |
+| Variant | OLMo 3 1B Baseline — Stage 4 Instruct SFT |
+| Architecture | `Olmo3ForCausalLM` |
+| Weight format | Safetensors, BF16 |
+| Context capacity | 65,536 tokens (not the recommended constrained-device context) |
+| Training sequence | 32,768 tokens |
+| Attention | `[SWA, SWA, SWA, Full]` |
+| Sliding window | 4,096 tokens |
+| Vocabulary | 100,278 real tokens |
+| Transformers | `>=4.57.6,<5` per model card |
+| Remote code | Not required for this baseline checkpoint |
+
+The model card states that Stage 3/4 apply YaRN only to Full-Attention layers; SWA layers retain original RoPE and their 4,096-token local window. Preserve these semantics exactly. Do not assume the legacy OLMo engine implements them.
 
 ## Non-negotiable design goals
 
 - Debian Testing / GNU/Linux first; Python 3.
-- SQLite is the canonical local store for chunked model tensors and operational state.
-- Git versions source, schemas, model manifests, pinned upstream revisions, workflows, policies, and skills. Large weights, databases, caches, and generated artifacts stay outside Git.
-- Use the pretrained OLMo 1B checkpoint; do not initialize a replacement model from random weights as the default path.
-- Read only active tensor chunks from SQLite; bounded RAM cache, bounded VRAM staging, layer-at-a-time execution, optional prefetch and eviction.
-- Do not require GGUF conversion or conventional whole-model loading.
-- Existing Ollama Vulkan installation is user-managed and must never be reinstalled, rebuilt, or reconfigured by SIFO.
-- Primary benchmark target: 4 GB system RAM + 2 GB discrete VRAM. Stretch target: 2 GB RAM + 2 GB discrete VRAM. UMA is measured as one shared physical pool. These are benchmarks, not guarantees; quantization, short context, batch 1, and KV-cache budgeting are necessary.
+- SQLite is the canonical local store for chunked model tensors, tokenizer/config assets, manifests, checksums, and operational state.
+- Git versions source, schemas, migrations, model manifests, pinned upstream revisions, workflows, policies, and skills. Large weights, databases, caches, and generated artifacts stay outside Git.
+- Use the selected pretrained OLMo 3 1B Stage 4 Instruct SFT checkpoint; do not initialize replacement random weights.
+- Stream Safetensors into bounded SQLite chunks; avoid whole-checkpoint copies where possible.
+- Runtime must implement OLMo 3's exact attention schedule, sliding-window masking, RoPE/YaRN behavior, normalization, tokenizer, and chat template. Unsupported behavior must fail explicitly.
+- Existing Ollama Vulkan installation is user-managed and must never be reinstalled, rebuilt, restarted, or reconfigured by SIFO.
+- Keep SQLite-native inference distinct from Ollama. Stock Ollama does not directly execute SQLite BLOB checkpoints; use a separately validated compatible export/backend or a separate SIFO API service.
+- Primary constrained-device benchmark: 4 GB system RAM + 2 GB discrete VRAM. Stretch benchmark: 2 GB RAM + 2 GB VRAM. UMA is one shared physical pool, not additive. These are test targets, not guarantees.
 - FLOSS-first, no hidden downloads or telemetry.
-
-## Model source
-
-- Checkpoint/tokenizer: https://huggingface.co/allenai/OLMo-1B
-- Source: https://github.com/allenai/OLMo
-- Core implementation: https://github.com/allenai/OLMo-core
-
-Pin the exact upstream revision and verify licenses and checksums before importing. Preserve source/checkpoint provenance in the SQLite model manifest and Git metadata.
 
 ## Architecture
 
-1. **SQLite tensor store** — tensor metadata, quantization metadata, checksummed BLOB chunks, tokenizer assets, import jobs.
-2. **Out-of-core loader** — chunk reads, bounded LRU cache, layer-aware staging, prefetch and eviction.
-3. **Inference runtime** — executes active layer tensors without loading the entire model; activations and KV cache have separate budgets.
-4. **Git orchestration** — versions code, manifests, schemas, workflows, policies, and skills.
-5. **Compute backend** — explicit backend adapter. SQLite is storage, not compute; a real tensor runtime is required.
-6. **Resource manager** — measures RAM and GPU/UMA, limits cache/staging/context, and reports actual memory/latency.
-7. **Hybrid Vulkan–SQLite backend** — planned optional compute path with bounded upload staging, reusable device buffers, explicit synchronization, and layer paging. The current adaptive planner and tile estimator are groundwork only; they are not an inference backend. It does not change Ollama or assume the first Vulkan device is suitable. See [Vulkan–SQLite runtime design](docs/VULKAN-SQLITE-RUNTIME.md), including the review of the proposed Python/Vulkan prototype and required production module boundaries. For the separate HTTP integration path and the limitations of stock Ollama Modelfiles, see [Ollama integration](docs/OLLAMA-INTEGRATION.md).
+1. **Pinned model source** — exact HF repository, immutable commit SHA, model card, license, config, tokenizer and checksum manifest.
+2. **SQLite tensor store** — tensor metadata, dtype/shape, quantization metadata, checksummed BLOB chunks, tokenizer/chat-template assets and import state.
+3. **Out-of-core loader** — bounded chunk reads, bounded host cache, layer-aware staging, prefetch/backpressure and eviction.
+4. **OLMo 3 inference runtime** — correct OLMo 3 block semantics, 3:1 sliding-window/full-attention schedule, 4,096-token SWA, YaRN on full-attention layers, KV cache and sampling.
+5. **Vulkan compute backend** — explicit device/resource selection, bounded staging and operator-by-operator parity against a trusted reference. Do not describe matrix-multiply acceleration as full-GPU inference.
+6. **Git orchestration** — versioned manifests, schemas, migrations, workflows, policies and skills.
+7. **Agent/API integration** — separate OpenAI-compatible SIFO endpoint, then Hermes Agent tool-call bridge with permission scopes, cancellation and audit.
+8. **Ollama integration boundary** — preserve the installed Ollama/Vulkan setup. Any Ollama-compatible artifact or backend is a separate, explicitly validated integration; SQLite is still canonical.
+
+See [the OLMo 3 model profile and migration plan](docs/models/OLMO3-1B-OLLAMA.md), [the roadmap](ROADMAP.md), and [Ollama integration boundaries](docs/OLLAMA-INTEGRATION.md).
 
 ## Quick start
 
@@ -46,54 +62,35 @@ sifo ollama status
 sifo db-check
 ```
 
+## Resolve and download a pinned snapshot
+
+Do not use an empty `$REV` or a floating `main` revision for a reproducible import. Resolve the current commit SHA first, inspect it, then use the same SHA for download and manifest:
+
+```bash
+python -m pip install -U huggingface_hub
+hf models info ArchSpace-Collection/OLMo3-1B-stage4-instruct --expand sha,config,siblings
+```
+
+After recording the returned 40-character SHA in the model manifest:
+
+```bash
+hf download ArchSpace-Collection/OLMo3-1B-stage4-instruct \
+  --revision <40-character-commit-sha> \
+  --local-dir "$HOME/models/OLMo3-1B-stage4-Instruct"
+```
+
+The model card's embedded loading snippet contains a different repository ID in its `repo_id` assignment. Use the exact repository ID above and verify the downloaded `config.json`, tokenizer files, and Safetensors before importing.
+
+## Current implementation status
+
+- SQLite storage and bounded Safetensors ingestion primitives exist.
+- The current importer and NumPy inference engine are specific to the older `hf_olmo` / `OLMoForCausalLM` checkpoint and are **not OLMo 3 compatible**.
+- The existing Vulkan adapter currently accelerates tiled matrix multiplication only; attention, RoPE, KV cache and sampling are not a complete OLMo 3 Vulkan runtime.
+- OLMo 3 importer, runtime, numerical parity, device-memory admission, prompt-to-text generation, and Hermes tool calling remain implementation/validation work.
+- Do not claim the model runs until a real prompt produces verified output from the imported SQLite checkpoint on the target device.
+
 ## Safety and data boundaries
 
-Model selection/download and quantization require explicit configuration. Checkpoint databases and generated runtime files are excluded from Git. Never silently fall back to GGUF, download weights, or alter Ollama/Vulkan. See [SECURITY.md](SECURITY.md).
+Model download/import, quantization, model creation in Ollama, and service integration require explicit operator action. Model weights and local databases never enter Git. Never silently substitute OLMo 2/OLMo 1B, a different OLMo 3 variant, GGUF, CPU inference, or another provider. Never alter the user's Ollama/Vulkan installation.
 
-License: SIFO project AGPL-3.0-or-later. OLMo and third-party components retain their own licenses.
-
-## Import pretrained OLMo 1B
-
-Install the optional importer dependencies:
-
-```bash
-python -m pip install -e '.[import]'
-```
-
-Download a pinned Hugging Face snapshot separately, then import it into the
-SQLite tensor store:
-
-```bash
-sifo model-import-olmo1b \
-  --source-dir ./artifacts/olmo-1b \
-  --revision <40-character-commit-sha> \
-  --db ~/.local/share/sifo/models/olmo-1b.sqlite3
-```
-
-The command does not download model weights, alter Ollama, or convert to GGUF.
-See [the detailed import guide](docs/IMPORT-OLMO-1B.md) for requirements,
-memory behavior, and verification.
-
-
-## Run OLMo inference
-
-Install the optional CPU inference or Vulkan compute dependencies:
-
-```bash
-python -m pip install -e '.[inference]'
-# Or, for Vulkan matmul acceleration:
-python -m pip install -e '.[vulkan]'
-```
-
-Generate text from the SQLite checkpoint:
-
-```bash
-sifo generate --db ~/.local/share/sifo/models/olmo-1b.sqlite3 \
-  --prompt "Explain SQLite simply" --max-tokens 96 --backend auto
-```
-
-Use `--backend cpu` to force the NumPy reference path or `--backend vulkan`
-to require Vulkan compute. The current Vulkan backend accelerates tiled
-matrix multiplication; RoPE, attention, KV-cache management, and sampling
-remain on CPU. See [OLMo inference and Vulkan compute](docs/OLMO-INFERENCE.md)
-for architecture, memory behavior, and validation status.
+License: SIFO project AGPL-3.0-or-later. The checkpoint and third-party components retain their own licenses; verify the selected repository's license metadata before distribution.
