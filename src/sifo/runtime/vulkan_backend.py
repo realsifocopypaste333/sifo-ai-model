@@ -66,7 +66,7 @@ class VulkanComputeBackend:
 
     def matmul(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
         a = np.ascontiguousarray(left, dtype=np.float32)
-        b = np.asarray(right, dtype=np.float32)
+        b = np.asarray(right)
         if a.ndim != 2 or b.ndim != 2 or a.shape[1] != b.shape[0]:
             raise ValueError(f"matmul shape mismatch: {a.shape} @ {b.shape}")
         m, k = a.shape
@@ -84,7 +84,7 @@ class VulkanComputeBackend:
             max_cols = min(max_cols, safe_binding_bytes // max(4, (row_end - row_start) * 4))
             for col_start in range(0, n, max_cols):
                 col_end = min(n, col_start + max_cols)
-                b_tile = np.ascontiguousarray(b[:, col_start:col_end])
+                b_tile = np.ascontiguousarray(b[:, col_start:col_end], dtype=np.float32)
                 output[row_start:row_end, col_start:col_end] = self._dispatch_tile(a_tile, b_tile)
         return output
 
