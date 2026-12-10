@@ -22,11 +22,29 @@ def export_olmo3_to_safetensors(store: SQLiteModelStore, output_dir: str | Path,
     if manifest.get("model_type") != "olmo3" or manifest.get("architecture") != "Olmo3ForCausalLM":
         raise OllamaExportError("SQLite model is not OLMo 3")
     rows = store.list_tensors(model_id)
-    assets = {r["tensor_name"][len(ASSET_PREFIX):]: r for r in rows if r["tensor_name"].startswith(ASSET_PREFIX)}
+    virtual_gguf = manifest.get("virtual_gguf") or {}
+    declared_source_assets = manifest.get("asset_files")
+    source_asset_names = (
+        {item.get("path") for item in declared_source_assets if isinstance(item, dict)}
+        if isinstance(declared_source_assets, list) else None
+    )
+    generated_metadata = virtual_gguf.get("metadata_asset")
+    assets = {
+        row["tensor_name"][len(ASSET_PREFIX):]: row
+        for row in rows
+        if row["tensor_name"].startswith(ASSET_PREFIX)
+        and row["tensor_name"][len(ASSET_PREFIX):] != generated_metadata
+        and (source_asset_names is None or row["tensor_name"][len(ASSET_PREFIX):] in source_asset_names)
+    }
     for required in ("config.json", "tokenizer.json"):
         if required not in assets:
             raise OllamaExportError(f"required SQLite asset missing: {required}")
-    tensors = [r for r in rows if not r["tensor_name"].startswith(ASSET_PREFIX)]
+    # Internal runtime records (virtual GGUF tensors, staging data, etc.) are
+    # not Hugging Face model weights and must never enter the converter input.
+    tensors = [
+        row for row in rows
+        if not row["tensor_name"].startswith("__")
+    ]
     if not tensors:
         raise OllamaExportError("SQLite model has no weight tensors")
     header, offset = {}, 0
