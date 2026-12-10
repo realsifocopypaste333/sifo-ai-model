@@ -11,6 +11,9 @@
 ## Phase 0 — Clean foundation
 - [x] Reset tracked source tree on the default branch for a clean rebuild.
 - [ ] Establish packaging, CLI, CI, linting, and test baseline.
+- [ ] Adopt the official OLMo 3 architecture source from `allenai/OLMo-core` (source code only; do not download OLMo 3 pretrained checkpoints or weights).
+- [ ] Build a compact OLMo-derived configuration with newly initialized weights, sized by parameter/memory budget; document that it is OLMo-derived, not an official released OLMo 3 model.
+- [ ] Implement SQLite tensor-chunk storage, lazy layer loader, bounded cache, prefetch, and PyTorch runtime adapter.
 - [ ] Define threat model, permissions, and configuration schema.
 
 ## Phase 1 — SQLite orchestration core
