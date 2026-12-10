@@ -22,7 +22,7 @@
 
 ## Phase 1 — SQLite out-of-core storage
 
-- [ ] Tensor catalog and per-layer tensor metadata.
+- [x] Tensor catalog and per-layer tensor metadata (SQLite metadata accessors and checkpoint layer listing are available).
 - [ ] Bounded-size tensor chunks with checksums and optional compression.
 - [ ] Resumable transactional importer and integrity verification.
 - [ ] Lossless reconstruction tests and quantized error tests.
@@ -30,8 +30,8 @@
 
 ## Phase 2 — Real inference runtime
 
-- [ ] OLMo 1B model adapter using the pinned source/config/tokenizer.
-- [ ] Layer-at-a-time tensor loading and execution.
+- [x] SQLite OLMo checkpoint adapter reads imported config/tokenizer and exposes per-layer tensor streams; transformer execution remains pending.
+- [ ] Layer-at-a-time tensor execution (checkpoint exposes bounded chunk streams; operator execution remains pending).
 - [x] Implement conservative host/device/UMA admission planner and KV-cache estimator (hardware Vulkan measurements are injected; real Vulkan discovery remains pending).
 - [ ] Optional prefetch with backpressure and cancellation.
 - [ ] First correctness/reference backend, then Vulkan compute backend with capability-based device/queue/memory selection.
