@@ -22,10 +22,12 @@ virtual GGUF reader; it is not itself a GGUF parser or an Ollama integration.
 
 ## Virtual GGUF artifact
 
-A converted GGUF can be imported as the logical tensor `__gguf__/model.gguf`.
-The payload is chunked into the existing `tensor_chunks` table, with a whole-file
-SHA-256 and version/size manifest. `SQLiteVirtualGGUF` exposes bounded random
-reads, and the optional read-only FUSE mount presents those ranges as
-`model.gguf` without writing a permanent GGUF export. FUSE reads verify the
-checksums of each selected SQLite chunk. This bridge is not a native Ollama
-backend; stock Ollama can still copy the mounted file into its own model store.
+A converted GGUF is parsed into its original metadata block and individual tensor
+payloads. Metadata is stored as a small SQLite asset; each tensor is stored as a
+separate checksummed tensor with its GGML type and dimensions. The original
+monolithic GGUF is not retained. `SQLiteVirtualGGUF` rebuilds the header and
+tensor descriptors from that metadata and maps file byte ranges to individual
+SQLite tensors. The optional read-only FUSE mount presents the reconstructed
+`model.gguf` without writing a persistent GGUF export. This bridge is not a native
+Ollama backend; stock Ollama can still copy the mounted file into its own model
+store.

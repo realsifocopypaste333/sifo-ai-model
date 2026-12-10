@@ -122,6 +122,18 @@ def _tensor_nbytes(dimensions: list[int], ggml_type: int) -> int:
     return (elements // block_elements) * block_bytes
 
 
+def _range_is_zero(path: Path, offset: int, length: int) -> bool:
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        remaining = length
+        while remaining:
+            part = handle.read(min(1024 * 1024, remaining))
+            if not part or any(part):
+                return False
+            remaining -= len(part)
+    return True
+
+
 def _parse_gguf(path: Path) -> dict:
     file_size = path.stat().st_size
     with path.open("rb") as handle:
@@ -182,7 +194,11 @@ def _parse_gguf(path: Path) -> dict:
             end = offset + item["byte_length"]
             if offset % alignment or offset < previous_end or end > file_size - data_start:
                 raise VirtualGGUFError(f"invalid or overlapping GGUF tensor range: {item['name']}")
+            if not _range_is_zero(path, data_start + previous_end, offset - previous_end):
+                raise VirtualGGUFError("GGUF alignment padding contains non-zero bytes")
             previous_end = end
+        if not _range_is_zero(path, data_start + previous_end, file_size - data_start - previous_end):
+            raise VirtualGGUFError("GGUF trailing padding contains non-zero bytes")
     return {
         "version": version, "tensor_count": tensor_count,
         "metadata_count": metadata_count, "alignment": alignment,
@@ -280,29 +296,28 @@ def import_gguf(
         )
         staged_names.append(metadata_name)
 
-        with source.open("rb") as handle:
-            for item in parsed["tensors"]:
-                tensor_name = f"{staging_prefix}{item['index']:08d}"
-                staged_names.append(tensor_name)
-                stream = _stream_range(
-                    source, parsed["data_start"] + item["source_offset"],
-                    item["byte_length"], read_bytes,
-                )
-                result = store.put_tensor_stream(
-                    model_id, tensor_name, stream,
-                    dtype=f"GGML:{item['ggml_type']}",
-                    shape=tuple(item["dimensions"]),
-                    layer_index=None,
-                    compression=False,
-                )
-                tensor_manifest.append({
-                    "name": item["name"],
-                    "dimensions": item["dimensions"],
-                    "ggml_type": item["ggml_type"],
-                    "byte_length": item["byte_length"],
-                    "tensor_name": f"{TENSOR_PREFIX}{item['index']:08d}",
-                    "sha256": result["sha256"],
-                })
+        for item in parsed["tensors"]:
+            tensor_name = f"{staging_prefix}{item['index']:08d}"
+            staged_names.append(tensor_name)
+            stream = _stream_range(
+                source, parsed["data_start"] + item["source_offset"],
+                item["byte_length"], read_bytes,
+            )
+            result = store.put_tensor_stream(
+                model_id, tensor_name, stream,
+                dtype=f"GGML:{item['ggml_type']}",
+                shape=tuple(item["dimensions"]),
+                layer_index=None,
+                compression=False,
+            )
+            tensor_manifest.append({
+                "name": item["name"],
+                "dimensions": item["dimensions"],
+                "ggml_type": item["ggml_type"],
+                "byte_length": item["byte_length"],
+                "tensor_name": f"{TENSOR_PREFIX}{item['index']:08d}",
+                "sha256": result["sha256"],
+            })
 
         info = store.model_info(model_id)
         manifest = dict(info["manifest"])
