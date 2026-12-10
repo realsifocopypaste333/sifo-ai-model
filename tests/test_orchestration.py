@@ -103,3 +103,39 @@ def test_stage_rejects_unsafe_paths(path):
             "action": "stage",
             "args": {"paths": [path]},
         })
+
+
+def test_ollama_planner_normalizes_host_without_scheme(monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from sifo.orchestration import engine
+
+    seen = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "message": {
+                    "content": json.dumps({
+                        "actions": [{"action": "status", "args": {}}]
+                    })
+                }
+            }).encode()
+
+    def fake_urlopen(request, timeout):
+        seen["url"] = request.full_url
+        seen["timeout"] = timeout
+        return FakeResponse()
+
+    monkeypatch.setattr(engine.urllib.request, "urlopen", fake_urlopen)
+    result = engine.SQLiteGitOrchestrator._ollama_plan(
+        "Check status", "sifo-test", "127.0.0.1:11434"
+    )
+    assert seen["url"] == "http://127.0.0.1:11434/api/chat"
+    assert result == [{"action": "status", "args": {}}]
