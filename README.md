@@ -32,6 +32,7 @@ Pin the exact upstream revision and verify licenses and checksums before importi
 4. **Git orchestration** — versions code, manifests, schemas, workflows, policies, and skills.
 5. **Compute backend** — explicit backend adapter. SQLite is storage, not compute; a real tensor runtime is required.
 6. **Resource manager** — measures RAM and GPU/UMA, limits cache/staging/context, and reports actual memory/latency.
+7. **Hybrid Vulkan–SQLite backend** — optional compute path with bounded upload staging, reusable device buffers, explicit synchronization, and layer paging. It does not change Ollama or assume the first Vulkan device is suitable. See [Vulkan–SQLite runtime design](docs/VULKAN-SQLITE-RUNTIME.md).
 
 ## Quick start
 
