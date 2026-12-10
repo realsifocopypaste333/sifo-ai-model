@@ -32,14 +32,15 @@
 
 - [ ] OLMo 1B model adapter using the pinned source/config/tokenizer.
 - [ ] Layer-at-a-time tensor loading and execution.
-- [ ] Separate RAM, VRAM/UMA, activation, and KV-cache budgets.
+- [x] Implement conservative host/device/UMA admission planner and KV-cache estimator (hardware Vulkan measurements are injected; real Vulkan discovery remains pending).
 - [ ] Optional prefetch with backpressure and cancellation.
 - [ ] First correctness/reference backend, then Vulkan compute backend with capability-based device/queue/memory selection.
 - [ ] Vulkan backend modules: device discovery, resource manager, staging ring, pipeline/descriptor management, kernels, and explicit cleanup.
 - [ ] Reusable device-local buffers, transfer/compute barriers, fences or timeline semaphores, and safe buffer reuse.
 - [ ] Optional PyVulkan dependency and reproducible GLSL-to-SPIR-V build; keep CPU/import path independent of Vulkan.
 - [ ] Runtime-dimension shader kernels, SPIR-V build/validation, and operator-by-operator reference comparisons.
-- [ ] Vulkan memory admission control covering weights, staging, activations, KV cache, driver overhead, and UMA sharing.\n- [ ] Reuse allocations safely with explicit completion synchronization; never assume buffer destruction/reuse is safe immediately after queue submission.\n- [ ] Benchmark distinct 4 GB RAM + 2 GB discrete-VRAM, 2 GB RAM stretch, and UMA profiles; record peak RSS, page-cache effects, device heap use, latency, and tokens/second.
+- [x] Add dimension-aware matmul scratch estimator with dtype/workspace/double-buffer accounting (planner only; no shader dispatch).
+- [x] Implement initial conservative memory admission and UMA sharing policy; [ ] integrate queried Vulkan heaps, staging allocations, driver overhead, and allocator feedback.\n- [ ] Reuse allocations safely with explicit completion synchronization; never assume buffer destruction/reuse is safe immediately after queue submission.\n- [ ] Benchmark distinct 4 GB RAM + 2 GB discrete-VRAM, 2 GB RAM stretch, and UMA profiles; record peak RSS, page-cache effects, device heap use, latency, and tokens/second.
 - [ ] No mandatory GGUF or whole-model loading.
 
 ## Phase 3 — Git orchestration
