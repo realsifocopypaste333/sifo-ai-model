@@ -81,18 +81,28 @@ class SQLiteOLMoCheckpoint:
         count = int(np.prod(info["shape"], dtype=np.int64))
         result = np.empty(count, dtype=output_dtype)
         offset = 0
+        item_size = 2 if dtype == "BF16" else np.dtype(dtypes[dtype]).itemsize
+        pending = b""
         for raw in self.store.iter_tensor_chunks(self.model_id, tensor_name):
+            data = pending + raw
+            usable = len(data) - (len(data) % item_size)
+            pending = data[usable:]
+            if not usable:
+                continue
+            aligned = data[:usable]
             if dtype == "BF16":
-                words = np.frombuffer(raw, dtype="<u2")
+                words = np.frombuffer(aligned, dtype="<u2")
                 values = (words.astype(np.uint32) << 16).view(np.float32)
             else:
-                values = np.frombuffer(raw, dtype=dtypes[dtype])
+                values = np.frombuffer(aligned, dtype=dtypes[dtype])
             converted = values.astype(output_dtype, copy=False)
             end_offset = offset + converted.size
             if end_offset > count:
                 raise CheckpointError(f"tensor {tensor_name} contains more values than its shape")
             result[offset:end_offset] = converted
             offset = end_offset
+        if pending:
+            raise CheckpointError(f"tensor {tensor_name} ends in a partial element")
         if offset != count:
             raise CheckpointError(
                 f"tensor byte length/shape mismatch for {tensor_name}: {offset} values, expected {count}"
