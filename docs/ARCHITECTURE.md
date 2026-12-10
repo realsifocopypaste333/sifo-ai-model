@@ -33,3 +33,8 @@ Imports are resumable and checksum-verified. Runtime has bounded queues, cancell
 ## Vulkan compute backend
 
 The Vulkan backend is an optional compute adapter behind the same bounded layer-loader interface. SQLite remains the canonical weight store. The runtime reads verified chunks into bounded host staging, uploads only active tiles/layers into reusable Vulkan buffers, dispatches operators, and reuses allocations only after GPU completion synchronization. Device/queue/memory selection must query actual capabilities; no hard-coded first GPU, queue family 0, or memory type 0. See [Hybrid Vulkan–SQLite runtime design](VULKAN-SQLITE-RUNTIME.md) for memory ownership, synchronization, shader requirements, KV-cache estimates, and acceptance tests.
+
+
+## Proposed runtime module boundaries
+
+The Vulkan implementation is split into device discovery, resources/staging, pipeline/synchronization, and kernels under `sifo.backends.vulkan`. SQLite chunk loading and bounded LRU belong to `sifo.runtime.layer_loader`; the pinned OLMo graph and KV cache belong to `sifo.runtime.olmo`; tokenization and sampling belong to `sifo.runtime.generation`. These are planned boundaries, not existing completed modules. The four-file prototype is a design sketch only; see the review in [Vulkan–SQLite runtime design](VULKAN-SQLITE-RUNTIME.md).
