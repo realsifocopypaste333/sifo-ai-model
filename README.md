@@ -74,3 +74,26 @@ The command does not download model weights, alter Ollama, or convert to GGUF.
 See [the detailed import guide](docs/IMPORT-OLMO-1B.md) for requirements,
 memory behavior, and verification.
 
+
+## Run OLMo inference
+
+Install the optional CPU inference or Vulkan compute dependencies:
+
+```bash
+python -m pip install -e '.[inference]'
+# Or, for Vulkan matmul acceleration:
+python -m pip install -e '.[vulkan]'
+```
+
+Generate text from the SQLite checkpoint:
+
+```bash
+sifo generate --db ~/.local/share/sifo/models/olmo-1b.sqlite3 \
+  --prompt "Explain SQLite simply" --max-tokens 96 --backend auto
+```
+
+Use `--backend cpu` to force the NumPy reference path or `--backend vulkan`
+to require Vulkan compute. The current Vulkan backend accelerates tiled
+matrix multiplication; RoPE, attention, KV-cache management, and sampling
+remain on CPU. See [OLMo inference and Vulkan compute](docs/OLMO-INFERENCE.md)
+for architecture, memory behavior, and validation status.
