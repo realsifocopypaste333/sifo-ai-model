@@ -1,0 +1,29 @@
+{
+  "id": "sifo-default-orchestration-policy",
+  "version": 1,
+  "default": "deny",
+  "allowed_actions": [
+    "status",
+    "diff",
+    "log",
+    "branches",
+    "create_branch",
+    "stage",
+    "commit"
+  ],
+  "prohibited": [
+    "arbitrary_shell",
+    "arbitrary_sql",
+    "force_push",
+    "hard_reset",
+    "clean",
+    "branch_delete",
+    "unrestricted_filesystem",
+    "model_overrides_policy"
+  ],
+  "rules": [
+    "Write actions require explicit approval.",
+    "Only registered Git repository roots may be operated on.",
+    "Model weights and local databases must never be committed to Git."
+  ]
+}
