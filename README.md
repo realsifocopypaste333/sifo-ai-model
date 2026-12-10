@@ -50,3 +50,26 @@ sifo db-check
 Model selection/download and quantization require explicit configuration. Checkpoint databases and generated runtime files are excluded from Git. Never silently fall back to GGUF, download weights, or alter Ollama/Vulkan. See [SECURITY.md](SECURITY.md).
 
 License: SIFO project AGPL-3.0-or-later. OLMo and third-party components retain their own licenses.
+
+## Import pretrained OLMo 1B
+
+Install the optional importer dependencies:
+
+```bash
+python -m pip install -e '.[import]'
+```
+
+Download a pinned Hugging Face snapshot separately, then import it into the
+SQLite tensor store:
+
+```bash
+sifo model-import-olmo1b \
+  --source-dir ./artifacts/olmo-1b \
+  --revision <40-character-commit-sha> \
+  --db ~/.local/share/sifo/models/olmo-1b.sqlite3
+```
+
+The command does not download model weights, alter Ollama, or convert to GGUF.
+See [the detailed import guide](docs/IMPORT-OLMO-1B.md) for requirements,
+memory behavior, and verification.
+
