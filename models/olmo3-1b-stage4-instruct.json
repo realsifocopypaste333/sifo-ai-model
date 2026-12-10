@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "model_id": "olmo3-1b-stage4-instruct",
+  "source": {
+    "type": "huggingface",
+    "repo_id": "ArchSpace-Collection/OLMo3-1B-stage4-instruct",
+    "revision": null,
+    "revision_policy": "Resolve and commit an immutable 40-character Hugging Face commit SHA before downloading or importing."
+  },
+  "identity": {
+    "display_name": "OLMo 3 1B Baseline — Stage 4 Instruct SFT",
+    "publisher": "ArchSpace-Collection",
+    "architecture": "Olmo3ForCausalLM",
+    "model_type": "olmo3",
+    "parameters": "1B",
+    "tensor_type": "BF16",
+    "format": "safetensors",
+    "transformers_requirement": ">=4.57.6,<5",
+    "remote_code_required": false
+  },
+  "architecture_profile": {
+    "training_sequence_length": 32768,
+    "max_context_length": 65536,
+    "sliding_window": 4096,
+    "attention_pattern": ["SWA", "SWA", "SWA", "Full"],
+    "vocabulary_size": 100278,
+    "rope_policy": "Original RoPE for SWA layers; YaRN only for Full-Attention layers."
+  },
+  "storage": {
+    "canonical_format": "sqlite-chunked-tensors",
+    "source_weights_are_immutable": true,
+    "quantized_derivatives_require_separate_manifest": true,
+    "keep_weights_out_of_git": true
+  },
+  "runtime": {
+    "target_backend": "vulkan",
+    "inference_ready": false,
+    "ollama_direct_sqlite_support": false,
+    "hermes_tool_calling_verified": false
+  },
+  "verification": {
+    "license_verified": false,
+    "revision_pinned": false,
+    "source_hashes_verified": false,
+    "sqlite_import_verified": false,
+    "transformers_parity_verified": false,
+    "vulkan_operator_parity_verified": false,
+    "end_to_end_generation_verified": false
+  },
+  "notes": [
+    "This is a community-hosted HF checkpoint, not an AllenAI-owned upload.",
+    "The Hugging Face model page's embedded loading snippet contains a different repo_id in its code block; verify the exact repository files and config before import.",
+    "The legacy hf_olmo importer and OLMo-1 inference engine are not compatible with this model."
+  ]
+}
