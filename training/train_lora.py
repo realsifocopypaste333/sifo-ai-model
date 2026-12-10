@@ -21,7 +21,7 @@ def _validate_completion(value: str, *, source: Path, line_no: int) -> None:
         raise SystemExit(f"{source}:{line_no}: completion must contain only actions")
     actions = result["actions"]
     if not isinstance(actions, list) or len(actions) > 20:
-        raise SystemExit(f"{source}:{line_no}: completion actions must contain 1..20 items")
+        raise SystemExit(f"{source}:{line_no}: completion actions must contain 0..20 items")
     for action in actions:
         if not isinstance(action, dict) or set(action) != {"action", "args"}:
             raise SystemExit(f"{source}:{line_no}: each action must contain only action and args")
@@ -43,7 +43,7 @@ def _validate_completion(value: str, *, source: Path, line_no: int) -> None:
             query = args["query"]
             if (not isinstance(query, str) or not query.strip()
                     or ";" in query.strip().rstrip(";")
-                    or not re.match(r"^(SELECT|WITH)\\b", query.strip(), re.IGNORECASE)):
+                    or not re.match(r"^(SELECT|WITH)\b", query.strip(), re.IGNORECASE)):
                 raise SystemExit(f"{source}:{line_no}: sqlite_select must be one read-only SELECT/CTE")
         if name == "create_branch":
             branch = args["name"]
