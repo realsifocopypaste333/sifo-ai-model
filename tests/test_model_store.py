@@ -172,3 +172,36 @@ def test_virtual_gguf_read_is_bounded(tmp_path):
     virtual = SQLiteVirtualGGUF(store, "m", max_read_bytes=16)
     with pytest.raises(ModelStoreError, match="max_read_bytes"):
         virtual.read(0, 17)
+
+
+def test_build_virtual_gguf_imports_conversion_and_removes_temporary_file(tmp_path, monkeypatch):
+    from sifo.runtime import virtual_gguf
+
+    store = SQLiteModelStore(tmp_path / "models.sqlite3", chunk_bytes=19)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source_bytes = b"GGUF" + (3).to_bytes(4, "little") + bytes(range(200))
+
+    def fake_export(_store, output_dir, **kwargs):
+        output = __import__("pathlib").Path(output_dir)
+        output.mkdir(parents=True)
+        model_file = output / "model-q4_K_M.gguf"
+        model_file.write_bytes(source_bytes)
+        return {
+            "format": "GGUF", "quantization": kwargs["quantize"],
+            "model_file_path": str(model_file),
+        }
+
+    monkeypatch.setattr(
+        "sifo.exporters.ollama_gguf.export_olmo3_sqlite_to_ollama_gguf",
+        fake_export,
+    )
+    result = virtual_gguf.build_virtual_gguf(
+        store, llama_cpp_dir=tmp_path / "llama.cpp",
+        model_id="m", temp_parent=tmp_path,
+    )
+
+    assert result["persistent_gguf_file"] is False
+    assert result["temporary_export_removed"] is True
+    assert result["virtual_gguf"]["sha256"] == __import__("hashlib").sha256(source_bytes).hexdigest()
+    assert virtual_gguf.SQLiteVirtualGGUF(store, "m").read(0, len(source_bytes)) == source_bytes
+    assert not list(tmp_path.glob("sifo-virtual-gguf-*"))

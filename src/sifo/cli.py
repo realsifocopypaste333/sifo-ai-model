@@ -130,6 +130,16 @@ def main() -> None:
     model_verify_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
     model_verify_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
 
+    model_build_virtual_gguf = sub.add_parser(
+        "model-build-virtual-gguf",
+        help="convert SQLite OLMo 3 weights to GGUF, re-import it into SQLite, and remove temporary files",
+    )
+    model_build_virtual_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
+    model_build_virtual_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    model_build_virtual_gguf.add_argument("--llama-cpp-dir", required=True)
+    model_build_virtual_gguf.add_argument("--quantize", choices=["q4_K_M", "q8_0"], default="q4_K_M")
+    model_build_virtual_gguf.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
+
     model_mount_gguf = sub.add_parser(
         "model-mount-gguf", help="mount the SQLite-resident GGUF as a read-only FUSE file"
     )
@@ -320,6 +330,16 @@ def main() -> None:
 
         virtual = SQLiteVirtualGGUF(SQLiteModelStore(args.db), args.model_id)
         print(json.dumps(virtual.verify(), indent=2))
+
+    elif args.command == "model-build-virtual-gguf":
+        from sifo.runtime.virtual_gguf import build_virtual_gguf
+        from sifo.storage.model_store import SQLiteModelStore
+
+        result = build_virtual_gguf(
+            SQLiteModelStore(args.db), llama_cpp_dir=args.llama_cpp_dir,
+            model_id=args.model_id, quantize=args.quantize, read_bytes=args.read_bytes,
+        )
+        print(json.dumps(result, indent=2))
 
     elif args.command == "model-mount-gguf":
         from sifo.runtime.virtual_gguf import mount_virtual_gguf

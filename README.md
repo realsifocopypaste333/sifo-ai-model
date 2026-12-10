@@ -110,6 +110,18 @@ sifo model-verify-gguf \
   --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
 ```
 
+For the complete temporary-conversion path, build the quantized GGUF and immediately put it back into SQLite; the conversion directory is automatically removed:
+
+```bash
+sifo model-build-virtual-gguf \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3" \
+  --llama-cpp-dir "$HOME/src/llama.cpp" \
+  --quantize q4_K_M
+
+sifo model-verify-gguf \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
+```
+
 Install the optional read-only FUSE bridge (Debian may also require the system FUSE package and permission to mount):
 
 ```bash

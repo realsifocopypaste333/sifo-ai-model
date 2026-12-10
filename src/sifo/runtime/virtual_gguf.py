@@ -230,3 +230,45 @@ def mount_virtual_gguf(
         foreground=foreground, ro=True, nothreads=False,
         fsname="sifo-sqlite-gguf",
     )
+
+
+def build_virtual_gguf(
+    store: SQLiteModelStore,
+    *,
+    llama_cpp_dir: str | Path,
+    model_id: str,
+    quantize: str = "q4_K_M",
+    read_bytes: int = 4 * 1024 * 1024,
+    temp_parent: str | Path | None = None,
+) -> dict:
+    """Convert the canonical SQLite checkpoint, re-import GGUF, then delete temp files."""
+    import tempfile
+
+    from sifo.exporters.ollama_gguf import export_olmo3_sqlite_to_ollama_gguf
+
+    parent = Path(temp_parent).expanduser().resolve() if temp_parent else None
+    if parent is not None:
+        parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="sifo-virtual-gguf-", dir=parent) as temporary:
+        output = Path(temporary) / "converted"
+        conversion = export_olmo3_sqlite_to_ollama_gguf(
+            store, output,
+            llama_cpp_dir=llama_cpp_dir,
+            model_id=model_id,
+            quantize=quantize,
+            create=False,
+            overwrite=False,
+        )
+        virtual = import_gguf(
+            store, conversion["model_file_path"],
+            model_id=model_id,
+            read_bytes=read_bytes,
+        )
+        return {
+            "model_id": model_id,
+            "quantization": quantize,
+            "conversion_format": conversion["format"],
+            "virtual_gguf": virtual,
+            "temporary_export_removed": True,
+            "persistent_gguf_file": False,
+        }
