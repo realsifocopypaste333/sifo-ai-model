@@ -8,6 +8,7 @@ import os
 import sqlite3
 import subprocess
 import shutil
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -365,26 +366,47 @@ def main() -> None:
 
         last_error = None
         for endpoint in endpoints:
-            try:
-                if revision is None:
-                    print(f"Resolving {repo_id} via {endpoint} (one bounded attempt)...", flush=True)
-                    model_info = HfApi(endpoint=endpoint).model_info(repo_id, timeout=20)
-                    revision = model_info.sha
-                    if not revision or len(revision) != 40:
-                        raise RuntimeError("Hub did not return an immutable 40-character revision")
-                print(f"Downloading pinned revision {revision} via {endpoint}...", flush=True)
-                snapshot_download(
-                    repo_id=repo_id,
-                    revision=revision,
-                    local_dir=str(download_dir),
-                    endpoint=endpoint,
-                    max_workers=2,
-                    etag_timeout=20,
-                )
-                last_error = None
+            for attempt in range(1, 4):
+                try:
+                    if revision is None:
+                        print(
+                            f"Resolving {repo_id} via {endpoint} "
+                            f"(attempt {attempt}/3)...",
+                            flush=True,
+                        )
+                        model_info = HfApi(endpoint=endpoint).model_info(repo_id, timeout=30)
+                        revision = model_info.sha
+                        if not revision or len(revision) != 40:
+                            raise RuntimeError(
+                                "Hub did not return an immutable 40-character revision"
+                            )
+                    print(
+                        f"Downloading pinned revision {revision} via {endpoint} "
+                        f"(attempt {attempt}/3)...",
+                        flush=True,
+                    )
+                    snapshot_download(
+                        repo_id=repo_id,
+                        revision=revision,
+                        local_dir=str(download_dir),
+                        endpoint=endpoint,
+                        max_workers=2,
+                        etag_timeout=30,
+                    )
+                    last_error = None
+                    break
+                except Exception as exc:
+                    last_error = exc
+                    if attempt < 3:
+                        delay = min(5 * (2 ** (attempt - 1)), 20)
+                        print(
+                            f"Hub request failed via {endpoint}: {exc}. "
+                            f"Retrying in {delay}s; partial downloads are retained.",
+                            flush=True,
+                        )
+                        time.sleep(delay)
+            if last_error is None:
                 break
-            except Exception as exc:
-                last_error = exc
 
         if last_error is not None or revision is None:
             raise SystemExit(
