@@ -53,6 +53,16 @@ def main() -> None:
     ollama = sub.add_parser("ollama", help="inspect existing Ollama without changing it")
     ollama.add_argument("action", choices=["status"])
     ollama.add_argument("--url", default=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
+    generate = sub.add_parser("generate", help="generate text from the imported SQLite OLMo checkpoint")
+    generate.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo-1b.sqlite3"))
+    generate.add_argument("--model-id", default="olmo-1b")
+    generate.add_argument("--prompt", required=True)
+    generate.add_argument("--max-tokens", type=int, default=128)
+    generate.add_argument("--temperature", type=float, default=0.7)
+    generate.add_argument("--top-k", type=int, default=50)
+    generate.add_argument("--top-p", type=float, default=0.95)
+    generate.add_argument("--seed", type=int)
+    generate.add_argument("--backend", choices=["auto", "cpu", "vulkan"], default="auto")
     model_info = sub.add_parser("model-info", help="inspect an imported SQLite OLMo checkpoint")
     model_info.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo-1b.sqlite3"))
     model_info.add_argument("--model-id", default="olmo-1b")
@@ -81,6 +91,34 @@ def main() -> None:
         result = ollama_status(args.url)
         print(json.dumps(result, indent=2))
         raise SystemExit(0 if result["available"] else 1)
+    elif args.command == "generate":
+        from sifo.runtime.olmo_engine import OLMoEngine
+        from sifo.runtime.sqlite_checkpoint import SQLiteOLMoCheckpoint
+        from sifo.storage.model_store import SQLiteModelStore
+
+        checkpoint = SQLiteOLMoCheckpoint(SQLiteModelStore(args.db), args.model_id)
+        backend = None
+        if args.backend in {"auto", "vulkan"}:
+            try:
+                from sifo.runtime.vulkan_backend import VulkanComputeBackend
+                backend = VulkanComputeBackend()
+                print(
+                    f"Using Vulkan compute adapter: {backend.adapter_info}",
+                    file=__import__("sys").stderr,
+                )
+            except Exception as exc:
+                if args.backend == "vulkan":
+                    raise SystemExit(f"Vulkan backend unavailable: {exc}") from exc
+                print(f"Vulkan unavailable; using CPU matmul: {exc}", file=__import__("sys").stderr)
+        engine = OLMoEngine(checkpoint, backend=backend)
+        print(engine.generate(
+            args.prompt,
+            max_new_tokens=args.max_tokens,
+            temperature=args.temperature,
+            top_k=args.top_k,
+            top_p=args.top_p,
+            seed=args.seed,
+        ))
     elif args.command == "model-info":
         from sifo.runtime.sqlite_checkpoint import SQLiteOLMoCheckpoint
         from sifo.storage.model_store import SQLiteModelStore
