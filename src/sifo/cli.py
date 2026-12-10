@@ -128,9 +128,48 @@ def main() -> None:
     model_setup_olmo3.add_argument("--quantize", choices=["int4", "int8"], default="int4")
     model_setup_olmo3.add_argument("--overwrite", action="store_true")
     model_setup_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+    orch = sub.add_parser("orch", help="SQLite-backed, approval-gated Git orchestration")
+    orch.add_argument("--db", default=str(DEFAULT_HOME / "orchestration.sqlite3"))
+    orch_sub = orch.add_subparsers(dest="orch_command", required=True)
+    repo_cmd = orch_sub.add_parser("repo", help="register or inspect a Git repository")
+    repo_sub = repo_cmd.add_subparsers(dest="repo_action", required=True)
+    repo_add = repo_sub.add_parser("add")
+    repo_add.add_argument("path")
+    repo_inspect = repo_sub.add_parser("inspect")
+    repo_inspect.add_argument("path")
+    orch_plan = orch_sub.add_parser("plan", help="create a persisted plan; does not execute it")
+    orch_plan.add_argument("--repo", required=True)
+    orch_plan.add_argument("--request", required=True)
+    orch_plan.add_argument("--model", help="installed local Ollama model used only for planning")
+    orch_plan.add_argument("--ollama-url", default=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
+    run_cmd = orch_sub.add_parser("run", help="inspect or explicitly approve a persisted plan")
+    run_sub = run_cmd.add_subparsers(dest="run_action", required=True)
+    run_show = run_sub.add_parser("show")
+    run_show.add_argument("run_id")
+    run_approve = run_sub.add_parser("approve")
+    run_approve.add_argument("run_id")
+
     args = parser.parse_args()
 
-    if args.command == "init":
+    if args.command == "orch":
+        from sifo.orchestration import SQLiteGitOrchestrator
+        orchestrator = SQLiteGitOrchestrator(args.db)
+        if args.orch_command == "repo" and args.repo_action == "add":
+            result = orchestrator.register_repo(args.path)
+        elif args.orch_command == "repo" and args.repo_action == "inspect":
+            result = orchestrator.inspect_repo(args.path)
+        elif args.orch_command == "plan":
+            result = orchestrator.plan(
+                args.repo, args.request, model=args.model, ollama_url=args.ollama_url
+            )
+        elif args.orch_command == "run" and args.run_action == "show":
+            result = orchestrator.run_info(args.run_id)
+        elif args.orch_command == "run" and args.run_action == "approve":
+            result = orchestrator.approve_and_execute(args.run_id)
+        else:
+            raise SystemExit("Unsupported orchestration command")
+        print(json.dumps(result, indent=2))
+    elif args.command == "init":
         initialize(DEFAULT_HOME)
     elif args.command == "db-check":
         db = DEFAULT_HOME / "state.sqlite3"
