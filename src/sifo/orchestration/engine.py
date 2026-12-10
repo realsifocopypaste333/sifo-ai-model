@@ -119,7 +119,7 @@ class SQLiteGitOrchestrator:
                 raise OrchestrationError("stage requires 1..100 paths")
             for path in paths:
                 p=Path(path) if isinstance(path,str) else None
-                if p is None or not path or p.is_absolute() or ".." in p.parts or path.startswith(("-",":")):
+                if p is None or not path or p.is_absolute() or ".." in p.parts or path.startswith(("-",":")) or any(ch in path for ch in "*?[]"):
                     raise OrchestrationError(f"Unsafe repository path: {path}")
         if action=="sqlite_tables":
             db=args.get("database")
@@ -155,7 +155,13 @@ class SQLiteGitOrchestrator:
             elif "log" in q or "riwayat" in q: raw=[{"action":"log","args":{}}]
             else: raise OrchestrationError("No deterministic intent matched; supply --model for Ollama planning")
         if not isinstance(raw,list) or not 1<=len(raw)<=20: raise OrchestrationError("Planner must return 1..20 actions")
-        actions=[self._validate(x) for x in raw]; rid=str(uuid.uuid4())
+        actions=[self._validate(x) for x in raw]
+        for action in actions:
+            if action["action"].startswith("sqlite_"):
+                requested_db=action["args"]["database"]
+                if requested_db not in request:
+                    raise OrchestrationError("SQLite database path must be explicitly included in the user's request")
+        rid=str(uuid.uuid4())
         with self._connect() as c:
             c.execute("INSERT INTO runs(id,repo_id,request,planner,state,plan_json) VALUES(?,?,?,?,?,?)",
               (rid,repo["id"],request,planner,"planned",json.dumps(actions,sort_keys=True)))
@@ -176,23 +182,38 @@ class SQLiteGitOrchestrator:
     def _sqlite_read(action: str, args: dict[str,Any]) -> dict[str,Any]:
         db=Path(args["database"]).expanduser().resolve()
         if not db.is_file(): raise OrchestrationError(f"SQLite database not found: {db}")
-        uri=db.as_uri()+"?mode=ro"
-        conn=sqlite3.connect(uri,uri=True,timeout=10)
+        conn=sqlite3.connect(db.as_uri()+"?mode=ro",uri=True,timeout=10)
         conn.row_factory=sqlite3.Row
         conn.execute("PRAGMA query_only=ON")
+        for limit_name,limit_value in (
+            ("SQLITE_LIMIT_LENGTH",1_000_000),("SQLITE_LIMIT_SQL_LENGTH",4000),
+            ("SQLITE_LIMIT_COLUMN",64),("SQLITE_LIMIT_COMPOUND_SELECT",10),
+        ):
+            limit=getattr(sqlite3,limit_name,None)
+            if limit is not None: conn.setlimit(limit,limit_value)
+        progress=[0]
+        def progress_guard():
+            progress[0]+=1
+            return 1 if progress[0]>100 else 0
+        conn.set_progress_handler(progress_guard,1000)
         allowed={sqlite3.SQLITE_SELECT,sqlite3.SQLITE_READ,sqlite3.SQLITE_FUNCTION,sqlite3.SQLITE_RECURSIVE}
         conn.set_authorizer(lambda code,*_args: sqlite3.SQLITE_OK if code in allowed else sqlite3.SQLITE_DENY)
         try:
             if action=="sqlite_tables":
-                rows=conn.execute("SELECT name,type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name").fetchmany(201)
+                cursor=conn.execute("SELECT name,type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name")
             elif action=="sqlite_schema":
-                rows=conn.execute("SELECT type,name,sql FROM sqlite_master WHERE name=? ORDER BY type",(args["table"],)).fetchmany(201)
+                cursor=conn.execute("SELECT type,name,sql FROM sqlite_master WHERE name=? ORDER BY type",(args["table"],))
             else:
-                rows=conn.execute(args["query"].strip().rstrip(";")).fetchmany(201)
-            limited=len(rows)>200
-            rows=rows[:200]
-            result=[{key:(value.hex() if isinstance(value,bytes) else value) for key,value in dict(row).items()} for row in rows]
-            return {"database":str(db),"rows":result,"row_count":len(result),"truncated":limited}
+                cursor=conn.execute(args["query"].strip().rstrip(";"))
+            result=[]; size=0; truncated=False
+            for row in cursor:
+                item={key:(value.hex() if isinstance(value,bytes) else value) for key,value in dict(row).items()}
+                encoded=json.dumps(item,ensure_ascii=False,default=str)
+                if len(result)>=200 or size+len(encoded)>900_000:
+                    truncated=True
+                    break
+                result.append(item); size+=len(encoded)
+            return {"database":str(db),"rows":result,"row_count":len(result),"truncated":truncated}
         except sqlite3.Error as exc:
             raise OrchestrationError(f"Read-only SQLite query rejected: {exc}") from exc
         finally:
