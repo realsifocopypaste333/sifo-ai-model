@@ -63,36 +63,41 @@ class SQLiteOLMoCheckpoint:
             raise CheckpointError(f"cannot load tokenizer.json from SQLite: {exc}") from exc
 
     def tensor_array(self, tensor_name: str, *, output_dtype="float32"):
-        """Materialize one tensor as float32; BF16 is decoded without torch."""
+        """Decode one tensor incrementally, avoiding a second full-size raw-byte copy."""
         try:
             import numpy as np
         except ImportError as exc:
             raise CheckpointError("tensor inference requires the optional numpy package") from exc
         info = self.store.tensor_info(self.model_id, tensor_name)
-        raw = self.store.get_tensor_bytes(self.model_id, tensor_name)
-        dtype = info["dtype"].upper()
-        if dtype == "BF16":
-            words = np.frombuffer(raw, dtype="<u2")
-            array = (words.astype(np.uint32) << 16).view(np.float32)
-        else:
-            dtypes = {
-                "F16": "<f2", "F32": "<f4", "F64": "<f8",
-                "I8": "i1", "U8": "u1", "I16": "<i2", "I32": "<i4",
-            }
-            if dtype not in dtypes:
-                raise CheckpointError(f"unsupported inference tensor dtype: {dtype}")
-            array = np.frombuffer(raw, dtype=dtypes[dtype])
-            if dtype != "F32":
-                array = array.astype(np.float32)
-        expected = int(np.prod(info["shape"], dtype=np.int64))
-        if array.size != expected:
-            raise CheckpointError(
-                f"tensor byte length/shape mismatch for {tensor_name}: "
-                f"{array.size} values, expected {expected}"
-            )
         if output_dtype not in {"float32", "float16"}:
             raise ValueError("output_dtype must be float32 or float16")
-        return np.asarray(array.reshape(info["shape"]), dtype=output_dtype)
+        dtype = info["dtype"].upper()
+        dtypes = {
+            "F16": "<f2", "F32": "<f4", "F64": "<f8",
+            "I8": "i1", "U8": "u1", "I16": "<i2", "I32": "<i4",
+        }
+        if dtype != "BF16" and dtype not in dtypes:
+            raise CheckpointError(f"unsupported inference tensor dtype: {dtype}")
+        count = int(np.prod(info["shape"], dtype=np.int64))
+        result = np.empty(count, dtype=output_dtype)
+        offset = 0
+        for raw in self.store.iter_tensor_chunks(self.model_id, tensor_name):
+            if dtype == "BF16":
+                words = np.frombuffer(raw, dtype="<u2")
+                values = (words.astype(np.uint32) << 16).view(np.float32)
+            else:
+                values = np.frombuffer(raw, dtype=dtypes[dtype])
+            converted = values.astype(output_dtype, copy=False)
+            end_offset = offset + converted.size
+            if end_offset > count:
+                raise CheckpointError(f"tensor {tensor_name} contains more values than its shape")
+            result[offset:end_offset] = converted
+            offset = end_offset
+        if offset != count:
+            raise CheckpointError(
+                f"tensor byte length/shape mismatch for {tensor_name}: {offset} values, expected {count}"
+            )
+        return result.reshape(info["shape"])
 
     def encode(self, text: str) -> list[int]:
         if not isinstance(text, str):
