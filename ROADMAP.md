@@ -34,7 +34,10 @@
 - [ ] Layer-at-a-time tensor loading and execution.
 - [ ] Separate RAM, VRAM/UMA, activation, and KV-cache budgets.
 - [ ] Optional prefetch with backpressure and cancellation.
-- [ ] First correctness backend, then Vulkan backend only with verified operator support.
+- [ ] First correctness/reference backend, then Vulkan compute backend with capability-based device/queue/memory selection.
+- [ ] Vulkan staging ring, reusable device-local buffers, transfer/compute barriers, fences or timeline semaphores, and safe buffer reuse.
+- [ ] Runtime-dimension shader kernels, SPIR-V build/validation, and operator-by-operator reference comparisons.
+- [ ] Vulkan memory admission control covering weights, staging, activations, KV cache, driver overhead, and UMA sharing.
 - [ ] No mandatory GGUF or whole-model loading.
 
 ## Phase 3 — Git orchestration
@@ -61,7 +64,8 @@
 
 - [ ] End-to-end generation from SQLite-resident OLMo 1B.
 - [ ] Measure peak RSS, VRAM/UMA, I/O, latency, tokens/s, and output quality.
-- [ ] Test 2 GB RAM + 2 GB VRAM/UMA constraints honestly.
+- [ ] Test 2 GB RAM + 2 GB VRAM/UMA constraints honestly on real hardware.
+- [ ] Compare SQLite/Vulkan against a comparable Ollama/llama.cpp configuration; make no speed or memory superiority claim without measurements.
 - [ ] Offline tests, security review, reproducible Debian Testing packaging.
 
 ## Acceptance gates
