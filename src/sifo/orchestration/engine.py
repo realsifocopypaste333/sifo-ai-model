@@ -4,7 +4,7 @@ import json, os, re, sqlite3, subprocess, uuid, urllib.request
 from pathlib import Path
 from typing import Any
 
-READ_ACTIONS = {"status", "diff", "log", "branches"}
+READ_ACTIONS = {"status", "diff", "log", "branches", "sqlite_tables", "sqlite_schema", "sqlite_select"}
 WRITE_ACTIONS = {"create_branch", "stage", "commit"}
 ACTIONS = READ_ACTIONS | WRITE_ACTIONS
 BRANCH_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$")
@@ -121,6 +121,21 @@ class SQLiteGitOrchestrator:
                 p=Path(path) if isinstance(path,str) else None
                 if p is None or not path or p.is_absolute() or ".." in p.parts or path.startswith(("-",":")):
                     raise OrchestrationError(f"Unsafe repository path: {path}")
+        if action=="sqlite_tables":
+            db=args.get("database")
+            if set(args)!={"database"} or not isinstance(db,str) or not db.strip():
+                raise OrchestrationError("sqlite_tables requires an explicit database path")
+        if action=="sqlite_schema":
+            db,table=args.get("database"),args.get("table")
+            if set(args)!={"database","table"} or not isinstance(db,str) or not db.strip() or not isinstance(table,str) or not table:
+                raise OrchestrationError("sqlite_schema requires database and table")
+        if action=="sqlite_select":
+            db,query=args.get("database"),args.get("query")
+            if set(args)!={"database","query"} or not isinstance(db,str) or not db.strip() or not isinstance(query,str) or not query.strip():
+                raise OrchestrationError("sqlite_select requires database and query")
+            q=query.strip().rstrip(";").lstrip()
+            if ";" in q or not re.match(r"^(SELECT|WITH)\\b",q,re.IGNORECASE) or len(q)>4000:
+                raise OrchestrationError("Only one SELECT/CTE query up to 4000 characters is allowed")
         if action=="commit":
             msg=args.get("message")
             if set(args)!={"message"} or not isinstance(msg,str) or not msg.strip() or len(msg)>500:
@@ -157,7 +172,35 @@ class SQLiteGitOrchestrator:
         c.execute("INSERT INTO audit_events(run_id,task_id,event,detail_json) VALUES(?,?,?,?)",
           (run_id,task_id,event,json.dumps(detail,sort_keys=True)))
 
+    @staticmethod
+    def _sqlite_read(action: str, args: dict[str,Any]) -> dict[str,Any]:
+        db=Path(args["database"]).expanduser().resolve()
+        if not db.is_file(): raise OrchestrationError(f"SQLite database not found: {db}")
+        uri=db.as_uri()+"?mode=ro"
+        conn=sqlite3.connect(uri,uri=True,timeout=10)
+        conn.row_factory=sqlite3.Row
+        conn.execute("PRAGMA query_only=ON")
+        allowed={sqlite3.SQLITE_SELECT,sqlite3.SQLITE_READ,sqlite3.SQLITE_FUNCTION,sqlite3.SQLITE_RECURSIVE}
+        conn.set_authorizer(lambda code,*_args: sqlite3.SQLITE_OK if code in allowed else sqlite3.SQLITE_DENY)
+        try:
+            if action=="sqlite_tables":
+                rows=conn.execute("SELECT name,type FROM sqlite_master WHERE type IN ('table','view') AND name NOT LIKE 'sqlite_%' ORDER BY name").fetchmany(201)
+            elif action=="sqlite_schema":
+                rows=conn.execute("SELECT type,name,sql FROM sqlite_master WHERE name=? ORDER BY type",(args["table"],)).fetchmany(201)
+            else:
+                rows=conn.execute(args["query"].strip().rstrip(";")).fetchmany(201)
+            limited=len(rows)>200
+            rows=rows[:200]
+            result=[{key:(value.hex() if isinstance(value,bytes) else value) for key,value in dict(row).items()} for row in rows]
+            return {"database":str(db),"rows":result,"row_count":len(result),"truncated":limited}
+        except sqlite3.Error as exc:
+            raise OrchestrationError(f"Read-only SQLite query rejected: {exc}") from exc
+        finally:
+            conn.close()
+
     def _execute(self, repo: Path, action: str, args: dict[str,Any]) -> dict[str,Any]:
+        if action in {"sqlite_tables","sqlite_schema","sqlite_select"}:
+            return self._sqlite_read(action,args)
         if action=="status": return {"status":_git(repo,"status","--short","--branch")}
         if action=="diff": return {"diff":_git(repo,"diff","--")}
         if action=="log": return {"log":_git(repo,"log","-10","--format=%h %s")}
