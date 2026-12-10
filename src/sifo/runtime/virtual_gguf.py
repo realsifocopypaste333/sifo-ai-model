@@ -408,8 +408,10 @@ class SQLiteVirtualGGUF:
         return self._size
 
     def read(self, offset: int, size: int) -> bytes:
-        if offset < 0 or size < 0 or offset > self.size:
+        if offset < 0 or size < 0:
             raise ValueError("invalid virtual GGUF read range")
+        if offset >= self.size or size == 0:
+            return b""
         if size > self.max_read_bytes:
             raise ModelStoreError(
                 f"requested range exceeds max_read_bytes ({size} > {self.max_read_bytes})"
@@ -516,18 +518,22 @@ class _FuseOperations:
             raise OSError(errno.ENOENT, "No such virtual GGUF path")
         try:
             return self.virtual_file.read(offset, size)
-        except (ValueError, ModelStoreError) as exc:
+        except (ValueError, KeyError, ModelStoreError) as exc:
             raise OSError(errno.EIO, "SQLite virtual GGUF read failed") from exc
 
     def release(self, path: str, fh: int) -> int:
         return 0
 
     def access(self, path: str, mode: int) -> int:
-        if mode & (os.W_OK | os.X_OK):
-            raise OSError(errno.EROFS, "SQLite virtual GGUF is read-only")
-        if path not in {"/", "/model.gguf"}:
-            raise OSError(errno.ENOENT, "No such virtual GGUF path")
-        return 0
+        if path == "/":
+            if mode & os.W_OK:
+                raise OSError(errno.EROFS, "SQLite virtual GGUF is read-only")
+            return 0
+        if path == "/model.gguf":
+            if mode & (os.W_OK | os.X_OK):
+                raise OSError(errno.EROFS, "SQLite virtual GGUF is read-only")
+            return 0
+        raise OSError(errno.ENOENT, "No such virtual GGUF path")
 
 
 def mount_virtual_gguf(

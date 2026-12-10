@@ -231,3 +231,24 @@ def test_build_virtual_gguf_imports_tensors_and_removes_temporary_file(tmp_path,
     virtual = virtual_gguf.SQLiteVirtualGGUF(store, "m")
     assert virtual.read(0, len(source_bytes)) == source_bytes
     assert not list(tmp_path.glob("sifo-virtual-gguf-*"))
+
+
+def test_virtual_gguf_eof_reads_and_fuse_permissions(tmp_path):
+    import os
+    from sifo.runtime.virtual_gguf import SQLiteVirtualGGUF, _FuseOperations, import_gguf
+
+    source = tmp_path / "model.gguf"
+    payload = _make_test_gguf(source)
+    store = SQLiteModelStore(tmp_path / "models.sqlite3", chunk_bytes=64)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    import_gguf(store, source, model_id="m")
+    virtual = SQLiteVirtualGGUF(store, "m")
+    assert virtual.read(virtual.size + 10, 32) == b""
+    ops = _FuseOperations(virtual)
+    assert ops.access("/", os.X_OK) == 0
+    assert ops.access("/model.gguf", os.R_OK) == 0
+    with pytest.raises(OSError):
+        ops.access("/model.gguf", os.W_OK)
+    with pytest.raises(OSError):
+        ops.open("/model.gguf", os.O_WRONLY)
+    assert ops.read("/model.gguf", 8, 0, 0) == payload[:8]
