@@ -1,83 +1,47 @@
-# OLMo inference and Vulkan compute
+# Inference runtime status
 
-## Runtime implementation
+## Primary target: OLMo 3 1B Stage 4 Instruct SFT
 
-The runtime follows the original OLMo sequential block from the imported
-checkpoint configuration: fused Q/K/V projection, configured RoPE, causal
-single-token KV cache, scaled dot-product attention, residual connection,
-pre/post normalization according to `norm_after`, SwiGLU MLP, final norm,
-and tied or untied output projection. Unsupported checkpoint variants fail
-explicitly instead of silently substituting another architecture.
+The primary checkpoint is `ArchSpace-Collection/OLMo3-1B-stage4-instruct`. Its architecture is `Olmo3ForCausalLM`, not the legacy `hf_olmo` / `OLMoForCausalLM` architecture used by the original SIFO inference engine.
 
-The CPU path uses NumPy FP32 math with compact FP16 weight/cache storage. The
-SQLite checkpoint reader decodes tensors chunk-by-chunk, and the engine keeps
-a bounded LRU of layer tensors sized from currently available Linux RAM. KV
-cache is preallocated to the request's actual prompt-plus-generation length.
+OLMo 3 model semantics that the new runtime must preserve:
+- attention schedule `[SWA, SWA, SWA, Full]`;
+- 4,096-token sliding window for SWA layers;
+- original RoPE on SWA layers;
+- YaRN only on Full-Attention layers;
+- model context capacity 65,536;
+- exact OLMo 3 tokenizer and chat template.
 
-## Install
+The dedicated OLMo 3 importer can store the pinned checkpoint in SQLite. This does **not** mean the checkpoint can generate text yet.
 
-CPU reference path:
+## Legacy OLMo-1 engine — not for OLMo 3
 
-```bash
-python -m pip install -e '.[inference]'
-```
+`src/sifo/runtime/olmo_engine.py` implements the older OLMo sequential block: fused Q/K/V projection, the old OLMo tensor naming scheme, its normalization and MLP assumptions, causal KV cache and output projection. It validates `model_type=hf_olmo` and is only for the legacy OLMo-1 checkpoint.
 
-Vulkan matmul path:
+Do not pass OLMo 3 checkpoints to `OLMoEngine`. The CLI blocks the selected OLMo 3 model ID from entering this legacy generation path.
 
-```bash
-python -m pip install -e '.[vulkan]'
-```
+## Existing Vulkan adapter
 
-The Vulkan adapter uses wgpu-native with `WGPU_BACKEND_TYPE=Vulkan` scoped to
-the SIFO process. The tiled WGSL kernel is compiled by wgpu-native for the
-selected Vulkan device. It performs real buffer uploads, compute dispatch,
-synchronization through queue submission, and readback. Matrix dimensions are
-tiled to keep storage-buffer bindings bounded.
+The existing `VulkanComputeBackend` uses wgpu-native and a tiled WGSL matrix multiplication kernel. It performs real Vulkan buffer upload/dispatch/readback for matrix multiplication, but it does not implement the complete OLMo 3 graph. Attention masks, sliding-window attention, RoPE/YaRN, KV cache, normalization, MLP orchestration, sampling and tokenization are not thereby GPU-accelerated.
 
-The current GPU backend accelerates matrix multiplication. RoPE, attention
-softmax, KV-cache management, sampling, and orchestration still run on CPU.
-The `auto` CLI mode currently selects Vulkan when adapter initialization succeeds;
-it does not yet query VK_EXT_memory_budget or call AdaptiveRuntimeController.
-Therefore `auto` is availability-based, not VRAM-budget-aware. Use `--backend
-cpu` when you need a predictable low-VRAM run; use `--backend vulkan` only when
-you explicitly want to require the GPU path.
-This is a hybrid inference implementation, not a claim that the entire
-transformer currently runs on the GPU. It does not modify the host's Vulkan
-installation, ICD, drivers, environment files, or Ollama service.
+The target is Vulkan. A required Vulkan run must fail explicitly if the adapter/device/operator is unavailable; it must not silently fall back to CPU.
 
-## Generate
+## Required OLMo 3 acceptance sequence
 
-```bash
-# Automatically prefer Vulkan; fall back to CPU if the optional backend is unavailable.
-sifo generate --db ~/.local/share/sifo/models/olmo-1b.sqlite3 \
-  --prompt "Explain SQLite in simple terms" --max-tokens 96 --backend auto
+1. Pin and verify the exact HF revision, config, tokenizer, chat template, weights and license metadata.
+2. Import Safetensors to SQLite and verify every tensor/chunk checksum.
+3. Implement the OLMo 3-specific checkpoint reader and tensor-name mapping.
+4. Implement all OLMo 3 operators and the repeating SWA/full attention pattern.
+5. Match logits against the pinned official Transformers implementation on deterministic prompts.
+6. Implement and validate each required Vulkan operator against the reference.
+7. Produce real prompt-to-text output from SQLite on the target Vulkan device.
+8. Measure peak RSS, Vulkan heap usage, KV cache, latency and tokens/second.
+9. Validate multi-turn chat and tool-call behavior through the SIFO API/Hermes bridge.
 
-# Force the CPU reference implementation.
-sifo generate --db ~/.local/share/sifo/models/olmo-1b.sqlite3 \
-  --prompt "Hello" --max-tokens 32 --backend cpu
+## Resource limits
 
-# Require Vulkan; fail instead of silently falling back.
-sifo generate --db ~/.local/share/sifo/models/olmo-1b.sqlite3 \
-  --prompt "Hello" --max-tokens 32 --backend vulkan
-```
+The primary benchmark is 4 GB system RAM + 2 GB discrete VRAM; 2 GB RAM + 2 GB VRAM is stretch-only. UMA is shared physical memory. BF16 weights, activations, KV cache, attention scratch, SQLite page cache and driver overhead must all be accounted for. No hardware fit or performance guarantee is made before measurement.
 
-Sampling options include temperature, top-k, top-p, and seed. Batch size is
-one. The runtime rejects requests that exceed the checkpoint context limit.
+## Legacy OLMo-1 generation
 
-## Validation status and limits
-
-The code path is implemented, but this repository update has not been run
-against the user's actual imported checkpoint or Vulkan device. Reference
-logit parity, end-to-end generation, shader compilation on target hardware,
-peak RSS/VRAM, and tokens/second remain acceptance work. The 4 GB RAM + 2 GB
-discrete-VRAM profile is a benchmark target, not a guarantee; the 2 GB RAM
-profile is stretch-only. CPU mode can be very slow because weights are
-retrieved from SQLite as layer tensors are reused. The Vulkan path accelerates
-matmul but does not yet keep full layer weights resident on the device.
-
-The inference extras include Zstandard because imported tensor chunks are
-stored with Zstandard compression. Installing only NumPy and tokenizers is
-not sufficient to read the imported SQLite model.
-
-The existing Ollama/Vulkan installation is never installed, rebuilt,
-reconfigured, or used as a hidden fallback.
+The existing legacy CLI generation path remains available for its own imported `hf_olmo` checkpoint only. It is not the selected model path and is not a fallback for OLMo 3.
