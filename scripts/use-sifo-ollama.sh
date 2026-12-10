@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-SIFO_VENV="\${SIFO_VENV:-$HOME/.local/share/sifo/venv}"
+SIFO_VENV="${SIFO_VENV:-$HOME/.local/share/sifo/venv}"
 SIFO_BIN="$SIFO_VENV/bin/sifo"
-MODEL="\${SIFO_OLLAMA_MODEL_NAME:-sifo-sqlite-git-orchestrator}"
+MODEL="${SIFO_OLLAMA_MODEL_NAME:-sifo-sqlite-git-orchestrator}"
 
 if [[ ! -x "$SIFO_BIN" ]]; then
-  printf 'SIFO is not installed. Run scripts/setup-ollama-olmo3.sh first.\n' >&2
+  printf 'SIFO is not installed. Run bash scripts/setup-ollama-olmo3.sh first.\n' >&2
   exit 1
 fi
 if ! command -v ollama >/dev/null 2>&1; then
@@ -14,7 +14,7 @@ if ! command -v ollama >/dev/null 2>&1; then
   exit 1
 fi
 
-case "\${1:-help}" in
+case "${1:-help}" in
   chat)
     shift
     exec ollama run "$MODEL" "$@"
@@ -22,7 +22,7 @@ case "\${1:-help}" in
   plan)
     shift
     if [[ "$#" -lt 2 ]]; then
-      printf 'Usage: scripts/use-sifo-ollama.sh plan REPOSITORY_PATH "REQUEST"\n' >&2
+      printf 'Usage: bash scripts/use-sifo-ollama.sh plan REPOSITORY_PATH "REQUEST"\n' >&2
       exit 2
     fi
     repo="$1"
@@ -33,7 +33,7 @@ case "\${1:-help}" in
   approve)
     shift
     if [[ "$#" -ne 1 ]]; then
-      printf 'Usage: scripts/use-sifo-ollama.sh approve RUN_ID\n' >&2
+      printf 'Usage: bash scripts/use-sifo-ollama.sh approve RUN_ID\n' >&2
       exit 2
     fi
     exec "$SIFO_BIN" orch run approve "$1"
@@ -41,7 +41,7 @@ case "\${1:-help}" in
   show)
     shift
     if [[ "$#" -ne 1 ]]; then
-      printf 'Usage: scripts/use-sifo-ollama.sh show RUN_ID\n' >&2
+      printf 'Usage: bash scripts/use-sifo-ollama.sh show RUN_ID\n' >&2
       exit 2
     fi
     exec "$SIFO_BIN" orch run show "$1"
@@ -50,16 +50,16 @@ case "\${1:-help}" in
     cat <<'HELP'
 SIFO SQLite-Git Orchestrator on the existing Ollama service
 
-  scripts/use-sifo-ollama.sh chat
+  bash scripts/use-sifo-ollama.sh chat
       Start a normal local Ollama chat with the SIFO model.
 
-  scripts/use-sifo-ollama.sh plan /path/to/git/repository "Check status"
+  bash scripts/use-sifo-ollama.sh plan /path/to/git/repository "Check status"
       Ask the model to plan typed Git/SQLite actions. Planning does not execute.
 
-  scripts/use-sifo-ollama.sh show RUN_ID
+  bash scripts/use-sifo-ollama.sh show RUN_ID
       Inspect a saved plan and its status.
 
-  scripts/use-sifo-ollama.sh approve RUN_ID
+  bash scripts/use-sifo-ollama.sh approve RUN_ID
       Explicitly approve and execute the saved plan. Git writes are approval-gated.
 
 The script does not start, stop, install, or reconfigure Ollama or Vulkan.
