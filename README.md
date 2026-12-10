@@ -81,6 +81,22 @@ hf download ArchSpace-Collection/OLMo3-1B-stage4-instruct \
 
 The model card's embedded loading snippet contains a different repository ID in its `repo_id` assignment. Use the exact repository ID above and verify the downloaded `config.json`, tokenizer files, and Safetensors before importing.
 
+## Import and inspect the OLMo 3 checkpoint
+
+Install the importer dependencies and import only the pinned local snapshot:
+
+```bash
+python -m pip install -e '.[import]'
+sifo model-import-olmo3 \
+  --source-dir "$HOME/models/OLMo3-1B-stage4-Instruct" \
+  --revision <40-character-commit-sha> \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
+sifo model-info-olmo3 \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
+```
+
+The importer validates the OLMo 3 architecture and streams tensors/assets into SQLite. The inspection command checks the stored config, provenance, assets and per-layer tensor counts. It does not run generation.
+
 ## Current implementation status
 
 - SQLite storage and bounded Safetensors ingestion primitives exist.
