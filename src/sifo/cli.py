@@ -128,7 +128,7 @@ def main() -> None:
     model_setup_olmo3.add_argument("--quantize", choices=["int4", "int8"], default="int4")
     model_setup_olmo3.add_argument("--overwrite", action="store_true")
     model_setup_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
-\n    args = parser.parse_args()
+    args = parser.parse_args()
 
     if args.command == "init":
         initialize(DEFAULT_HOME)

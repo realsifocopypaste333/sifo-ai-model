@@ -12,7 +12,7 @@ license = { text = "AGPL-3.0-or-later" }
 dependencies = []
 
 [project.optional-dependencies]
-import = ["safetensors>=0.4", "numpy>=1.26", "zstandard>=0.22", "tokenizers>=0.19", "huggingface_hub>=0.24"]
+import = ["safetensors>=0.4", "numpy>=1.26", "zstandard>=0.22", "tokenizers>=0.19"]
 inference = ["numpy>=1.26", "tokenizers>=0.19", "zstandard>=0.22"]
 vulkan = ["numpy>=1.26", "tokenizers>=0.19", "zstandard>=0.22", "wgpu>=0.20"]
 dev = ["pytest>=8", "ruff>=0.6"]
