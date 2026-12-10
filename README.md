@@ -172,14 +172,14 @@ After setup completes, use the model directly:
 
 ```bash
 # Ordinary local chat
-scripts/use-sifo-ollama.sh chat
+bash scripts/use-sifo-ollama.sh chat
 
 # Ask it to plan actions for a Git repository (planning only)
-scripts/use-sifo-ollama.sh plan /absolute/path/to/repository "Check status"
+bash scripts/use-sifo-ollama.sh plan /absolute/path/to/repository "Check status"
 
 # Inspect the returned run ID, then explicitly approve it
-scripts/use-sifo-ollama.sh show RUN_ID
-scripts/use-sifo-ollama.sh approve RUN_ID
+bash scripts/use-sifo-ollama.sh show RUN_ID
+bash scripts/use-sifo-ollama.sh approve RUN_ID
 ```
 
 The wrapper uses the existing Ollama service and never starts, stops, installs or reconfigures Ollama/Vulkan. The model returns typed JSON plans; the SIFO runtime validates them and persists plans/results in SQLite. Git mutations remain approval-gated.
