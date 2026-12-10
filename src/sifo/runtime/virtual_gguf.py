@@ -606,6 +606,14 @@ def build_virtual_gguf(
             model_id=model_id,
             read_bytes=read_bytes,
         )
+        info = store.model_info(model_id)
+        manifest = dict(info["manifest"])
+        manifest["virtual_gguf"]["quantization"] = quantize.upper()
+        store.register_model(
+            model_id, upstream_name=info["upstream_name"],
+            upstream_revision=info["upstream_revision"],
+            license=info["license"], manifest=manifest,
+        )
         return {
             "model_id": model_id,
             "quantization": quantize,
@@ -747,7 +755,6 @@ def serve_virtual_gguf(
             except KeyboardInterrupt:
                 return 130
             finally:
-                compat.shutdown()
                 compat.server_close()
             return 0
         return server_process.wait()

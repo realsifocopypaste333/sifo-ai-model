@@ -293,5 +293,4 @@ def serve_ollama_compat(
     except KeyboardInterrupt:
         pass
     finally:
-        server.shutdown()
         server.server_close()

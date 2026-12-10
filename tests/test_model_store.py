@@ -265,3 +265,132 @@ def test_gguf_import_rejects_nonzero_alignment_padding(tmp_path):
     store.register_model("m", upstream_name="source", upstream_revision="rev")
     with pytest.raises(VirtualGGUFError, match="padding contains non-zero"):
         import_gguf(store, source, model_id="m")
+
+
+def test_ollama_compat_api_tags_and_non_streaming_chat(tmp_path):
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.request import Request, urlopen
+    from sifo.runtime.ollama_compat import create_ollama_compat_server
+
+    seen = {}
+
+    class Upstream(BaseHTTPRequestHandler):
+        def do_POST(self):
+            length = int(self.headers.get("Content-Length", "0"))
+            seen["request"] = json.loads(self.rfile.read(length))
+            body = json.dumps({
+                "choices": [{
+                    "message": {"role": "assistant", "content": "hello from SQLite"},
+                    "finish_reason": "stop",
+                }],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 3},
+            }).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *_args):
+            pass
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    upstream_thread = threading.Thread(target=upstream.serve_forever, daemon=True)
+    upstream_thread.start()
+    server = create_ollama_compat_server(
+        "127.0.0.1", 0,
+        upstream_url=f"http://127.0.0.1:{upstream.server_port}",
+        model_name="sifo-olmo3", model_size=123456,
+        model_digest="a" * 64, quantization="Q4_K_M",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        base = f"http://127.0.0.1:{server.server_port}"
+        with urlopen(base + "/api/tags") as response:
+            tags = json.loads(response.read())
+        assert tags["models"][0]["name"] == "sifo-olmo3"
+        assert tags["models"][0]["size"] == 123456
+        request = Request(
+            base + "/api/chat",
+            data=json.dumps({
+                "model": "sifo-olmo3",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": False,
+                "options": {"temperature": 0, "num_predict": 12},
+            }).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request) as response:
+            result = json.loads(response.read())
+        assert result["message"]["content"] == "hello from SQLite"
+        assert result["done"] is True
+        assert seen["request"]["model"] == "sifo-olmo3"
+        assert seen["request"]["max_tokens"] == 12
+    finally:
+        server.shutdown()
+        server.server_close()
+        upstream.shutdown()
+        upstream.server_close()
+
+
+def test_ollama_compat_streaming_chat_returns_ndjson_chunks(tmp_path):
+    import json
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.request import Request, urlopen
+    from sifo.runtime.ollama_compat import create_ollama_compat_server
+
+    class Upstream(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            events = [
+                {"choices": [{"delta": {"content": "hello "}, "finish_reason": None}]},
+                {"choices": [{"delta": {"content": "world"}, "finish_reason": None}]},
+                {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+            ]
+            body = "".join(
+                "data: " + json.dumps(event) + "\n\n" for event in events
+            ) + "data: [DONE]\n\n"
+            encoded = body.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def log_message(self, *_args):
+            pass
+
+    upstream = ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+    threading.Thread(target=upstream.serve_forever, daemon=True).start()
+    server = create_ollama_compat_server(
+        "127.0.0.1", 0,
+        upstream_url=f"http://127.0.0.1:{upstream.server_port}",
+        model_name="sifo-olmo3", model_size=123,
+        model_digest="b" * 64,
+    )
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        request = Request(
+            f"http://127.0.0.1:{server.server_port}/api/chat",
+            data=json.dumps({
+                "model": "sifo-olmo3",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+            }).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request) as response:
+            chunks = [json.loads(line) for line in response.read().splitlines() if line]
+        assert [x["message"]["content"] for x in chunks[:-1]] == ["hello ", "world"]
+        assert chunks[-1]["done"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+        upstream.shutdown()
+        upstream.server_close()
