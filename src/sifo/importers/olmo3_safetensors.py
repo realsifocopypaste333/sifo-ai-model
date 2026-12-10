@@ -5,6 +5,7 @@ backend is used only for validated metadata; no BF16-to-NumPy conversion occurs.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -17,11 +18,41 @@ MODEL_REPO = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
 MODEL_ID = "olmo3-1b-stage4-instruct"
 _REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
 _LAYER_RE = re.compile(r"(?:layers|blocks)\.(\d+)\.")
-_ASSET_NAMES = (
-    "config.json", "generation_config.json", "tokenizer.json",
-    "tokenizer_config.json", "special_tokens_map.json", "chat_template.jinja",
-    "vocab.json", "merges.txt", "added_tokens.json", "sifo_training_manifest.json",
-)
+def _sha256_file(path: Path, read_bytes: int) -> str:
+    """Hash a source file incrementally without loading it into memory."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            part = handle.read(read_bytes)
+            if not part:
+                break
+            digest.update(part)
+    return digest.hexdigest()
+
+
+def _source_inventory(root: Path, shard_paths: list[Path], read_bytes: int):
+    """Return every snapshot file, distinguishing weight shards from model assets."""
+    shard_names = {path.relative_to(root).as_posix() for path in shard_paths}
+    inventory = []
+    assets = []
+    root_resolved = root.resolve()
+    for path in sorted(root.rglob("*")):
+        if not path.is_file() or ".cache" in path.relative_to(root).parts:
+            continue
+        resolved = path.resolve()
+        try:
+            resolved.relative_to(root_resolved)
+        except ValueError as exc:
+            raise OLMo3ImportError(f"source file escapes checkpoint directory: {path}") from exc
+        relative = path.relative_to(root).as_posix()
+        size = path.stat().st_size
+        digest = _sha256_file(path, read_bytes)
+        role = "weight_shard" if relative in shard_names else "asset"
+        record = {"path": relative, "role": role, "size_bytes": size, "sha256": digest}
+        inventory.append(record)
+        if role == "asset":
+            assets.append((relative, path, size, digest))
+    return inventory, assets
 _DTYPE_BYTES = {
     "BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1,
     "F16": 2, "BF16": 2, "I16": 2, "U16": 2,
@@ -209,6 +240,9 @@ def import_olmo3_stage4_sft(
             if name not in shard_metadata.get(shard_name, ({}, 0))[0]:
                 raise OLMo3ImportError(f"weight_map points tensor {name} to the wrong shard")
 
+    source_files, asset_paths = _source_inventory(root, shard_paths, read_bytes)
+    if not source_files:
+        raise OLMo3ImportError("checkpoint snapshot contains no source files")
     staging_model_id = f"{model_id}.__import_staging__"
     store.delete_model(staging_model_id)
     store.register_model(
@@ -220,7 +254,7 @@ def import_olmo3_stage4_sft(
             "format": "safetensors",
             "architecture": "Olmo3ForCausalLM",
             "model_type": "olmo3",
-            "variant": ("SIFO SQLite-Git Orchestrator — LoRA merged" if model_id.startswith("sifo-sqlite-git-orchestrator") else "OLMo 3 1B Baseline — Stage 4 Instruct SFT"),
+            "variant": "OLMo 3 1B Baseline — Stage 4 Instruct SFT",
             "parameter_scale": "1B",
             "weight_dtype": "BF16",
             "num_hidden_layers": config.get("num_hidden_layers"),
@@ -234,25 +268,27 @@ def import_olmo3_stage4_sft(
     )
 
     asset_count = 0
-    for filename in _ASSET_NAMES:
-        path = root / filename
-        if path.is_file():
-            asset_size = path.stat().st_size
+    asset_manifest = []
+    for filename, path, asset_size, asset_sha256 in asset_paths:
+        def asset_stream(asset_path: Path = path) -> Iterator[bytes]:
+            with asset_path.open("rb") as handle:
+                while True:
+                    part = handle.read(read_bytes)
+                    if not part:
+                        break
+                    yield part
 
-            def asset_stream(asset_path: Path = path) -> Iterator[bytes]:
-                with asset_path.open("rb") as handle:
-                    while True:
-                        part = handle.read(read_bytes)
-                        if not part:
-                            break
-                        yield part
-
-            store.put_tensor_stream(
-                staging_model_id, f"__asset__/{filename}", asset_stream(),
-                dtype="BYTES", shape=(asset_size,), layer_index=None,
-                compression=True, compression_codec="zstd",
-            )
-            asset_count += 1
+        stored = store.put_tensor_stream(
+            staging_model_id, f"__asset__/{filename}", asset_stream(),
+            dtype="BYTES", shape=(asset_size,), layer_index=None,
+            compression=True, compression_codec="zstd",
+        )
+        if stored["sha256"] != asset_sha256:
+            raise OLMo3ImportError(f"asset changed while importing: {filename}")
+        asset_manifest.append({
+            "path": filename, "size_bytes": asset_size, "sha256": asset_sha256,
+        })
+        asset_count += 1
 
     tensor_count = 0
     total_bytes = 0
@@ -274,6 +310,22 @@ def import_olmo3_stage4_sft(
 
     if tensor_count == 0:
         raise OLMo3ImportError("checkpoint contains no tensors")
+    staged_info = store.model_info(staging_model_id)
+    manifest = staged_info["manifest"]
+    manifest.update({
+        "source_files": source_files,
+        "asset_files": asset_manifest,
+        "source_file_count": len(source_files),
+        "source_bytes": sum(item["size_bytes"] for item in source_files),
+        "tensor_count": tensor_count,
+        "asset_count": asset_count,
+        "weight_bytes": total_bytes,
+        "integrity_manifest_version": 1,
+    })
+    store.register_model(
+        staging_model_id, upstream_name=MODEL_REPO,
+        upstream_revision=upstream_revision, license=license_id, manifest=manifest,
+    )
     store.promote_model(staging_model_id, model_id)
     return {
         "model_id": model_id,
@@ -281,5 +333,7 @@ def import_olmo3_stage4_sft(
         "tensor_count": tensor_count,
         "asset_count": asset_count,
         "weight_bytes": total_bytes,
+        "source_file_count": len(source_files),
+        "source_bytes": manifest["source_bytes"],
         "revision": upstream_revision,
     }

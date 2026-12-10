@@ -6,6 +6,7 @@ executing the OLMo transformer.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Any, Iterator
 
@@ -170,6 +171,25 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         missing_assets = sorted(required_assets - names)
         if missing_assets:
             raise CheckpointError(f"checkpoint is missing required assets: {missing_assets}")
+        manifest = self.provenance["manifest"]
+        asset_manifest = manifest.get("asset_files")
+        if not isinstance(asset_manifest, list):
+            raise CheckpointError(
+                "checkpoint has no complete source asset manifest; re-import the pinned snapshot"
+            )
+        stored_assets = {
+            row["tensor_name"][len("__asset__/"):]: row
+            for row in rows if row["tensor_name"].startswith("__asset__/")
+        }
+        expected_assets = {item.get("path"): item for item in asset_manifest}
+        if None in expected_assets or set(stored_assets) != set(expected_assets):
+            raise CheckpointError("SQLite asset inventory does not match the import manifest")
+        for filename, expected in expected_assets.items():
+            row = stored_assets[filename]
+            if int(row["byte_length"]) != int(expected["size_bytes"]):
+                raise CheckpointError(f"asset size mismatch: {filename}")
+            if row["sha256"] != expected["sha256"]:
+                raise CheckpointError(f"asset checksum mismatch: {filename}")
         verified = 0
         total_bytes = 0
         for row in rows:
@@ -205,5 +225,9 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             "verified_bytes": total_bytes,
             "layer_tensor_counts": layer_counts,
             "tokenizer_vocab_size": tokenizer.get_vocab_size(),
+            "verified_asset_count": len(asset_manifest),
+            "source_file_count": int(manifest.get("source_file_count", 0)),
+            "source_bytes": int(manifest.get("source_bytes", 0)),
+            "weight_bytes": int(manifest.get("weight_bytes", 0)),
             "upstream_revision": self.provenance["upstream_revision"],
         }

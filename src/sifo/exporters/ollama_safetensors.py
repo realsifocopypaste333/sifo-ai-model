@@ -66,7 +66,9 @@ def export_olmo3_to_safetensors(store: SQLiteModelStore, output_dir: str | Path,
                 total += count
             out.flush(); os.fsync(out.fileno())
         for filename in assets:
-            (tmp / filename).write_bytes(store.get_asset_bytes(model_id, filename))
+            asset_path = tmp.joinpath(*Path(filename).parts)
+            asset_path.parent.mkdir(parents=True, exist_ok=True)
+            asset_path.write_bytes(store.get_asset_bytes(model_id, filename))
         (tmp / "sifo-export.json").write_text(json.dumps({
             "model_id":model_id,"upstream_name":info["upstream_name"],
             "upstream_revision":info["upstream_revision"],"tensor_count":len(tensors),

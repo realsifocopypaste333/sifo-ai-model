@@ -42,6 +42,9 @@ def test_imports_olmo3_stage4_tensors_and_assets(tmp_path):
     (source / "config.json").write_text(json.dumps(_config()))
     (source / "tokenizer.json").write_text('{"model": {}}')
     (source / "chat_template.jinja").write_text("{{ messages }}")
+    (source / "README.md").write_text("Pinned model snapshot")
+    (source / "metadata").mkdir()
+    (source / "metadata" / "license.txt").write_text("license text")
     expected = np.arange(48, dtype=np.float16).reshape(6, 8)
     _write_safetensors(source / "model.safetensors", {
         "model.layers.0.self_attn.q_proj.weight": ("F16", (6, 8), expected.tobytes()),
@@ -61,7 +64,12 @@ def test_imports_olmo3_stage4_tensors_and_assets(tmp_path):
     )
     assert result["model_id"] == "olmo3-1b-stage4-instruct"
     assert result["tensor_count"] == 2
-    assert result["asset_count"] == 3
+    assert result["asset_count"] == 5
+    assert result["source_file_count"] == 6
+    manifest = store.model_info("olmo3-1b-stage4-instruct")["manifest"]
+    assert manifest["integrity_manifest_version"] == 1
+    assert any(item["path"] == "model.safetensors" and item["role"] == "weight_shard" for item in manifest["source_files"])
+    assert store.get_asset_bytes("olmo3-1b-stage4-instruct", "metadata/license.txt") == b"license text"
     imported_names = {item["tensor_name"] for item in store.list_tensors("olmo3-1b-stage4-instruct")}
     assert "stale.old.weight" not in imported_names
     assert not store.model_info("olmo3-1b-stage4-instruct")["upstream_name"] == "old-checkpoint"
@@ -75,6 +83,9 @@ def test_imports_olmo3_stage4_tensors_and_assets(tmp_path):
     assert store.get_asset_bytes(
         "olmo3-1b-stage4-instruct", "chat_template.jinja"
     ) == b"{{ messages }}"
+    assert store.get_asset_bytes(
+        "olmo3-1b-stage4-instruct", "README.md"
+    ) == b"Pinned model snapshot"
 
 
 def test_imports_bfloat16_as_opaque_bytes_without_numpy_conversion(tmp_path):

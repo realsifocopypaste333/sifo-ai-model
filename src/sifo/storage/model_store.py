@@ -10,7 +10,7 @@ import hashlib
 import json
 import sqlite3
 import zlib
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Iterable, Iterator, Any
 
 
@@ -329,10 +329,13 @@ class SQLiteModelStore:
             conn.execute("DELETE FROM models WHERE model_id=?", (staging_model_id,))
 
     def get_asset_bytes(self, model_id: str, filename: str) -> bytes:
-        """Read a small imported model asset (config/tokenizer metadata)."""
-        if not filename or "/" in filename or "\\\\" in filename:
-            raise ValueError("asset filename must be a simple filename")
-        return self.get_tensor_bytes(model_id, f"__asset__/{filename}")
+        """Read an imported model asset using its safe POSIX-relative path."""
+        if not isinstance(filename, str) or not filename or "\\\\" in filename:
+            raise ValueError("asset filename must be a non-empty POSIX-relative path")
+        relative = PurePosixPath(filename)
+        if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+            raise ValueError("asset path must not be absolute or traverse directories")
+        return self.get_tensor_bytes(model_id, f"__asset__/{relative.as_posix()}")
 
     def list_layer_tensors(self, model_id: str, layer_index: int) -> list[dict[str, Any]]:
         """List tensor metadata for one transformer layer without loading payloads."""
