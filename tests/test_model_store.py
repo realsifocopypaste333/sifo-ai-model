@@ -1,3 +1,5 @@
+import pytest
+
 from sifo.storage.model_store import ModelStoreError, SQLiteModelStore
 
 
