@@ -44,6 +44,31 @@ def test_olmo3_checkpoint_adapter_exposes_model_metadata_and_layers(tmp_path):
     assert report["layer_tensor_counts"]["15"] == 1
     assert report["tokenizer_vocab_size"] > 0
 
+    # A derived virtual-GGUF asset must not invalidate the pinned HF inventory.
+    store.put_tensor(
+        "olmo3-1b-stage4-instruct", "__asset__/gguf/metadata.bin",
+        b"derived-gguf-metadata", dtype="BYTES", shape=(21,), compression=False,
+    )
+    store.put_tensor(
+        "olmo3-1b-stage4-instruct", "__gguf_tensor__/00000000",
+        b"derived-gguf-tensor", dtype="BYTES", shape=(19,), compression=False,
+    )
+    info = store.model_info("olmo3-1b-stage4-instruct")
+    manifest = dict(info["manifest"])
+    manifest["virtual_gguf"] = {
+        "format": "GGUF", "metadata_asset": "gguf/metadata.bin",
+        "tensor_count": 1, "tensors": [],
+    }
+    store.register_model(
+        "olmo3-1b-stage4-instruct", upstream_name=info["upstream_name"],
+        upstream_revision=info["upstream_revision"], license=info["license"],
+        manifest=manifest,
+    )
+    repeated_report = SQLiteOLMo3Checkpoint(store).verify_integrity()
+    assert repeated_report["ok"] is True
+    assert repeated_report["verified_tensor_count"] == 20
+    assert repeated_report["verified_asset_count"] == 2
+
 
 def test_olmo3_checkpoint_integrity_detects_corrupted_tensor(tmp_path):
     source = tmp_path / "snapshot"

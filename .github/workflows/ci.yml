@@ -3,9 +3,11 @@ name: SIFO checks
 on:
   push:
     branches:
+      - master
       - olmo3-1b-stage4-sft
   pull_request:
     branches:
+      - master
       - olmo3-1b-stage4-sft
 
 jobs:

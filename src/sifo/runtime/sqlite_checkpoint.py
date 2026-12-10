@@ -181,7 +181,17 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             for row in rows if row["tensor_name"].startswith("__asset__/")
         }
         expected_assets = {item.get("path"): item for item in asset_manifest}
-        if None in expected_assets or set(stored_assets) != set(expected_assets):
+        if None in expected_assets:
+            raise CheckpointError("SQLite asset manifest contains an entry without a path")
+        # The virtual GGUF is a derived runtime artifact, not an upstream HF
+        # asset. Permit only its single declared metadata asset.
+        virtual_gguf = manifest.get("virtual_gguf")
+        generated_assets = set()
+        if virtual_gguf is not None:
+            if not isinstance(virtual_gguf, dict) or virtual_gguf.get("metadata_asset") != "gguf/metadata.bin":
+                raise CheckpointError("SQLite virtual GGUF metadata declaration is invalid")
+            generated_assets.add("gguf/metadata.bin")
+        if set(stored_assets) != set(expected_assets) | generated_assets:
             raise CheckpointError("SQLite asset inventory does not match the import manifest")
         for filename, expected in expected_assets.items():
             row = stored_assets[filename]
