@@ -213,10 +213,34 @@ def import_olmo3_stage4_sft(
         raise OLMo3ImportError("checkpoint architecture must be Olmo3ForCausalLM")
     if config.get("model_type") != "olmo3":
         raise OLMo3ImportError("expected model_type=olmo3; refusing legacy OLMo checkpoints")
-    if config.get("num_hidden_layers") != 16 or config.get("hidden_size") != 2048:
+    if (
+        config.get("num_hidden_layers") != 16
+        or config.get("hidden_size") != 2048
+        or config.get("intermediate_size") != 8192
+        or config.get("num_attention_heads") != 16
+        or config.get("num_key_value_heads") != 16
+    ):
         raise OLMo3ImportError("checkpoint dimensions do not match the selected OLMo 3 1B profile")
     if config.get("sliding_window") != 4096:
         raise OLMo3ImportError("checkpoint sliding_window does not match the selected OLMo 3 profile")
+    expected_layer_types = [
+        kind for _ in range(4)
+        for kind in ("sliding_attention", "sliding_attention", "sliding_attention", "full_attention")
+    ]
+    if config.get("layer_types") != expected_layer_types:
+        raise OLMo3ImportError("checkpoint layer_types must use the OLMo 3 3:1 sliding/full attention schedule")
+    rope = config.get("rope_scaling")
+    if (
+        not isinstance(rope, dict)
+        or rope.get("rope_type", rope.get("type")) != "yarn"
+        or float(rope.get("factor", 0)) != 8.0
+        or float(config.get("rope_theta", 0)) != 500000.0
+    ):
+        raise OLMo3ImportError("checkpoint RoPE/YaRN configuration does not match the OLMo 3 Stage 4 profile")
+    if config.get("qk_norm") is not True or config.get("qk_norm_mode") != "full_projection":
+        raise OLMo3ImportError("checkpoint Q/K normalization configuration is not supported by this profile")
+    if abs(float(config.get("rms_norm_eps", 0)) - 1e-6) > 1e-12:
+        raise OLMo3ImportError("checkpoint RMSNorm epsilon does not match the OLMo 3 Stage 4 profile")
 
     weight_map, shard_paths = _checkpoint_layout(root)
     shard_metadata = {}

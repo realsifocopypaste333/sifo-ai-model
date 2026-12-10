@@ -31,8 +31,15 @@ def _write_safetensors(path, tensors):
 def _config():
     return {
         "architectures": ["Olmo3ForCausalLM"], "model_type": "olmo3",
-        "num_hidden_layers": 16, "hidden_size": 2048, "num_attention_heads": 16,
+        "num_hidden_layers": 16, "hidden_size": 2048, "intermediate_size": 8192,
+        "num_attention_heads": 16, "num_key_value_heads": 16,
         "max_position_embeddings": 65536, "sliding_window": 4096,
+        "layer_types": [kind for _ in range(4) for kind in (
+            "sliding_attention", "sliding_attention", "sliding_attention", "full_attention"
+        )],
+        "rope_scaling": {"rope_type": "yarn", "factor": 8.0},
+        "rope_theta": 500000.0, "qk_norm": True,
+        "qk_norm_mode": "full_projection", "rms_norm_eps": 1e-6,
     }
 
 
@@ -143,5 +150,16 @@ def test_rejects_shard_path_traversal(tmp_path):
     with pytest.raises(OLMo3ImportError, match="escapes"):
         import_olmo3_stage4_sft(
             SQLiteModelStore(tmp_path / "db.sqlite"), source,
+            upstream_revision=REVISION,
+        )
+
+
+def test_rejects_wrong_olmo3_attention_or_rope_profile(tmp_path):
+    config = _config()
+    config["layer_types"] = ["full_attention"] * 16
+    (tmp_path / "config.json").write_text(json.dumps(config))
+    with pytest.raises(OLMo3ImportError, match="3:1 sliding/full"):
+        import_olmo3_stage4_sft(
+            SQLiteModelStore(tmp_path / "bad-profile.sqlite3"), tmp_path,
             upstream_revision=REVISION,
         )
