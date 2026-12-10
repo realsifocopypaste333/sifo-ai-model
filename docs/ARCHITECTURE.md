@@ -28,3 +28,8 @@ SQLite stores tensors; it does not compute them. A chunk-aware PyTorch reference
 ## Failure behavior
 
 Imports are resumable and checksum-verified. Runtime has bounded queues, cancellation, timeouts, and structured errors. If the configured memory/backend cannot execute a model, fail clearly and report measured limits.
+
+
+## Vulkan compute backend
+
+The Vulkan backend is an optional compute adapter behind the same bounded layer-loader interface. SQLite remains the canonical weight store. The runtime reads verified chunks into bounded host staging, uploads only active tiles/layers into reusable Vulkan buffers, dispatches operators, and reuses allocations only after GPU completion synchronization. Device/queue/memory selection must query actual capabilities; no hard-coded first GPU, queue family 0, or memory type 0. See [Hybrid Vulkan–SQLite runtime design](VULKAN-SQLITE-RUNTIME.md) for memory ownership, synchronization, shader requirements, KV-cache estimates, and acceptance tests.
