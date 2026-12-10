@@ -127,7 +127,16 @@ See [SQLite-Git Orchestration](docs/SQLITE-GIT-ORCHESTRATION.md). The included J
 
 OLMo 3 Safetensors must not be assumed to load through Ollama's limited Safetensors architecture importer. SIFO therefore uses the OLMo 3 conversion support in a current `llama.cpp` checkout, exports the SQLite-canonical checkpoint to a temporary Safetensors folder, converts it to GGUF, quantizes it, then creates an Ollama model from GGUF.
 
-Prepare a local llama.cpp checkout with `convert_hf_to_gguf.py` and the `llama-quantize` executable. These are conversion-only CPU tools; they do not alter the existing Ollama installation or its Vulkan configuration. On Debian, a minimal build is:
+On Debian Testing, the repository includes a one-command setup script. It creates isolated Python environments for SIFO and llama.cpp, builds only the llama.cpp CPU quantizer in a separate directory, reuses an already-imported SQLite checkpoint when present, and then uses the existing Ollama API. It never installs, restarts or reconfigures Ollama/Vulkan:
+
+```bash
+sudo apt install git cmake build-essential python3-venv
+bash scripts/setup-ollama-olmo3.sh
+```
+
+Defaults can be overridden with `SIFO_MODEL_DB`, `SIFO_MODEL_DOWNLOAD_DIR`, `SIFO_MODEL_OUTPUT_DIR`, `SIFO_OLLAMA_MODEL_NAME`, `SIFO_QUANTIZE`, and `LLAMA_CPP_DIR`. If an output already exists, set `SIFO_OVERWRITE=1` deliberately.
+
+For manual preparation, the converter/quantizer can also be built separately. These are conversion-only CPU tools; they do not alter the existing Ollama installation or its Vulkan configuration:
 
 ```bash
 sudo apt install git cmake build-essential python3-venv
