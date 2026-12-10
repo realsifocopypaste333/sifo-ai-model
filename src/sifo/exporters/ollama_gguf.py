@@ -167,6 +167,7 @@ def export_olmo3_sqlite_to_ollama_gguf(
     create: bool = True,
     ollama_bin: str = "ollama",
     overwrite: bool = False,
+    require_gpu: bool = True,
 ) -> dict[str, Any]:
     """Export SQLite weights, convert with llama.cpp, quantize and optionally register."""
     if quantize not in QUANTIZATIONS:
@@ -263,7 +264,7 @@ def export_olmo3_sqlite_to_ollama_gguf(
                 [ollama_bin, "create", model_name, "-f", str(destination / "Modelfile")],
                 label="Ollama GGUF model creation",
             )
-            smoke_test = _smoke_test_ollama(model_name, ollama_bin=ollama_bin)
+            smoke_test = _smoke_test_ollama(model_name, ollama_bin=ollama_bin, require_gpu=require_gpu)
         return {
             **manifest,
             "output_dir": str(destination),
