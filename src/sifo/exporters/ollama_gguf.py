@@ -178,6 +178,7 @@ def export_olmo3_sqlite_to_ollama_gguf(
     if not converter.is_file():
         raise OllamaGGUFError(f"llama.cpp converter not found: {converter}")
     quantizer_candidates = (
+        source / "build-vulkan" / "bin" / "llama-quantize",
         source / "build" / "bin" / "llama-quantize",
         source / "llama-quantize",
     )

@@ -465,6 +465,7 @@ def main() -> None:
         if not (llama_cpp_dir / "convert_hf_to_gguf.py").is_file():
             raise SystemExit(f"llama.cpp converter not found in {llama_cpp_dir}")
         quantizer_candidates = [
+            llama_cpp_dir / "build-vulkan" / "bin" / "llama-quantize",
             llama_cpp_dir / "build" / "bin" / "llama-quantize",
             llama_cpp_dir / "llama-quantize",
         ]
