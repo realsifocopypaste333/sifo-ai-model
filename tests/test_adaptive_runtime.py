@@ -7,7 +7,7 @@ def cfg(**kw):
     d=dict(num_layers=16,num_kv_heads=16,head_dim=64,bytes_per_kv_element=2,bytes_per_weight_layer=300*MiB,bytes_per_cpu_layer=300*MiB,max_context=2048); d.update(kw); return ModelMemoryConfig(**d)
 
 def test_kv_estimate():
-    assert AdaptiveRuntimeController.estimate_kv_cache(cfg(),1024)==256*MiB
+    assert AdaptiveRuntimeController.estimate_kv_cache(cfg(),1024)==64*MiB
 
 def test_vulkan_admission():
     p=AdaptiveRuntimeController(HardwareSnapshot(4*1024**3,3*1024**3,device_local_budget_bytes=2*1024**3),runtime_device_bytes=64*MiB)
