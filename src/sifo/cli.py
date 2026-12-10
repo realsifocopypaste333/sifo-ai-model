@@ -53,6 +53,15 @@ def main() -> None:
     ollama = sub.add_parser("ollama", help="inspect existing Ollama without changing it")
     ollama.add_argument("action", choices=["status"])
     ollama.add_argument("--url", default=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
+    model_import = sub.add_parser(
+        "model-import-olmo1b", help="import a local pretrained OLMo 1B Safetensors snapshot into SQLite"
+    )
+    model_import.add_argument("--source-dir", required=True)
+    model_import.add_argument("--revision", required=True, help="immutable 40-character HF commit SHA")
+    model_import.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo-1b.sqlite3"))
+    model_import.add_argument("--model-id", default="olmo-1b")
+    model_import.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+    model_import.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
     args = parser.parse_args()
 
     if args.command == "init":
@@ -69,6 +78,16 @@ def main() -> None:
         result = ollama_status(args.url)
         print(json.dumps(result, indent=2))
         raise SystemExit(0 if result["available"] else 1)
+    elif args.command == "model-import-olmo1b":
+        from sifo.importers.olmo_safetensors import import_olmo1b_safetensors
+        from sifo.storage.model_store import SQLiteModelStore
+
+        store = SQLiteModelStore(args.db, chunk_bytes=args.chunk_bytes)
+        result = import_olmo1b_safetensors(
+            store, args.source_dir, model_id=args.model_id,
+            upstream_revision=args.revision, read_bytes=args.read_bytes,
+        )
+        print(json.dumps(result, indent=2))
     elif args.command == "doctor":
         import platform
         print(json.dumps({
