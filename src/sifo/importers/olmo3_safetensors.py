@@ -230,16 +230,21 @@ def import_olmo3_stage4_sft(
     if config.get("layer_types") != expected_layer_types:
         raise OLMo3ImportError("checkpoint layer_types must use the OLMo 3 3:1 sliding/full attention schedule")
     rope = config.get("rope_scaling")
+    rope_factor = rope.get("factor") if isinstance(rope, dict) else None
+    rope_theta = config.get("rope_theta")
     if (
         not isinstance(rope, dict)
         or rope.get("rope_type", rope.get("type")) != "yarn"
-        or float(rope.get("factor", 0)) != 8.0
-        or float(config.get("rope_theta", 0)) != 500000.0
+        or not isinstance(rope_factor, (int, float))
+        or rope_factor != 8.0
+        or not isinstance(rope_theta, (int, float))
+        or rope_theta != 500000.0
     ):
         raise OLMo3ImportError("checkpoint RoPE/YaRN configuration does not match the OLMo 3 Stage 4 profile")
     if config.get("qk_norm") is not True or config.get("qk_norm_mode") != "full_projection":
         raise OLMo3ImportError("checkpoint Q/K normalization configuration is not supported by this profile")
-    if abs(float(config.get("rms_norm_eps", 0)) - 1e-6) > 1e-12:
+    norm_epsilon = config.get("rms_norm_eps")
+    if not isinstance(norm_epsilon, (int, float)) or abs(norm_epsilon - 1e-6) > 1e-12:
         raise OLMo3ImportError("checkpoint RMSNorm epsilon does not match the OLMo 3 Stage 4 profile")
 
     weight_map, shard_paths = _checkpoint_layout(root)
