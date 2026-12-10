@@ -1,0 +1,174 @@
+# Hybrid Vulkan–SQLite runtime design
+
+This document integrates the proposed Vulkan paging approach into SIFO's
+SQLite-first OLMo runtime. It is an implementation contract, not a claim that
+the Vulkan backend or full inference already exists.
+
+## 1. End-to-end data path
+
+`pinned OLMo-1B Safetensors`
+-> bounded importer
+-> SQLite tensor catalog + checksummed compressed chunks
+-> RAM chunk reader / bounded LRU
+-> optional blockwise dequantization
+-> Vulkan host-visible staging ring
+-> device-local active-weight buffers
+-> compute pipelines
+-> activation/KV buffers
+-> logits -> sampler -> tokenizer -> generated text.
+
+SQLite remains the canonical model store. Do not create a second authoritative
+`.data` sidecar. A future optional export/cache may exist only as a disposable,
+rebuildable artifact with explicit provenance.
+
+## 2. Memory ownership and budgets
+
+### Storage (SSD/HDD)
+- Holds the complete compressed model tensors, metadata, tokenizer, and config.
+- Reads are chunked and checksummed.
+- SQLite pages and OS page cache are included in measured host-memory use.
+
+### System RAM
+- Bounded SQLite read/decompression buffers.
+- Bounded LRU of recently used tensor chunks.
+- Quantization/dequantization scratch and Vulkan upload staging ring.
+- Activations that are deliberately kept on the host.
+- Avoid whole-tensor reconstruction except in small correctness tests.
+
+### Vulkan device memory
+- Reusable device-local buffers for the active layer's weights and compute
+  intermediates.
+- Reusable activation buffers and a separately budgeted KV cache.
+- Descriptor sets, pipeline resources, and small metadata buffers.
+- No allocation per token or per layer when reusable capacity is sufficient.
+- Evict or reuse active-weight regions only after the relevant GPU work has
+  completed (fence/timeline semaphore), never immediately after queue submit.
+
+A memory budget is a hard admission-control policy, not just a target. Account
+for driver allocations, alignment, descriptor/pipeline overhead, staging,
+temporary matrix tiles, activations, and KV cache. On UMA, host and device
+memory are shared physical memory: do not count them as independent 2 GB pools.
+
+## 3. Vulkan device initialization
+
+The production backend must:
+1. Create a Vulkan instance and enumerate all physical devices.
+2. Query device properties, limits, extensions, features, and memory heaps.
+3. Select a queue family that supports compute; do not assume queue family 0.
+4. Select a device based on explicit capability and memory-budget policy, not
+   simply the first enumerated device.
+5. Query memory requirements for every buffer and choose a compatible
+   memoryTypeBits entry with required/preferred flags.
+6. Create buffers with correct usage flags, allocate memory using the queried
+   requirements and aligned offsets, then bind.
+7. Check every Vulkan result and report the selected device and capabilities.
+
+Do not hard-code memoryTypeIndex=0 or allocate `size_bytes` without checking
+`VkMemoryRequirements.size`, alignment, and memoryTypeBits. Device-local memory
+is preferred for compute weights, but upload usually needs a host-visible
+staging allocation. Host-visible device-local memory may be available, but is
+not guaranteed. Flush/invalidate non-coherent mapped ranges as required.
+
+## 4. Upload, dispatch, synchronization, and reuse
+
+Use a bounded host-visible staging ring. For each active layer:
+1. Read bounded compressed chunks from SQLite.
+2. Verify checksums and decompress into bounded host staging.
+3. Dequantize/convert only the current tile or layer region needed.
+4. Copy staging buffers into reusable device-local weight buffers.
+5. Record transfer-to-compute dependencies with correct pipeline stages and
+   access masks (or synchronization2 equivalents).
+6. Bind descriptor sets and dispatch the compute pipeline with bounds checks.
+7. Synchronize compute-to-next-compute or compute-to-host consumers.
+8. Reuse or overwrite memory only after a fence/timeline semaphore confirms
+   prior use is complete.
+
+A mapped Vulkan pointer is not automatically a NumPy-compatible Python buffer.
+PyVulkan pointer wrappers and host memory mapping need explicit, tested
+marshalling; never assume `np.frombuffer(vk.vkMapMemory(...))` works across
+bindings/drivers. Prefer a small native extension or a well-tested binding
+layer for robust mapped-memory handling.
+
+## 5. Compute shader requirements
+
+The supplied one-shot 2048x2048 matmul is only a sketch. Production kernels
+must use runtime dimensions (M, N, K), validate bounds, and support the
+checkpoint's actual layouts, transposes, strides, and dtypes. A naive scalar
+dot-product kernel will be slow and may exceed register or memory limits.
+Start with correctness-first kernels, then add tiled/shared-memory
+optimizations after comparison against a trusted CPU/reference backend.
+
+Required operator coverage for the OLMo graph includes:
+- embedding lookup;
+- RMSNorm/LayerNorm as specified by the exact checkpoint implementation;
+- Q/K/V projections and attention score/value operations;
+- causal masking and rotary/positional behavior exactly as the model defines;
+- output projection and residual paths;
+- MLP activation and projections;
+- final normalization and vocabulary/logit projection;
+- KV-cache append/read and causal sequence handling.
+
+Do not assume architecture details from a generic OLMo description. Read the
+pinned config and upstream implementation, then test tensor names, shapes,
+normalization, attention, and activation semantics against that revision.
+
+Compile GLSL to SPIR-V reproducibly (e.g. glslangValidator or shaderc), record
+compiler version and shader source hashes, validate SPIR-V, and keep generated
+binaries as build artifacts rather than hand-edited source. The Vulkan backend
+must fail clearly when required shader/operator support is missing.
+
+## 6. KV cache and context policy
+
+For a conventional multi-head attention layout with 16 layers, hidden width
+2048, batch 1, sequence length 2048, and FP16 K and V, a simple upper estimate
+is:
+
+`2 (K,V) × 16 layers × 2048 tokens × 2048 values × 2 bytes = 256 MiB`.
+
+This is an estimate based on that layout, not a substitute for checking the
+pinned model's actual attention implementation. Quantized KV cache or shorter
+context can reduce memory, but needs its own accuracy and correctness tests.
+Reserve memory for activations, logits, temporary buffers, and the runtime;
+do not spend the entire VRAM budget on KV cache.
+
+## 7. 2 GB RAM + 2 GB VRAM benchmark policy
+
+This is a minimum target to measure, not a guaranteed OLMo-1B configuration.
+Start with batch 1, short context, blockwise INT8 weights, a small bounded
+staging ring, and conservative KV-cache limits. Measure peak RSS, SQLite/OS
+page cache, Vulkan heap use, UMA use, upload bandwidth, layer latency, tokens
+per second, and output correctness.
+
+On UMA, report one shared physical-memory budget and its split by process/
+driver where observable. Do not add "2 GB RAM + 2 GB VRAM" as if two separate
+pools exist.
+
+The backend is accepted only after complete prompt-to-text generation works
+from SQLite-resident weights under the declared budgets. Disk paging reduces
+resident weight memory but does not remove compute, activation, KV-cache, or
+driver memory requirements.
+
+## 8. Why this is not automatically lighter than Ollama
+
+A layer-paged SQLite runtime can have a lower resident-weight footprint for
+some workloads, but may incur repeated disk reads, decompression, CPU/GPU
+transfers, and synchronization overhead. Ollama/llama.cpp also supports
+offloading and quantized execution. Therefore no general speed or memory
+superiority claim is valid without a same-device, same-model, same-quantization,
+same-context benchmark.
+
+SIFO's reason for this path is a transparent SQLite/Git-managed storage and
+execution architecture, not an unverified claim that it is always faster or
+lighter.
+
+## 9. Acceptance gates
+
+- Device selection and memory-type selection tested on supported Vulkan GPUs.
+- Buffer allocations honor requirements, alignment, heap limits, and budgets.
+- Staging uploads, barriers, fences/timeline semaphores, and safe reuse tested.
+- Every shader checks bounds and matches reference operator outputs.
+- Full OLMo layer output and logits match the reference within declared
+  tolerances.
+- KV-cache correctness verified across prefill and token-by-token decode.
+- Full prompt-to-generated-text test reads weights from SQLite.
+- Peak host/device/UMA memory and throughput measured at the 2 GB target.
