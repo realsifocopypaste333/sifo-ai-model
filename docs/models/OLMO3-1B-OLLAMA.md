@@ -52,6 +52,21 @@ SQLite remains the canonical local checkpoint store. Preserve:
 
 Safetensors must be streamed in bounded slices into checksummed SQLite chunks. Do not load the entire checkpoint into RAM merely to import it. Do not use the old `hf_olmo` importer: it validates `OLMoForCausalLM` and `model_type=hf_olmo`, which is a different architecture contract.
 
+After resolving and recording the immutable revision, import and inspect the local snapshot:
+
+```bash
+python -m pip install -e '.[import]'
+sifo model-import-olmo3 \
+  --source-dir "$HOME/models/OLMo3-1B-stage4-Instruct" \
+  --revision <40-character-commit-sha> \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
+
+sifo model-info-olmo3 \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
+```
+
+The inspection command validates stored model metadata and reports imported tensor/assets by layer. It is not an inference command.
+
 ## Runtime requirements
 
 The old SIFO `OLMoEngine` is not an OLMo 3 engine. Before enabling generation, implement and validate:
