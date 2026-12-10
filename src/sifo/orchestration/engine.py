@@ -87,7 +87,7 @@ class SQLiteGitOrchestrator:
           "args":{"type":"object"}},"required":["action","args"],"additionalProperties":False}}},
           "required":["actions"],"additionalProperties":False}
         system=("You are SIFO's Git planning model. Return only a JSON object matching the schema. "
-          "Allowed typed actions: status, diff, log, branches, create_branch, stage, commit. "
+          "Allowed typed actions: status, diff, log, branches, sqlite_tables, sqlite_schema, sqlite_select, create_branch, stage, commit. SQLite actions are read-only; sqlite_tables/sqlite_schema/sqlite_select require an explicit database path. sqlite_select accepts one SELECT or WITH query only. "
           "Never emit shell commands, arbitrary SQL, scripts, or destructive operations. "
           "Use exact repository-relative paths for stage. create_branch needs args.name; "
           "stage needs args.paths; commit needs args.message. Prefer read-only actions.")
@@ -134,7 +134,7 @@ class SQLiteGitOrchestrator:
             if set(args)!={"database","query"} or not isinstance(db,str) or not db.strip() or not isinstance(query,str) or not query.strip():
                 raise OrchestrationError("sqlite_select requires database and query")
             q=query.strip().rstrip(";").lstrip()
-            if ";" in q or not re.match(r"^(SELECT|WITH)\\b",q,re.IGNORECASE) or len(q)>4000:
+            if ";" in q or not re.match(r"^(SELECT|WITH)\b",q,re.IGNORECASE) or len(q)>4000:
                 raise OrchestrationError("Only one SELECT/CTE query up to 4000 characters is allowed")
         if action=="commit":
             msg=args.get("message")
