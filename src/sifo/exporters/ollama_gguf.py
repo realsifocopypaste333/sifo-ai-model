@@ -59,7 +59,7 @@ def _run(command: list[str], *, label: str) -> None:
         raise OllamaGGUFError(f"{label} failed with exit code {exc.returncode}") from exc
 
 
-def _smoke_test_ollama(model_name: str, *, timeout: int = 180) -> dict[str, Any]:
+def _smoke_test_ollama(model_name: str, *, ollama_bin: str = "ollama", timeout: int = 180) -> dict[str, Any]:
     """Run one constrained planner request against the newly created local Ollama model."""
     base_url = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434").rstrip("/")
     if "://" not in base_url:
@@ -106,8 +106,13 @@ def _smoke_test_ollama(model_name: str, *, timeout: int = 180) -> dict[str, Any]
         actions = parsed.get("actions")
         if not isinstance(actions, list) or not actions:
             raise OllamaGGUFError("Ollama smoke test returned no typed actions")
+        if not any(
+            isinstance(item, dict) and item.get("action") == "status" and item.get("args") == {}
+            for item in actions
+        ):
+            raise OllamaGGUFError("Ollama smoke test did not return the expected status action")
         ps = subprocess.run(
-            ["ollama", "ps"], capture_output=True, text=True, check=False, timeout=10
+            [ollama_bin, "ps"], capture_output=True, text=True, check=False, timeout=10
         )
         return {"ok": True, "actions": actions, "ollama_ps": ps.stdout.strip()}
     except OllamaGGUFError:
@@ -221,7 +226,7 @@ def export_olmo3_sqlite_to_ollama_gguf(
                 [ollama_bin, "create", model_name, "-f", str(destination / "Modelfile")],
                 label="Ollama GGUF model creation",
             )
-            smoke_test = _smoke_test_ollama(model_name)
+            smoke_test = _smoke_test_ollama(model_name, ollama_bin=ollama_bin)
         return {
             **manifest,
             "output_dir": str(destination),
