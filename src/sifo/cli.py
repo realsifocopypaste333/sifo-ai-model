@@ -190,29 +190,27 @@ def main() -> None:
         )
         print(json.dumps(result, indent=2))
     elif args.command == "model-info-olmo3":
+        from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
         from sifo.storage.model_store import SQLiteModelStore
 
-        store = SQLiteModelStore(args.db)
-        provenance = store.model_info(args.model_id)
-        config = json.loads(store.get_asset_bytes(args.model_id, "config.json"))
-        tensors = store.list_tensors(args.model_id)
-        layer_ids = sorted({
-            int(item["layer_index"]) for item in tensors
-            if item.get("layer_index") is not None
-        })
+        checkpoint = SQLiteOLMo3Checkpoint(SQLiteModelStore(args.db), args.model_id)
+        tensors = checkpoint.store.list_tensors(args.model_id)
         print(json.dumps({
-            "provenance": provenance,
-            "architecture": config.get("architectures"),
-            "model_type": config.get("model_type"),
-            "num_hidden_layers": config.get("num_hidden_layers"),
-            "hidden_size": config.get("hidden_size"),
-            "max_position_embeddings": config.get("max_position_embeddings"),
-            "sliding_window": config.get("sliding_window"),
-            "imported_layer_indices": layer_ids,
+            "provenance": checkpoint.provenance,
+            "architecture": checkpoint.config.get("architectures"),
+            "model_type": checkpoint.config.get("model_type"),
+            "num_hidden_layers": checkpoint.num_layers,
+            "hidden_size": checkpoint.hidden_size,
+            "max_position_embeddings": checkpoint.max_context,
+            "sliding_window": checkpoint.sliding_window,
+            "layer_tensor_counts": {
+                str(index): len(checkpoint.layer_tensors(index))
+                for index in range(checkpoint.num_layers)
+            },
             "tensor_count": sum(1 for item in tensors if not item["tensor_name"].startswith("__asset__/")),
             "assets": [item["tensor_name"] for item in tensors if item["tensor_name"].startswith("__asset__/")],
             "inference_ready": False,
-            "note": "This command verifies SQLite import metadata only; it does not claim OLMo 3 generation or Vulkan parity.",
+            "note": "This command verifies SQLite checkpoint metadata only; it does not claim OLMo 3 generation or Vulkan parity.",
         }, indent=2))
     elif args.command == "doctor":
         import platform
