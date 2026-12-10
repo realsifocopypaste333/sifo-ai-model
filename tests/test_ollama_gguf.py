@@ -133,3 +133,31 @@ def test_ollama_smoke_test_rejects_cpu_only_execution(monkeypatch):
     )
     with pytest.raises(ollama_gguf.OllamaGGUFError, match="Vulkan execution is not verified"):
         ollama_gguf._smoke_test_ollama("sifo-sqlite-git-orchestrator")
+
+
+def test_ollama_smoke_test_can_be_cpu_only_only_when_explicitly_allowed(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            content = json.dumps({"actions": [{"action": "status", "args": {}}]})
+            return json.dumps({"message": {"content": content}}).encode()
+
+    monkeypatch.setattr(
+        ollama_gguf.urllib.request, "urlopen", lambda *_args, **_kwargs: FakeResponse()
+    )
+    monkeypatch.setattr(
+        ollama_gguf.subprocess, "run",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            stdout="sifo-sqlite-git-orchestrator 100% CPU", stderr="", returncode=0
+        ),
+    )
+    result = ollama_gguf._smoke_test_ollama(
+        "sifo-sqlite-git-orchestrator", require_gpu=False
+    )
+    assert result["ok"] is True
+    assert result["gpu_offload_verified"] is False
