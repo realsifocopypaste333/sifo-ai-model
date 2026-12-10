@@ -403,6 +403,11 @@ def main() -> None:
 
         checkpoint = SQLiteOLMo3Checkpoint(SQLiteModelStore(args.db), args.model_id)
         tensors = checkpoint.store.list_tensors(args.model_id)
+        canonical_tensors = [item for item in tensors if not item["tensor_name"].startswith("__")]
+        virtual_tensors = [
+            item for item in tensors
+            if item["tensor_name"].startswith("__gguf_tensor__/")
+        ]
         print(json.dumps({
             "provenance": checkpoint.provenance,
             "architecture": checkpoint.config.get("architectures"),
@@ -415,8 +420,11 @@ def main() -> None:
                 str(index): len(checkpoint.layer_tensors(index))
                 for index in range(checkpoint.num_layers)
             },
-            "tensor_count": sum(1 for item in tensors if not item["tensor_name"].startswith("__asset__/")),
+            "canonical_weight_tensor_count": len(canonical_tensors),
+            "virtual_gguf_tensor_count": len(virtual_tensors),
+            "tensor_count": len(canonical_tensors),
             "assets": [item["tensor_name"] for item in tensors if item["tensor_name"].startswith("__asset__/")],
+            "virtual_gguf": checkpoint.provenance["manifest"].get("virtual_gguf"),
             "inference_ready": False,
             "note": "This command verifies SQLite checkpoint metadata only; it does not claim OLMo 3 generation or Vulkan parity.",
         }, indent=2))
