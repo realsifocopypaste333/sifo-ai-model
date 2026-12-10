@@ -119,10 +119,18 @@ def import_olmo1b_safetensors(
     for filename in _ASSET_NAMES:
         path = root / filename
         if path.is_file():
-            payload = path.read_bytes()
-            store.put_tensor(
-                model_id, f"__asset__/{filename}", payload,
-                dtype="BYTES", shape=(len(payload),), layer_index=None,
+            asset_size = path.stat().st_size
+            def asset_stream(asset_path: Path = path) -> Iterator[bytes]:
+                with asset_path.open("rb") as handle:
+                    while True:
+                        part = handle.read(read_bytes)
+                        if not part:
+                            break
+                        yield part
+            store.put_tensor_stream(
+                model_id, f"__asset__/{filename}", asset_stream(),
+                dtype="BYTES", shape=(asset_size,), layer_index=None,
+                compression=True, compression_codec="zstd",
             )
             asset_count += 1
 
@@ -138,7 +146,8 @@ def import_olmo1b_safetensors(
     for shard in shard_paths:
         with safe_open(str(shard), framework="np", device="cpu") as safe_file:
             names = (
-                [name for name, shard_name in weight_map.items() if shard_name == shard.name]
+                [name for name, shard_name in weight_map.items()
+                 if Path(shard_name).as_posix() == shard.relative_to(root).as_posix()]
                 if weight_map else list(safe_file.keys())
             )
             for name in sorted(names):
@@ -149,7 +158,7 @@ def import_olmo1b_safetensors(
                     model_id, name,
                     _tensor_byte_stream(safe_file, name, read_bytes),
                     dtype=dtype, shape=shape, layer_index=_layer_index(name),
-                    compression=False,
+                    compression=True, compression_codec="zstd",
                 )
                 tensor_count += 1
                 total_bytes += int(result["byte_length"])
