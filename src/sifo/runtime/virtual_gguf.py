@@ -709,6 +709,8 @@ def serve_virtual_gguf(
             "--batch-size", str(batch_size),
             "--ubatch-size", str(ubatch_size),
         ]
+        if "--alias" in help_text:
+            command.extend(["--alias", model_name])
         if "--parallel" in help_text:
             command.extend(["--parallel", "1"])
         if "--cache-type-k" in help_text and "--cache-type-v" in help_text:
