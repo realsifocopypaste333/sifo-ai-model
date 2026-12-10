@@ -1,16 +1,30 @@
-# Architecture and boundaries
+# Architecture — SQLite-first out-of-core model
 
 ## Source-of-truth split
-- Git: declarative workflows, policies, skills, schemas, and source code.
-- SQLite: runtime runs, task state, event history, idempotency, locks, and indexed project memory.
-- Filesystem: user workspaces and explicitly configured artifacts.
-- Ollama: optional inference endpoint; model files remain in Ollama's own storage.
 
-## Execution path
-Request -> validated plan -> policy evaluation -> deterministic task graph -> tool adapter -> verification -> SQLite event/result. A model may propose a plan or specialist output, but policy validation and execution remain deterministic.
+- Git: source code, schema migrations, pinned upstream OLMo source revision, model manifests, import recipes, workflows, policies, and skills.
+- SQLite: canonical model tensor chunks, tensor metadata, quantization metadata, import state, checksums, runtime state, events, and audit records.
+- Filesystem: source checkpoint staging, user workspaces, SQLite database files, and bounded temporary artifacts.
+- Ollama: existing optional user-managed service; never modified automatically and not required by the SQLite-native path.
+
+## Model pipeline
+
+Already-trained OLMo 1B checkpoint + tokenizer/config -> verified importer -> optional block quantization -> SQLite tensor chunks -> bounded layer loader -> compute backend -> generation.
+
+Do not use random initialization as the default. Do not require GGUF. Do not load the entire checkpoint into RAM/VRAM.
+
+## Execution
+
+The runtime streams tensor chunks for the active layer into a bounded staging area, executes that layer, then evicts its weights when safe. Activations and KV cache are managed separately. Prefetch is conditional on measured memory headroom. Disk-backed storage reduces resident weight memory but does not eliminate memory required by activations, temporary tensors, KV cache, or the compute backend.
 
 ## Resource policy
-The 2 GB RAM / 2 GB GPU-or-UMA profile is a minimum target for the orchestrator and carefully selected small models. Integrated GPU memory is shared with system RAM and must not be double-counted. The resource manager must measure available memory and reject unsafe model loads rather than promise universal fit.
+
+Target 2 GB RAM + 2 GB VRAM/UMA through quantization, batch size 1, constrained context, bounded cache/staging, and KV-cache controls. UMA is shared memory and must not be double-counted. Compatibility is established only by measured end-to-end tests.
+
+## Backend boundary
+
+SQLite stores tensors; it does not compute them. A chunk-aware PyTorch reference adapter can establish correctness. Vulkan support requires a compatible compute backend and explicit operator coverage. Ollama does not directly consume SQLite BLOB tensors; SIFO must not pretend otherwise or silently export GGUF.
 
 ## Failure behavior
-The system must work without Ollama, network access, or Hermes. Every external adapter has timeouts, bounded retries, cancellation, and structured errors.
+
+Imports are resumable and checksum-verified. Runtime has bounded queues, cancellation, timeouts, and structured errors. If the configured memory/backend cannot execute a model, fail clearly and report measured limits.
