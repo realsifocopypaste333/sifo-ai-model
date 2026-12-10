@@ -266,3 +266,100 @@ script:
 - `sifo.runtime.generation`: tokenizer, sampler, stop conditions and text.
 
 These are target module boundaries, not modules claimed to exist today.
+
+
+## 8. Review of the proposed mmap / Python runner prototype
+
+The four-file proposal is useful as a conceptual decomposition, but its code is
+not a safe implementation and must not replace the existing SQLite chunk store.
+
+### Storage decisions
+
+- Keep `SQLiteModelStore` and its `tensor_chunks` BLOBs as the canonical
+  source. The current schema records `shape_json`, dtype, chunk codec,
+  checksums, and tensor byte lengths; runtime code must query that metadata
+  rather than assume a separate `.data` file with `offset` and `comp_size`.
+- Do not introduce `mmap` over a parallel `.data` file as a required path.
+  It creates a second authoritative representation and bypasses the current
+  chunk checksums/codec abstraction. A disposable read cache may be considered
+  later, but it must be rebuildable and never become the source of truth.
+- `mmap` is not a promise of zero RAM use. Accessed pages are resident in the
+  OS page cache, and slicing, decompression, NumPy conversion, and dtype
+  conversion can each allocate additional buffers. Include page cache and
+  transient copies in peak-RSS measurements.
+- Never use `eval(shape)`. Parse `shape_json` with `json.loads`, validate
+  that it is a list of bounded non-negative integers, and check the product
+  against the recorded byte length and dtype before allocating.
+- Avoid whole-tensor `get_tensor()` for normal inference. Iterate verified
+  chunks and decode only the tile/row range required by the active operator.
+  Do not convert every tensor to float32; preserve supported source dtypes or
+  dequantize only the current compute tile.
+
+### Quantization and memory policy
+
+- The proposed INT8 tensor with one scalar scale is not an acceptable default
+  quality/performance trade-off. First preserve a lossless import. Add
+  quantization as an explicit derived representation with versioned metadata,
+  blockwise or per-output-channel scales, zero-point/packing details as
+  applicable, and reconstruction-error tests.
+- Treat RAM, device-local VRAM, host-visible staging, activations, KV cache,
+  SQLite page cache, and driver allocations as separate measured categories.
+  On UMA they share physical memory and must be budgeted together.
+- Make budgets configurable and enforced by admission control. A 4 GB system
+  RAM + 2 GB discrete VRAM profile can be a benchmark target; it is not a
+  guarantee that OLMo-1B will fit or run acceptably. Keep the lower 2 GB RAM
+  profile as a separate stretch/compatibility test rather than conflating the
+  two profiles.
+- Use a bounded chunk cache and staging ring. Eviction and buffer reuse are
+  allowed only after the GPU completion fence/timeline value confirms that
+  prior commands no longer reference the allocation.
+
+### Vulkan implementation corrections
+
+- The placeholder `device = ...`, `_upload_to_vram`, and dispatch methods
+  are not working code. Device creation must enumerate capabilities and
+  compute queues; memory selection must use each resource's
+  `memoryTypeBits`, required properties, allocation size, and alignment.
+- Do not reserve an arbitrary 1.5 GB pool or assume `memoryTypeIndex=0`.
+  Query available heaps/budget where supported, reserve headroom for the
+  driver/runtime, and reject allocations that exceed the configured budget.
+- Reuse buffers and descriptor resources instead of creating/destroying
+  buffers on every layer/token. Destruction immediately after queue submission
+  is unsafe without completion synchronization. Implement explicit ownership,
+  barriers, fences/timeline semaphores, and cleanup paths.
+- Keep the Vulkan backend optional. CPU import, storage inspection, and
+  correctness tests must work without PyVulkan or a Vulkan-capable device.
+
+### Ollama boundary and runner protocol
+
+- `ollama_runner.py` reading arbitrary JSON lines from stdin is only a
+  standalone process protocol until a real host contract is defined and
+  implemented. Stock Ollama does not discover it merely because the file
+  exists.
+- Modelfile `ADAPTER` is for supported model adapters, not a Python executable
+  or custom backend registration hook. Do not publish a Modelfile that implies
+  `ollama create` / `ollama run` can load this SQLite runtime.
+- The first supported integration remains the separate SIFO HTTP service
+  documented in [Ollama integration](OLLAMA-INTEGRATION.md). It can expose an
+  OpenAI-compatible API and, optionally, selected Ollama HTTP API routes for
+  clients. That does not make SIFO appear in stock `ollama list`.
+- A native Ollama backend requires a separately maintained, version-pinned
+  fork/integration and its actual model lifecycle, scheduling, cancellation,
+  streaming, and resource-management contract. It must remain optional and
+  must not modify the user's installed Ollama service.
+
+### Required acceptance tests before claiming a lightweight runtime
+
+1. Import a pinned pretrained OLMo-1B checkpoint into SQLite and verify every
+   tensor chunk checksum and lossless reconstruction on sampled/full fixtures.
+2. Compare quantized tensor reconstruction error against documented limits.
+3. Run each implemented operator against a trusted CPU reference using
+   deterministic inputs and tolerances.
+4. Generate real autoregressive text from SQLite-resident weights; placeholder
+   output and embedding-only execution do not pass.
+5. Measure peak RSS including page cache effects where observable, Vulkan heap
+   usage, staging, KV cache, disk I/O, latency, and tokens/second.
+6. Test cancellation, out-of-memory rejection, device loss, interrupted reads,
+   and safe buffer reuse.
+7. Report separate results for 4 GB RAM + 2 GB discrete VRAM and UMA/shared
+   memory configurations. Never infer success from allocation alone.
