@@ -110,7 +110,23 @@ sifo model-verify-gguf \
   --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
 ```
 
-For the complete temporary-conversion path, build the quantized GGUF and immediately put it back into SQLite; the conversion directory is automatically removed:
+For a fresh machine, one command resolves and pins the current Hugging Face revision, downloads the complete Stage 4 checkpoint, imports and verifies it in SQLite, converts to Q4_K_M, then stores the GGUF metadata and each quantized tensor separately in SQLite. Any temporary GGUF export is removed automatically:
+
+```bash
+python -m pip install -e '.[import,virtual-gguf]'
+sifo model-setup-virtual-gguf \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3" \
+  --download-dir "$HOME/models/OLMo3-1B-stage4-Instruct" \
+  --llama-cpp-dir "$HOME/src/llama.cpp" \
+  --quantize q4_K_M
+
+sifo model-verify-gguf \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
+```
+
+To reuse a specific downloaded revision, pass `--revision <40-character-commit-sha>`. If a verified SQLite checkpoint already exists, the command reuses it and skips the download. It never contacts or changes the installed Ollama service.
+
+For an already imported checkpoint, rebuild only the virtual GGUF derivative with:
 
 ```bash
 sifo model-build-virtual-gguf \
