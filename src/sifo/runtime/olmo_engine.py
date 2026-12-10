@@ -145,7 +145,7 @@ class OLMoEngine:
 
     def _layer_step(
         self, hidden: np.ndarray, layer_index: int, position: int,
-        cache: list[tuple[np.ndarray, np.ndarray] | None],
+        cache: list[tuple[np.ndarray, np.ndarray]],
     ) -> np.ndarray:
         prefix = f"transformer.blocks.{layer_index}"
         x = hidden
@@ -165,14 +165,11 @@ class OLMoEngine:
         q = self._rope(q, position)
         k = self._rope(k, position)
 
-        previous = cache[layer_index]
-        if previous is None:
-            keys = k[:, None, :]
-            values = v[:, None, :]
-        else:
-            keys = np.concatenate((previous[0], k[:, None, :]), axis=1)
-            values = np.concatenate((previous[1], v[:, None, :]), axis=1)
-        cache[layer_index] = (keys, values)
+        key_store, value_store = cache[layer_index]
+        key_store[:, position, :] = k.astype(np.float16)
+        value_store[:, position, :] = v.astype(np.float16)
+        keys = key_store[:, :position + 1, :].astype(np.float32)
+        values = value_store[:, :position + 1, :].astype(np.float32)
 
         repeat = self.n_heads // self.n_kv_heads
         if repeat != 1:
@@ -211,6 +208,7 @@ class OLMoEngine:
             weight = self._output_weight
         assert weight is not None
         logits = self._matmul(normalized, weight.T)
+        logits = logits[..., :int(self.config.get("vocab_size", weight.shape[0]))]
         if self.config.get("scale_logits", False):
             logits = logits / math.sqrt(self.hidden)
         return logits.reshape(-1).astype(np.float32, copy=False)
@@ -256,7 +254,12 @@ class OLMoEngine:
                 f"model context ({self.max_context}); lower --max-tokens"
             )
         rng = np.random.default_rng(seed)
-        kv_cache: list[tuple[np.ndarray, np.ndarray] | None] = [None] * self.n_layers
+        cache_length = len(input_ids) + max_new_tokens
+        kv_cache = [
+            (np.empty((self.n_kv_heads, cache_length, self.head_dim), dtype=np.float16),
+             np.empty((self.n_kv_heads, cache_length, self.head_dim), dtype=np.float16))
+            for _ in range(self.n_layers)
+        ]
         logits = None
         # Token-at-a-time prefill uses the same causal path as decode; no prompt
         # future token can leak into earlier positions and KV cache is populated.
