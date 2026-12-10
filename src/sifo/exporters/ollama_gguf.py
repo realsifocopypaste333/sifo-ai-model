@@ -122,7 +122,7 @@ def export_olmo3_sqlite_to_ollama_gguf(
         final_stage = work / "final"
         final_stage.mkdir()
         final_model = final_stage / quant_file.name
-        shutil.copy2(quant_file, final_model)
+        quant_file.rename(final_model)
         modelfile = "\n".join([
             f"FROM {destination / quant_file.name}",
             "PARAMETER num_ctx 2048",
