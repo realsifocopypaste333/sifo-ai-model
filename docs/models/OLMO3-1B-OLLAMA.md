@@ -101,44 +101,10 @@ For Hermes Agent, the intended long-term route is a separately managed SIFO Open
 This document defines the target and acceptance criteria. It does **not** claim that the checkpoint has been downloaded, imported, quantized, generated from, loaded by Ollama, accelerated by Vulkan, or verified with Hermes.
 
 
-## Ollama packaging path for OLMo 3
+## Interim Ollama compatibility route — not the final architecture
 
-Do not feed the OLMo 3 Safetensors directory directly to Ollama's Safetensors importer. That importer is architecture-limited and is not a generic Transformers loader. Use the supported GGUF route:
+Do not feed the OLMo 3 Safetensors directory directly to Ollama's Safetensors importer. That importer is architecture-limited and is not a generic Transformers loader. The current `model-export-ollama-olmo3 --create` route can temporarily export a Safetensors folder, convert it to GGUF, quantize it, and create a standard Ollama model. This is useful only as an interim compatibility route.
 
-1. Keep the imported SQLite checkpoint as the canonical copy.
-2. Export its tensors/assets to a temporary Hugging Face-style Safetensors directory.
-3. Convert that directory with a current `llama.cpp/convert_hf_to_gguf.py` build that includes OLMo 3 conversion support.
-4. Quantize the F16 GGUF with `llama-quantize` (default `Q4_K_M`, optional `Q8_0`).
-5. Create the Ollama model from the resulting GGUF Modelfile. The generated system prompt defines the SIFO SQLite-Git planner profile; it is prompt-specialization, not a LoRA fine-tune.
+**This route does not meet the final no-copy requirement.** Ollama stores the imported GGUF as a model blob, so the resulting model is not SQLite-native at inference time. Do not describe it as the completed SIFO architecture or as proof that Ollama reads SQLite directly. The final route is the SQLite-backed virtual GGUF view and an isolated Ollama model-provider/runner integration described in `ROADMAP.md`.
 
-Build or obtain the standalone conversion tools separately from Ollama. This does not install, rebuild, restart, or reconfigure the user's Ollama service or Vulkan backend. The converter/quantizer may run on CPU; Ollama performs inference using whatever backend its existing installation supports.
-
-On Debian Testing, the repository includes `scripts/setup-ollama-olmo3.sh`. It creates a dedicated SIFO virtualenv and an isolated llama.cpp conversion checkout under `~/.local/share/sifo`, builds the converter quantizer for CPU only, reuses an existing SQLite checkpoint if present, then creates the model through the already-running Ollama API:
-
-```bash
-sudo apt install git cmake build-essential python3-venv
-bash scripts/setup-ollama-olmo3.sh
-```
-
-It does not install, restart or reconfigure Ollama or its Vulkan backend. The script defaults to Q4_K_M and refuses to overwrite an existing export unless `SIFO_OVERWRITE=1` is explicitly set.
-
-Example after llama.cpp is available locally:
-
-```bash
-sifo model-setup-ollama-olmo3 \
-  --llama-cpp-dir "$HOME/src/llama.cpp" \
-  --quantize q4_K_M \
-  --name sifo-sqlite-git-orchestrator
-```
-
-For an already-imported SQLite checkpoint, skip download/import and run:
-
-```bash
-sifo model-export-ollama-olmo3 \
-  --create \
-  --llama-cpp-dir "$HOME/src/llama.cpp" \
-  --quantize q4_K_M \
-  --name sifo-sqlite-git-orchestrator
-```
-
-The setup command bounds Hugging Face metadata/etag waits, checks the converter and quantizer, and verifies that the existing Ollama API is already reachable before downloading. The conversion interpreter is selected from llama.cpp/.venv-convert/bin/python when present. The default post-create smoke test requires a valid typed Git status plan and nonzero GPU offload in `ollama ps`. `--allow-cpu-smoke-test` is reserved for isolated CI and must not be used to claim Vulkan readiness. Conversion needs substantially more temporary disk/RAM than final inference. The 2 GB RAM + 2 GB VRAM target applies to inference, not downloading, SQLite import, GGUF conversion or fine-tuning.
+The interim route must remain opt-in, must never alter the user's installed Ollama/Vulkan service, and must not replace the SQLite database as the canonical lossless checkpoint. Conversion can require substantially more disk and RAM than inference.

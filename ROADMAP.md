@@ -9,7 +9,7 @@ The required result is one complete, reproducible pipeline:
 1. Obtain the complete pretrained source checkpoint. Prefer the original complete Safetensors/PyTorch repository with all shards and assets. If a complete compatible source checkpoint is unavailable, use an already-built pretrained GGUF.
 2. Extract **every part** of the selected model into SQLite, without skipping or losing any tensor or model asset.
 3. Make SQLite-Git Orchestration an active agent system that uses the pretrained model for reasoning and SQLite/Git for persistent state, tools, workflows and controlled execution.
-4. Run the same pretrained model through the user's existing Ollama installation. Ollama receives a verified GGUF exported from SQLite because stock Ollama does not load tensors directly from SQLite.
+4. Run the same pretrained model through an isolated SIFO-managed Ollama integration that reads a SQLite-backed virtual GGUF view. Stock Ollama does not load SQLite BLOBs directly; the integration must add a model-provider/runner path without storing a persistent GGUF weight blob. The user's installed Ollama/Vulkan setup remains untouched.
 
 No model substitution, partial extraction, placeholder weights, randomly initialized tensors, or claims of completion without end-to-end tests.
 

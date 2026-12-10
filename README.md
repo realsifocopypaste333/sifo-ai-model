@@ -166,7 +166,7 @@ sifo model-export-ollama-olmo3 \
   --name sifo-sqlite-git-orchestrator
 ```
 
-The generated Ollama Modelfile installs the SIFO SQLite-Git system prompt and a conservative 2,048-token context. This creates a usable prompt-specialized SIFO model from the already instruction-tuned OLMo 3 base; it is not a LoRA fine-tune. LoRA is an optional additional specialization step and requires a separate training-capable machine.
+The generated Ollama Modelfile installs the SIFO SQLite-Git system prompt and a conservative 2,048-token context. This is an interim compatibility route only: it creates a separate GGUF-backed Ollama model and therefore does not satisfy the final SQLite-only, no-persistent-GGUF architecture in ROADMAP.md. Do not treat it as completion of the SQLite-backed virtual GGUF integration.
 
 After setup completes, use the model directly:
 
@@ -184,10 +184,4 @@ bash scripts/use-sifo-ollama.sh approve RUN_ID
 
 The wrapper uses the existing Ollama service and never starts, stops, installs or reconfigures Ollama/Vulkan. The model returns typed JSON plans; the SIFO runtime validates them and persists plans/results in SQLite. Git mutations remain approval-gated.
 
-To produce actual specialized weights, use the LoRA build pipeline after preparing the conversion tools:
-
-```bash
-bash scripts/build-specialized-olmo3.sh <40-character-base-model-revision>
-```
-
-This trains the adapter, merges it into standalone OLMo 3 weights, imports those weights into a separate SQLite model ID, converts the SQLite model to GGUF, and creates the Ollama model. It requires a supported PyTorch CUDA/ROCm training GPU or a separately provisioned high-memory CPU machine. Vulkan in the existing Ollama installation is used for inference only, not PyTorch training. The 2 GB RAM + 2 GB VRAM target applies to inference, not fine-tuning or conversion. The native SIFO SQLite-to-Vulkan inference runtime remains a separate unfinished path.
+The active roadmap does not include training, LoRA, SFT, or adapter creation. The selected Stage 4 Instruct checkpoint is already pretrained. Work is focused on complete lossless SQLite extraction, a SQLite-backed virtual GGUF reader, the Ollama runner integration, and the persistent SQLite-Git agent loop. The native SIFO SQLite-to-Vulkan inference runtime remains a separate unfinished path.
