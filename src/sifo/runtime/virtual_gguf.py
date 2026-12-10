@@ -722,7 +722,10 @@ def serve_virtual_gguf(
             f"{verification['virtual_file_bytes']} virtual bytes",
             flush=True,
         )
-        print(f"OpenAI-compatible endpoint: http://{host}:{port}/v1", flush=True)
+        if ollama_compat:
+            print(f"Ollama-compatible SIFO endpoint: http://{host}:{port}", flush=True)
+        else:
+            print(f"OpenAI-compatible endpoint: http://{host}:{port}/v1", flush=True)
         server_process = subprocess.Popen(command)
         if ollama_compat:
             from urllib.request import urlopen
