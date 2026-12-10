@@ -172,3 +172,97 @@ lighter.
 - KV-cache correctness verified across prefill and token-by-token decode.
 - Full prompt-to-generated-text test reads weights from SQLite.
 - Peak host/device/UMA memory and throughput measured at the 2 GB target.
+
+## 10. Review of the proposed four-file Python prototype
+
+The proposed `compiler.py`, `vulkan_engine.py`, `runtime.py`, and
+`main.py` are useful as an architectural sketch, but they must not be copied
+as a production implementation. The following changes are required.
+
+### Compiler corrections
+
+- Do not delete an existing database or sidecar before import. Use the
+  existing transactional SQLite model store and a resumable import workflow.
+- Do not create a parallel `.db` + `.data` format. Keep tensor chunks,
+  codec, sizes, checksums, dtype, and shape in the canonical SQLite store.
+- Do not call `get_tensor()` for every complete tensor. Keep the existing
+  Safetensors slice/stream importer and bound every read.
+- Do not quantize the whole tensor with one scale. Import losslessly first;
+  add versioned blockwise/per-output-channel quantization as a separate,
+  reversible-to-float transformation with scale metadata and error tests.
+- Store shape as structured JSON metadata, never Python tuple text.
+
+### Vulkan engine corrections
+
+The prototype's `phys_devices[0]`, queue family `0`, and
+`memoryTypeIndex=0` are not valid selection strategies. Production code must
+query device capabilities, compute-capable queue families, memory heaps and
+memory type flags. Buffer allocation must use the queried memory requirements,
+alignment and `memoryTypeBits`; the buffer usage flags must match the actual
+transfer/storage/uniform roles.
+
+The engine must also provide:
+- explicit instance/device/queue/command-pool ownership and deterministic
+  destruction in reverse dependency order;
+- host-visible staging buffers and device-local compute buffers where
+  supported, with a fallback for UMA/unified heaps;
+- mapped-memory flush/invalidate for non-coherent memory;
+- descriptor set layouts, descriptor pools/sets, shader modules, pipeline
+  layouts, compute pipelines, command recording, dispatch and fences;
+- transfer-to-compute and compute-to-transfer/compute synchronization;
+- bounded reusable allocations, with no reuse until GPU completion;
+- device-loss, allocation-failure, unsupported-feature and shader-load errors.
+
+PyVulkan's mapped pointer must not be assumed to implement Python's buffer
+protocol. The upload path needs a tested binding-specific copy mechanism or a
+small native helper. Never rely on `numpy.frombuffer(vkMapMemory(...))`
+without a real integration test on the supported binding and driver.
+
+### Runtime corrections
+
+- Runtime reads chunks from `SQLiteModelStore.iter_tensor_chunks()`, not a
+  second mmap sidecar. If a future disk cache is introduced, it is disposable
+  and rebuilt from SQLite.
+- Replace `eval(shape)` with JSON metadata already returned by
+  `tensor_info()`; validate dtype, rank, dimensions and byte length.
+- Query the tensor catalog by model and layer metadata. Avoid broad SQL
+  `LIKE` scans for every layer and avoid guessing tensor prefixes.
+- A layer is not "processed" merely because its weights were uploaded.
+  Dispatch every operator in the pinned OLMo graph and consume its output.
+- Implement prefill, token-by-token decode, KV-cache update, logits, sampling,
+  EOS/stop conditions, and tokenizer decoding before returning generated text.
+- Bound the layer staging queue, decompression buffers, activation buffers,
+  KV cache, and output logits. Backpressure must stop prefetch when budgets
+  are reached.
+
+### Dependency and build policy
+
+- Keep the Python Vulkan binding an optional extra; SQLite import/storage and
+  CPU correctness tests must work without Vulkan installed.
+- Use GLSL source plus a reproducible external compiler such as
+  `glslangValidator` or `glslc` to produce SPIR-V. Record compiler version
+  and shader hashes. Do not add `pyshader` as a required runtime dependency
+  merely because it appears in a prototype.
+- A headless compute engine does not need a swapchain. WSI debug environment
+  variables and presentation extensions are not prerequisites for AI compute.
+- Do not reinstall, rebuild, reconfigure, or depend on the user's existing
+  Ollama/Vulkan installation.
+
+### Required implementation modules
+
+When implementation starts, keep clear boundaries rather than a monolithic
+script:
+
+- `sifo.backends.vulkan.device`: instance/device discovery, queue and memory
+  selection, capability report.
+- `sifo.backends.vulkan.resources`: buffers, memory mapping, staging ring,
+  allocation budget and safe lifetime.
+- `sifo.backends.vulkan.pipeline`: SPIR-V loading, descriptor/pipeline setup,
+  command submission and synchronization.
+- `sifo.backends.vulkan.kernels`: operator kernels and shape/layout contracts.
+- `sifo.runtime.layer_loader`: SQLite chunk iteration, checksums, bounded
+  LRU, optional prefetch and layer eviction.
+- `sifo.runtime.olmo`: pinned OLMo graph, KV cache, prefill/decode and logits.
+- `sifo.runtime.generation`: tokenizer, sampler, stop conditions and text.
+
+These are target module boundaries, not modules claimed to exist today.
