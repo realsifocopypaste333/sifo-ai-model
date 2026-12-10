@@ -39,3 +39,17 @@ def test_unknown_model_rejected(tmp_path):
         assert "unknown model_id" in str(exc)
     else:
         raise AssertionError("expected ModelStoreError")
+
+ 
+def test_zstd_chunk_round_trip_when_available(tmp_path):
+    import pytest
+    pytest.importorskip("zstandard")
+    store = SQLiteModelStore(tmp_path / "zstd.sqlite3", chunk_bytes=9)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    original = (b"OLMo-SQLite-Zstandard-" * 100)
+    store.put_tensor_stream(
+        "m", "compressed", (original[i:i + 13] for i in range(0, len(original), 13)),
+        dtype="U8", shape=(len(original),), compression=True, compression_codec="zstd",
+    )
+    assert b"".join(store.iter_tensor_chunks("m", "compressed")) == original
+    assert store.verify_tensor("m", "compressed")
