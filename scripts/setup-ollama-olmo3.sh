@@ -20,8 +20,12 @@ for command in git cmake c++ "$PYTHON"; do
   fi
 done
 
-cd "$ROOT"
-"$PYTHON" -m pip install -e '.[import]'
+if [[ ! -x "$SIFO_VENV/bin/python" ]]; then
+  mkdir -p "$(dirname -- "$SIFO_VENV")"
+  "$PYTHON" -m venv "$SIFO_VENV"
+fi
+"$SIFO_VENV/bin/python" -m pip install --upgrade pip
+"$SIFO_VENV/bin/python" -m pip install -e "$ROOT[import]"
 
 if [[ -e "$OUTPUT_DIR" && "\${SIFO_OVERWRITE:-0}" != "1" ]]; then
   printf 'Output already exists: %s\n' "$OUTPUT_DIR" >&2
@@ -73,12 +77,12 @@ if [[ "\${SIFO_OVERWRITE:-0}" == "1" ]]; then
   COMMON_ARGS+=(--overwrite)
 fi
 
-if sifo model-info-olmo3 --db "$DB" --model-id "$MODEL_ID" >/dev/null 2>&1; then
+if "$SIFO_BIN" model-info-olmo3 --db "$DB" --model-id "$MODEL_ID" >/dev/null 2>&1; then
   printf 'Found an imported OLMo 3 checkpoint in SQLite; skipping Hugging Face download/import.\n'
-  sifo model-export-ollama-olmo3 "\${COMMON_ARGS[@]}" --create
+  "$SIFO_BIN" model-export-ollama-olmo3 "\${COMMON_ARGS[@]}" --create
 else
   printf 'No imported OLMo 3 checkpoint found; downloading, importing, converting and creating the model.\n'
-  sifo model-setup-ollama-olmo3 \
+  "$SIFO_BIN" model-setup-ollama-olmo3 \
     --download-dir "$DOWNLOAD_DIR" \
     "\${COMMON_ARGS[@]}"
 fi
