@@ -117,6 +117,7 @@ def main() -> None:
     model_export_olmo3.add_argument("--llama-cpp-dir", default=os.environ.get("LLAMA_CPP_DIR"))
     model_export_olmo3.add_argument("--name", default="sifo-sqlite-git-orchestrator")
     model_export_olmo3.add_argument("--quantize", choices=["q4_K_M", "q8_0"], default="q4_K_M")
+    model_export_olmo3.add_argument("--allow-cpu-smoke-test", action="store_true", help="CI only: allow model prompt test without GPU offload")
 
     model_setup_olmo3 = sub.add_parser(
         "model-setup-ollama-olmo3",
@@ -131,6 +132,7 @@ def main() -> None:
     model_setup_olmo3.add_argument("--llama-cpp-dir", required=True, help="existing llama.cpp checkout containing convert_hf_to_gguf.py and llama-quantize")
     model_setup_olmo3.add_argument("--overwrite", action="store_true")
     model_setup_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+    model_setup_olmo3.add_argument("--allow-cpu-smoke-test", action="store_true", help="CI only: allow model prompt test without GPU offload")
     orch = sub.add_parser("orch", help="SQLite-backed, approval-gated Git orchestration")
     orch.add_argument("--db", default=str(DEFAULT_HOME / "orchestration.sqlite3"))
     orch_sub = orch.add_subparsers(dest="orch_command", required=True)
@@ -291,10 +293,13 @@ def main() -> None:
         if args.create:
             if not args.llama_cpp_dir:
                 raise SystemExit("--create requires --llama-cpp-dir or LLAMA_CPP_DIR")
+            if not shutil.which("ollama") or not ollama_status(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))["available"]:
+                raise SystemExit("Ollama is not available. SIFO will not start or reconfigure your existing Ollama service.")
             result = export_olmo3_sqlite_to_ollama_gguf(
                 store, args.output_dir, llama_cpp_dir=args.llama_cpp_dir,
                 model_id=args.model_id, quantize=args.quantize,
                 model_name=args.name, create=True, overwrite=args.overwrite,
+                require_gpu=not args.allow_cpu_smoke_test,
             )
         else:
             result = export_olmo3_to_safetensors(
@@ -318,6 +323,15 @@ def main() -> None:
         ]
         if not any(path.is_file() for path in quantizer_candidates) and not shutil.which("llama-quantize"):
             raise SystemExit("llama-quantize not found; build llama.cpp before downloading the model")
+
+        if not shutil.which("ollama"):
+            raise SystemExit("ollama executable not found; SIFO will not install or alter Ollama")
+        ollama_check = ollama_status(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
+        if not ollama_check["available"]:
+            raise SystemExit(
+                "Ollama API is unavailable; SIFO will not start or reconfigure your existing service. "
+                f"Details: {ollama_check.get('reason')}"
+            )
 
         repo_id = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
         download_dir = Path(args.download_dir).expanduser().resolve()
@@ -377,6 +391,7 @@ def main() -> None:
             store, args.output_dir, llama_cpp_dir=llama_cpp_dir,
             model_id=args.model_id, quantize=args.quantize,
             model_name=args.name, create=True, overwrite=args.overwrite,
+            require_gpu=not args.allow_cpu_smoke_test,
         )
         print(json.dumps({"ollama_model": exported}, indent=2))
     elif args.command == "doctor":
