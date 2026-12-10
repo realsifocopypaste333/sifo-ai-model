@@ -30,7 +30,8 @@ def main():
     parser.add_argument("--dataset",default="training/sqlite_git_orchestration.jsonl")
     parser.add_argument("--base-model",default=BASE_MODEL)
     parser.add_argument("--revision",required=True,help="immutable 40-character Hugging Face commit SHA")
-    parser.add_argument("--output-dir",default="artifacts/sifo-sqlite-git-lora")
+    parser.add_argument("--output-dir",default="artifacts/sifo-sqlite-git-orchestrator")
+    parser.add_argument("--skip-merge",action="store_true",help="save only the LoRA adapter; do not create merged model weights")
     parser.add_argument("--max-length",type=int,default=1024)
     parser.add_argument("--epochs",type=float,default=3)
     parser.add_argument("--batch-size",type=int,default=1)
@@ -119,6 +120,15 @@ def main():
     adapter_dir=out/"adapter"
     trainer.save_model(str(adapter_dir))
     tokenizer.save_pretrained(adapter_dir)
+    merged_dir=None
+    if not args.skip_merge:
+        # Produce a standalone OLMo 3 checkpoint so SIFO can import the actual
+        # specialized weights into SQLite before GGUF conversion for Ollama.
+        merged=model.merge_and_unload()
+        merged_dir=out/"merged_model"
+        merged.save_pretrained(merged_dir,safe_serialization=True,max_shard_size="2GB")
+        tokenizer.save_pretrained(merged_dir)
+        del merged
     digest=hashlib.sha256(dataset_path.read_bytes()).hexdigest()
     (out/"training_manifest.json").write_text(json.dumps({
         "base_model":args.base_model,"base_revision":args.revision,
@@ -128,9 +138,10 @@ def main():
         "batch_size":args.batch_size,"gradient_accumulation":args.gradient_accumulation,
         "learning_rate":args.learning_rate,"torch_version":torch.__version__,
         "training_examples":len(train_rows),"evaluation_examples":len(eval_rows),
-        "note":"Adapter is not merged, not imported into SQLite, and not an Ollama model. PyTorch CUDA/ROCm training is separate from the user-managed Ollama Vulkan runtime."
+        "merged_model":str(merged_dir) if merged_dir else None,
+        "note":"The merged_model directory contains standalone specialized weights when merge is enabled. Import that directory into a separate SQLite model_id, then export it to GGUF for the existing Ollama Vulkan runtime. PyTorch training is separate from Ollama Vulkan."
     },indent=2)+"\n",encoding="utf-8")
-    print(json.dumps({"adapter_dir":str(adapter_dir),"manifest":str(out/"training_manifest.json"),
+    print(json.dumps({"adapter_dir":str(adapter_dir),"merged_model_dir":str(merged_dir) if merged_dir else None,"manifest":str(out/"training_manifest.json"),
                       "training_examples":len(train_rows),"evaluation_examples":len(eval_rows)},indent=2))
 
 if __name__=="__main__": main()
