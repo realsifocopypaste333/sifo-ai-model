@@ -65,7 +65,7 @@ The project begins with specifications, architecture decisions, interfaces and t
 
 ## License
 
-The software is licensed under **GNU AGPL-3.0-or-later**. Documentation is licensed under **Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)**. Third-party models, datasets, libraries and assets retain their own licenses; see [LICENSES](LICENSES/README.md).
+The software is licensed under **GNU AGPL-3.0-only**. Documentation is licensed under **Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)**. Third-party models, datasets, libraries and assets retain their own licenses; see [LICENSES](LICENSES/README.md).
 
 ---
 

@@ -36,6 +36,6 @@ This directory records material architectural choices. Each decision should incl
 
 ### ADR-0006: Preserve upstream licenses and provenance
 
-**Decision:** Project code defaults to AGPL-3.0-or-later; docs default to CC BY-SA 4.0. Third-party components retain their own licenses.
+**Decision:** Project code defaults to AGPL-3.0-only; docs default to CC BY-SA 4.0. Third-party components retain their own licenses.
 
 **Reason:** Download availability is not equivalent to open licensing or redistribution permission.

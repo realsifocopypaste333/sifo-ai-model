@@ -1,6 +1,6 @@
 # Development roadmap
 
-This roadmap is staged. Each phase has exit criteria; a phase is not complete merely because directories, stubs or documentation exist.
+This roadmap separates design work from implementation. A checked specification item does not mean its code exists or passes tests.
 
 ## Phase 0 — Project foundation
 
@@ -12,15 +12,30 @@ This roadmap is staged. Each phase has exit criteria; a phase is not complete me
 
 **Exit:** reproducible development environment, project metadata, CI and accepted architecture boundaries.
 
-## Phase 1 — Core contracts and resource baseline
+## Phase 1 — Core foundation and shared contracts
 
-- [ ] Define configuration schema and validation.
-- [ ] Define component lifecycle and dependency injection boundaries.
-- [ ] Define structured logging, errors and health reporting.
-- [ ] Add resource measurement for RSS/PSS, CPU, disk and latency.
-- [ ] Establish baseline tests on a clean Debian environment.
+### Specification
+- [x] Define versioned configuration schema.
+- [x] Define canonical defaults and safe server example.
+- [x] Define configuration precedence, environment parsing and migration policy.
+- [x] Define component lifecycle, dependency graph and cleanup semantics.
+- [x] Define shared request/result/error contracts.
+- [x] Define health, logging, redaction and resource measurement behavior.
+- [x] Perform deep consistency review and record findings.
 
-**Exit:** minimal process starts, validates config, reports health/resources and shuts down cleanly.
+### Implementation — pending
+- [ ] Add Python package metadata and supported Python version.
+- [ ] Add minimal CLI with help/version.
+- [ ] Implement default loading, deep merge and strict config validation.
+- [ ] Implement environment and CLI override parsing.
+- [ ] Implement component registry, dependency graph and lifecycle manager.
+- [ ] Implement typed errors and health reporting.
+- [ ] Implement structured logging and secret redaction.
+- [ ] Implement resource sampling and bounded queues.
+- [ ] Add unit, integration and contract tests.
+- [ ] Run on clean Debian Testing and record RSS/PSS, CPU, disk and latency.
+
+**Exit:** minimal process installs, starts, validates config, reports health/resources and shuts down cleanly; all acceptance tests pass.
 
 ## Phase 2 — Neural runtime abstraction
 

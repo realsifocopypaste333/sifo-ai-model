@@ -4,7 +4,7 @@ SIFO AI Model is intended to be a FLOSS project. Every source file, dependency, 
 
 ## Project defaults
 
-- **Software source code:** GNU AGPL-3.0-or-later.
+- **Software source code:** GNU AGPL-3.0-only.
 - **Documentation, diagrams and tutorials:** Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0).
 - **Original artwork:** CC BY-SA 4.0 or CC0, chosen and recorded per asset.
 

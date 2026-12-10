@@ -1,62 +1,42 @@
 # Phase 1 — Core foundation and technical specification
 
-**Status:** Specification draft v1.0 — implementation not started  
-**Scope:** Runtime-independent foundations shared by every SIFO subsystem  
-**Target environment:** Debian GNU/Linux first; portable Python package design  
-**Primary constraint:** Support a constrained deployment profile on a machine with approximately 2 GB total system RAM
+**Specification:** v1.1  
+**Status:** Specification ready for implementation planning; implementation not started  
+**Target:** Debian GNU/Linux first; portable Python package  
+**Resource target:** constrained operation on a machine with approximately 2 GB total physical RAM
 
-## 1. Purpose and exit boundary
+## 1. Scope and exit criteria
 
-This phase defines the contracts that later engines must obey. It does not implement inference, cognition, memory retrieval, skills, training or model conversion.
+This phase defines the runtime-independent foundation used by every future engine. It does not implement neural inference, model management, cognitive planning, persistent memory, skill execution or training.
 
-The phase is complete only when:
-1. The package and module boundaries are agreed.
-2. Configuration has a versioned schema and deterministic validation behavior.
-3. Components have a common lifecycle and dependency boundary.
-4. Errors, logs, health and resource measurements have stable contracts.
-5. Startup, failure and shutdown behavior are specified.
-6. The first implementation has tests for valid/invalid configuration, lifecycle ordering, failure cleanup and graceful shutdown.
+Phase 1 is complete only after all of the following are implemented and tested:
+1. A minimal installable Python package and CLI.
+2. Versioned configuration loading, defaults, precedence and validation.
+3. Component registration, dependency validation and lifecycle management.
+4. Typed errors and safe error serialization.
+5. Liveness, readiness and degraded health reporting.
+6. Structured logging and tested secret redaction.
+7. Resource sampling with explicit unsupported-measurement behavior.
+8. Bounded queues, deadlines, cancellation and deterministic shutdown.
+9. Unit, integration and contract tests.
+10. A documented resource baseline on the target environment.
 
-A directory, abstract class or placeholder alone does not satisfy an exit criterion.
+Documentation or empty directories alone do not complete this phase.
 
 ## 2. Non-goals
 
-- No neural model is selected or loaded in this phase.
-- No Ollama, llama.cpp or other runtime is a mandatory dependency.
-- No database schema for long-term memory is frozen here.
-- No plugin/skill code is executed.
-- No remote service is required for the core process to start.
+- No model weights are loaded.
+- No external model runtime is required.
+- No Ollama service or API key is required.
+- No remote network service is required for core startup.
+- No long-term memory database schema is frozen.
+- No skill or arbitrary shell command is executed.
 - No training workload is run.
-- No claim is made that the full system already fits in 2 GB.
+- No claim is made that every future model or workload fits within 2 GB.
 
-## 3. Runtime principles
+## 3. Package boundary
 
-### 3.1 Small core, optional capabilities
-
-The base process must start using Python standard-library facilities and project code only. Optional packages are declared in feature-specific dependency groups and imported only when that feature is enabled or invoked.
-
-A missing optional dependency must disable only the relevant capability and return a typed error. It must not make unrelated core functions unavailable.
-
-### 3.2 Explicit construction
-
-Components receive dependencies through constructors or a composition root. Avoid global mutable service registries and import-time initialization.
-
-The composition root is responsible for:
-- Loading and validating configuration.
-- Constructing shared infrastructure.
-- Registering components and their dependencies.
-- Starting components in dependency order.
-- Coordinating health, resource reporting and shutdown.
-
-Components must not independently read arbitrary environment variables or construct hidden duplicate database/runtime clients.
-
-### 3.3 No implicit privilege
-
-The core has no general-purpose shell execution capability. Future tool/skill execution must pass through a separate permission and isolation boundary. Model-generated text is data, never an authorization decision.
-
-## 4. Proposed source layout
-
-The following is the target logical package layout. Create packages only when the corresponding implementation is ready; do not fill the tree with empty modules.
+Target layout; create modules only when implementing the corresponding feature:
 
 ~~~text
 src/sifo/
@@ -67,7 +47,6 @@ src/sifo/
     composition.py
   config/
     loader.py
-    schema.json
     validation.py
   contracts/
     component.py
@@ -89,220 +68,278 @@ tests/
   contract/
 ~~~
 
-Later subsystems such as neural, cognitive, memory and skills are added in their own phases. Avoid importing them from the base bootstrap path.
+The core bootstrap path must not import neural runtimes, GPU libraries, database drivers, skill packages or web frameworks. Optional dependencies are loaded only when the relevant feature is enabled or invoked.
 
-## 5. Configuration contract
+## 4. Configuration contract
 
-### 5.1 Sources and precedence
+### 4.1 Canonical files
 
-Configuration is loaded in this order, lowest to highest precedence:
+- config.schema.json defines the accepted structure and constraints.
+- config.defaults.json is the canonical built-in default object.
+- config.example.server.json is a safe loopback-only server example.
 
-1. Built-in safe defaults.
-2. Optional system configuration file.
-3. Optional user/project configuration file.
-4. Explicit environment overrides using the SIFO__SECTION__KEY convention.
+The loader must not assume that a JSON Schema validator applies default annotations. It must deep-merge explicit defaults itself, then validate the completed configuration. Defaults are not copied into the user's file unless the user explicitly requests a generated config.
+
+The first implementation supports JSON configuration only. YAML/TOML support requires a later explicit decision and dependency review.
+
+### 4.2 Precedence
+
+Lowest to highest:
+1. Built-in config.defaults.json.
+2. Optional system config file.
+3. Optional project/user config file.
+4. Explicit environment overrides.
 5. Explicit CLI overrides.
 
-No secret should be committed to a configuration file. Secret values should be supplied through a protected file descriptor, OS secret store or environment injection by the deployment manager. Logs must redact secret-like fields.
+Objects are deep-merged; arrays, if introduced later, replace rather than concatenate. Null is a real value and is not treated as “missing”.
 
-### 5.2 Determinism
+### 4.3 Environment overrides
 
-The loader must:
-- Resolve the selected configuration file explicitly.
-- Reject unknown keys by default, with an explicit compatibility mode only during migrations.
-- Validate types, ranges and cross-field constraints.
-- Normalize paths without silently creating arbitrary directories.
-- Return one immutable validated configuration object.
-- Include a configuration schema version.
-- Report the source of each effective value without exposing secret contents.
+Environment key form: SIFO__SECTION__KEY, with section and key normalized to lowercase.
 
-### 5.3 Migration
+Examples:
+- SIFO__APP__LOG_LEVEL=DEBUG
+- SIFO__RUNTIME__ALLOW_OUTBOUND_NETWORK=false
+- SIFO__RESOURCES__MAX_WORKERS=1
 
-A configuration migration is a pure, version-to-version transformation. It must not run during ordinary parsing if it could modify user files. Provide a dry-run mode, backup and explicit write operation. Unknown future schema versions must fail safely.
+Parse booleans, null and numbers as JSON scalar values. Other values remain strings. Reject unknown paths and values that do not match the target type. Environment overrides cannot create arbitrary new configuration keys.
 
-See config.schema.json for the initial machine-readable schema.
+### 4.4 Validation and migration
 
-## 6. Component contract
+- Reject unknown keys.
+- Validate schema version before applying migrations.
+- Reject a schema version newer than the implementation understands.
+- Validate types, ranges, enums and cross-field rules.
+- Normalize paths only after validation and never create paths as a side effect of parsing.
+- Return an immutable validated configuration object.
+- Report the origin of each effective setting without exposing secret contents.
+- Migrations are explicit, version-to-version transformations with dry-run and backup. Parsing must never silently rewrite user files.
 
-Every long-lived subsystem follows the same lifecycle:
+### 4.5 Network semantics
 
-NEW → CONFIGURED → STARTING → RUNNING → STOPPING → STOPPED
+Network controls are deliberately separate:
+- allow_outbound_network controls SIFO-initiated outbound network access by optional components.
+- runtime.server exists only in server mode.
+- allow_remote_clients controls whether the server may bind to a non-loopback address.
+- When allow_remote_clients is false, bind_host must be 127.0.0.1 or ::1.
+- A non-loopback listener requires allow_remote_clients=true and a separate authentication/security policy before release.
+- Binding to 0.0.0.0 or :: is never an automatic default.
 
-A component may enter FAILED from any active state. Restart is a new lifecycle attempt with a fresh attempt identifier; it must not silently reuse partially initialized state.
+A server listening on loopback is not the same as granting outbound network access.
 
-Required operations:
-- configure(context): validate and retain dependencies/configuration; no external work.
-- start(): acquire resources and become ready; bounded by startup timeout.
-- health(): return current state and readiness details without mutating state.
-- stop(reason): release resources; safe to call more than once.
-- close(): final local cleanup after stop.
+### 4.6 Resource settings
 
-Rules:
-- Start in topological dependency order.
-- Stop in reverse dependency order.
-- If startup fails, stop already-started components in reverse order.
-- Shutdown must be idempotent and bounded by a deadline.
-- A component must not report ready before its required dependencies are ready.
-- Optional component failure must not mark the whole application unhealthy unless policy marks it required.
-- Component constructors must not perform network calls, load models or open persistent resources.
+- max_workers is the maximum concurrent core worker count, not a promise of CPU parallelism.
+- queue_capacity is a hard item-count limit; overload must reject or back-pressure work rather than grow memory without bound.
+- memory_warning_percent is a warning threshold, not a hard enforcement mechanism.
+- memory_budget_mb is an optional soft SIFO process budget. It is not automatically enforced unless a deployment-level cgroup or equivalent limit is configured.
+- disk_reserve_mb is the minimum free-disk reserve below which disk-consuming operations should be rejected or paused.
+- A profile name selects policy defaults; it must not silently override explicit user settings.
 
-## 7. Error contract
+The low profile defaults to one worker and a small bounded queue. Exact model fit is decided only by measured peak memory on the target machine.
 
-Errors are structured values with:
-- Stable machine-readable code.
-- Human-readable message.
-- Category such as validation, unavailable, permission, resource, timeout, conflict, internal.
-- Retryable boolean.
-- Optional component, correlation_id and safe details.
-- Original exception retained internally for debugging, never returned verbatim to an untrusted client.
+## 5. Component lifecycle
 
-Initial error-code namespace:
+### 5.1 Lifecycle interface
+
+Use Python standard-library asyncio for bounded asynchronous lifecycle operations:
+- configure(context): synchronous, validates dependencies and stores immutable configuration; no I/O or resource acquisition.
+- start(): asynchronous; acquires resources and becomes ready.
+- health(): synchronous snapshot; must not mutate component state.
+- stop(reason, deadline): asynchronous, idempotent cleanup.
+- close(): asynchronous final cleanup; safe to call repeatedly.
+
+Constructors must not open files, sockets, databases, load models, spawn processes or contact the network.
+
+Blocking CPU work and blocking I/O must not run on the event loop. Future adapters must use bounded worker processes/threads or native asynchronous I/O as appropriate.
+
+### 5.2 States and legal transitions
+
+~~~text
+NEW -> CONFIGURED -> STARTING -> RUNNING -> STOPPING -> STOPPED
+                       |            |
+                       v            v
+                     FAILED <-------
+                       |
+                       v
+                    STOPPING
+~~~
+
+Legal transitions:
+- NEW -> CONFIGURED or FAILED.
+- CONFIGURED -> STARTING or FAILED.
+- STARTING -> RUNNING or FAILED.
+- RUNNING -> STOPPING or FAILED.
+- FAILED -> STOPPING.
+- STOPPING -> STOPPED or FAILED.
+- STOPPED is terminal. Restart creates a new component instance and lifecycle attempt.
+
+Invalid transitions must return a typed lifecycle error; they must not be silently ignored.
+
+### 5.3 Dependency graph
+
+Before starting anything:
+- Reject duplicate component IDs.
+- Reject missing required dependencies.
+- Detect dependency cycles.
+- Validate contract-version compatibility.
+- Compute a deterministic topological start order; use stable component-ID ordering to break ties.
+- Stop in exact reverse order.
+
+A missing or failed optional dependency degrades or disables only the dependent optional capability. A missing required dependency prevents that component from starting.
+
+### 5.4 Failure and cleanup
+
+If configuration or startup fails:
+1. Preserve the original failure as the primary error.
+2. Attempt cleanup of the failing component if it may have acquired resources.
+3. Stop previously started components in reverse dependency order.
+4. Call close for every component whose construction began.
+5. Collect cleanup failures as secondary errors; never replace the original cause.
+6. Mark readiness false for affected required capabilities.
+
+Normal shutdown uses one global deadline. Each component receives the remaining time; the timeout is not reset for every component. Stop and close are idempotent. A cleanup failure is visible in health/diagnostics.
+
+A restart must not reuse a partially initialized instance.
+
+## 6. Shared error contract
+
+Each error contains:
+- Stable code.
+- Category: validation, unavailable, permission, resource, timeout, conflict, lifecycle or internal.
+- Safe user-facing message.
+- Retryable flag.
+- Optional component ID and correlation ID.
+- Sanitized details.
+- Original exception available only to protected internal diagnostics.
+
+Initial codes:
 - SIFO_CONFIG_INVALID
 - SIFO_CONFIG_VERSION_UNSUPPORTED
 - SIFO_COMPONENT_DEPENDENCY_MISSING
+- SIFO_COMPONENT_CYCLE
 - SIFO_COMPONENT_START_FAILED
 - SIFO_COMPONENT_NOT_READY
+- SIFO_COMPONENT_INVALID_TRANSITION
 - SIFO_RESOURCE_LIMIT_REACHED
+- SIFO_QUEUE_FULL
 - SIFO_OPERATION_TIMEOUT
 - SIFO_PERMISSION_DENIED
 - SIFO_STORAGE_UNAVAILABLE
 - SIFO_INTERNAL_ERROR
 
-Codes are stable API identifiers. Message text may evolve. Never use exception-message parsing as control flow.
+Validation and permission failures are not retryable without changed input or policy. Resource and temporary-unavailable errors may be retryable after backoff. Timeout is retryable only when the operation is known to be safe to retry. Never parse exception-message text to determine control flow.
+
+## 7. Health contract
+
+Health has distinct views:
+- Liveness: the process and its control loop are responsive.
+- Readiness: required components for the requested service mode are ready.
+- Component health: component state, dependency status and last safe error code.
+- Degraded: optional capabilities are unavailable or resource pressure is elevated.
+
+A missing optional neural backend must not make deterministic core mode unready. Health responses must not expose secrets, prompts, user content, internal paths or raw exception traces.
 
 ## 8. Logging and observability
 
-Use structured logs with at least:
-- UTC timestamp.
-- Severity.
-- Event name.
-- Component.
-- Process and lifecycle attempt IDs.
-- Correlation/request ID when applicable.
-- Duration and outcome for completed operations.
+Use the Python standard logging package for the base implementation. JSON formatting must not require a heavy runtime dependency.
 
-Requirements:
-- Human-readable console output for local Debian operation.
-- Structured JSON mode for services and log collectors.
-- Configurable verbosity.
-- Secret/token/password redaction before serialization.
-- No prompt, full conversation, file content or API key in ordinary operational logs.
-- Exceptions include stack traces only in protected diagnostic logs.
-- Logging must not block the main inference/request path indefinitely.
+Every operational event should include UTC timestamp, severity, event name, component ID, process/lifecycle attempt ID and correlation ID where available. Completed operations include duration and outcome.
 
-Metrics are separate from logs. The initial metric contract includes process RSS, system available memory, CPU time/use, disk free space, active tasks, queue depth, startup duration and shutdown duration. Use platform-appropriate fallbacks and clearly mark unavailable measurements.
+Redaction rules:
+- Redact values associated with known secret field names such as token, api_key, password, authorization and secret.
+- Never log full prompts, conversations, file contents or credential-bearing URLs by default.
+- Test with synthetic secret canaries.
+- Do not claim perfect detection of arbitrary secrets embedded in free-form text; prevent such text from being logged in the first place.
+- Stack traces are restricted to protected diagnostics and disabled in ordinary client responses.
 
-## 9. Health contract
+Metrics are separate from logs. On Debian/Linux, use procfs and standard-library interfaces where possible:
+- RSS from /proc/self/status.
+- PSS from /proc/self/smaps_rollup when permitted; otherwise report unavailable.
+- System memory from /proc/meminfo.
+- Disk free space from os.statvfs.
+- CPU time from process resource counters; CPU percentage requires interval sampling.
+- Queue depth, active tasks and lifecycle timings from SIFO's own counters.
 
-Health is divided into:
-- Liveness: process/event loop is functioning.
-- Readiness: required components have started and the process can accept the relevant class of request.
-- Component health: state and dependency status of one component.
-- Degraded state: optional capability is unavailable or resource pressure is high, but core service remains operational.
+Never report an unavailable metric as zero. Every metric includes units and source. Optional psutil support may be considered later but is not required by the base runtime.
 
-Health responses must not expose secrets, internal filesystem details or sensitive user data. A missing optional neural backend must not make deterministic-only mode fail readiness.
+## 9. Resource and overload policy
 
-## 10. Resource budget contract
+- Core startup never loads neural weights or scans full datasets.
+- Queues are bounded.
+- Default worker count is one in the low profile.
+- Each operation has a deadline and cancellation policy.
+- Resource checks are advisory unless OS/container limits enforce them.
+- A cancelled request must not leave untracked background work.
+- Swap/zram is a stability aid, not physical RAM.
+- If memory or disk pressure exceeds policy, reject/defer optional work before destabilizing the process.
 
-The 2 GB profile applies to total system RAM. The application must not assume the entire memory pool is available to SIFO.
+The 2 GB target refers to total system RAM, including the operating system. No model size or throughput guarantee is made before benchmarking.
 
-Every resource-consuming operation should declare or receive:
-- Estimated and actual memory budget where measurable.
-- CPU/worker budget.
-- Disk budget.
-- Deadline/timeout.
-- Concurrency class.
-- Cancellation behavior.
+## 10. Internal events
 
-Initial policy:
-- Core startup must not load neural weights.
-- Core startup must not scan or ingest whole datasets.
-- Default worker count is conservative and configurable.
-- Queues are bounded; overload returns a retryable resource error rather than growing without limit.
-- Optional modules are lazy-loaded and may be unloaded when safe.
-- Resource checks are advisory unless a hard limit can be enforced by the OS/container.
-- Swap/zram is not counted as physical RAM and is not a substitute for capacity planning.
+The initial implementation is in-process only. Prefer typed direct interfaces for request/response operations. Events are for notifications, not hidden RPC.
 
-Do not set arbitrary model-size guarantees before measuring the operating system baseline, runtime overhead and target hardware.
+An event has an ID, type, schema version, UTC creation time, producer, correlation ID and validated immutable payload. Queues must be bounded. Consumers must tolerate duplicate events if a future transport provides at-least-once delivery. Do not add NATS or another broker without a measured need.
 
-## 11. Events and internal messaging
+## 11. Security baseline
 
-Within one process, components should call typed interfaces for request/response operations. Use an internal event interface only for notifications that do not require an immediate result.
-
-An event envelope includes:
-- Event ID.
-- Event type and schema version.
-- UTC creation time.
-- Producer component.
-- Correlation ID.
-- Payload validated against the event schema.
-
-Rules:
-- Events are immutable after publication.
-- Consumers must tolerate duplicate delivery if an asynchronous transport is later introduced.
-- Event handlers must be bounded and must not block shutdown indefinitely.
-- Do not introduce NATS or another message broker in the core MVP without a measured requirement.
-
-## 12. Security baseline
-
-- Bind local development endpoints to loopback by default.
-- No unauthenticated non-loopback listener by default.
-- Validate all external input at the boundary.
-- Use least-privilege filesystem permissions.
-- Redact secrets from logs and diagnostics.
-- Do not execute shell commands from configuration strings.
-- Do not auto-install dependencies or skills at runtime.
+- Loopback-only server binding by default.
+- Remote binding disabled unless explicitly enabled and protected by authentication.
+- Outbound network disabled by default.
+- No shell execution in core.
+- No runtime auto-install of packages or skills.
+- Validate external inputs at boundaries.
+- Least-privilege file permissions.
+- Redact secrets and minimize logs.
 - Treat downloaded artifacts and model metadata as untrusted.
-- Make network access opt-in for optional components.
+- Keep skill execution and model/tool invocation outside this phase.
 
-## 13. Test strategy
+## 12. Test plan and acceptance gates
 
-### Unit tests
-- Config defaults, precedence, type/range validation and secret redaction.
-- Lifecycle transition validity.
-- Dependency ordering and reverse-order cleanup.
-- Idempotent stop/close.
-- Error serialization and retryability.
-- Resource budget and bounded queue behavior.
+### Configuration tests
+- Defaults are materialized, not merely documented.
+- Precedence and deep-merge behavior are deterministic.
+- Null is preserved.
+- Unknown keys and unknown environment paths fail.
+- Invalid booleans/numbers/types fail.
+- Unsupported future schema versions fail.
+- Server mode requires server settings.
+- Non-loopback bind is rejected unless remote access is explicitly enabled.
+- Secret values never appear in diagnostics.
 
-### Integration tests
-- Start core with no optional dependencies installed.
-- Start with an optional component disabled.
-- Simulate a required component startup failure and verify cleanup.
-- Simulate optional component failure and verify degraded readiness.
-- Send shutdown during startup and during an active operation.
-- Verify logs contain correlation IDs but no injected test secrets.
+### Lifecycle/contract tests
+- Valid and invalid state transitions.
+- Duplicate IDs, missing dependencies and cycles rejected before startup.
+- Deterministic dependency order and reverse cleanup.
+- Required vs optional dependency failures.
+- Startup failure preserves primary error and runs cleanup.
+- Stop/close idempotency.
+- Shared shutdown deadline and timeout behavior.
+- Cancellation does not leave untracked tasks.
 
-### Contract tests
-All components must pass the shared lifecycle, health, error and resource contract suite before integration.
+### Observability/resource tests
+- Liveness/readiness/degraded are distinguishable.
+- Missing PSS or procfs reports unavailable, not zero.
+- RSS/PSS units are correct.
+- Queue capacity is enforced.
+- Log canary secrets are redacted and user content is not logged.
+- Metrics collection failure does not crash core startup.
 
-### Resource tests
-Record idle and peak RSS/PSS, CPU and disk behavior on documented hardware. Performance claims require repeatable measurements.
+### Environment tests
+- Install and run on a clean Debian Testing environment.
+- Core starts without Ollama, model files, GPU libraries, network access or external AI credentials.
+- Capture idle and peak RSS/PSS, CPU, disk and latency with hardware/software details.
 
-## 14. Phase 1 implementation sequence
+## 13. Implementation sequence
 
-1. Add packaging metadata and a minimal CLI that prints version/help.
-2. Implement configuration schema loading and immutable validated config.
-3. Implement error and health contracts.
-4. Implement component protocol and lifecycle manager.
+1. Add package metadata and a minimal CLI.
+2. Implement default loading, deep merge and config validation.
+3. Implement error, health and resource contracts.
+4. Implement component registry, dependency graph and lifecycle manager.
 5. Implement structured logging and redaction.
-6. Implement resource sampling with graceful unsupported-platform behavior.
-7. Add integration and contract tests.
-8. Run on Debian Testing in a clean environment and record baseline measurements.
+6. Implement Linux resource sampling with portable fallbacks.
+7. Add unit, integration and contract tests.
+8. Run clean-environment tests and record the baseline.
 
-Do not implement all engines in this phase.
-
-## 15. Acceptance checklist
-
-- [ ] Minimal package installs in an isolated environment.
-- [ ] sifo --help and version output work without optional packages.
-- [ ] Invalid/unknown configuration fails with actionable typed errors.
-- [ ] Secret values never appear in logs or error responses.
-- [ ] Lifecycle ordering and rollback are covered by tests.
-- [ ] Shutdown is idempotent and bounded.
-- [ ] Liveness/readiness/degraded states are distinguishable.
-- [ ] Resource measurements report units and unsupported values explicitly.
-- [ ] Core starts without Ollama, model files, GPU libraries, network access or external AI credentials.
-- [ ] A documented low-memory baseline is captured.
-
-**Phase 1 status remains “specification ready; implementation pending” until every acceptance item is tested.**
+**Phase status:** specification ready; implementation and acceptance tests pending.
