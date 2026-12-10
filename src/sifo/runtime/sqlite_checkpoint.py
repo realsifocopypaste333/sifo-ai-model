@@ -62,7 +62,7 @@ class SQLiteOLMoCheckpoint:
         except (KeyError, UnicodeDecodeError, ValueError) as exc:
             raise CheckpointError(f"cannot load tokenizer.json from SQLite: {exc}") from exc
 
-    def tensor_array(self, tensor_name: str):
+    def tensor_array(self, tensor_name: str, *, output_dtype="float32"):
         """Materialize one tensor as float32; BF16 is decoded without torch."""
         try:
             import numpy as np
@@ -90,7 +90,9 @@ class SQLiteOLMoCheckpoint:
                 f"tensor byte length/shape mismatch for {tensor_name}: "
                 f"{array.size} values, expected {expected}"
             )
-        return np.asarray(array.reshape(info["shape"]), dtype=np.float32)
+        if output_dtype not in {"float32", "float16"}:
+            raise ValueError("output_dtype must be float32 or float16")
+        return np.asarray(array.reshape(info["shape"]), dtype=output_dtype)
 
     def encode(self, text: str) -> list[int]:
         if not isinstance(text, str):
