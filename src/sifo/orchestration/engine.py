@@ -156,7 +156,7 @@ class SQLiteGitOrchestrator:
             elif "branch" in q or "cabang" in q: raw=[{"action":"branches","args":{}}]
             elif "log" in q or "riwayat" in q: raw=[{"action":"log","args":{}}]
             else: raise OrchestrationError("No deterministic intent matched; supply --model for Ollama planning")
-        if not isinstance(raw,list) or not 1<=len(raw)<=20: raise OrchestrationError("Planner must return 1..20 actions")
+        if not isinstance(raw,list) or len(raw)>20: raise OrchestrationError("Planner must return an array of at most 20 actions")
         actions=[self._validate(x) for x in raw]
         for action in actions:
             if action["action"].startswith("sqlite_"):
@@ -164,16 +164,17 @@ class SQLiteGitOrchestrator:
                 if requested_db not in request:
                     raise OrchestrationError("SQLite database path must be explicitly included in the user's request")
         rid=str(uuid.uuid4())
+        run_state = "planned" if actions else "needs_clarification"
         with self._connect() as c:
             c.execute("INSERT INTO runs(id,repo_id,request,planner,state,plan_json) VALUES(?,?,?,?,?,?)",
-              (rid,repo["id"],request,planner,"planned",json.dumps(actions,sort_keys=True)))
+              (rid,repo["id"],request,planner,run_state,json.dumps(actions,sort_keys=True)))
             for i,a in enumerate(actions,1):
                 c.execute("""INSERT INTO tasks(id,run_id,seq,action,args_json,state,approval_required)
                   VALUES(?,?,?,?,?,'pending',?)""",
                   (str(uuid.uuid4()),rid,i,a["action"],json.dumps(a["args"],sort_keys=True),int(a["approval_required"])))
             self._event(c,rid,None,"plan_created",{"repository":repo["path"],"actions":actions})
-        return {"run_id":rid,"repository":repo["path"],"planner":planner,"actions":actions,
-          "approval_required":any(a["approval_required"] for a in actions)}
+        return {"run_id":rid,"repository":repo["path"],"planner":planner,"state":run_state,
+          "actions":actions,"approval_required":any(a["approval_required"] for a in actions)}
 
     @staticmethod
     def _event(c,run_id,task_id,event,detail):
