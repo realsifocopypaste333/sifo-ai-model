@@ -120,7 +120,7 @@ sifo model-mount-gguf \
   --mountpoint "$HOME/.local/share/sifo/mnt/olmo3"
 ```
 
-The mount exposes only `model.gguf` as a read-only file. Reads are served from SQLite byte ranges and verify the intersecting chunk checksums. Point a separately managed llama.cpp executable at the mounted path while the mount remains active. This is a virtual file bridge, not a native Ollama SQLite backend: stock Ollama may copy the GGUF into its own model store if asked to create a model from it. The installed Ollama/Vulkan service is never changed by these commands.
+The mount exposes only `model.gguf` as a read-only file. Reads are served from SQLite byte ranges and verify the intersecting chunk checksums. Point a separately managed llama.cpp executable at the mounted path while the mount remains active. Stop the foreground mount with Ctrl+C, or unmount it with `fusermount3 -u "$HOME/.local/share/sifo/mnt/olmo3"`. This is a virtual file bridge, not a native Ollama SQLite backend: stock Ollama may copy the GGUF into its own model store if asked to create a model from it. The installed Ollama/Vulkan service is never changed by these commands.
 
 ## Current implementation status
 

@@ -153,11 +153,13 @@ class _FuseOperations:
         if path == "/":
             return {
                 "st_mode": stat.S_IFDIR | 0o555, "st_nlink": 2,
+                "st_uid": os.getuid(), "st_gid": os.getgid(), "st_size": 0,
                 "st_ctime": now, "st_mtime": now, "st_atime": now,
             }
         if path == "/model.gguf":
             return {
                 "st_mode": stat.S_IFREG | 0o444, "st_nlink": 1,
+                "st_uid": os.getuid(), "st_gid": os.getgid(),
                 "st_size": self.virtual_file.size,
                 "st_ctime": now, "st_mtime": now, "st_atime": now,
             }
@@ -216,7 +218,7 @@ def mount_virtual_gguf(
     if any(target.iterdir()):
         raise VirtualGGUFError(f"mountpoint must be empty: {target}")
 
-    class OperationsAdapter(Operations, _FuseOperations):
+    class OperationsAdapter(_FuseOperations, Operations):
         def __init__(self, virtual_file: SQLiteVirtualGGUF):
             _FuseOperations.__init__(self, virtual_file)
 
