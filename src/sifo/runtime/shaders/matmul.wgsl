@@ -16,8 +16,10 @@ fn main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) l
     for (var t = 0u; t < tiles; t = t + 1u) {
         let ak = t * 16u + local.x;
         let bk = t * 16u + local.y;
-        tile_a[local.y * 16u + local.x] = select(0.0, a[row * p.k + ak], row < p.m && ak < p.k);
-        tile_b[local.y * 16u + local.x] = select(0.0, b[bk * p.n + col], bk < p.k && col < p.n);
+        if (row < p.m && ak < p.k) { tile_a[local.y * 16u + local.x] = a[row * p.k + ak]; }
+        else { tile_a[local.y * 16u + local.x] = 0.0; }
+        if (bk < p.k && col < p.n) { tile_b[local.y * 16u + local.x] = b[bk * p.n + col]; }
+        else { tile_b[local.y * 16u + local.x] = 0.0; }
         workgroupBarrier();
         for (var j = 0u; j < 16u; j = j + 1u) {
             sum = sum + tile_a[local.y * 16u + j] * tile_b[j * 16u + local.x];
