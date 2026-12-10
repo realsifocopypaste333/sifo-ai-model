@@ -110,3 +110,14 @@ The importer validates the OLMo 3 architecture and streams tensors/assets into S
 Model download/import, quantization, model creation in Ollama, and service integration require explicit operator action. Model weights and local databases never enter Git. Never silently substitute OLMo 2/OLMo 1B, a different OLMo 3 variant, GGUF, CPU inference, or another provider. Never alter the user's Ollama/Vulkan installation.
 
 License: SIFO project AGPL-3.0-or-later. The checkpoint and third-party components retain their own licenses; verify the selected repository's license metadata before distribution.
+
+## SQLite-Git Orchestration (new subsystem)
+
+The repository now includes an approval-gated orchestration engine:
+- OLMo/local Ollama can propose typed Git and read-only SQLite actions.
+- SQLite persists repository registrations, plans, task states, results and audit events.
+- Git operations are restricted to status, diff, log, branches, create-branch, stage and commit.
+- SQLite inspection is read-only (table listing, schema inspection and bounded SELECT/CTE queries).
+- Every Git mutation requires a separately invoked approval command. Model output is never executed as shell.
+
+See [SQLite-Git Orchestration](docs/SQLITE-GIT-ORCHESTRATION.md). The included JSONL is a seed planner corpus, not a fine-tuned model. OLMo 3 fine-tuning, full OLMo 3 SQLite inference, Vulkan operator parity and end-to-end generation remain separate unfinished gates.
