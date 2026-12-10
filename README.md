@@ -34,7 +34,7 @@ The model card states that Stage 3/4 apply YaRN only to Full-Attention layers; S
 - Runtime must implement OLMo 3's exact attention schedule, sliding-window masking, RoPE/YaRN behavior, normalization, tokenizer, and chat template. Unsupported behavior must fail explicitly.
 - Existing Ollama Vulkan installation is user-managed and must never be reinstalled, rebuilt, restarted, or reconfigured by SIFO.
 - Keep SQLite-native inference distinct from Ollama. Stock Ollama does not directly execute SQLite BLOB checkpoints; use a separately validated compatible export/backend or a separate SIFO API service.
-- Primary constrained-device benchmark: 4 GB system RAM + 2 GB discrete VRAM. Stretch benchmark: 2 GB RAM + 2 GB VRAM. UMA is one shared physical pool, not additive. These are test targets, not guarantees.
+- Minimum constrained-device test target: 2 GB system RAM + 2 GB VRAM; 4 GB system RAM is preferred. UMA is one shared physical pool, not additive. These are test targets, not guarantees.
 - FLOSS-first, no hidden downloads or telemetry.
 
 ## Architecture
@@ -121,3 +121,29 @@ The repository now includes an approval-gated orchestration engine:
 - Every Git mutation requires a separately invoked approval command. Model output is never executed as shell.
 
 See [SQLite-Git Orchestration](docs/SQLITE-GIT-ORCHESTRATION.md). The included JSONL is a seed planner corpus, not a fine-tuned model. OLMo 3 fine-tuning, full OLMo 3 SQLite inference, Vulkan operator parity and end-to-end generation remain separate unfinished gates.
+
+
+## Create the SIFO Ollama model
+
+OLMo 3 Safetensors must not be assumed to load through Ollama's limited Safetensors architecture importer. SIFO therefore uses the OLMo 3 conversion support in a current `llama.cpp` checkout, exports the SQLite-canonical checkpoint to a temporary Safetensors folder, converts it to GGUF, quantizes it, then creates an Ollama model from GGUF.
+
+Prepare a local llama.cpp checkout with `convert_hf_to_gguf.py` and the `llama-quantize` executable. The converter/quantizer are separate build tools; they do not alter the existing Ollama installation or its Vulkan configuration. Then run:
+
+```bash
+sifo model-setup-ollama-olmo3 \
+  --llama-cpp-dir "$HOME/src/llama.cpp" \
+  --quantize q4_K_M \
+  --name sifo-sqlite-git-orchestrator
+```
+
+For a checkpoint already imported into SQLite:
+
+```bash
+sifo model-export-ollama-olmo3 \
+  --create \
+  --llama-cpp-dir "$HOME/src/llama.cpp" \
+  --quantize q4_K_M \
+  --name sifo-sqlite-git-orchestrator
+```
+
+The generated Ollama Modelfile installs a SIFO SQLite-Git system prompt and conservative 2,048-token context. This is a prompt-specialized model package, **not yet a LoRA-fine-tuned model**. Ollama must successfully load the GGUF and generate a real response before it is considered usable. The existing SIFO OLMo 3 SQLite-native Vulkan runtime is still a separate unfinished path.
