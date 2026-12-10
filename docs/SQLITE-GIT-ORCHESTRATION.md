@@ -5,17 +5,17 @@
 SIFO is a model-guided orchestration system, not a renamed OLMo checkpoint.
 OLMo proposes typed plans; SQLite persists repositories, plans, task states,
 results and audit events; Git performs a narrow set of operations inside
-registered repositories. The model never receives shell access.
+registered repositories. The model never receives shell access. The same planner can propose read-only SQLite inspection with an explicit database path in the request, for example: list tables in /srv/app/data.sqlite3 or run SELECT id,name FROM users LIMIT 10 in /srv/app/data.sqlite3.
 
-Supported actions: status, diff, log, branches, create_branch, stage, commit.
-Mutations require a separate explicit approval command. No arbitrary shell,
-force-push, hard reset, branch deletion, git clean, or model-supplied SQL.
+Git actions: status, diff, log, branches, create_branch, stage, commit. SQLite actions: sqlite_tables, sqlite_schema, sqlite_select. SQLite actions open the named database in read-only mode, allow only SELECT/read operations through SQLite's authorizer, and cap results at 200 rows.
+Mutations require a separate explicit approval command. No arbitrary shell, force-push, hard reset, branch deletion, git clean, or write-capable SQL. SQLite queries are restricted to one SELECT/CTE statement and SQLite's authorizer rejects writes and schema changes.
 
 ## CLI
 
 ```bash
 sifo orch repo add /path/to/repository
 sifo orch repo inspect /path/to/repository
+sifo orch plan --repo /path/to/repository --request "list branches"
 sifo orch plan --repo /path/to/repository --request "cek status repo"
 sifo orch plan --repo /path/to/repository --request "buat branch feature/sqlite" --model <ollama-model>
 sifo orch run show <run-id>
