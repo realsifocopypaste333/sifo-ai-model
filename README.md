@@ -1,27 +1,37 @@
 # SIFO AI Model
 
-**Local-first, FLOSS AI orchestration with SQLite state, Git-versioned workflows, and optional specialist models.**
+**SQLite-first, Git-orchestrated local AI model runtime.**
 
-SIFO is designed to make deterministic local automation the primary execution path. An LLM is an optional specialist—not a required control plane.
+SIFO's initial model target is the **already-trained AllenAI OLMo 1B** release. SIFO manages its source/checkpoint provenance and tokenizer, then ingests trained tensors into SQLite and executes them through bounded, out-of-core loading. The project does not make GGUF the canonical model format and does not require whole-model RAM/VRAM loading.
 
 ## Non-negotiable design goals
 
-- Debian Testing / GNU/Linux first; Python-based core.
-- SQLite is the operational source of truth for runs, tasks, events, memory indexes, and audit records.
-- Git versions workflows, policies, prompts, skills, and project definitions. Runtime state and secrets never belong in Git.
-- Ollama is an optional local model runtime. Detect and use the user's existing Ollama installation; never reinstall, rebuild, or change its Vulkan configuration automatically.
-- Hermes Agent integration must support a real tool-call round trip with explicit permissions and audit records.
-- Resource target: 2 GB system RAM and 2 GB GPU/UMA as the minimum design profile. This is a target to benchmark, not a guarantee that every model fits.
-- FLOSS-first dependencies and reproducible setup.
+- Debian Testing / GNU/Linux first; Python 3.
+- SQLite is the canonical local store for chunked model tensors and operational state.
+- Git versions source, schemas, model manifests, pinned upstream revisions, workflows, policies, and skills. Large weights, databases, caches, and generated artifacts stay outside Git.
+- Use the pretrained OLMo 1B checkpoint; do not initialize a replacement model from random weights as the default path.
+- Read only active tensor chunks from SQLite; bounded RAM cache, bounded VRAM staging, layer-at-a-time execution, optional prefetch and eviction.
+- Do not require GGUF conversion or conventional whole-model loading.
+- Existing Ollama Vulkan installation is user-managed and must never be reinstalled, rebuilt, or reconfigured by SIFO.
+- Minimum design target: 2 GB RAM + 2 GB VRAM/UMA. This is a benchmark target, not a guarantee; quantization, short context, batch 1, and KV-cache budgeting are necessary.
+- FLOSS-first, no hidden downloads or telemetry.
+
+## Model source
+
+- Checkpoint/tokenizer: https://huggingface.co/allenai/OLMo-1B
+- Source: https://github.com/allenai/OLMo
+- Core implementation: https://github.com/allenai/OLMo-core
+
+Pin the exact upstream revision and verify licenses and checksums before importing. Preserve source/checkpoint provenance in the SQLite model manifest and Git metadata.
 
 ## Architecture
 
-1. **Core engine** — deterministic task graph, policy/rule evaluation, retries, cancellation, and verification.
-2. **SQLite store** — transactional run state, task state, event log, idempotency keys, and migration history.
-3. **Git orchestration** — versioned workflows/policies/skills with safe commit and rollback boundaries.
-4. **Tool adapters** — filesystem, shell (allowlisted), Git, tests, LSP, and optional Hermes bridge.
-5. **Model adapter** — optional Ollama HTTP API adapter; no dependency on model availability for deterministic tasks.
-6. **Resource manager** — inspect host memory and GPU/UMA availability; enforce configurable budgets before model load.
+1. **SQLite tensor store** — tensor metadata, quantization metadata, checksummed BLOB chunks, tokenizer assets, import jobs.
+2. **Out-of-core loader** — chunk reads, bounded LRU cache, layer-aware staging, prefetch and eviction.
+3. **Inference runtime** — executes active layer tensors without loading the entire model; activations and KV cache have separate budgets.
+4. **Git orchestration** — versions code, manifests, schemas, workflows, policies, and skills.
+5. **Compute backend** — explicit backend adapter. SQLite is storage, not compute; a real tensor runtime is required.
+6. **Resource manager** — measures RAM and GPU/UMA, limits cache/staging/context, and reports actual memory/latency.
 
 ## Quick start
 
@@ -35,25 +45,8 @@ sifo ollama status
 sifo db-check
 ```
 
-The CLI must not modify Ollama or GPU settings. `sifo ollama status` is read-only.
+## Safety and data boundaries
 
-## Repository layout
+Model selection/download and quantization require explicit configuration. Checkpoint databases and generated runtime files are excluded from Git. Never silently fall back to GGUF, download weights, or alter Ollama/Vulkan. See [SECURITY.md](SECURITY.md).
 
-- `src/sifo/core`: engine, policy, task graph
-- `src/sifo/storage`: SQLite schema and repositories
-- `src/sifo/gitops`: Git-backed workflow/policy versioning
-- `src/sifo/adapters`: Ollama and external-agent adapters
-- `src/sifo/tools`: deterministic tools and verification
-- `workflows/`, `policies/`, `skills/`: user-controlled, Git-versioned definitions
-- `tests/`: unit, integration, and safety tests
-- `docs/`: architecture, contracts, operations, and roadmap
-
-## Safety
-
-No destructive command runs without explicit approval. Shell execution is disabled by default and allowlisted. Secrets, tokens, model weights, caches, databases, and virtual environments must never be committed. See [SECURITY.md](SECURITY.md).
-
-## Status
-
-This repository is being rebuilt from a clean working tree. Features are implemented incrementally and must be backed by tests; roadmap items are not claims of completion.
-
-License: AGPL-3.0-or-later. Third-party components retain their own licenses.
+License: SIFO project AGPL-3.0-or-later. OLMo and third-party components retain their own licenses.
