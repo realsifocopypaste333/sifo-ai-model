@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import shutil
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -285,17 +286,22 @@ def main() -> None:
         from sifo.exporters.ollama_safetensors import export_olmo3_to_safetensors
         from sifo.storage.model_store import SQLiteModelStore
 
-        result = export_olmo3_to_safetensors(
-            SQLiteModelStore(args.db), args.output_dir, model_id=args.model_id,
-            max_chunk_bytes=args.chunk_bytes, overwrite=args.overwrite,
-        )
-        print(json.dumps(result, indent=2))
+        store = SQLiteModelStore(args.db)
         if args.create:
-            command = ["ollama", "create", args.name, "-f",
-                str(Path(args.output_dir).expanduser().resolve() / "Modelfile"),
-                "--quantize", args.quantize]
-            subprocess.run(command, check=True)
-            print(json.dumps({"ollama_model": args.name, "quantization": args.quantize}, indent=2))
+            if not args.llama_cpp_dir:
+                raise SystemExit("--create requires --llama-cpp-dir or LLAMA_CPP_DIR")
+            from sifo.exporters.ollama_gguf import export_olmo3_sqlite_to_ollama_gguf
+            result = export_olmo3_sqlite_to_ollama_gguf(
+                store, args.output_dir, llama_cpp_dir=args.llama_cpp_dir,
+                model_id=args.model_id, quantize=args.quantize,
+                model_name=args.name, create=True, overwrite=args.overwrite,
+            )
+        else:
+            result = export_olmo3_to_safetensors(
+                store, args.output_dir, model_id=args.model_id,
+                max_chunk_bytes=args.chunk_bytes, overwrite=args.overwrite,
+            )
+        print(json.dumps(result, indent=2))
 
     elif args.command == "model-setup-ollama-olmo3":
         import time
