@@ -113,7 +113,7 @@ def main() -> None:
     model_export_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
     model_export_olmo3.add_argument("--overwrite", action="store_true")
     model_export_olmo3.add_argument("--create", action="store_true", help="run ollama create after export")
-    model_export_olmo3.add_argument("--name", default="sifo-olmo3-1b-stage4")
+    model_export_olmo3.add_argument("--name", default="sifo-sqlite-git-orchestrator")
     model_export_olmo3.add_argument("--quantize", choices=["q4_K_M", "q8_0"], default="q4_K_M")
 
     model_setup_olmo3 = sub.add_parser(
@@ -124,7 +124,7 @@ def main() -> None:
     model_setup_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     model_setup_olmo3.add_argument("--download-dir", default=str(DEFAULT_HOME / "downloads" / "OLMo3-1B-stage4-Instruct"))
     model_setup_olmo3.add_argument("--output-dir", default=str(DEFAULT_HOME / "exports" / "olmo3-1b-stage4-instruct"))
-    model_setup_olmo3.add_argument("--name", default="sifo-olmo3-1b-stage4")
+    model_setup_olmo3.add_argument("--name", default="sifo-sqlite-git-orchestrator")
     model_setup_olmo3.add_argument("--quantize", choices=["q4_K_M", "q8_0"], default="q4_K_M")
     model_setup_olmo3.add_argument("--overwrite", action="store_true")
     model_setup_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
