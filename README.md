@@ -137,7 +137,7 @@ The mount exposes only `model.gguf` as a read-only file. Reads are served from S
 ```bash
 sifo model-serve-gguf \
   --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3" \
-  --llama-server "$HOME/src/llama.cpp/build/bin/llama-server" \
+  --llama-server "$HOME/src/llama.cpp/build-vulkan/bin/llama-server" \
   --port 11435 \
   --ctx-size 2048 \
   --gpu-layers auto
@@ -196,7 +196,17 @@ python3 -m venv "$HOME/src/llama.cpp/.venv-convert"
 "$HOME/src/llama.cpp/.venv-convert/bin/pip" install -r "$HOME/src/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt"
 ```
 
-The converter environment and the source-to-GGUF step need more disk/RAM than the final inference target. The 2 GB RAM + 2 GB VRAM target applies to inference, not model conversion or LoRA training. Then run:
+The CPU-only build above is sufficient for conversion tools. For the separate SIFO inference runner with Vulkan acceleration, build a second llama.cpp tree (this does not touch the installed Ollama service):
+
+```bash
+sudo apt install libvulkan-dev glslc
+cmake -S "$HOME/src/llama.cpp" -B "$HOME/src/llama.cpp/build-vulkan" \
+  -DGGML_VULKAN=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build "$HOME/src/llama.cpp/build-vulkan" \
+  --target llama-server -j2
+```
+
+The converter environment and the source-to-GGUF step need more disk/RAM than the final inference target. The 2 GB RAM + 2 GB VRAM target applies to inference, not model conversion.
 
 ```bash
 sifo model-setup-ollama-olmo3 \

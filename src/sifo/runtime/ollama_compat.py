@@ -59,6 +59,8 @@ def create_ollama_compat_server(
 ):
     upstream = upstream_url.rstrip("/")
     created = datetime.now(timezone.utc).isoformat()
+    tagged_model_name = model_name if ":" in model_name else f"{model_name}:latest"
+    accepted_model_names = {model_name, tagged_model_name}
     details = {
         "format": "gguf",
         "family": "olmo",
@@ -93,7 +95,7 @@ def create_ollama_compat_server(
 
         def _check_model(self, payload: dict):
             requested = payload.get("model")
-            if requested and requested not in {model_name, f"{model_name}:latest"}:
+            if requested and requested not in accepted_model_names:
                 self._send_json(404, {"error": f"model not found: {requested}"})
                 return False
             return True
@@ -111,8 +113,8 @@ def create_ollama_compat_server(
                 self._send_json(200, {"version": "0.5.0-sifo"})
                 return
             model = {
-                "name": model_name,
-                "model": model_name,
+                "name": tagged_model_name,
+                "model": tagged_model_name,
                 "modified_at": created,
                 "size": model_size,
                 "digest": f"sha256:{model_digest}",
@@ -133,12 +135,12 @@ def create_ollama_compat_server(
                         return
                     self._send_json(200, {
                         "license": "",
-                        "modelfile": f"FROM {model_name}",
+                        "modelfile": f"FROM {tagged_model_name}",
                         "parameters": "",
                         "template": "",
                         "details": details,
                         "model_info": {
-                            "general.architecture": "olmo",
+                            "general.architecture": "olmo3",
                             "general.parameter_count": 1_000_000_000,
                         },
                         "capabilities": ["completion"],
