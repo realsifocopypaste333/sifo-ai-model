@@ -11,6 +11,7 @@ LLAMA_CPP_DIR="${LLAMA_CPP_DIR:-$SIFO_HOME/tools/llama.cpp-virtual-vulkan}"
 LLAMA_CPP_COMMIT="${SIFO_LLAMA_CPP_COMMIT:-62e9a6c5690a52758c4c0e0ae2512b3f5ddb6d1c}"
 CONVERTER_VENV="$LLAMA_CPP_DIR/.venv-convert"
 DB="${SIFO_MODEL_DB:-$SIFO_HOME/models/olmo3-1b-stage4-instruct.sqlite3}"
+export SIFO_MODEL_DB="$DB"
 DOWNLOAD_DIR="${SIFO_MODEL_DOWNLOAD_DIR:-$SIFO_HOME/downloads/OLMo3-1B-stage4-Instruct}"
 QUANTIZE="${SIFO_QUANTIZE:-q4_K_M}"
 JOBS="${LLAMA_BUILD_JOBS:-1}"
@@ -82,6 +83,8 @@ if [[ -n "${SIFO_MODEL_REVISION:-}" ]]; then
 fi
 "$SIFO_BIN" "${SETUP_ARGS[@]}"
 "$SIFO_BIN" model-verify-gguf --db "$DB"
+printf '\nRunning real end-to-end inference and Vulkan offload smoke test...\n'
+bash "$ROOT/scripts/smoke-sqlite-virtual-olmo3.sh"
 
 printf '\nSetup complete. Start the isolated SQLite/Vulkan runner with:\n'
 printf '  %q\n' "$ROOT/scripts/run-sqlite-virtual-olmo3.sh"

@@ -152,7 +152,13 @@ Start the isolated SIFO server (it does not touch the stock Ollama daemon):
 bash scripts/run-sqlite-virtual-olmo3.sh
 ```
 
-In another terminal, direct the Ollama CLI to SIFO:
+Run a real generation test and require a reported Vulkan GPU layer offload:
+
+```bash
+bash scripts/smoke-sqlite-virtual-olmo3.sh
+```
+
+The setup script runs this smoke test automatically after importing and verifying the model. In another terminal, direct the Ollama CLI to SIFO:
 
 ```bash
 OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3
