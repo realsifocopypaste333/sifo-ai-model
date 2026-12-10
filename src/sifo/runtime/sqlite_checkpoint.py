@@ -1,0 +1,71 @@
+"""Read-only access to an OLMo checkpoint stored in SQLite.
+
+This module deliberately exposes checkpoint metadata, tokenizer and bounded
+tensor streams. It does not pretend that storing weights is equivalent to
+executing the OLMo transformer.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any, Iterator
+
+from sifo.storage.model_store import SQLiteModelStore
+
+
+class CheckpointError(RuntimeError):
+    """Raised when the SQLite checkpoint is incomplete or incompatible."""
+
+
+class SQLiteOLMoCheckpoint:
+    def __init__(self, store: SQLiteModelStore, model_id: str = "olmo-1b"):
+        self.store = store
+        self.model_id = model_id
+        try:
+            self.provenance = store.model_info(model_id)
+            self.config = json.loads(store.get_asset_bytes(model_id, "config.json"))
+        except (KeyError, ValueError, json.JSONDecodeError) as exc:
+            raise CheckpointError(f"cannot open OLMo checkpoint {model_id!r}: {exc}") from exc
+        manifest = self.provenance["manifest"]
+        if manifest.get("model_type") != "hf_olmo":
+            raise CheckpointError("SQLite model is not an original Hugging Face OLMo checkpoint")
+        if "OLMoForCausalLM" not in self.config.get("architectures", []):
+            raise CheckpointError("checkpoint architecture must be OLMoForCausalLM")
+        self.num_layers = int(self.config.get("n_layers", 0))
+        self.hidden_size = int(self.config.get("d_model", 0))
+        self.max_context = int(self.config.get("max_sequence_length", 0))
+        if min(self.num_layers, self.hidden_size, self.max_context) <= 0:
+            raise CheckpointError("OLMo config is missing n_layers, d_model or max_sequence_length")
+
+    def layer_tensors(self, layer_index: int) -> list[dict[str, Any]]:
+        if not 0 <= layer_index < self.num_layers:
+            raise IndexError(f"layer index out of range: {layer_index}")
+        tensors = self.store.list_layer_tensors(self.model_id, layer_index)
+        if not tensors:
+            raise CheckpointError(f"no tensors imported for layer {layer_index}")
+        return tensors
+
+    def iter_tensor(self, tensor_name: str) -> Iterator[bytes]:
+        """Yield verified, decompressed SQLite chunks; caller controls buffering."""
+        yield from self.store.iter_tensor_chunks(self.model_id, tensor_name)
+
+    def tokenizer(self):
+        """Build the fast tokenizer from its SQLite-stored tokenizer.json asset."""
+        try:
+            from tokenizers import Tokenizer
+        except ImportError as exc:
+            raise CheckpointError(
+                "tokenizer support requires the optional 'tokenizers' package"
+            ) from exc
+        try:
+            raw = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
+            return Tokenizer.from_str(raw.decode("utf-8"))
+        except (KeyError, UnicodeDecodeError, ValueError) as exc:
+            raise CheckpointError(f"cannot load tokenizer.json from SQLite: {exc}") from exc
+
+    def encode(self, text: str) -> list[int]:
+        if not isinstance(text, str):
+            raise TypeError("text must be a string")
+        return self.tokenizer().encode(text).ids
+
+    def decode(self, token_ids: list[int], *, skip_special_tokens: bool = True) -> str:
+        return self.tokenizer().decode(token_ids, skip_special_tokens=skip_special_tokens)
