@@ -132,7 +132,18 @@ sifo model-mount-gguf \
   --mountpoint "$HOME/.local/share/sifo/mnt/olmo3"
 ```
 
-The mount exposes only `model.gguf` as a read-only file. Reads are served from SQLite byte ranges and verify the intersecting chunk checksums. Point a separately managed llama.cpp executable at the mounted path while the mount remains active. Stop the foreground mount with Ctrl+C, or unmount it with `fusermount3 -u "$HOME/.local/share/sifo/mnt/olmo3"`. This is a virtual file bridge, not a native Ollama SQLite backend: stock Ollama may copy the GGUF into its own model store if asked to create a model from it. The installed Ollama/Vulkan service is never changed by these commands.
+The mount exposes only `model.gguf` as a read-only file. Reads are served from SQLite byte ranges and verify the intersecting tensor-chunk checksums. To run inference directly against this virtual file without importing it into Ollama's blob store, use a separate llama.cpp `llama-server` binary (build it with Vulkan support if GPU execution is required):
+
+```bash
+sifo model-serve-gguf \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3" \
+  --llama-server "$HOME/src/llama.cpp/build/bin/llama-server" \
+  --port 11435 \
+  --ctx-size 2048 \
+  --gpu-layers auto
+```
+
+The server exposes an OpenAI-compatible API at `http://127.0.0.1:11435/v1`. It verifies every SQLite tensor before launch, mounts the virtual file read-only, and unmounts it when the server exits. This is a separate SIFO/llama.cpp runtime, **not** a model registered in stock `ollama list`; stock Ollama may copy the mounted GGUF into its own model store if asked to create a model from it. The installed Ollama/Vulkan service is never changed by these commands.
 
 ## Current implementation status
 

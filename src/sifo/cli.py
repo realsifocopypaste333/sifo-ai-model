@@ -148,6 +148,23 @@ def main() -> None:
     model_mount_gguf.add_argument("--mountpoint", required=True)
     model_mount_gguf.add_argument("--max-read-bytes", type=int, default=4 * 1024 * 1024)
 
+    model_serve_gguf = sub.add_parser(
+        "model-serve-gguf",
+        help="serve the SQLite virtual GGUF through an isolated llama-server process",
+    )
+    model_serve_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
+    model_serve_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    model_serve_gguf.add_argument("--llama-server", required=True)
+    model_serve_gguf.add_argument("--mountpoint", default=str(DEFAULT_HOME / "mnt" / "olmo3"))
+    model_serve_gguf.add_argument("--host", default="127.0.0.1")
+    model_serve_gguf.add_argument("--port", type=int, default=11435)
+    model_serve_gguf.add_argument("--ctx-size", type=int, default=2048)
+    model_serve_gguf.add_argument("--gpu-layers", default="auto")
+    model_serve_gguf.add_argument("--threads", type=int, default=2)
+    model_serve_gguf.add_argument("--batch-size", type=int, default=128)
+    model_serve_gguf.add_argument("--ubatch-size", type=int, default=32)
+    model_serve_gguf.add_argument("--cache-type", choices=["f16", "q8_0", "q4_0", "q5_0", "q4_1", "iq4_nl"], default="q8_0")
+
     model_export_olmo3 = sub.add_parser(
         "model-export-ollama-olmo3",
         help="export OLMo 3 SQLite weights; optionally convert to GGUF and create an Ollama model",
@@ -349,6 +366,20 @@ def main() -> None:
             SQLiteModelStore(args.db), args.model_id, args.mountpoint,
             max_read_bytes=args.max_read_bytes,
         )
+
+    elif args.command == "model-serve-gguf":
+        from sifo.runtime.virtual_gguf import serve_virtual_gguf
+        from sifo.storage.model_store import SQLiteModelStore
+
+        result = serve_virtual_gguf(
+            SQLiteModelStore(args.db), args.model_id,
+            llama_server=args.llama_server, mountpoint=args.mountpoint,
+            host=args.host, port=args.port, context_size=args.ctx_size,
+            gpu_layers=args.gpu_layers, threads=args.threads,
+            batch_size=args.batch_size, ubatch_size=args.ubatch_size,
+            cache_type=args.cache_type,
+        )
+        raise SystemExit(result)
 
     elif args.command == "model-info-olmo3":
         from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint

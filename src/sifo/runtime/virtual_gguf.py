@@ -10,8 +10,12 @@ import errno
 import hashlib
 import json
 import os
+import shutil
 import stat
 import struct
+import subprocess
+import sys
+import time
 import uuid
 from pathlib import Path
 from typing import Iterator
@@ -610,3 +614,121 @@ def build_virtual_gguf(
             "temporary_export_removed": True,
             "persistent_gguf_file": False,
         }
+
+
+def serve_virtual_gguf(
+    store: SQLiteModelStore,
+    model_id: str,
+    *,
+    llama_server: str | Path,
+    mountpoint: str | Path,
+    host: str = "127.0.0.1",
+    port: int = 11435,
+    context_size: int = 2048,
+    gpu_layers: str = "auto",
+    threads: int = 2,
+    batch_size: int = 128,
+    ubatch_size: int = 32,
+    cache_type: str = "q8_0",
+) -> int:
+    """Run llama-server against the SQLite-backed FUSE GGUF view; Ollama is untouched."""
+    if not (1 <= port <= 65535):
+        raise ValueError("port must be between 1 and 65535")
+    if min(context_size, threads, batch_size, ubatch_size) < 1:
+        raise ValueError("context, threads and batch sizes must be positive")
+    if cache_type not in {"f16", "q8_0", "q4_0", "q5_0", "q4_1", "iq4_nl"}:
+        raise ValueError("unsupported KV cache type")
+    binary_text = str(llama_server)
+    binary_path = Path(binary_text).expanduser()
+    binary = str(binary_path.resolve()) if binary_path.parent != Path(".") else shutil.which(binary_text)
+    if not binary or not Path(binary).is_file():
+        raise VirtualGGUFError(f"llama-server executable not found: {llama_server}")
+
+    virtual = SQLiteVirtualGGUF(store, model_id)
+    verification = virtual.verify()
+    target = Path(mountpoint).expanduser().resolve()
+    if not target.is_dir() or any(target.iterdir()):
+        raise VirtualGGUFError("mountpoint must be an existing empty directory")
+    mount_command = [
+        sys.executable, "-m", "sifo.cli", "model-mount-gguf",
+        "--db", str(store.path.resolve()), "--model-id", model_id,
+        "--mountpoint", str(target),
+    ]
+    mount_process = subprocess.Popen(mount_command)
+    server_process = None
+    try:
+        deadline = time.monotonic() + 30
+        model_path = target / "model.gguf"
+        while time.monotonic() < deadline:
+            if mount_process.poll() is not None:
+                raise VirtualGGUFError("FUSE mount process exited before mounting the GGUF")
+            if os.path.ismount(target) and model_path.is_file():
+                break
+            time.sleep(0.1)
+        else:
+            raise VirtualGGUFError("timed out waiting for the SQLite virtual GGUF mount")
+
+        help_result = subprocess.run(
+            [binary, "--help"], capture_output=True, text=True, check=False, timeout=15
+        )
+        help_text = help_result.stdout + help_result.stderr
+        required = [
+            "--model", "--host", "--port", "--ctx-size",
+            "--n-gpu-layers", "--threads", "--batch-size", "--ubatch-size",
+        ]
+        missing = [flag for flag in required if flag not in help_text]
+        if missing:
+            raise VirtualGGUFError(
+                "llama-server build is missing required options: " + ", ".join(missing)
+            )
+        command = [
+            binary, "--model", str(model_path),
+            "--host", host, "--port", str(port),
+            "--ctx-size", str(context_size),
+            "--n-gpu-layers", str(gpu_layers),
+            "--threads", str(threads),
+            "--batch-size", str(batch_size),
+            "--ubatch-size", str(ubatch_size),
+        ]
+        if "--parallel" in help_text:
+            command.extend(["--parallel", "1"])
+        if "--cache-type-k" in help_text and "--cache-type-v" in help_text:
+            command.extend(["--cache-type-k", cache_type, "--cache-type-v", cache_type])
+        if "--fit" in help_text:
+            command.extend(["--fit", "on"])
+        if "--fit-target" in help_text:
+            command.extend(["--fit-target", "512"])
+        print(
+            f"SIFO SQLite GGUF verified: {verification['tensor_count']} tensors, "
+            f"{verification['virtual_file_bytes']} virtual bytes",
+            flush=True,
+        )
+        print(f"OpenAI-compatible endpoint: http://{host}:{port}/v1", flush=True)
+        server_process = subprocess.Popen(command)
+        return server_process.wait()
+    except KeyboardInterrupt:
+        if server_process and server_process.poll() is None:
+            server_process.terminate()
+            server_process.wait(timeout=10)
+        return 130
+    finally:
+        if server_process and server_process.poll() is None:
+            server_process.terminate()
+            try:
+                server_process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                server_process.kill()
+                server_process.wait()
+        unmount = shutil.which("fusermount3") or shutil.which("fusermount")
+        if unmount and os.path.ismount(target):
+            subprocess.run([unmount, "-u", str(target)], check=False)
+        if mount_process.poll() is None:
+            try:
+                mount_process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                mount_process.terminate()
+                try:
+                    mount_process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    mount_process.kill()
+                    mount_process.wait()
