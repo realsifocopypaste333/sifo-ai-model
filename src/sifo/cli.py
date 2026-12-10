@@ -1,0 +1,84 @@
+"""Small, read-only-first command-line interface."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sqlite3
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+DEFAULT_HOME = Path(os.environ.get("SIFO_HOME", Path.home() / ".local" / "share" / "sifo"))
+
+
+def ollama_status(url: str) -> dict[str, object]:
+    endpoint = url.rstrip("/") + "/api/tags"
+    try:
+        with urllib.request.urlopen(endpoint, timeout=2) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        return {"available": True, "url": url, "models": [m.get("name") for m in payload.get("models", [])]}
+    except (OSError, urllib.error.URLError, json.JSONDecodeError) as exc:
+        return {"available": False, "url": url, "reason": str(exc)}
+
+
+def initialize(home: Path) -> None:
+    home.mkdir(parents=True, exist_ok=True)
+    db = home / "state.sqlite3"
+    with sqlite3.connect(db) as conn:
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("""CREATE TABLE IF NOT EXISTS schema_migrations (
+            version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS runs (
+            id TEXT PRIMARY KEY, workflow TEXT NOT NULL, state TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, metadata_json TEXT NOT NULL DEFAULT '{}'
+        )""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT, event_type TEXT NOT NULL,
+            payload_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY(run_id) REFERENCES runs(id)
+        )""")
+        conn.execute("INSERT OR IGNORE INTO schema_migrations(version) VALUES (1)")
+    print(f"Initialized SIFO state database: {db}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="sifo", description="Local-first deterministic orchestration")
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("doctor", help="show runtime and resource information")
+    sub.add_parser("init", help="initialize local SQLite state")
+    sub.add_parser("db-check", help="check SQLite integrity")
+    ollama = sub.add_parser("ollama", help="inspect existing Ollama without changing it")
+    ollama.add_argument("action", choices=["status"])
+    ollama.add_argument("--url", default=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
+    args = parser.parse_args()
+
+    if args.command == "init":
+        initialize(DEFAULT_HOME)
+    elif args.command == "db-check":
+        db = DEFAULT_HOME / "state.sqlite3"
+        if not db.exists():
+            raise SystemExit("Database not initialized; run: sifo init")
+        with sqlite3.connect(db) as conn:
+            result = conn.execute("PRAGMA integrity_check").fetchone()[0]
+        print(result)
+        raise SystemExit(0 if result == "ok" else 1)
+    elif args.command == "ollama":
+        result = ollama_status(args.url)
+        print(json.dumps(result, indent=2))
+        raise SystemExit(0 if result["available"] else 1)
+    elif args.command == "doctor":
+        import platform
+        print(json.dumps({
+            "python": platform.python_version(),
+            "platform": platform.platform(),
+            "home": str(DEFAULT_HOME),
+            "ollama": ollama_status(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")),
+            "ollama_mutated": False,
+        }, indent=2))
+
+
+if __name__ == "__main__":
+    main()
