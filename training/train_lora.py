@@ -130,7 +130,9 @@ def main():
         tokenizer.save_pretrained(merged_dir)
         del merged
     digest=hashlib.sha256(dataset_path.read_bytes()).hexdigest()
-    (out/"training_manifest.json").write_text(json.dumps({
+    manifest_path=out/"training_manifest.json"
+    manifest_path.write_text(json.dumps({
+        "model_profile":"SIFO SQLite-Git Orchestrator",
         "base_model":args.base_model,"base_revision":args.revision,
         "dataset":str(dataset_path),"dataset_sha256":digest,
         "adapter":"PEFT LoRA; r=8; alpha=16; dropout=0.05; target_modules=all-linear",
@@ -141,6 +143,9 @@ def main():
         "merged_model":str(merged_dir) if merged_dir else None,
         "note":"The merged_model directory contains standalone specialized weights when merge is enabled. Import that directory into a separate SQLite model_id, then export it to GGUF for the existing Ollama Vulkan runtime. PyTorch training is separate from Ollama Vulkan."
     },indent=2)+"\n",encoding="utf-8")
+    if merged_dir:
+        import shutil
+        shutil.copy2(manifest_path,merged_dir/"sifo_training_manifest.json")
     print(json.dumps({"adapter_dir":str(adapter_dir),"merged_model_dir":str(merged_dir) if merged_dir else None,"manifest":str(out/"training_manifest.json"),
                       "training_examples":len(train_rows),"evaluation_examples":len(eval_rows)},indent=2))
 
