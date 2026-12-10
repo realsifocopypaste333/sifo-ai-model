@@ -115,6 +115,18 @@ The model must never gain unrestricted shell access. “Active like a real AI”
    - Do not modify the user's installed Ollama binary or Vulkan setup automatically; build/test this integration in an isolated SIFO-managed Ollama fork/runtime first.
 7. The inference backend sees the same GGUF metadata/tensor interface it expects, while the actual bytes remain in SQLite. No persistent GGUF file is created. A temporary in-memory page cache is allowed; it is not a second model archive.
 
+### RAM/VRAM behavior: demand-paged SQLite model, not full model loading
+
+- [ ] Never read or copy the entire checkpoint into a RAM byte array at startup.
+- [ ] Keep SQLite as the on-disk source of truth. Open it read-only for inference and fetch only the tensor chunks/pages requested by the runtime.
+- [ ] Use a bounded, configurable page/tensor cache. Evict cold pages when memory pressure rises; do not pin the entire model with mlock.
+- [ ] Keep only runtime-required working data resident: active tensor pages, compute buffers, KV cache, tokenizer/runtime state and the layers explicitly offloaded to VRAM.
+- [ ] Prefer an inference-reader implementation that supports random-access tensor reads directly from SQLite. If the GGUF runtime requires mmap, implement and benchmark a demand-paged virtual-file bridge; do not assume FUSE automatically provides correct mmap semantics.
+- [ ] Track and expose separately: SQLite page cache, OS file/page cache, process RSS, virtual address space, CPU tensor buffers, Vulkan VRAM weights, Vulkan compute buffers and KV cache.
+- [ ] Enforce configurable RAM/VRAM budgets, small initial context and batch size, and graceful cache eviction. Report when the requested model/context cannot fit instead of silently exceeding the budget.
+- [ ] Acceptance test: cold-start inference must not allocate or read the full model into process RAM; monitor RSS and page faults while generating tokens, and prove that only demanded pages/tensors become resident.
+- [ ] Be explicit that demand paging reduces peak resident memory, not total model storage or compute requirements. If the model's active working set exceeds available RAM/VRAM, inference may be slow or fail; do not promise otherwise.
+
 ### Important technical truth / compatibility gate
 
 Stock Ollama's documented create path for Safetensors/GGUF uploads expects file blobs and stores model layers in its own model store. Therefore the stock import route cannot satisfy the "no GGUF copy" requirement. A virtual file alone is also insufficient if standard Ollama create copies it. The Ollama store and runner must be extended to understand the SQLite-backed model provider.
