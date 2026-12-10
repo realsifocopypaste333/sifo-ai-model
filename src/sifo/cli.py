@@ -127,6 +127,10 @@ def main() -> None:
     )
     model_setup_olmo3.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
     model_setup_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    model_setup_olmo3.add_argument(
+        "--revision", default=os.environ.get("SIFO_MODEL_REVISION"),
+        help="optional immutable 40-character HF commit SHA; skips Hub metadata lookup",
+    )
     model_setup_olmo3.add_argument("--download-dir", default=str(DEFAULT_HOME / "downloads" / "OLMo3-1B-stage4-Instruct"))
     model_setup_olmo3.add_argument("--output-dir", default=str(DEFAULT_HOME / "exports" / "olmo3-1b-stage4-instruct"))
     model_setup_olmo3.add_argument("--name", default="sifo-sqlite-git-orchestrator")
@@ -353,15 +357,21 @@ def main() -> None:
                     endpoints.append(endpoint)
 
         model_info = None
-        revision = None
+        revision = args.revision
+        if revision is not None and (
+            len(revision) != 40 or any(ch not in "0123456789abcdef" for ch in revision.lower())
+        ):
+            raise SystemExit("--revision must be a 40-character immutable Hugging Face commit SHA")
+
         last_error = None
         for endpoint in endpoints:
             try:
-                print(f"Resolving {repo_id} via {endpoint} (one bounded attempt)...", flush=True)
-                model_info = HfApi(endpoint=endpoint).model_info(repo_id, timeout=20)
-                revision = model_info.sha
-                if not revision or len(revision) != 40:
-                    raise RuntimeError("Hub did not return an immutable 40-character revision")
+                if revision is None:
+                    print(f"Resolving {repo_id} via {endpoint} (one bounded attempt)...", flush=True)
+                    model_info = HfApi(endpoint=endpoint).model_info(repo_id, timeout=20)
+                    revision = model_info.sha
+                    if not revision or len(revision) != 40:
+                        raise RuntimeError("Hub did not return an immutable 40-character revision")
                 print(f"Downloading pinned revision {revision} via {endpoint}...", flush=True)
                 snapshot_download(
                     repo_id=repo_id,
@@ -376,7 +386,7 @@ def main() -> None:
             except Exception as exc:
                 last_error = exc
 
-        if last_error is not None or model_info is None or revision is None:
+        if last_error is not None or revision is None:
             raise SystemExit(
                 "Model download could not complete through the configured Hugging "
                 "Face endpoints. Any completed files are retained for resumption. "
@@ -386,7 +396,7 @@ def main() -> None:
         store = SQLiteModelStore(args.db, chunk_bytes=args.chunk_bytes)
         imported = import_olmo3_stage4_sft(
             store, download_dir, model_id=args.model_id, upstream_revision=revision,
-            license_id=(getattr(model_info, "cardData", None) or {}).get("license"),
+            license_id=(getattr(model_info, "cardData", None) or {}).get("license") if model_info else None,
         )
         print(json.dumps({"downloaded_revision": revision, "sqlite_import": imported}, indent=2))
         exported = export_olmo3_sqlite_to_ollama_gguf(
