@@ -272,3 +272,46 @@ class SQLiteModelStore:
         if total != info["byte_length"] or digest.hexdigest() != info["sha256"]:
             raise ModelStoreError(f"tensor integrity failure: {tensor_name}")
         return True
+
+    def model_info(self, model_id: str) -> dict[str, Any]:
+        """Return immutable model provenance and its parsed manifest."""
+        with self._connect() as conn:
+            row = conn.execute(
+                """SELECT upstream_name, upstream_revision, license, manifest_json, created_at
+                   FROM models WHERE model_id=?""",
+                (model_id,),
+            ).fetchone()
+        if row is None:
+            raise KeyError(f"model not found: {model_id}")
+        return {
+            "model_id": model_id,
+            "upstream_name": row[0],
+            "upstream_revision": row[1],
+            "license": row[2],
+            "manifest": json.loads(row[3]),
+            "created_at": row[4],
+        }
+
+    def get_asset_bytes(self, model_id: str, filename: str) -> bytes:
+        """Read a small imported model asset (config/tokenizer metadata)."""
+        if not filename or "/" in filename or "\\\\" in filename:
+            raise ValueError("asset filename must be a simple filename")
+        return self.get_tensor_bytes(model_id, f"__asset__/{filename}")
+
+    def list_layer_tensors(self, model_id: str, layer_index: int) -> list[dict[str, Any]]:
+        """List tensor metadata for one transformer layer without loading payloads."""
+        if layer_index < 0:
+            raise ValueError("layer_index cannot be negative")
+        with self._connect() as conn:
+            rows = conn.execute(
+                """SELECT tensor_name, dtype, shape_json, byte_length, chunk_count, sha256
+                   FROM tensors WHERE model_id=? AND layer_index=?
+                   ORDER BY tensor_name""",
+                (model_id, layer_index),
+            ).fetchall()
+        return [
+            {"tensor_name": row[0], "dtype": row[1], "shape": json.loads(row[2]),
+             "byte_length": row[3], "chunk_count": row[4], "sha256": row[5]}
+            for row in rows
+        ]
+
