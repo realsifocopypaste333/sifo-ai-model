@@ -66,7 +66,12 @@
 
 ## Phase 4 — Git and SQLite orchestration
 
-- [ ] Version model manifests, immutable source revisions, conversion/quantization recipes, schema migrations and workflows.
+- [x] Add SQLite-backed orchestration state for registered repositories, plans, tasks, results and audit events.
+- [x] Add typed, allowlisted Git actions and read-only SQLite inspection actions; model output cannot execute shell.
+- [x] Add explicit approval gate for Git mutations and versioned workflow/policy definitions.
+- [ ] Expand the seed planner corpus into reviewed training and held-out evaluation datasets.
+- [ ] Fine-tune OLMo 3 with a pinned, reproducible recipe and evaluate tool-plan accuracy/safety.
+- [ ] Version model manifests, immutable source revisions, conversion/quantization recipes and schema migrations.
 - [ ] Atomic import state transitions, rollback, resume and audit records.
 - [ ] Keep large binary weights and runtime databases outside Git.
 - [ ] Provide deterministic CLI operations for resolve, download, verify, import, inspect and generation.
