@@ -1,8 +1,7 @@
 """Import the selected OLMo 3 1B Stage 4 Instruct Safetensors checkpoint.
 
-This importer is deliberately separate from the legacy hf_olmo importer.
-It validates the OLMo 3 architecture, streams tensor slices into SQLite,
-and preserves tokenizer/config/chat-template assets and provenance.
+BF16 payloads are copied as opaque little-endian bytes. The NumPy Safetensors
+backend is used only for validated metadata; no BF16-to-NumPy conversion occurs.
 """
 from __future__ import annotations
 
@@ -24,8 +23,9 @@ _ASSET_NAMES = (
     "vocab.json", "merges.txt", "added_tokens.json",
 )
 _DTYPE_BYTES = {
-    "BOOL": 1, "U8": 1, "I8": 1, "F16": 2, "BF16": 2, "I16": 2,
-    "F32": 4, "I32": 4, "F64": 8, "I64": 8,
+    "BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1,
+    "F16": 2, "BF16": 2, "I16": 2, "U16": 2,
+    "F32": 4, "I32": 4, "U32": 4, "F64": 8, "I64": 8, "U64": 8,
 }
 
 
@@ -38,35 +38,113 @@ def _layer_index(name: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def _tensor_byte_stream(safe_file, tensor_name: str, target_bytes: int) -> Iterator[bytes]:
-    tensor_slice = safe_file.get_slice(tensor_name)
-    shape = tuple(int(dim) for dim in tensor_slice.get_shape())
-    dtype = tensor_slice.get_dtype()
-    if not shape:
-        yield safe_file.get_tensor(tensor_name).tobytes(order="C")
-        return
-    item_size = _DTYPE_BYTES.get(dtype)
-    if item_size is None:
-        raise OLMo3ImportError(f"unsupported Safetensors dtype {dtype!r} in {tensor_name}")
-    row_bytes = item_size * math.prod(shape[1:])
-    rows_per_read = max(1, target_bytes // max(1, row_bytes))
-    for start in range(0, shape[0], rows_per_read):
-        end = min(shape[0], start + rows_per_read)
-        yield tensor_slice[start:end].tobytes(order="C")
+def _safe_shard_path(root: Path, relative_name: str) -> Path:
+    candidate = (root / relative_name).resolve()
+    try:
+        candidate.relative_to(root.resolve())
+    except ValueError as exc:
+        raise OLMo3ImportError(f"shard path escapes checkpoint directory: {relative_name}") from exc
+    if not candidate.is_file():
+        raise OLMo3ImportError(f"checkpoint shard is missing: {relative_name}")
+    return candidate
+
+
+def _read_header(path: Path) -> tuple[dict[str, dict], int, int]:
+    """Read and validate the Safetensors header without loading tensor payloads."""
+    file_size = path.stat().st_size
+    with path.open("rb") as handle:
+        prefix = handle.read(8)
+        if len(prefix) != 8:
+            raise OLMo3ImportError(f"truncated Safetensors header: {path.name}")
+        header_size = int.from_bytes(prefix, "little", signed=False)
+        if header_size < 2 or header_size > min(file_size - 8, 100 * 1024 * 1024):
+            raise OLMo3ImportError(f"invalid Safetensors header length in {path.name}")
+        raw_header = handle.read(header_size)
+        if len(raw_header) != header_size:
+            raise OLMo3ImportError(f"truncated Safetensors header JSON: {path.name}")
+
+    def no_duplicate_keys(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise OLMo3ImportError(f"duplicate Safetensors header key: {key}")
+            result[key] = value
+        return result
+
+    try:
+        header = json.loads(raw_header.decode("utf-8"), object_pairs_hook=no_duplicate_keys)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise OLMo3ImportError(f"invalid Safetensors header JSON in {path.name}: {exc}") from exc
+    if not isinstance(header, dict):
+        raise OLMo3ImportError(f"Safetensors header must be an object: {path.name}")
+
+    data_start = 8 + header_size
+    data_size = file_size - data_start
+    tensors = {key: value for key, value in header.items() if key != "__metadata__"}
+    if not tensors:
+        raise OLMo3ImportError(f"no tensors found in Safetensors shard: {path.name}")
+
+    ranges = []
+    for name, spec in tensors.items():
+        if not isinstance(spec, dict):
+            raise OLMo3ImportError(f"invalid tensor metadata for {name}")
+        dtype = spec.get("dtype")
+        shape = spec.get("shape")
+        offsets = spec.get("data_offsets")
+        if dtype not in _DTYPE_BYTES or not isinstance(shape, list) or not isinstance(offsets, list) or len(offsets) != 2:
+            raise OLMo3ImportError(f"unsupported or malformed tensor metadata for {name}")
+        if any(not isinstance(dim, int) or dim < 0 for dim in shape):
+            raise OLMo3ImportError(f"invalid tensor shape for {name}")
+        start, end = offsets
+        if not isinstance(start, int) or not isinstance(end, int) or start < 0 or end < start or end > data_size:
+            raise OLMo3ImportError(f"invalid data offsets for tensor {name}")
+        expected = math.prod(shape) * _DTYPE_BYTES[dtype]
+        if end - start != expected:
+            raise OLMo3ImportError(
+                f"tensor byte length mismatch for {name}: header={end - start}, expected={expected}"
+            )
+        ranges.append((start, end, name))
+
+    ranges.sort()
+    previous_end = 0
+    for start, end, name in ranges:
+        if start < previous_end:
+            raise OLMo3ImportError(f"overlapping Safetensors data range at tensor {name}")
+        previous_end = end
+    if previous_end != data_size:
+        raise OLMo3ImportError(f"unreferenced or truncated data region in {path.name}")
+    return tensors, data_start, file_size
+
+
+def _tensor_byte_stream(path: Path, data_start: int, offsets: list[int], target_bytes: int) -> Iterator[bytes]:
+    start, end = offsets
+    with path.open("rb") as handle:
+        handle.seek(data_start + start)
+        remaining = end - start
+        while remaining:
+            part = handle.read(min(target_bytes, remaining))
+            if not part:
+                raise OLMo3ImportError(f"unexpected EOF while streaming tensor from {path.name}")
+            remaining -= len(part)
+            yield part
 
 
 def _checkpoint_layout(source_dir: Path) -> tuple[dict[str, str], list[Path]]:
     index_path = source_dir / "model.safetensors.index.json"
     if index_path.exists():
-        index = json.loads(index_path.read_text(encoding="utf-8"))
-        weight_map = index.get("weight_map")
+        try:
+            index = json.loads(index_path.read_text(encoding="utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise OLMo3ImportError(f"invalid model.safetensors.index.json: {exc}") from exc
+        weight_map = index.get("weight_map") if isinstance(index, dict) else None
         if not isinstance(weight_map, dict) or not weight_map:
             raise OLMo3ImportError("invalid model.safetensors.index.json: weight_map is empty")
-        shards = sorted({source_dir / str(name) for name in weight_map.values()})
-        missing = [str(path) for path in shards if not path.is_file()]
-        if missing:
-            raise OLMo3ImportError(f"checkpoint shard(s) missing: {', '.join(missing)}")
-        return {str(k): str(v) for k, v in weight_map.items()}, shards
+        if any(not isinstance(k, str) or not isinstance(v, str) for k, v in weight_map.items()):
+            raise OLMo3ImportError("invalid tensor name or shard path in weight_map")
+        shard_names = sorted(set(weight_map.values()))
+        shards = [_safe_shard_path(source_dir, name) for name in shard_names]
+        return dict(weight_map), shards
+
     files = sorted(source_dir.glob("*.safetensors"))
     if len(files) != 1:
         raise OLMo3ImportError(
@@ -86,21 +164,51 @@ def import_olmo3_stage4_sft(
 ) -> dict[str, int | str]:
     """Import a pinned local OLMo 3 1B Stage 4 Instruct SFT snapshot."""
     if not _REVISION_RE.fullmatch(upstream_revision):
-        raise ValueError("upstream_revision must be an immutable 40-character commit SHA")
+        raise ValueError("upstream_revision must be an immutable 40-character HF commit SHA")
     if read_bytes < 1:
         raise ValueError("read_bytes must be positive")
 
-    root = Path(source_dir)
+    root = Path(source_dir).resolve()
     config_path = root / "config.json"
     if not config_path.is_file():
         raise OLMo3ImportError("config.json is missing from the checkpoint directory")
-    config = json.loads(config_path.read_text(encoding="utf-8"))
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise OLMo3ImportError(f"invalid config.json: {exc}") from exc
+    if not isinstance(config, dict):
+        raise OLMo3ImportError("config.json must contain a JSON object")
     if "Olmo3ForCausalLM" not in config.get("architectures", []):
         raise OLMo3ImportError("checkpoint architecture must be Olmo3ForCausalLM")
     if config.get("model_type") != "olmo3":
         raise OLMo3ImportError("expected model_type=olmo3; refusing legacy OLMo checkpoints")
+    if config.get("num_hidden_layers") != 16 or config.get("hidden_size") != 2048:
+        raise OLMo3ImportError("checkpoint dimensions do not match the selected OLMo 3 1B profile")
+    if config.get("sliding_window") != 4096:
+        raise OLMo3ImportError("checkpoint sliding_window does not match the selected OLMo 3 profile")
 
     weight_map, shard_paths = _checkpoint_layout(root)
+    shard_metadata = {}
+    seen_names = set()
+    for shard in shard_paths:
+        metadata, data_start, _ = _read_header(shard)
+        relative = shard.relative_to(root).as_posix()
+        shard_metadata[relative] = (metadata, data_start)
+        for name in metadata:
+            if name in seen_names:
+                raise OLMo3ImportError(f"duplicate tensor across Safetensors shards: {name}")
+            seen_names.add(name)
+    if weight_map:
+        if set(weight_map) != seen_names:
+            missing = sorted(set(weight_map) - seen_names)
+            unexpected = sorted(seen_names - set(weight_map))
+            raise OLMo3ImportError(
+                f"Safetensors index/header mismatch; missing={missing[:5]}, unexpected={unexpected[:5]}"
+            )
+        for name, shard_name in weight_map.items():
+            if name not in shard_metadata.get(shard_name, ({}, 0))[0]:
+                raise OLMo3ImportError(f"weight_map points tensor {name} to the wrong shard")
+
     store.register_model(
         model_id,
         upstream_name=MODEL_REPO,
@@ -144,34 +252,23 @@ def import_olmo3_stage4_sft(
             )
             asset_count += 1
 
-    try:
-        from safetensors import safe_open
-    except ImportError as exc:
-        raise OLMo3ImportError(
-            "Safetensors is required; install the optional dependency 'safetensors'"
-        ) from exc
-
     tensor_count = 0
     total_bytes = 0
     for shard in shard_paths:
-        with safe_open(str(shard), framework="np", device="cpu") as safe_file:
-            names = (
-                [name for name, shard_name in weight_map.items()
-                 if Path(shard_name).as_posix() == shard.relative_to(root).as_posix()]
-                if weight_map else list(safe_file.keys())
+        relative = shard.relative_to(root).as_posix()
+        metadata, data_start = shard_metadata[relative]
+        for name in sorted(metadata):
+            spec = metadata[name]
+            dtype = spec["dtype"]
+            shape = tuple(spec["shape"])
+            result = store.put_tensor_stream(
+                model_id, name,
+                _tensor_byte_stream(shard, data_start, spec["data_offsets"], read_bytes),
+                dtype=dtype, shape=shape, layer_index=_layer_index(name),
+                compression=True, compression_codec="zstd",
             )
-            for name in sorted(names):
-                info = safe_file.get_slice(name)
-                shape = tuple(int(dim) for dim in info.get_shape())
-                dtype = info.get_dtype()
-                result = store.put_tensor_stream(
-                    model_id, name,
-                    _tensor_byte_stream(safe_file, name, read_bytes),
-                    dtype=dtype, shape=shape, layer_index=_layer_index(name),
-                    compression=True, compression_codec="zstd",
-                )
-                tensor_count += 1
-                total_bytes += int(result["byte_length"])
+            tensor_count += 1
+            total_bytes += int(result["byte_length"])
 
     if tensor_count == 0:
         raise OLMo3ImportError("checkpoint contains no tensors")
