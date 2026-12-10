@@ -4,7 +4,7 @@ Training is intentionally separate from the constrained inference target. It
 does not touch Ollama, Vulkan configuration, or the canonical SQLite weights.
 """
 from __future__ import annotations
-import argparse, hashlib, json
+import argparse, hashlib, json, shutil
 from pathlib import Path
 
 BASE_MODEL = "ArchSpace-Collection/OLMo3-1B-stage4-instruct"
@@ -32,6 +32,7 @@ def main():
     parser.add_argument("--revision",required=True,help="immutable 40-character Hugging Face commit SHA")
     parser.add_argument("--output-dir",default="artifacts/sifo-sqlite-git-orchestrator")
     parser.add_argument("--skip-merge",action="store_true",help="save only the LoRA adapter; do not create merged model weights")
+    parser.add_argument("--overwrite-output",action="store_true",help="replace the existing training output directory")
     parser.add_argument("--max-length",type=int,default=1024)
     parser.add_argument("--epochs",type=float,default=3)
     parser.add_argument("--batch-size",type=int,default=1)
@@ -50,9 +51,21 @@ def main():
     except ImportError as exc:
         raise SystemExit("Install training dependencies with: pip install -e '.[training]'") from exc
 
+    out=Path(args.output_dir).expanduser().resolve()
+    if out.exists():
+        if not args.overwrite_output:
+            raise SystemExit(f"Training output already exists: {out}. Use --overwrite-output to replace it.")
+        shutil.rmtree(out)
+    out.mkdir(parents=True,exist_ok=True)
     dataset_path=Path(args.dataset).resolve()
     records=load_records(dataset_path)
-    tokenizer=AutoTokenizer.from_pretrained(args.base_model,revision=args.revision,use_fast=True)
+    tokenizer=AutoTokenizer.from_pretrained(
+        args.base_model,revision=args.revision,use_fast=True,fix_mistral_regex=False
+    )
+    if tokenizer.pad_token_id is None:
+        if tokenizer.eos_token is None:
+            raise SystemExit("Pinned tokenizer has neither pad_token_id nor eos_token")
+        tokenizer.pad_token = tokenizer.eos_token
     if not tokenizer.chat_template:
         raise SystemExit("Pinned tokenizer has no chat_template; refusing to invent one")
     if not torch.cuda.is_available() and not args.allow_cpu:
@@ -101,7 +114,6 @@ def main():
                     "attention_mask":torch.tensor(masks,dtype=torch.long),
                     "labels":torch.tensor(labels,dtype=torch.long)}
 
-    out=Path(args.output_dir)
     training_args=TrainingArguments(
         output_dir=str(out),num_train_epochs=args.epochs,
         per_device_train_batch_size=args.batch_size,
