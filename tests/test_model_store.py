@@ -114,3 +114,61 @@ def test_bounded_range_read_verifies_only_intersecting_chunk_payloads(tmp_path):
     assert store.read_tensor_range("m", "weights", 0, 4) == source[:4]
     with pytest.raises(ModelStoreError, match="chunk integrity failure"):
         store.read_tensor_range("m", "weights", 8, 4)
+
+
+def test_gguf_import_is_chunked_and_exposed_as_read_only_virtual_file(tmp_path):
+    from sifo.runtime.virtual_gguf import (
+        GGUF_TENSOR_NAME, SQLiteVirtualGGUF, import_gguf,
+    )
+
+    source = tmp_path / "model.gguf"
+    payload = b"GGUF" + (3).to_bytes(4, "little") + bytes(range(256)) * 80
+    source.write_bytes(payload)
+    store = SQLiteModelStore(tmp_path / "models.sqlite3", chunk_bytes=127)
+    store.register_model(
+        "olmo3", upstream_name="source/model", upstream_revision="pinned-revision",
+        manifest={"architecture": "Olmo3ForCausalLM"},
+    )
+
+    result = import_gguf(store, source, model_id="olmo3", read_bytes=113)
+    virtual = SQLiteVirtualGGUF(store, "olmo3", max_read_bytes=1024)
+
+    assert result["format"] == "GGUF"
+    assert result["version"] == 3
+    assert result["size_bytes"] == len(payload)
+    assert result["storage"] == "sqlite-chunked-blob"
+    assert virtual.size == len(payload)
+    assert virtual.read(0, 8) == payload[:8]
+    assert virtual.read(117, 991) == payload[117:1108]
+    assert virtual.read(len(payload) - 9, 9) == payload[-9:]
+    assert virtual.verify()["verified"] is True
+    assert store.tensor_info("olmo3", GGUF_TENSOR_NAME)["chunk_count"] > 1
+
+
+def test_gguf_import_rejects_non_gguf_and_unsupported_version(tmp_path):
+    from sifo.runtime.virtual_gguf import VirtualGGUFError, import_gguf
+
+    store = SQLiteModelStore(tmp_path / "models.sqlite3")
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    invalid = tmp_path / "not.gguf"
+    invalid.write_bytes(b"NOPE" + (3).to_bytes(4, "little") + bytes(24))
+    with pytest.raises(VirtualGGUFError, match="GGUF magic"):
+        import_gguf(store, invalid, model_id="m")
+
+    unsupported = tmp_path / "future.gguf"
+    unsupported.write_bytes(b"GGUF" + (99).to_bytes(4, "little") + bytes(24))
+    with pytest.raises(VirtualGGUFError, match="unsupported GGUF version"):
+        import_gguf(store, unsupported, model_id="m")
+
+
+def test_virtual_gguf_read_is_bounded(tmp_path):
+    from sifo.runtime.virtual_gguf import SQLiteVirtualGGUF, import_gguf
+
+    source = tmp_path / "model.gguf"
+    source.write_bytes(b"GGUF" + (3).to_bytes(4, "little") + bytes(128))
+    store = SQLiteModelStore(tmp_path / "models.sqlite3", chunk_bytes=32)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    import_gguf(store, source, model_id="m")
+    virtual = SQLiteVirtualGGUF(store, "m", max_read_bytes=16)
+    with pytest.raises(ModelStoreError, match="max_read_bytes"):
+        virtual.read(0, 17)

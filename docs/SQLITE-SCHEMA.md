@@ -18,3 +18,14 @@ It scans the small chunk index, fetches only BLOB chunks intersecting the reques
 range, verifies each selected chunk checksum, and enforces explicit read-size and
 decompression-size limits. This is the storage primitive for the SQLite-backed
 virtual GGUF reader; it is not itself a GGUF parser or an Ollama integration.
+
+
+## Virtual GGUF artifact
+
+A converted GGUF can be imported as the logical tensor `__gguf__/model.gguf`.
+The payload is chunked into the existing `tensor_chunks` table, with a whole-file
+SHA-256 and version/size manifest. `SQLiteVirtualGGUF` exposes bounded random
+reads, and the optional read-only FUSE mount presents those ranges as
+`model.gguf` without writing a permanent GGUF export. FUSE reads verify the
+checksums of each selected SQLite chunk. This bridge is not a native Ollama
+backend; stock Ollama can still copy the mounted file into its own model store.

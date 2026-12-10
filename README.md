@@ -97,6 +97,31 @@ sifo model-info-olmo3 \
 
 The importer validates the OLMo 3 architecture and streams tensors/assets into SQLite. The inspection command checks the stored config, provenance, assets and per-layer tensor counts. It does not run generation.
 
+## Store and mount a GGUF without a persistent GGUF file
+
+After the existing conversion path creates a GGUF artifact, import it into the same SQLite model database. Import streams the file into checksummed SQLite chunks; it does not load the full file into RAM:
+
+```bash
+sifo model-import-gguf \
+  --source "$HOME/.local/share/sifo/exports/olmo3-1b-stage4-instruct/model-q4_K_M.gguf" \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
+
+sifo model-verify-gguf \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
+```
+
+Install the optional read-only FUSE bridge (Debian may also require the system FUSE package and permission to mount):
+
+```bash
+python -m pip install -e '.[virtual-gguf]'
+mkdir -p "$HOME/.local/share/sifo/mnt/olmo3"
+sifo model-mount-gguf \
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3" \
+  --mountpoint "$HOME/.local/share/sifo/mnt/olmo3"
+```
+
+The mount exposes only `model.gguf` as a read-only file. Reads are served from SQLite byte ranges and verify the intersecting chunk checksums. Point a separately managed llama.cpp executable at the mounted path while the mount remains active. This is a virtual file bridge, not a native Ollama SQLite backend: stock Ollama may copy the GGUF into its own model store if asked to create a model from it. The installed Ollama/Vulkan service is never changed by these commands.
+
 ## Current implementation status
 
 - SQLite storage and bounded Safetensors ingestion primitives exist.

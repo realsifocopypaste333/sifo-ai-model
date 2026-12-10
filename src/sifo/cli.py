@@ -115,6 +115,28 @@ def main() -> None:
     )
     model_verify_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
 
+    model_import_gguf = sub.add_parser(
+        "model-import-gguf", help="stream a GGUF file into SQLite as a virtual model file"
+    )
+    model_import_gguf.add_argument("--source", required=True)
+    model_import_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
+    model_import_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    model_import_gguf.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+    model_import_gguf.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
+
+    model_verify_gguf = sub.add_parser(
+        "model-verify-gguf", help="verify the complete SQLite-resident virtual GGUF"
+    )
+    model_verify_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
+    model_verify_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
+
+    model_mount_gguf = sub.add_parser(
+        "model-mount-gguf", help="mount the SQLite-resident GGUF as a read-only FUSE file"
+    )
+    model_mount_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
+    model_mount_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    model_mount_gguf.add_argument("--mountpoint", required=True)
+    model_mount_gguf.add_argument("--max-read-bytes", type=int, default=4 * 1024 * 1024)
 
     model_export_olmo3 = sub.add_parser(
         "model-export-ollama-olmo3",
@@ -282,6 +304,31 @@ def main() -> None:
 
         checkpoint = SQLiteOLMo3Checkpoint(SQLiteModelStore(args.db), args.model_id)
         print(json.dumps(checkpoint.verify_integrity(), indent=2))
+
+    elif args.command == "model-import-gguf":
+        from sifo.runtime.virtual_gguf import import_gguf
+        from sifo.storage.model_store import SQLiteModelStore
+
+        store = SQLiteModelStore(args.db, chunk_bytes=args.chunk_bytes)
+        print(json.dumps(import_gguf(
+            store, args.source, model_id=args.model_id, read_bytes=args.read_bytes
+        ), indent=2))
+
+    elif args.command == "model-verify-gguf":
+        from sifo.runtime.virtual_gguf import SQLiteVirtualGGUF
+        from sifo.storage.model_store import SQLiteModelStore
+
+        virtual = SQLiteVirtualGGUF(SQLiteModelStore(args.db), args.model_id)
+        print(json.dumps(virtual.verify(), indent=2))
+
+    elif args.command == "model-mount-gguf":
+        from sifo.runtime.virtual_gguf import mount_virtual_gguf
+        from sifo.storage.model_store import SQLiteModelStore
+
+        mount_virtual_gguf(
+            SQLiteModelStore(args.db), args.model_id, args.mountpoint,
+            max_read_bytes=args.max_read_bytes,
+        )
 
     elif args.command == "model-info-olmo3":
         from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
