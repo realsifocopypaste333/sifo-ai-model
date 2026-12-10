@@ -237,6 +237,108 @@ class SQLiteModelStore:
     def get_tensor_bytes(self, model_id: str, tensor_name: str) -> bytes:
         return b"".join(self.iter_tensor_chunks(model_id, tensor_name))
 
+    def read_tensor_range(
+        self,
+        model_id: str,
+        tensor_name: str,
+        offset: int,
+        length: int,
+        *,
+        max_read_bytes: int = 16 * 1024 * 1024,
+        max_chunk_bytes: int = 64 * 1024 * 1024,
+    ) -> bytes:
+        """Read a bounded byte range, decompressing only intersecting chunks.
+
+        This is the random-access primitive for a future SQLite-backed virtual
+        GGUF file. It never joins or materializes the complete tensor.
+        """
+        if offset < 0 or length < 0:
+            raise ValueError("offset and length must be non-negative")
+        if max_read_bytes < 1 or max_chunk_bytes < 1:
+            raise ValueError("read and chunk limits must be positive")
+        if length > max_read_bytes:
+            raise ModelStoreError(
+                f"requested range exceeds max_read_bytes ({length} > {max_read_bytes})"
+            )
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT tensor_id, byte_length, chunk_count FROM tensors "
+                "WHERE model_id=? AND tensor_name=?",
+                (model_id, tensor_name),
+            ).fetchone()
+            if row is None:
+                raise KeyError(f"tensor not found: {model_id}/{tensor_name}")
+            tensor_id, byte_length, chunk_count = int(row[0]), int(row[1]), int(row[2])
+            if offset > byte_length or offset + length > byte_length:
+                raise ValueError(
+                    f"requested range [{offset}, {offset + length}) exceeds tensor size {byte_length}"
+                )
+            if length == 0:
+                return b""
+            metadata = conn.execute(
+                "SELECT chunk_index, raw_size FROM tensor_chunks "
+                "WHERE tensor_id=? ORDER BY chunk_index",
+                (tensor_id,),
+            ).fetchall()
+            if len(metadata) != chunk_count:
+                raise ModelStoreError(f"chunk inventory mismatch: {tensor_name}")
+            selected = []
+            cursor = 0
+            expected_index = 0
+            request_end = offset + length
+            for index, raw_size in metadata:
+                index, raw_size = int(index), int(raw_size)
+                if index != expected_index or raw_size < 0 or raw_size > max_chunk_bytes:
+                    raise ModelStoreError(f"invalid chunk inventory: {tensor_name}[{index}]")
+                chunk_start, chunk_end = cursor, cursor + raw_size
+                if chunk_start < request_end and chunk_end > offset:
+                    selected.append((index, chunk_start, chunk_end))
+                cursor = chunk_end
+                expected_index += 1
+            if cursor != byte_length:
+                raise ModelStoreError(f"tensor chunk sizes do not match metadata: {tensor_name}")
+
+            output = bytearray()
+            for index, chunk_start, chunk_end in selected:
+                item = conn.execute(
+                    "SELECT raw_size, codec, checksum, payload FROM tensor_chunks "
+                    "WHERE tensor_id=? AND chunk_index=?",
+                    (tensor_id, index),
+                ).fetchone()
+                if item is None:
+                    raise ModelStoreError(f"missing chunk {index} for {tensor_name}")
+                raw_size, codec, checksum, payload = item
+                raw_size = int(raw_size)
+                if raw_size > max_chunk_bytes:
+                    raise ModelStoreError(f"chunk exceeds decompression limit: {tensor_name}[{index}]")
+                if codec == "none":
+                    raw = bytes(payload)
+                elif codec == "zlib":
+                    decoder = zlib.decompressobj()
+                    raw = decoder.decompress(payload, raw_size + 1)
+                    if decoder.unconsumed_tail or not decoder.eof or decoder.unused_data:
+                        raise ModelStoreError(f"invalid compressed chunk: {tensor_name}[{index}]")
+                elif codec == "zstd":
+                    try:
+                        import zstandard
+                    except ImportError as exc:
+                        raise ModelStoreError(
+                            "Reading this tensor requires the optional 'zstandard' package"
+                        ) from exc
+                    raw = zstandard.ZstdDecompressor().decompress(
+                        payload, max_output_size=raw_size
+                    )
+                else:
+                    raise ModelStoreError(f"unsupported chunk codec: {codec}")
+                if len(raw) != raw_size or hashlib.sha256(raw).hexdigest() != checksum:
+                    raise ModelStoreError(f"chunk integrity failure: {tensor_name}[{index}]")
+                left = max(offset, chunk_start) - chunk_start
+                right = min(request_end, chunk_end) - chunk_start
+                output.extend(raw[left:right])
+            if len(output) != length:
+                raise ModelStoreError(f"range read returned an incomplete result: {tensor_name}")
+            return bytes(output)
+
     def tensor_info(self, model_id: str, tensor_name: str) -> dict[str, Any]:
         with self._connect() as conn:
             row = conn.execute(

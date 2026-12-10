@@ -9,3 +9,12 @@ Tables:
 - tensor_chunks(tensor_id, chunk_index, raw_size, codec, checksum, payload): ordered chunk bytes and integrity data.
 
 Each chunk is checked against raw size and SHA-256; verify_tensor checks whole-tensor size and digest. Schema changes require versioned transactional migrations. Future quantization must record scheme, block size, scales/zero-points, axis and source provenance.
+
+
+## Bounded random-access reads
+
+The storage API exposes `read_tensor_range(model_id, tensor_name, offset, length)`.
+It scans the small chunk index, fetches only BLOB chunks intersecting the requested
+range, verifies each selected chunk checksum, and enforces explicit read-size and
+decompression-size limits. This is the storage primitive for the SQLite-backed
+virtual GGUF reader; it is not itself a GGUF parser or an Ollama integration.

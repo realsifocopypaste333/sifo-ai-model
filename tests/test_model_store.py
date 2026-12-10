@@ -81,3 +81,36 @@ def test_promote_model_requires_existing_staging_model(tmp_path):
     store = SQLiteModelStore(tmp_path / "promote.sqlite3")
     with pytest.raises(ModelStoreError, match="staging model not found"):
         store.promote_model("missing-stage", "canonical")
+
+
+def test_bounded_range_read_crosses_chunks_without_reading_full_tensor(tmp_path):
+    store = SQLiteModelStore(tmp_path / "range.sqlite3", chunk_bytes=5)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = b"0123456789abcdefghijklmnopqrstuvwxyz"
+    store.put_tensor("m", "weights", source, dtype="U8", shape=(len(source),), compression=False)
+
+    assert store.read_tensor_range("m", "weights", 3, 17) == source[3:20]
+    assert store.read_tensor_range("m", "weights", 0, 5) == source[:5]
+    assert store.read_tensor_range("m", "weights", len(source), 0) == b""
+    with pytest.raises(ValueError, match="exceeds tensor size"):
+        store.read_tensor_range("m", "weights", len(source) - 1, 2)
+    with pytest.raises(ModelStoreError, match="max_read_bytes"):
+        store.read_tensor_range("m", "weights", 0, 10, max_read_bytes=9)
+
+
+def test_bounded_range_read_verifies_only_intersecting_chunk_payloads(tmp_path):
+    store = SQLiteModelStore(tmp_path / "range-check.sqlite3", chunk_bytes=4)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = b"abcdefghijkl"
+    store.put_tensor("m", "weights", source, dtype="U8", shape=(len(source),), compression=False)
+    with store._connect() as conn:
+        conn.execute(
+            "UPDATE tensor_chunks SET checksum=? WHERE tensor_id=(SELECT tensor_id FROM tensors WHERE model_id=? AND tensor_name=?) AND chunk_index=?",
+            ("0" * 64, "m", "weights", 2),
+        )
+
+    # Corruption in a later, non-intersecting chunk does not force that chunk
+    # into memory for this bounded read; selecting it must detect the bad hash.
+    assert store.read_tensor_range("m", "weights", 0, 4) == source[:4]
+    with pytest.raises(ModelStoreError, match="chunk integrity failure"):
+        store.read_tensor_range("m", "weights", 8, 4)
