@@ -209,10 +209,11 @@ class SQLiteGitOrchestrator:
             for row in cursor:
                 item={key:(value.hex() if isinstance(value,bytes) else value) for key,value in dict(row).items()}
                 encoded=json.dumps(item,ensure_ascii=False,default=str)
-                if len(result)>=200 or size+len(encoded)>900_000:
+                encoded_size=len(encoded.encode("utf-8"))
+                if len(result)>=200 or size+encoded_size>900_000:
                     truncated=True
                     break
-                result.append(item); size+=len(encoded)
+                result.append(item); size+=encoded_size
             return {"database":str(db),"rows":result,"row_count":len(result),"truncated":truncated}
         except sqlite3.Error as exc:
             raise OrchestrationError(f"Read-only SQLite query rejected: {exc}") from exc
