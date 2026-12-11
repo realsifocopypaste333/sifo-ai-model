@@ -179,3 +179,21 @@ def test_olmo3_cpu_graph_generates_autoregressively_without_external_runtime():
     output = graph.generate("hello", max_new_tokens=3, temperature=0, top_k=1, top_p=1)
     assert output
     assert len(output.split()) <= 3
+
+
+def test_olmo3_graph_dispatches_dense_products_to_optional_backend():
+    class RecordingBackend:
+        def __init__(self):
+            self.calls = 0
+
+        def matmul(self, left, right):
+            self.calls += 1
+            return np.matmul(left, right)
+
+    backend = RecordingBackend()
+    graph = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8, backend=backend)
+    hidden = graph.forward_token(1, 0)
+    logits = graph.logits(hidden)
+    assert hidden.shape == (1, 4)
+    assert logits.shape == (8,)
+    assert backend.calls > 0
