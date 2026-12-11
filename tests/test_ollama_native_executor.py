@@ -22,7 +22,7 @@ def test_renders_sandboxed_model_chat_template_with_special_tokens():
     store = _Store({
         "chat_template.jinja": (
             "{{ bos_token }}{% for message in messages %}"
-            "{{ message['role'] }}: {{ message['content'] }}\\n{% endfor %}assistant:"
+            "{{ message['role'] }}: {{ message['content'] }}\n{% endfor %}assistant:"
         ).encode(),
         "tokenizer_config.json": json.dumps({
             "bos_token": "<s>", "eos_token": "</s>",
@@ -31,7 +31,7 @@ def test_renders_sandboxed_model_chat_template_with_special_tokens():
     prompt = render_model_chat_template(
         store, "fixture", [{"role": "user", "content": "hello"}],
     )
-    assert prompt == "<s>user: hello\\nassistant:"
+    assert prompt == "<s>user: hello\nassistant:"
 
 
 def test_missing_chat_template_fails_closed():
