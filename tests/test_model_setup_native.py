@@ -52,7 +52,12 @@ def test_native_setup_resolves_main_to_immutable_sha_and_imports_that_revision(t
         ("ArchSpace-Collection/OLMo3-1B-stage4-instruct", "main", 30)
     ]
     assert downloads[0]["revision"] == _REVISION
-    assert downloads[0]["cache_dir"] == str((tmp_path / "hf-cache").resolve())
+    expected_local_dir = (
+        tmp_path / "hf-cache"
+        / "models--ArchSpace-Collection--OLMo3-1B-stage4-instruct"
+        / "snapshots" / _REVISION
+    ).resolve()
+    assert downloads[0]["local_dir"] == str(expected_local_dir)
     assert imports[0][0] == snapshot.resolve()
     assert imports[0][1]["upstream_revision"] == _REVISION
     assert imports[0][1]["replace"] is False

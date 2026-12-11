@@ -84,12 +84,18 @@ def setup_native_olmo3(
             f"commit {resolved_revision}"
         )
 
-    cache.mkdir(parents=True, exist_ok=True)
+    snapshot_path_target = (
+        cache
+        / f"models--{MODEL_REPO.replace('/', '--')}"
+        / "snapshots"
+        / resolved_revision
+    )
+    snapshot_path_target.mkdir(parents=True, exist_ok=True)
     try:
         snapshot_path = Path(snapshot_download_fn(
             repo_id=MODEL_REPO,
             revision=resolved_revision,
-            cache_dir=str(cache),
+            local_dir=str(snapshot_path_target),
         )).expanduser().resolve()
     except Exception as exc:
         raise NativeSetupError(

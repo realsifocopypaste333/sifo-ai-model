@@ -15,6 +15,7 @@ from pathlib import Path
 
 DEFAULT_HOME = Path(os.environ.get("SIFO_HOME", Path.home() / ".local" / "share" / "sifo"))
 OLMO3_MODEL_ID = "olmo3-1b-stage4-instruct"
+OLMO3_NATIVE_DB = DEFAULT_HOME / "models" / "olmo3-native.sqlite3"
 
 
 def ollama_status(url: str) -> dict[str, object]:
@@ -91,9 +92,7 @@ def main() -> None:
     )
     model_import_olmo3.add_argument("--source-dir", required=True)
     model_import_olmo3.add_argument("--revision", required=True, help="immutable 40-character HF commit SHA")
-    model_import_olmo3.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
-    )
+    model_import_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     model_import_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     model_import_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
     model_import_olmo3.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
@@ -106,9 +105,7 @@ def main() -> None:
         "model-setup-native-olmo3",
         help="download a pinned OLMo 3 snapshot and import it directly into SIFO-native SQLite",
     )
-    native_setup_olmo3.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-native.sqlite3")
-    )
+    native_setup_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     native_setup_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     native_setup_olmo3.add_argument("--revision", help="optional immutable 40-character Hugging Face commit SHA")
     native_setup_olmo3.add_argument(
@@ -120,18 +117,14 @@ def main() -> None:
     model_info_olmo3 = sub.add_parser(
         "model-info-olmo3", help="inspect an imported OLMo 3 checkpoint without running inference"
     )
-    model_info_olmo3.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
-    )
+    model_info_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     model_info_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
 
     model_verify_olmo3 = sub.add_parser(
         "model-verify-olmo3",
         help="stream-verify all OLMo 3 SQLite tensors, assets, layers and tokenizer",
     )
-    model_verify_olmo3.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
-    )
+    model_verify_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     model_verify_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
 
     model_import_gguf = sub.add_parser(
@@ -236,9 +229,7 @@ def main() -> None:
         "model-generate-olmo3",
         help="experimental native CPU generation from the SQLite OLMo 3 checkpoint (no Ollama)",
     )
-    generate_olmo3.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
-    )
+    generate_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     generate_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     generate_olmo3.add_argument("--prompt", required=True)
     generate_olmo3.add_argument("--max-tokens", type=int, default=128)
@@ -254,9 +245,7 @@ def main() -> None:
         "ollama-native-serve",
         help="serve SIFO-native OLMo 3 through an Ollama-compatible API; does not start or modify Ollama",
     )
-    ollama_native_serve.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
-    )
+    ollama_native_serve.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     ollama_native_serve.add_argument("--model-id", default=OLMO3_MODEL_ID)
     ollama_native_serve.add_argument("--name", default="sifo/olmo3:stage4")
     ollama_native_serve.add_argument("--host", default="127.0.0.1")
