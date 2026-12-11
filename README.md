@@ -21,7 +21,7 @@
 2. **Git orchestration:** model manifests, source, schema migrations, policies, tools, tests and reproducible builds. Large weights/databases stay outside Git.
 3. **SIFO native model runtime:** exact OLMo 3 graph, tokenizer, prefill/decode, KV cache, sampling and memory manager.
 4. **SIFO Vulkan backend:** native kernels for every performance-critical operator, verified against a CPU reference and Transformers/PyTorch oracle.
-5. **SIFO API:** SIFO-owned OpenAI-compatible and optionally Ollama-compatible HTTP endpoints. Compatibility routes call SIFO inference directly; they do not proxy to Ollama.
+5. **SIFO API:** SIFO-owned OpenAI-compatible and Ollama-compatible HTTP endpoints. Ollama compatibility is a required drop-in client interface: the normal Ollama CLI can target SIFO through `OLLAMA_HOST`, while SIFO executes inference itself and never proxies to Ollama. See [Ollama compatibility contract](docs/OLLAMA-COMPATIBILITY.md).
 6. **Agent orchestration:** persistent SQLite sessions, memory, task plans, permissioned tools, Git workflows, audit trail and approval gates.
 
 The authoritative product and engineering plan is in [ROADMAP.md](ROADMAP.md). The extensible, sandboxed skill/plugin contract is specified in [docs/SKILL-PLUGIN-SYSTEM.md](docs/SKILL-PLUGIN-SYSTEM.md).
