@@ -115,8 +115,12 @@ def export_sifomodel(
     package_dir = Path(tempfile.mkdtemp(
         prefix=f".{target.name}.staging-", dir=target.parent
     ))
-    (package_dir / "tensors").mkdir()
-    (package_dir / "integrity").mkdir()
+    try:
+        (package_dir / "tensors").mkdir()
+        (package_dir / "integrity").mkdir()
+    except Exception:
+        shutil.rmtree(package_dir, ignore_errors=True)
+        raise
     shard_rel = "tensors/shard-00000.sqlite"
     shard_path = package_dir / shard_rel
     inventory = []
