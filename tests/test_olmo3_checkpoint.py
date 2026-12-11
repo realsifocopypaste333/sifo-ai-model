@@ -1,4 +1,5 @@
 import json
+import sqlite3
 
 import pytest
 
@@ -45,6 +46,8 @@ def test_olmo3_checkpoint_adapter_exposes_model_metadata_and_layers(tmp_path):
     assert checkpoint.config["model_type"] == "olmo3"
     report = checkpoint.verify_integrity()
     assert report["ok"] is True
+    assert report["database_integrity"]["ok"] is True
+    assert report["database_integrity"]["foreign_key_violations"] == 0
     assert report["verified_tensor_count"] == 18
     assert report["verified_asset_count"] == 2
     assert report["source_file_count"] == 3
@@ -144,3 +147,16 @@ def test_olmo3_checkpoint_reads_bounded_tensor_row_ranges(tmp_path):
     np.testing.assert_array_equal(result, matrix[2:5].astype(np.float32))
     with pytest.raises(Exception, match="max_bytes"):
         checkpoint.tensor_array_range("fixture.matrix", 0, 6, max_bytes=16)
+
+def test_sqlite_database_integrity_detects_foreign_key_orphans(tmp_path):
+    from sifo.storage.model_store import ModelStoreError
+
+    store = SQLiteModelStore(tmp_path / "orphan.sqlite3")
+    with sqlite3.connect(store.path) as conn:
+        conn.execute(
+            "INSERT INTO tensor_chunks(tensor_id, chunk_index, raw_size, codec, checksum, payload) "
+            "VALUES(999999, 0, 0, 'none', ?, ?)",
+            ("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", b""),
+        )
+    with pytest.raises(ModelStoreError, match="foreign_key_check failed"):
+        store.verify_database_integrity()
