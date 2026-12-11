@@ -309,7 +309,7 @@ class OLMo3CPUReferenceGraph:
             raise ValueError("vocab_tile must be positive")
         config = self.model.checkpoint.config
         output_vocab_size = int(self.model.output_vocab_size)
-        vocab_size = min(int(config.get("vocab_size") or output_vocab_size),
+        vocab_size = min(int(config.get("true_vocab_size") or config.get("vocab_size") or output_vocab_size),
                          output_vocab_size)
         output = np.empty(vocab_size, dtype=np.float32)
         for start in range(0, vocab_size, vocab_tile):
