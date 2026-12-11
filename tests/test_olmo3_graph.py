@@ -53,6 +53,9 @@ def test_rms_norm_and_rope_primitives_are_finite_and_shape_preserving():
 
 def test_yarn_parameters_are_separate_for_full_attention():
     config = _config()
+    config["hidden_size"] = 2048
+    config["num_attention_heads"] = 16
+    config["head_dim"] = 128
     sliding, sliding_scale = rope_parameters(config, "sliding_attention")
     full, full_scale = rope_parameters(config, "full_attention")
     assert not np.array_equal(sliding, full)
