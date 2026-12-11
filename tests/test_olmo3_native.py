@@ -243,3 +243,36 @@ def test_expected_tensor_shapes_support_tied_embeddings_and_attention_bias():
     assert shapes["model.layers.0.self_attn.q_proj.bias"] == (4,)
     assert shapes["model.layers.0.self_attn.k_proj.bias"] == (4,)
     assert shapes["model.layers.0.self_attn.o_proj.bias"] == (4,)
+
+
+def test_native_projection_uses_full_eight_mib_tile_budget():
+    from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+
+    output_rows = 1000
+    input_columns = 2048
+    row_bytes = input_columns * 4
+    calls = []
+
+    class Store:
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape": [output_rows, input_columns], "dtype": "BF16"}
+
+    class Checkpoint:
+        model_id = "fixture"
+        store = Store()
+
+        def tensor_array_range(self, tensor_name, start, stop, *, output_dtype, max_bytes):
+            calls.append((start, stop, max_bytes))
+            return np.zeros((stop - start, input_columns), dtype=output_dtype)
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint = Checkpoint()
+    model.projection_tile_bytes = 8 * 1024 * 1024
+    result = model.linear(
+        "model.layers.0.mlp.gate_proj.weight",
+        np.ones((1, input_columns), dtype=np.float32),
+    )
+    assert result.shape == (1, output_rows)
+    # 8 MiB / (2048 FP32 columns) = 1024 rows, so this fixture fits
+    # in one full tile instead of dozens of 64-row reads.
+    assert calls == [(0, 1000, 8 * 1024 * 1024)]

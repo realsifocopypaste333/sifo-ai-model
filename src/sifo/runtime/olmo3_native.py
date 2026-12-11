@@ -320,7 +320,7 @@ class SQLiteNativeOLMo3Model:
         flattened = values.reshape(-1, input_columns)
         output = np.empty((flattened.shape[0], output_rows), dtype=np.float32)
         bytes_per_row = input_columns * 4
-        tile_rows = min(64, self.projection_tile_bytes // max(1, bytes_per_row))
+        tile_rows = self.projection_tile_bytes // max(1, bytes_per_row)
         if tile_rows < 1:
             raise NativeRuntimeError(
                 f"one decoded row of {tensor_name} exceeds the projection tile memory budget"
