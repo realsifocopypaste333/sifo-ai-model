@@ -223,9 +223,17 @@ class OLMo3CPUReferenceGraph:
             kind: rope_parameters(model.checkpoint.config, kind)
             for kind in set(self.profile.layer_types)
         }
+        self._position = 0
 
     def _project(self, x: np.ndarray, weights: Mapping[str, np.ndarray], name: str) -> np.ndarray:
-        return _linear(x, weights[name])
+        result = _linear(x, weights[name])
+        if name.startswith("model.layers.") and ".self_attn." in name:
+            if self.model.checkpoint.config.get("attention_bias", False):
+                bias_name = name.removesuffix(".weight") + ".bias"
+                if bias_name not in weights:
+                    raise OLMo3OperatorError(f"checkpoint is missing attention bias: {bias_name}")
+                result = result + np.asarray(weights[bias_name], dtype=np.float32)
+        return result
 
     def forward_token(self, token_id: int, position: int) -> np.ndarray:
         if position != self._position:
@@ -251,7 +259,7 @@ class OLMo3CPUReferenceGraph:
             kind = profile.layer_types[layer_index]
             inv_freq, attention_factor = self._rope[kind]
             q, k = apply_rope(q, k, position, inv_freq, attention_factor)
-            self.kv.append(layer_index, position, k[:, None, :], v[:, None, :])
+            self.kv.append(layer_index, position, k, v)
             keys, values = self.kv.view(layer_index)
             context = grouped_causal_attention(
                 q, keys, values, num_query_heads=profile.attention_heads,
@@ -280,14 +288,18 @@ class OLMo3CPUReferenceGraph:
     def logits(self, hidden: np.ndarray, *, vocab_tile: int = 2048) -> np.ndarray:
         if vocab_tile < 1:
             raise ValueError("vocab_tile must be positive")
-        embedding = self.model.embedding()
-        vocab_size = int(self.model.checkpoint.config.get("vocab_size") or embedding.shape[0])
-        vocab_size = min(vocab_size, embedding.shape[0])
+        config = self.model.checkpoint.config
+        if config.get("tie_word_embeddings", True):
+            output_weight = self.model.embedding()
+        else:
+            output_weight = self.model.stager.get("lm_head.weight")
+        vocab_size = int(config.get("vocab_size") or output_weight.shape[0])
+        vocab_size = min(vocab_size, output_weight.shape[0])
         output = np.empty(vocab_size, dtype=np.float32)
         for start in range(0, vocab_size, vocab_tile):
             end = min(vocab_size, start + vocab_tile)
             output[start:end] = np.matmul(
-                hidden.astype(np.float32), embedding[start:end].astype(np.float32).T
+                hidden.astype(np.float32), output_weight[start:end].astype(np.float32).T
             ).reshape(-1)
         return output
 
