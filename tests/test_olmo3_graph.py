@@ -92,6 +92,12 @@ def test_kv_cache_uses_ring_window_for_swa_and_full_context_for_global_layers():
 class _FakeCheckpoint:
     config = _config()
 
+    def encode(self, text):
+        return [1, 2]
+
+    def decode(self, token_ids, *, skip_special_tokens=True):
+        return " ".join(str(token_id) for token_id in token_ids)
+
 
 class _FakeStager:
     def get(self, name):
@@ -155,3 +161,10 @@ def test_olmo3_cpu_reference_graph_runs_token_through_all_layers():
     assert logits.shape == (8,)
     graph.reset()
     assert graph.kv.length(0) == 0
+
+
+def test_olmo3_cpu_graph_generates_autoregressively_without_external_runtime():
+    graph = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    output = graph.generate("hello", max_new_tokens=3, temperature=0, top_k=1, top_p=1)
+    assert output
+    assert len(output.split()) <= 3
