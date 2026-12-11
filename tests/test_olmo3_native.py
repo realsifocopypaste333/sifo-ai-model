@@ -143,4 +143,4 @@ def test_native_projection_dispatches_each_bounded_tile_to_backend():
     actual = model.linear("model.layers.0.self_attn.q_proj.weight", inputs, backend=Backend())
     np.testing.assert_allclose(actual, inputs @ matrix.T)
     assert len(calls) == 3
-    assert all(right.shape[1] <= 2 for _, right in calls)
+    assert all(right_shape[1] <= 2 for _, right_shape in calls)
