@@ -99,8 +99,10 @@ jobs:
             CACHED_DB="$RUNNER_TEMP/previous-bundle/extracted/sifo-linux-x86_64/models/olmo3-1b-stage4-instruct.sqlite3"
             if [[ -s "$CACHED_DB" ]]; then
               install -m 0644 "$CACHED_DB" "$SIFO_MODEL_DB"
-              sifo model-verify-gguf --db "$SIFO_MODEL_DB"
+              sqlite3 "$SIFO_MODEL_DB" 'PRAGMA wal_checkpoint(TRUNCATE);'
+              sqlite3 "$SIFO_MODEL_DB" 'PRAGMA journal_mode=DELETE;'
               sqlite3 "$SIFO_MODEL_DB" 'PRAGMA integrity_check;' | grep -qx ok
+              sifo model-verify-gguf --db "$SIFO_MODEL_DB"
               echo "available=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -157,6 +159,9 @@ jobs:
           LLAMA_LIBS=("$LLAMA_BUILD"/bin/*.so*)
           (("${#LLAMA_LIBS[@]}" > 0)) || { echo "llama.cpp shared libraries missing from build/bin" >&2; exit 1; }
           cp -a "${LLAMA_LIBS[@]}" "$BUNDLE/lib/"
+          sqlite3 "$SIFO_MODEL_DB" 'PRAGMA wal_checkpoint(TRUNCATE);'
+          sqlite3 "$SIFO_MODEL_DB" 'PRAGMA journal_mode=DELETE;'
+          sqlite3 "$SIFO_MODEL_DB" 'PRAGMA integrity_check;' | grep -qx ok
           cp "$SIFO_MODEL_DB" "$BUNDLE/models/olmo3-1b-stage4-instruct.sqlite3"
 
           # Resolve every bundled llama.cpp dependency before creating the archive.
