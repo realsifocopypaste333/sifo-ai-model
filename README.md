@@ -24,7 +24,7 @@
 5. **SIFO API:** SIFO-owned OpenAI-compatible and optionally Ollama-compatible HTTP endpoints. Compatibility routes call SIFO inference directly; they do not proxy to Ollama.
 6. **Agent orchestration:** persistent SQLite sessions, memory, task plans, permissioned tools, Git workflows, audit trail and approval gates.
 
-The authoritative implementation plan and acceptance gates are in [ROADMAP.md](ROADMAP.md).
+The authoritative product and engineering plan is in [ROADMAP.md](ROADMAP.md). The extensible, sandboxed skill/plugin contract is specified in [docs/SKILL-PLUGIN-SYSTEM.md](docs/SKILL-PLUGIN-SYSTEM.md).
 
 ## Development setup
 
