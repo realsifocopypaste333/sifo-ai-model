@@ -97,6 +97,25 @@ def main() -> None:
     model_import_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     model_import_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
     model_import_olmo3.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
+    model_import_olmo3.add_argument(
+        "--replace", action="store_true",
+        help="explicitly replace an existing canonical SQLite model after full staging verification",
+    )
+
+    native_setup_olmo3 = sub.add_parser(
+        "model-setup-native-olmo3",
+        help="download a pinned OLMo 3 snapshot and import it directly into SIFO-native SQLite",
+    )
+    native_setup_olmo3.add_argument(
+        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-native.sqlite3")
+    )
+    native_setup_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    native_setup_olmo3.add_argument("--revision", help="optional immutable 40-character Hugging Face commit SHA")
+    native_setup_olmo3.add_argument(
+        "--download-cache", default=str(DEFAULT_HOME / "downloads" / "huggingface")
+    )
+    native_setup_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+    native_setup_olmo3.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
 
     model_info_olmo3 = sub.add_parser(
         "model-info-olmo3", help="inspect an imported OLMo 3 checkpoint without running inference"
@@ -494,6 +513,15 @@ def main() -> None:
             upstream_revision=args.revision, read_bytes=args.read_bytes,
         )
         print(json.dumps(result, indent=2))
+    elif args.command == "model-setup-native-olmo3":
+        from sifo.model_setup_native import setup_native_olmo3
+
+        result = setup_native_olmo3(
+            args.db, args.download_cache, model_id=args.model_id,
+            revision=args.revision, chunk_bytes=args.chunk_bytes,
+            read_bytes=args.read_bytes,
+        )
+        print(json.dumps(result, indent=2))
     elif args.command == "model-import-olmo3":
         from sifo.importers.olmo3_safetensors import import_olmo3_stage4_sft
         from sifo.storage.model_store import SQLiteModelStore
@@ -502,6 +530,7 @@ def main() -> None:
         result = import_olmo3_stage4_sft(
             store, args.source_dir, model_id=args.model_id,
             upstream_revision=args.revision, read_bytes=args.read_bytes,
+            replace=args.replace, require_complete=True,
         )
         print(json.dumps(result, indent=2))
     elif args.command == "model-verify-olmo3":

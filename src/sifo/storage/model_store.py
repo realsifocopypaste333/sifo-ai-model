@@ -422,7 +422,7 @@ class SQLiteModelStore:
             cursor = conn.execute("DELETE FROM models WHERE model_id=?", (model_id,))
             return cursor.rowcount > 0
 
-    def promote_model(self, staging_model_id: str, model_id: str) -> None:
+    def promote_model(\n        self, staging_model_id: str, model_id: str, *, replace: bool = False\n    ) -> None:
         """Atomically replace a canonical model with a fully imported staging model.
 
         Tensor BLOBs are reassigned inside SQLite; no model payload is copied
@@ -440,7 +440,15 @@ class SQLiteModelStore:
             ).fetchone()
             if staged is None:
                 raise ModelStoreError(f"staging model not found: {staging_model_id}")
-            conn.execute("DELETE FROM models WHERE model_id=?", (model_id,))
+            existing = conn.execute(
+                "SELECT 1 FROM models WHERE model_id=?", (model_id,)
+            ).fetchone()
+            if existing is not None and not replace:
+                raise ModelStoreError(
+                    f"canonical model already exists: {model_id}; pass replace=True to replace it"
+                )
+            if existing is not None:
+                conn.execute("DELETE FROM models WHERE model_id=?", (model_id,))
             conn.execute(
                 """INSERT INTO models(model_id, upstream_name, upstream_revision, license, manifest_json)
                    VALUES(?, ?, ?, ?, ?)""",

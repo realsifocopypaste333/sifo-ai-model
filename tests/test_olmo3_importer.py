@@ -10,6 +10,12 @@ np = pytest.importorskip("numpy")
 from sifo.importers.olmo3_safetensors import OLMo3ImportError, import_olmo3_stage4_sft
 from sifo.storage.model_store import SQLiteModelStore
 
+def _import_fixture(*args, **kwargs):
+    """Import intentionally incomplete synthetic fixtures without native qualification."""
+    kwargs.setdefault("require_complete", False)
+    return import_olmo3_stage4_sft(*args, **kwargs)
+
+
 REVISION = "0123456789abcdef0123456789abcdef01234567"
 
 
@@ -68,8 +74,8 @@ def test_imports_olmo3_stage4_tensors_and_assets(tmp_path):
         "olmo3-1b-stage4-instruct", "stale.old.weight", b"stale",
         dtype="U8", shape=(5,), compression=False,
     )
-    result = import_olmo3_stage4_sft(
-        store, source, upstream_revision=REVISION, read_bytes=32,
+    result = _import_fixture(
+        store, source, upstream_revision=REVISION, read_bytes=32, replace=True,
     )
     assert result["model_id"] == "olmo3-1b-stage4-instruct"
     assert result["tensor_count"] == 2

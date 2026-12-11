@@ -68,7 +68,7 @@ def test_promote_model_atomically_replaces_old_tensor_payloads(tmp_path):
         "staging", "fresh.weight", b"new-model", dtype="U8", shape=(9,), compression=False
     )
 
-    store.promote_model("staging", "canonical")
+    store.promote_model("staging", "canonical", replace=True)
 
     assert store.model_info("canonical")["upstream_name"] == "new-source"
     assert store.get_tensor_bytes("canonical", "fresh.weight") == b"new-model"
@@ -405,3 +405,24 @@ def test_ollama_compat_streaming_chat_returns_ndjson_chunks(tmp_path):
         server.server_close()
         upstream.shutdown()
         upstream.server_close()
+
+
+def test_promote_model_refuses_implicit_canonical_replacement(tmp_path):
+    store = SQLiteModelStore(tmp_path / "promote-safe.sqlite3", chunk_bytes=2)
+    store.register_model("canonical", upstream_name="original", upstream_revision="rev-1")
+    store.put_tensor(
+        "canonical", "original.weight", b"old", dtype="U8",
+        shape=(3,), compression=False,
+    )
+    store.register_model("staging", upstream_name="replacement", upstream_revision="rev-2")
+    store.put_tensor(
+        "staging", "replacement.weight", b"new", dtype="U8",
+        shape=(3,), compression=False,
+    )
+
+    with pytest.raises(ModelStoreError, match="pass replace=True"):
+        store.promote_model("staging", "canonical")
+
+    assert store.model_info("canonical")["upstream_name"] == "original"
+    assert store.get_tensor_bytes("canonical", "original.weight") == b"old"
+    assert store.get_tensor_bytes("staging", "replacement.weight") == b"new"

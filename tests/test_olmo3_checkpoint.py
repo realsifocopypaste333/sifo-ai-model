@@ -10,6 +10,12 @@ from sifo.importers.olmo3_safetensors import import_olmo3_stage4_sft
 from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
 from sifo.storage.model_store import SQLiteModelStore
 
+def _import_fixture(*args, **kwargs):
+    """Import intentionally incomplete synthetic fixtures without native qualification."""
+    kwargs.setdefault("require_complete", False)
+    return import_olmo3_stage4_sft(*args, **kwargs)
+
+
 REVISION = "0123456789abcdef0123456789abcdef01234567"
 
 
