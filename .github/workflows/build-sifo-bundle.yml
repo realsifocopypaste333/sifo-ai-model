@@ -193,8 +193,12 @@ jobs:
               --only-binary=:all: --implementation cp --python-version "$PY_MINOR" \
               --abi "cp$PY_ABI" --abi abi3 --abi none \
               --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 \
-              "numpy>=1.26" "tokenizers>=0.19" "zstandard>=0.22" "fusepy>=3.0.1"
+              "numpy>=1.26" "tokenizers>=0.19" "zstandard>=0.22"
           done
+          # fusepy is published as a source distribution, not a binary wheel.
+          # Build its universal pure-Python wheel once on the runner, then ship
+          # that wheel so client installation remains fully offline.
+          python -m pip wheel --no-deps --wheel-dir "$BUNDLE/wheels" "fusepy>=3.0.1"
 
           python -m venv "$RUNNER_TEMP/offline-install-smoke"
           SIFO_WHEEL=("$BUNDLE"/wheels/sifo_ai_model-*.whl)
@@ -215,8 +219,7 @@ jobs:
           Install: tar -xf sifo-linux-x86_64.tar.gz && cd sifo-linux-x86_64 && ./install.sh
           Start: ~/.local/share/sifo/start-sifo-ollama.sh
           Stop: ~/.local/share/sifo/stop-sifo-ollama.sh
-          Uninstall runtime (preserve SQLite model): ~/.local/share/sifo/uninstall.sh
-          Remove everything including model: ~/.local/share/sifo/uninstall.sh --purge
+          Uninstall everything including SQLite model: ~/.local/share/sifo/uninstall.sh
           API endpoint: http://127.0.0.1:11435
           Ollama CLI: OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3
           Existing Ollama service/configuration is not modified.
