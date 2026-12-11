@@ -284,7 +284,14 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             "ok": True,
             "database_integrity": database_integrity,
             "model_id": self.model_id,
+            # verified_tensor_count is kept for compatibility and includes
+            # all storage rows; expose the source-weight and asset counts too.
             "verified_tensor_count": verified,
+            "verified_storage_entry_count": verified,
+            "source_weight_tensor_count": int(manifest.get("tensor_count", 0)),
+            "verified_upstream_sha256sum_count": int(
+                manifest.get("verified_upstream_sha256sum_count", 0)
+            ),
             "verified_bytes": total_bytes,
             "layer_tensor_counts": layer_counts,
             "tokenizer_vocab_size": tokenizer.get_vocab_size(),

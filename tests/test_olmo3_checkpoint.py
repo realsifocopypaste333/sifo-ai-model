@@ -55,6 +55,9 @@ def test_olmo3_checkpoint_adapter_exposes_model_metadata_and_layers(tmp_path):
     assert report["database_integrity"]["ok"] is True
     assert report["database_integrity"]["foreign_key_violations"] == 0
     assert report["verified_tensor_count"] == 18
+    assert report["verified_storage_entry_count"] == 18
+    assert report["source_weight_tensor_count"] == 16
+    assert report["verified_upstream_sha256sum_count"] == 0
     assert report["verified_asset_count"] == 2
     assert report["source_file_count"] == 3
     assert report["layer_tensor_counts"]["15"] == 1

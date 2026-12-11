@@ -57,10 +57,15 @@ jobs:
               report = json.load(handle)
           assert report["ok"] is True
           assert report["database_integrity"]["ok"] is True
-          assert report["verified_tensor_count"] == 179, report
-          assert report["verified_asset_count"] >= 1, report
-          assert report["source_file_count"] >= 12, report
-          assert report["layer_tensor_counts"].get("15", 0) > 0, report
+          assert report["verified_tensor_count"] == 192, report
+          assert report["verified_storage_entry_count"] == 192, report
+          assert report["source_weight_tensor_count"] == 179, report
+          assert report["verified_asset_count"] == 13, report
+          assert report["verified_upstream_sha256sum_count"] == 12, report
+          assert report["source_file_count"] == 14, report
+          assert report["layer_tensor_counts"].get("15", 0) == 11, report
+          assert report["tokenizer_vocab_size"] == 100278, report
+          assert report["weight_bytes"] == 2969227264, report
           print("Verified full OLMo 3 SQLite checkpoint:", json.dumps(report, indent=2))
           PY
 
