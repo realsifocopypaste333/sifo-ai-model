@@ -47,7 +47,7 @@ jobs:
           install -m 0755 packaging/online-install.sh "$ONLINE/online-install.sh"
           install -m 0755 "$BUNDLE/bin/llama-server" "$ONLINE/llama-server"
           install -m 0755 "$BUNDLE/bin/llama-quantize" "$ONLINE/llama-quantize"
-          cp -a "$BUNDLE/lib/." "$ONLINE/"
+          if [[ -d "$BUNDLE/lib" ]]; then cp -a "$BUNDLE/lib/." "$ONLINE/"; fi
           cp "$BUNDLE"/wheels/sifo_ai_model-*.whl "$ONLINE/"
           for minor in cp311 cp312 cp313 cp314; do
             if [[ -d "$BUNDLE/wheels/$minor" ]]; then
