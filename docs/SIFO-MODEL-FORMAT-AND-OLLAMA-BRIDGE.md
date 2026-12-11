@@ -52,7 +52,7 @@ The `.sifomodel` bundle is a portable interchange/export unit. It is not require
 A normal Ollama CLI does not load arbitrary custom tensor formats from disk. It talks to an Ollama HTTP server, and the stock Ollama daemon's model runner is not a pluggable backend for `.sifomodel`. Therefore the supported integration is:
 
 1. SIFO imports and runs `.sifomodel` itself.
-2. SIFO starts its own compatibility service, e.g. `sifo-ollama serve`.
+2. SIFO starts its own compatibility service, using `sifo ollama-native-serve`.
 3. The service implements Ollama-compatible HTTP endpoints and reports SIFO model IDs through `GET /api/tags`.
 4. Ollama CLI/apps connect to the SIFO service endpoint. The model appears in `ollama list` and can be selected with `ollama run <name>`.
 5. Requests route directly to SIFO Model Council -> SIFO native CPU/Vulkan runtime -> SQLite-Git tensor store.
@@ -60,7 +60,7 @@ A normal Ollama CLI does not load arbitrary custom tensor formats from disk. It 
 Example:
 
 ```bash
-sifo-ollama serve --host 127.0.0.1 --port 11435
+sifo ollama-native-serve --host 127.0.0.1 --port 11435 --backend auto
 OLLAMA_HOST=http://127.0.0.1:11435 ollama list
 OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo/olmo3:stage4
 ```
@@ -76,10 +76,10 @@ SIFO may offer an optional export to another format only as an explicit interope
 
 ## Acceptance criteria
 
-- `sifo model export --format sifomodel` creates a deterministic package with manifest, tensor inventory, assets and hashes.
-- `sifo model import <path.sifomodel>` validates and ingests without loading the full model into RAM.
+- `sifo model-export-sifo --db <store.sqlite3> --model-id <id> --output <name.sifomodel>` exports a package with manifest, tensor inventory, SQLite shard and hashes.
+- `sifo model-import-sifo --db <store.sqlite3> --package <path.sifomodel>` validates and ingests without loading the full model into RAM.
 - Corrupt hashes, path traversal, unsupported adapters, missing assets and incompatible runtime ABI fail closed.
-- `sifo-ollama serve` lists imported SIFO models through `/api/tags`.
+- `sifo ollama-native-serve` lists the loaded SIFO model through `/api/tags`.
 - Official Ollama CLI `list`, `show` and `run` work against the SIFO endpoint for supported operations.
 - A real generation trace proves inference is executed by SIFO native CPU/Vulkan graph and SQLite tensor reader.
 - No Ollama/llama.cpp inference subprocess is started.
@@ -87,4 +87,16 @@ SIFO may offer an optional export to another format only as an explicit interope
 
 ## Status
 
-This document defines the format and bridge contract. It does not claim that package import/export or the bridge server are already fully implemented. The SIFO adapter registry is only an initial foundation; model-family importers, native graphs and Ollama endpoint handlers must be implemented and verified before release.
+Implemented foundations:
+- .sifomodel export/import commands with SQLite tensor shards, checksum inventory, safe relative-path validation, bounded tensor-chunk streaming, staging and promotion.
+- SIFO-owned Ollama protocol server command `sifo ollama-native-serve`, bound to localhost by default on port 11435. It does not call or modify the stock Ollama daemon.
+- Experimental OLMo 3 Stage 4 CPU reference graph with optional Vulkan dense-matmul acceleration; native model chat templates are rendered in a Jinja sandbox.
+- CI covers package round trips, corruption rejection, synthetic graph execution and bridge protocol behavior.
+
+Not production-qualified:
+- The real pinned OLMo 3 checkpoint has not yet passed logits/prompt-output parity against the official Transformers implementation.
+- Vulkan does not yet execute attention, RoPE, RMSNorm or KV cache on-device.
+- Streaming currently emits the completed response as one content chunk; cancellation, embeddings, pull/create/delete/copy and other Ollama endpoints remain unfinished.
+- Official Ollama CLI end-to-end and real Vulkan hardware coexistence tests remain outstanding.
+
+The bridge is therefore an implemented experimental protocol subset, not a claim of full Ollama compatibility or production-ready OLMo 3 inference.
