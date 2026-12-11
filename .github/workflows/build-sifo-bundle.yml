@@ -8,6 +8,7 @@ on:
       - ".github/workflows/build-sifo-bundle.yml"
       - "src/**"
       - "scripts/**"
+      - "packaging/**"
       - "pyproject.toml"
 
 permissions:
@@ -15,7 +16,7 @@ permissions:
 
 concurrency:
   group: sifo-ready-bundle-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-linux-x86_64:
@@ -109,67 +110,48 @@ jobs:
         run: |
           set -Eeuo pipefail
           BUNDLE="$RUNNER_TEMP/sifo-linux-x86_64"
-          mkdir -p "$BUNDLE/bin" "$BUNDLE/models" "$BUNDLE/source"
+          LLAMA_BUILD="$RUNNER_TEMP/llama.cpp/build-vulkan"
+          mkdir -p "$BUNDLE/bin" "$BUNDLE/lib" "$BUNDLE/models" "$BUNDLE/source"
           git archive HEAD | tar -x -C "$BUNDLE/source"
-          install -m 0755 "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-server" "$BUNDLE/bin/llama-server"
-          install -m 0755 "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-quantize" "$BUNDLE/bin/llama-quantize"
+
+          install -m 0755 "$LLAMA_BUILD/bin/llama-server" "$BUNDLE/bin/llama-server"
+          install -m 0755 "$LLAMA_BUILD/bin/llama-quantize" "$BUNDLE/bin/llama-quantize"
+          shopt -s nullglob
+          LLAMA_LIBS=("$LLAMA_BUILD"/bin/*.so*)
+          (("${#LLAMA_LIBS[@]}" > 0)) || { echo "llama.cpp shared libraries missing from build/bin" >&2; exit 1; }
+          cp -a "${LLAMA_LIBS[@]}" "$BUNDLE/lib/"
           cp "$SIFO_MODEL_DB" "$BUNDLE/models/olmo3-1b-stage4-instruct.sqlite3"
-          cat > "$BUNDLE/install.sh" <<'INSTALL'
-          #!/usr/bin/env bash
-          set -Eeuo pipefail
-          ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-          SIFO_HOME="${SIFO_HOME:-$HOME/.local/share/sifo}"
-          PYTHON="${SIFO_PYTHON:-python3}"
-          command -v "$PYTHON" >/dev/null || { echo "Python 3 is required." >&2; exit 1; }
-          if ! command -v apt-get >/dev/null; then
-            echo "This ready-made bundle currently targets Debian/Ubuntu x86_64." >&2; exit 1
+
+          # Resolve every bundled llama.cpp dependency before creating the archive.
+          for binary in "$BUNDLE/bin/llama-server" "$BUNDLE/bin/llama-quantize"; do
+            LD_LIBRARY_PATH="$BUNDLE/lib" ldd "$binary" | tee -a "$BUNDLE/ldd-report.txt"
+          done
+          if grep -q "not found" "$BUNDLE/ldd-report.txt"; then
+            echo "Unresolved llama.cpp shared library dependency" >&2
+            exit 1
           fi
-          sudo apt-get update
-          sudo apt-get install -y python3-venv libvulkan1 libstdc++6 libgomp1 libcurl4 fuse3 libfuse2t64
-          mkdir -p "$SIFO_HOME/bin" "$SIFO_HOME/models" "$SIFO_HOME/source"
-          cp "$ROOT/bin/llama-server" "$SIFO_HOME/bin/"
-          cp "$ROOT/bin/llama-quantize" "$SIFO_HOME/bin/"
-          cp "$ROOT/models/olmo3-1b-stage4-instruct.sqlite3" "$SIFO_HOME/models/"
-          cp -a "$ROOT/source/." "$SIFO_HOME/source/"
-          "$PYTHON" -m venv "$SIFO_HOME/venv"
-          "$SIFO_HOME/venv/bin/python" -m pip install --upgrade pip
-          "$SIFO_HOME/venv/bin/python" -m pip install "$SIFO_HOME/source[inference,virtual-gguf]"
-          cat > "$SIFO_HOME/start-sifo-ollama.sh" <<'START'
-          #!/usr/bin/env bash
-          set -Eeuo pipefail
-          H="${SIFO_HOME:-$HOME/.local/share/sifo}"
-          export SIFO_HOME="$H"
-          exec "$H/venv/bin/sifo" model-serve-gguf \
-            --db "$H/models/olmo3-1b-stage4-instruct.sqlite3" \
-            --llama-server "$H/bin/llama-server" \
-            --mountpoint "$H/mnt/olmo3" --host 127.0.0.1 --port 11435 \
-            --ctx-size "${SIFO_CONTEXT_SIZE:-2048}" \
-            --gpu-layers "${SIFO_GPU_LAYERS:-auto}" --threads "${SIFO_THREADS:-2}" \
-            --batch-size 128 --ubatch-size 32 --cache-type q8_0 \
-            --ollama-compat --model-name sifo-olmo3
-          START
-          chmod +x "$SIFO_HOME/start-sifo-ollama.sh"
-          cat > "$SIFO_HOME/README-INSTALL.txt" <<'INFO'
-          SIFO prebuilt SQLite + Vulkan runtime
-          Start: ~/.local/share/sifo/start-sifo-ollama.sh
-          API:   http://127.0.0.1:11435
-          Ollama CLI: OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3
-          This is an Ollama-compatible SIFO endpoint; it does not replace or reconfigure
-          the existing Ollama daemon. Vulkan device availability is checked on this PC.
-          INFO
-          echo "Installed. Start with: $SIFO_HOME/start-sifo-ollama.sh"
-          INSTALL
-          chmod +x "$BUNDLE/install.sh"
+          LD_LIBRARY_PATH="$BUNDLE/lib" "$BUNDLE/bin/llama-server" --help >/dev/null
+          "$BUNDLE/bin/llama-quantize" --help >/dev/null 2>&1 || true
+
+          install -m 0755 "$BUNDLE/source/packaging/install.sh" "$BUNDLE/install.sh"
+          install -m 0755 "$BUNDLE/source/packaging/uninstall.sh" "$BUNDLE/uninstall.sh"
           cat > "$BUNDLE/README.txt" <<'INFO'
           SIFO prebuilt Linux x86_64 bundle
           Model: OLMo 3 1B Stage 4 Instruct, SQLite virtual GGUF, Q4_K_M
           Backend: llama.cpp built with GGML_VULKAN=ON
           Install: tar -xf sifo-linux-x86_64.tar.gz && cd sifo-linux-x86_64 && ./install.sh
-          Start after install: ~/.local/share/sifo/start-sifo-ollama.sh
+          Start: ~/.local/share/sifo/start-sifo-ollama.sh
+          Stop: ~/.local/share/sifo/stop-sifo-ollama.sh
+          Uninstall runtime (preserve SQLite model): ~/.local/share/sifo/uninstall.sh
+          Remove everything including model: ~/.local/share/sifo/uninstall.sh --purge
           API endpoint: http://127.0.0.1:11435
-          This bundle does not modify the existing Ollama service.
-          The GitHub runner has no AMD GPU; actual Vulkan offload must be verified on target hardware.
+          Ollama CLI: OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3
+          Existing Ollama service/configuration is not modified.
+          GitHub runners do not expose the target AMD GPU; actual Vulkan offload is checked on the user's PC.
           INFO
+
+          (cd "$BUNDLE" && sha256sum bin/* lib/* models/* > SHA256SUMS)
+          bash -n "$BUNDLE/install.sh" "$BUNDLE/uninstall.sh"
           cd "$RUNNER_TEMP"
           tar -czf sifo-linux-x86_64.tar.gz sifo-linux-x86_64
           sha256sum sifo-linux-x86_64.tar.gz > sifo-linux-x86_64.tar.gz.sha256
