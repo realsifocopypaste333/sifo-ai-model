@@ -79,8 +79,8 @@ The native Ollama protocol adapter is present as an injected-executor boundary. 
 Once the real OLMo 3 checkpoint is imported and the experimental CPU graph can run it, start SIFO's own Ollama-compatible API (this does not start or reconfigure the Ollama daemon):
 
 ```bash
-python -m pip install -e '.[inference]'
-sifo ollama-native-serve --port 11435 --context-tokens 2048
+python -m pip install -e '.[inference,vulkan]'
+sifo ollama-native-serve --port 11435 --context-tokens 2048 --backend auto
 ```
 
 In another terminal, point the official Ollama CLI at SIFO:
@@ -90,7 +90,7 @@ OLLAMA_HOST=http://127.0.0.1:11435 ollama list
 OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo/olmo3:stage4
 ```
 
-The bridge exposes the Ollama tags/show/chat/generate protocol subset and calls the SIFO CPU graph directly. Common sampling options are mapped; unsupported options are rejected. The current adapter returns a completed generation as one streamed content chunk, not token-by-token streaming. Existing Ollama services, models, ports and Vulkan settings are left untouched. This path remains experimental until real-checkpoint parity is established; the OLMo 3 Vulkan graph is not wired yet.
+The bridge exposes the Ollama tags/show/chat/generate protocol subset and calls the SIFO CPU graph directly. Common sampling options are mapped; unsupported options are rejected. The current adapter returns a completed generation as one streamed content chunk, not token-by-token streaming. Existing Ollama services, models, ports and Vulkan settings are left untouched. The optional SIFO Vulkan backend accelerates dense matrix products through its own wgpu/Vulkan device; RoPE, attention softmax and KV bookkeeping remain on CPU. It is not yet a fully Vulkan-resident graph. This path remains experimental until real-checkpoint parity and hardware qualification are established.
 
 ## Experimental native CPU path
 
@@ -101,10 +101,10 @@ The experimental command is:
 ```bash
 sifo model-generate-olmo3 --db ~/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3 \\
   --model-id olmo3-1b-stage4-instruct --prompt "Explain SQLite-Git orchestration" \\
-  --max-tokens 128 --context-tokens 2048
+  --max-tokens 128 --context-tokens 2048 --backend auto
 ```
 
-This is an initial CPU reference implementation only. Synthetic graph fixtures pass CI, but the real pinned OLMo 3 checkpoint has not yet completed prompt-output parity against the official Transformers model. Vulkan graph execution, performance qualification, and Ollama bridge wiring remain unfinished. Do not treat this command as a production-qualified model yet.
+This is an initial native reference implementation. Synthetic graph fixtures pass CI, but the real pinned OLMo 3 checkpoint has not yet completed prompt-output parity against the official Transformers model. The optional Vulkan backend accelerates dense matrix products only; performance qualification and production release remain unfinished. Do not treat this command as a production-qualified model yet.
 
 ## Current implementation status
 
