@@ -1,0 +1,201 @@
+"""OLMo 3 SQLite-native model contract and bounded tensor staging.
+
+This module is the first native-runtime layer: it validates the exact OLMo 3
+checkpoint contract, maps the official Transformers parameter names, and
+stages only requested tensors through a byte-bounded LRU. It intentionally
+does not claim to perform inference; graph operators and Vulkan kernels are
+implemented and parity-tested in subsequent runtime layers.
+"""
+from __future__ import annotations
+
+from collections import OrderedDict
+from dataclasses import dataclass
+from typing import Any, Iterable
+
+import numpy as np
+
+
+class NativeRuntimeError(RuntimeError):
+    """The SQLite checkpoint cannot be used by the native OLMo 3 runtime."""
+
+
+@dataclass(frozen=True)
+class OLMo3Profile:
+    layers: int
+    hidden_size: int
+    intermediate_size: int
+    attention_heads: int
+    kv_heads: int
+    head_dim: int
+    sliding_window: int
+    max_context: int
+    rms_norm_eps: float
+    layer_types: tuple[str, ...]
+
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> "OLMo3Profile":
+        if config.get("model_type") != "olmo3":
+            raise NativeRuntimeError("native runtime accepts only model_type=olmo3")
+        if "Olmo3ForCausalLM" not in config.get("architectures", []):
+            raise NativeRuntimeError("checkpoint architecture must be Olmo3ForCausalLM")
+        required = (
+            "num_hidden_layers", "hidden_size", "intermediate_size",
+            "num_attention_heads", "num_key_value_heads", "sliding_window",
+        )
+        missing = [key for key in required if config.get(key) is None]
+        if missing:
+            raise NativeRuntimeError(f"OLMo 3 config is missing fields: {', '.join(missing)}")
+        layers = int(config["num_hidden_layers"])
+        hidden = int(config["hidden_size"])
+        heads = int(config["num_attention_heads"])
+        kv_heads = int(config["num_key_value_heads"])
+        head_dim = int(config.get("head_dim") or hidden // heads)
+        max_context = int(config.get("max_position_embeddings") or config.get("max_sequence_length") or 0)
+        eps = float(config.get("rms_norm_eps", 0.0))
+        layer_types = tuple(config.get("layer_types") or ())
+        if min(layers, hidden, int(config["intermediate_size"]), heads, kv_heads,
+               head_dim, int(config["sliding_window"]), max_context) <= 0:
+            raise NativeRuntimeError("OLMo 3 dimensions and context limits must be positive")
+        if hidden != heads * head_dim or heads % kv_heads:
+            raise NativeRuntimeError("inconsistent OLMo 3 attention dimensions")
+        if len(layer_types) != layers:
+            raise NativeRuntimeError("layer_types must describe every transformer layer")
+        expected = tuple(
+            "full_attention" if (index + 1) % 4 == 0 else "sliding_attention"
+            for index in range(layers)
+        )
+        if layer_types != expected:
+            raise NativeRuntimeError("unsupported OLMo 3 attention schedule; expected 3:1 SWA/full")
+        if eps <= 0:
+            raise NativeRuntimeError("rms_norm_eps must be positive")
+        if config.get("qk_norm") is not True:
+            raise NativeRuntimeError("native profile requires the checkpoint's Q/K RMS normalization")
+        return cls(
+            layers=layers,
+            hidden_size=hidden,
+            intermediate_size=int(config["intermediate_size"]),
+            attention_heads=heads,
+            kv_heads=kv_heads,
+            head_dim=head_dim,
+            sliding_window=int(config["sliding_window"]),
+            max_context=max_context,
+            rms_norm_eps=eps,
+            layer_types=layer_types,
+        )
+
+
+def expected_tensor_names(profile: OLMo3Profile, *, attention_bias: bool = False,
+                          tie_word_embeddings: bool = True) -> set[str]:
+    """Return parameter names defined by the official OLMo3 Transformers graph."""
+    names = {"model.embed_tokens.weight", "model.norm.weight"}
+    if not tie_word_embeddings:
+        names.add("lm_head.weight")
+    for index in range(profile.layers):
+        prefix = f"model.layers.{index}."
+        names.update({
+            prefix + "self_attn.q_proj.weight",
+            prefix + "self_attn.k_proj.weight",
+            prefix + "self_attn.v_proj.weight",
+            prefix + "self_attn.o_proj.weight",
+            prefix + "self_attn.q_norm.weight",
+            prefix + "self_attn.k_norm.weight",
+            prefix + "post_attention_layernorm.weight",
+            prefix + "post_feedforward_layernorm.weight",
+            prefix + "mlp.gate_proj.weight",
+            prefix + "mlp.up_proj.weight",
+            prefix + "mlp.down_proj.weight",
+        })
+        if attention_bias:
+            names.update(prefix + f"self_attn.{name}.bias"
+                         for name in ("q_proj", "k_proj", "v_proj", "o_proj"))
+    return names
+
+
+class SQLiteTensorStager:
+    """Byte-bounded LRU for decoded tensors; never eagerly loads the full model."""
+
+    def __init__(self, checkpoint: Any, *, max_bytes: int = 128 * 1024 * 1024,
+                 output_dtype: str = "float16"):
+        if max_bytes < 0:
+            raise ValueError("max_bytes cannot be negative")
+        if output_dtype not in {"float16", "float32"}:
+            raise ValueError("output_dtype must be float16 or float32")
+        self.checkpoint = checkpoint
+        self.max_bytes = int(max_bytes)
+        self.output_dtype = output_dtype
+        self._cache: OrderedDict[str, np.ndarray] = OrderedDict()
+        self._bytes = 0
+        self.loads = 0
+        self.evictions = 0
+
+    @property
+    def cached_bytes(self) -> int:
+        return self._bytes
+
+    def get(self, tensor_name: str) -> np.ndarray:
+        cached = self._cache.pop(tensor_name, None)
+        if cached is not None:
+            self._cache[tensor_name] = cached
+            return cached
+        array = self.checkpoint.tensor_array(tensor_name, output_dtype=self.output_dtype)
+        if not isinstance(array, np.ndarray):
+            raise NativeRuntimeError(f"checkpoint returned a non-array tensor: {tensor_name}")
+        self.loads += 1
+        size = int(array.nbytes)
+        if size <= self.max_bytes:
+            while self._cache and self._bytes + size > self.max_bytes:
+                _, evicted = self._cache.popitem(last=False)
+                self._bytes -= int(evicted.nbytes)
+                self.evictions += 1
+            self._cache[tensor_name] = array
+            self._bytes += size
+        return array
+
+    def get_layer(self, layer_index: int) -> dict[str, np.ndarray]:
+        tensors = self.checkpoint.layer_tensors(layer_index)
+        result = {}
+        for item in tensors:
+            name = item["tensor_name"]
+            result[name] = self.get(name)
+        return result
+
+    def clear(self) -> None:
+        self._cache.clear()
+        self._bytes = 0
+
+
+class SQLiteNativeOLMo3Model:
+    """Validated OLMo 3 checkpoint facade for native CPU/Vulkan graph operators."""
+
+    def __init__(self, checkpoint: Any, *, tensor_cache_bytes: int = 128 * 1024 * 1024):
+        self.checkpoint = checkpoint
+        self.profile = OLMo3Profile.from_config(checkpoint.config)
+        self.stager = SQLiteTensorStager(checkpoint, max_bytes=tensor_cache_bytes)
+        self.tensor_names = {
+            item["tensor_name"] for item in checkpoint.store.list_tensors(checkpoint.model_id)
+            if not item["tensor_name"].startswith("__asset__/")
+        }
+        required = expected_tensor_names(
+            self.profile,
+            attention_bias=bool(checkpoint.config.get("attention_bias", False)),
+            tie_word_embeddings=bool(checkpoint.config.get("tie_word_embeddings", True)),
+        )
+        missing = sorted(required - self.tensor_names)
+        if missing:
+            raise NativeRuntimeError(
+                "SQLite checkpoint is missing OLMo 3 graph parameters: " + ", ".join(missing[:12])
+            )
+
+    def layer(self, index: int) -> dict[str, np.ndarray]:
+        if not 0 <= index < self.profile.layers:
+            raise IndexError("OLMo 3 layer index out of range")
+        return self.stager.get_layer(index)
+
+    def embedding(self) -> np.ndarray:
+        return self.stager.get("model.embed_tokens.weight")
+
+    def final_norm(self) -> np.ndarray:
+        return self.stager.get("model.norm.weight")
+
+    def close(self) -> None:
+        self.stager.clear()
