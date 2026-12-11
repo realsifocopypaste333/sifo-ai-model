@@ -171,6 +171,8 @@ def create_native_ollama_server(
                 options = payload.get("options") or {}
                 if not isinstance(options, dict):
                     raise ValueError("options must be an object")
+                options = dict(options)
+                options["_sifo_api_mode"] = "generate" if self.path == "/api/generate" else "chat"
                 started = time.monotonic()
                 result = executor(model_id, normalised, options)
                 chunks = (result,) if isinstance(result, str) else result
