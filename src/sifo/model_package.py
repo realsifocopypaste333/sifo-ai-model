@@ -183,6 +183,7 @@ def export_sifomodel(
         manifest_hash, _ = _hash_file(manifest_path)
         sums = f"{manifest_hash}  manifest.json\n{shard_hash}  {shard_rel}\n"
         (package_dir / "integrity" / "SHA256SUMS").write_text(sums, encoding="ascii")
+        manifest_size = manifest_path.stat().st_size
         backup = None
         if target.exists():
             backup = target.parent / f".{target.name}.backup-{uuid.uuid4().hex}"
@@ -198,7 +199,7 @@ def export_sifomodel(
         return {
             "package": str(target), "model_id": model_id,
             "tensor_count": len(inventory), "shard_count": 1,
-            "package_bytes": manifest_path.stat().st_size + shard_size,
+            "package_bytes": manifest_size + shard_size,
             "verified": True,
         }
     except Exception:
