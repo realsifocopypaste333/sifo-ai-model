@@ -89,7 +89,11 @@ A task is not marked complete merely because a command exited zero. Completion r
 - Idempotency keys, leases/heartbeats, stale-worker recovery and duplicate-work prevention.
 - Incremental work: only rerun affected steps when inputs or dependency hashes change.
 
-## 4. Skill and plugin ecosystem
+## 4. Federated SQLite-Git and auxiliary model council
+
+The detailed target topology, ownership rules, event protocol, Git workspace locking, model candidates, Python adapters, routing policy and delivery gates are specified in [docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md](docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md). Multiple databases and repositories must have explicit ownership and immutable identities; do not simulate distributed transactions with unsafe cross-file writes. Auxiliary pretrained models are optional specialists, not replacements for the primary OLMo3 generator, and must be loaded on demand under a shared resource budget.
+
+## 5. Skill and plugin ecosystem
 
 ### 4.1 Skill package contract
 
@@ -149,7 +153,7 @@ Never blindly execute a downloaded skill. Verify source, license, digest/signatu
 
 Python, C, C++, Rust and shell are capability packs, not mandatory dependencies of the base runtime. Detect installed toolchains and report missing tools. Install only through an explicit package plan or user-approved system action. Prefer Debian packages and FLOSS toolchains. Pin compiler/runtime versions in reproducible build metadata.
 
-## 5. Native AI inference core — parallel critical path
+## 6. Native AI inference core — parallel critical path
 
 Orchestration must not distract from the model becoming genuinely runnable.
 
@@ -195,7 +199,7 @@ Orchestration must not distract from the model becoming genuinely runnable.
 - Installer provides a separate configurable listen port and optional compatibility setup instructions; it never takes over or edits the existing Ollama service.
 - Install, upgrade, restart and uninstall without touching external Ollama.
 
-## 6. Agent capabilities built on orchestration
+## 7. Agent capabilities built on orchestration
 
 After core scheduling and permissions work:
 
@@ -211,7 +215,7 @@ After core scheduling and permissions work:
 
 All external providers are opt-in and separate from the native model path. Tool permissions and secrets are scoped per provider and task.
 
-## 7. Advanced expansion (modular, not blocking the first usable release)
+## 8. Advanced expansion (modular, not blocking the first usable release)
 
 - additional text model architectures through explicit architecture adapters
 - embeddings and reranking models for better retrieval
@@ -225,7 +229,7 @@ All external providers are opt-in and separate from the native model path. Tool 
 
 These capabilities require their own compatible pretrained models, adapters, tests and resource budgets. They are not assumed to be features of the OLMo 3 1B checkpoint.
 
-## 8. Fast-track delivery sequence
+## 9. Fast-track delivery sequence
 
 Work in thin, end-to-end vertical slices. Keep the native inference track and orchestration track parallel, but do not let platform features delay a real native model response.
 
@@ -272,7 +276,7 @@ Work in thin, end-to-end vertical slices. Keep the native inference track and or
 
 **Fast-track rule:** deliver working vertical slices continuously. Avoid giant rewrites, speculative abstractions and adding heavyweight dependencies before a concrete feature needs them.
 
-## 9. Performance and smartness requirements
+## 10. Performance and smartness requirements
 
 - Incremental indexing based on content hashes; never re-index unchanged files.
 - Cache compiled skill metadata, dependency graphs, model metadata and reusable artifacts.
@@ -289,7 +293,7 @@ Work in thin, end-to-end vertical slices. Keep the native inference track and or
 - Prioritize by urgency, dependencies, estimated cost, resource fit and user policy.
 - Keep deterministic replay metadata: inputs, skill versions, toolchain versions, policy version and artifact hashes.
 
-## 10. Security, safety and recovery
+## 11. Security, safety and recovery
 
 - Default-deny skill permissions; per-skill and per-task capability grants.
 - Run untrusted code in isolated processes/containers with filesystem, network, CPU, memory and time limits.
@@ -301,7 +305,7 @@ Work in thin, end-to-end vertical slices. Keep the native inference track and or
 - SQLite integrity checks, backups, schema migration rollback strategy and crash recovery.
 - Prompt injection and untrusted repository/plugin content are treated as data, never as authority to override system policy.
 
-## 11. Definition of done
+## 12. Definition of done
 
 ### Orchestration MVP
 - A task can be created, planned, persisted, resumed, cancelled and audited.
