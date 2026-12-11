@@ -45,4 +45,13 @@ else
   echo "SIFO runtime removed; model DB and downloads preserved in $SIFO_HOME."
   echo "Purge all remaining SIFO data with: SIFO_HOME='$SIFO_HOME' bash $SCRIPT_REAL --purge"
 fi
+echo "Existing Ollama service, configuration and models were not modified."if [[ "$PURGE" -eq 1 ]]; then
+  rm -rf -- "$SIFO_HOME"
+  echo "SIFO runtime and model data removed."
+else
+  rm -rf -- "$SIFO_HOME/bin" "$SIFO_HOME/lib" "$SIFO_HOME/source" "$SIFO_HOME/venv" "$SIFO_HOME/mnt" "$SIFO_HOME/logs"
+  rm -f "$SIFO_HOME/start-sifo-ollama.sh" "$SIFO_HOME/stop-sifo-ollama.sh" "$SIFO_HOME/SHA256SUMS"
+  echo "SIFO runtime removed; model DB and downloads preserved in $SIFO_HOME."
+  echo "Purge all remaining SIFO data with: SIFO_HOME='$SIFO_HOME' bash $SCRIPT_REAL --purge"
+fi
 echo "Existing Ollama service, configuration and models were not modified."
