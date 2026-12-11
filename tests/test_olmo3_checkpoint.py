@@ -107,3 +107,40 @@ def test_olmo3_checkpoint_integrity_detects_corrupted_tensor(tmp_path):
     checkpoint = SQLiteOLMo3Checkpoint(store)
     with pytest.raises(Exception, match="tensor verification failed"):
         checkpoint.verify_integrity()
+
+
+def test_olmo3_checkpoint_reads_bounded_tensor_row_ranges(tmp_path):
+    source = tmp_path / "snapshot"
+    source.mkdir()
+    config = {
+        "architectures": ["Olmo3ForCausalLM"], "model_type": "olmo3",
+        "num_hidden_layers": 16, "hidden_size": 2048, "intermediate_size": 8192,
+        "num_attention_heads": 16, "num_key_value_heads": 16,
+        "max_position_embeddings": 65536, "sliding_window": 4096,
+        "layer_types": [kind for _ in range(4) for kind in (
+            "sliding_attention", "sliding_attention", "sliding_attention", "full_attention"
+        )],
+        "rope_scaling": {"rope_type": "yarn", "factor": 8.0},
+        "rope_theta": 500000.0, "qk_norm": True,
+        "qk_norm_mode": "full_projection", "rms_norm_eps": 1e-6,
+    }
+    (source / "config.json").write_text(json.dumps(config))
+    (source / "tokenizer.json").write_text('{"model": {}}')
+    safetensors.save_file({
+        f"model.layers.{index}.self_attn.q_proj.weight": np.ones((8, 8), dtype=np.float16)
+        for index in range(16)
+    }, str(source / "model.safetensors"))
+    store = SQLiteModelStore(tmp_path / "ranges.sqlite3", chunk_bytes=7)
+    import_olmo3_stage4_sft(store, source, upstream_revision=REVISION, read_bytes=64)
+    matrix = np.arange(24, dtype=np.float16).reshape(6, 4)
+    store.put_tensor(
+        "olmo3-1b-stage4-instruct", "fixture.matrix", matrix.tobytes(),
+        dtype="F16", shape=matrix.shape, compression=False,
+    )
+    checkpoint = SQLiteOLMo3Checkpoint(store)
+    result = checkpoint.tensor_array_range(
+        "fixture.matrix", 2, 5, output_dtype="float32", max_bytes=128,
+    )
+    np.testing.assert_array_equal(result, matrix[2:5].astype(np.float32))
+    with pytest.raises(Exception, match="max_bytes"):
+        checkpoint.tensor_array_range("fixture.matrix", 0, 6, max_bytes=16)
