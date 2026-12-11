@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+import urllib.error
 import urllib.request
 
 from sifo.runtime.ollama_native_bridge import create_native_ollama_server
