@@ -52,6 +52,19 @@ Vulkan prototyping dependencies:
 python -m pip install -e '.[vulkan]'
 ```
 
+## Import the official OLMo 3 checkpoint into native SQLite
+
+Install the native import/runtime dependencies and run the revision-pinned setup:
+
+```bash
+python -m pip install -e '.[import,inference]'
+sifo model-setup-native-olmo3
+sifo model-info-olmo3
+sifo model-verify-olmo3
+```
+
+The setup resolves the Hugging Face branch to an immutable 40-character commit SHA before downloading, retains the revision-scoped local snapshot, and imports BF16 Safetensors directly into `~/.local/share/sifo/models/olmo3-native.sqlite3`. Setup refuses to overwrite an existing model ID. The importer verifies the SQLite database, assets, tokenizer, tensor checksums, all 16 layers, exact native parameter shapes and BF16 weight types before promotion. No training, GGUF conversion, llama.cpp, FUSE mount or stock-Ollama model creation is involved.
+
 ## Portable SIFO model packages
 
 The first streaming .sifomodel directory importer/exporter is implemented. It packages model metadata, tensor inventory and independently checksummed SQLite tensor shards; import verifies shard hashes, tensor metadata, chunk checksums and whole-tensor hashes before atomically promoting the staged model.
@@ -59,7 +72,7 @@ The first streaming .sifomodel directory importer/exporter is implemented. It pa
 Export an imported model:
 
 ```bash
-sifo model-export-sifo --db ~/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3 \\
+sifo model-export-sifo --db ~/.local/share/sifo/models/olmo3-native.sqlite3 \\
   --model-id olmo3-1b-stage4-instruct --output ./olmo3-stage4.sifomodel
 ```
 
@@ -96,15 +109,15 @@ The bridge exposes the Ollama tags/show/chat/generate protocol subset and calls 
 
 A first OLMo 3 CPU reference graph is now implemented for the selected decoder block: Q/K RMSNorm, default and YaRN RoPE, GQA causal attention, sliding-window KV ring buffers, post-attention/post-MLP RMSNorm residuals, SiLU-gated MLP, tiled output projection, and autoregressive sampling. Embedding rows and output-vocabulary tiles are read from SQLite on demand rather than loading the full embedding matrix.
 
-The experimental command is:
+The experimental command below uses the same native SQLite database default. It remains experimental until the full official checkpoint generates and passes all hardware gates:
 
 ```bash
-sifo model-generate-olmo3 --db ~/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3 \\
+sifo model-generate-olmo3 --db ~/.local/share/sifo/models/olmo3-native.sqlite3 \\
   --model-id olmo3-1b-stage4-instruct --prompt "Explain SQLite-Git orchestration" \\
   --max-tokens 128 --context-tokens 2048 --backend auto
 ```
 
-This is an initial native reference implementation. Synthetic graph fixtures pass CI, but the real pinned OLMo 3 checkpoint has not yet completed prompt-output parity against the official Transformers model. The optional Vulkan backend accelerates dense matrix products only; performance qualification and production release remain unfinished. Do not treat this command as a production-qualified model yet.
+This is an initial native reference implementation. A dedicated CPU reference CI job now compares every hidden state and logits against the official Transformers Olmo3ForCausalLM implementation on a tiny four-layer OLMo 3 configuration. This validates graph operators using synthetic weights only; it is not evidence of generation from the full 1B checkpoint. The optional Vulkan backend accelerates dense matrix products only; performance qualification and production release remain unfinished. Do not treat this command as a production-qualified model yet.
 
 ## Current implementation status
 
@@ -117,13 +130,13 @@ This is an initial native reference implementation. Synthetic graph fixtures pas
 - The old `OLMoEngine` supports the different original OLMo architecture and is **not** an OLMo 3 inference engine.
 - Existing Vulkan code only demonstrates tiled matrix multiplication; it is **not** a complete OLMo 3 Vulkan backend.
 - The Ollama protocol adapter has no upstream inference proxy and requires an injected SIFO-native executor; it is not yet connected to OLMo 3 generation.
-- Real-checkpoint CPU logits parity, Vulkan graph kernels/operator parity, constrained-device memory measurements and production packaging remain unfinished.
+- Full-checkpoint CPU parity and real prompt-to-text generation, full Vulkan graph operator parity, AMD target-hardware RSS/VRAM measurements and production packaging remain unfinished.
 
 Do not describe this repository as inference-ready until a real prompt produces verified output through SIFO's own native SQLite-backed graph and the full acceptance gates pass.
 
 ## Legacy paths disabled
 
-The prior llama.cpp/GGUF/FUSE/Ollama-backed bundle is retired. The legacy online installer now exits without installing it, and the old release-build workflow is disabled. Do not run old setup scripts as a substitute for native inference.
+The prior llama.cpp/GGUF/FUSE/Ollama-backed bundle is retired. The offline and online installers, legacy runners, stock-Ollama helpers and LoRA specialization scripts now fail closed; the corresponding CLI commands are disabled. They do not modify existing model files, databases, Ollama, Vulkan or user data.
 
 ## Full uninstall of the old SIFO installation
 

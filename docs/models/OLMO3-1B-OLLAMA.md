@@ -1,110 +1,103 @@
-# Primary model: OLMo 3 1B Stage 4 Instruct SFT
+# OLMo 3 1B Baseline — Stage 4 Instruct SFT (SIFO-native)
 
-## Exact Hugging Face source
+## Official source and architecture contract
 
-- Repository: [ArchSpace-Collection/OLMo3-1B-stage4-instruct](https://huggingface.co/ArchSpace-Collection/OLMo3-1B-stage4-instruct)
-- Model card name: **OLMo 3 1B Baseline — Stage 4 Instruct SFT**
-- Publisher: ArchSpace-Collection (community-hosted HF checkpoint; do not describe this repo as an AllenAI-owned HF upload).
-- Architecture: `Olmo3ForCausalLM`, using the official Transformers implementation without remote code for this baseline.
-- Format: Safetensors, BF16, approximately 1B parameters.
-- Transformers requirement in the model card: `>=4.57.6,<5`.
+- Hugging Face repository: [ArchSpace-Collection/OLMo3-1B-stage4-instruct](https://huggingface.co/ArchSpace-Collection/OLMo3-1B-stage4-instruct)
+- Model-card name: **OLMo 3 1B Baseline — Stage 4 Instruct SFT**.
+- Publisher: ArchSpace-Collection (community-hosted HF checkpoint; do not describe this upload as an AllenAI-owned repository).
+- Architecture: `Olmo3ForCausalLM`, with the official Transformers implementation (requirement `>=4.57.6,<5`).
+- Format: BF16 Safetensors, approximately 1B parameters.
+- Training sequence length: 32,768; configured maximum context: 65,536.
+- Attention schedule: `SWA, SWA, SWA, Full`, repeated across 16 layers.
+- Sliding-window size: 4,096 tokens.
+- Vocabulary: 100,278 real tokens; the padded output rows are not part of the published source tensor contract.
+- SWA uses original RoPE; YaRN is applied only to Full-Attention layers.
+- Q/K RMS normalization covers the full projected query and key vectors.
 
-## Verified model-card properties
+The model card's embedded example contains an inconsistent repository identifier. Use the repository ID above, and validate its own config and Safetensors inventory. Do not copy the alternate SiameseNorm/DepthAttention name from that snippet.
 
-- Training sequence length: 32,768.
-- Model context capacity: 65,536.
-- Sliding-window size: 4,096.
-- Attention schedule: `[SWA, SWA, SWA, Full]`.
-- Vocabulary: 100,278 real tokens; 74 Megatron padding rows removed.
-- Stage 3/4 apply YaRN only to Full-Attention layers.
-- OLMo 3 SWA layers use original RoPE and retain the 4,096-token local window.
-- The checkpoint is the pure OLMo 3 baseline; SiameseNorm and Depth-Attention are disabled.
+## Native SQLite setup
 
-**Model-card inconsistency to guard against:** the HF page identifies the repository as `ArchSpace-Collection/OLMo3-1B-stage4-instruct`, but its embedded loading example assigns a different `repo_id` containing `SiameseNorm-DepthAttention`. Do not copy that different ID. Resolve the actual repo's config and file hashes before download/import.
-
-## Pin the exact revision
-
-The importer must require a 40-character immutable Hugging Face commit SHA. Resolve it before downloading:
+Install the native import/runtime dependencies in an isolated Python environment:
 
 ```bash
-hf models info ArchSpace-Collection/OLMo3-1B-stage4-instruct --expand sha,config,siblings
+python -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e '.[import,inference]'
 ```
 
-Record the returned SHA in the Git model manifest. Then download only that revision:
+Resolve the current Hugging Face branch to an immutable SHA, download that exact snapshot, and import it into the dedicated native SQLite store:
 
 ```bash
-hf download ArchSpace-Collection/OLMo3-1B-stage4-instruct \
-  --revision <40-character-commit-sha> \
-  --local-dir "$HOME/models/OLMo3-1B-stage4-Instruct"
+sifo model-setup-native-olmo3
 ```
 
-Inspect `config.json`, tokenizer assets, Safetensors layout and SHA256SUMS before importing. Never use an empty shell variable for `--revision`. Keep the model cache outside Git.
+The command defaults to:
 
-## Required SQLite representation
+- SQLite database: `~/.local/share/sifo/models/olmo3-native.sqlite3`
+- Model ID: `olmo3-1b-stage4-instruct`
+- Snapshot directory: `~/.local/share/sifo/downloads/huggingface/models--ArchSpace-Collection--OLMo3-1B-stage4-instruct/snapshots/<commit-sha>`
 
-SQLite remains the canonical local checkpoint store. Preserve:
-- original tensor names, dtype, shape and checksums;
-- full model config and generation config;
-- tokenizer.json, tokenizer_config.json, special_tokens_map.json, vocab/merges if present;
-- chat template and generation settings;
-- source repo ID, immutable revision, license metadata, source hashes and import-tool version;
-- OLMo 3-specific attention schedule, sliding-window and RoPE/YaRN configuration.
-
-Safetensors must be streamed in bounded slices into checksummed SQLite chunks. Do not load the entire checkpoint into RAM merely to import it. Do not use the old `hf_olmo` importer: it validates `OLMoForCausalLM` and `model_type=hf_olmo`, which is a different architecture contract.
-
-After resolving and recording the immutable revision, import and inspect the local snapshot:
+Pin a known, verified revision explicitly when desired:
 
 ```bash
-python -m pip install -e '.[import]'
-sifo model-import-olmo3 \
-  --source-dir "$HOME/models/OLMo3-1B-stage4-Instruct" \
-  --revision <40-character-commit-sha> \
-  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
-
-sifo model-info-olmo3 \
-  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
+sifo model-setup-native-olmo3 --revision <40-character-commit-sha>
 ```
 
-The inspection command validates stored model metadata and reports imported tensor/assets by layer. It is not an inference command.
+The setup path resolves the Hub revision before download and then downloads that exact 40-character commit into a revision-scoped local directory. The local snapshot is retained for audit and resumption. It never overwrites an existing model ID. The manual importer offers `--replace`, but that option must be explicit and the new staging import must pass full verification before atomic promotion.
 
-## Runtime requirements
+Inspect the checkpoint using the same native database default:
 
-The old SIFO `OLMoEngine` is not an OLMo 3 engine. Before enabling generation, implement and validate:
-1. OLMo 3 tensor-name/config adapter.
-2. Correct embedding, projection, normalization and MLP operations.
-3. The 3:1 SWA/full-attention layer pattern.
-4. 4,096-token sliding-window masking.
-5. Original RoPE on SWA layers and YaRN only on Full-Attention layers.
-6. Correct KV-cache behavior and 65,536-token maximum context handling.
-7. Exact tokenizer and chat template.
-8. Numerical parity against the pinned official Transformers implementation.
+```bash
+sifo model-info-olmo3
+sifo model-verify-olmo3
+```
 
-## Vulkan, memory and hardware
+The importer streams the Safetensors payload in bounded byte slices. BF16 tensor payloads remain opaque little-endian bytes in SQLite. It records source file and tensor hashes, tokenizer/config/chat-template assets, model provenance and original tensor metadata. Before promoting a checkpoint, it verifies database page integrity, foreign keys, every tensor/chunk checksum, every imported asset, tokenizer validity, all layers, expected parameter names, exact tensor shapes and BF16 source weight types. An incomplete or incompatible staging checkpoint cannot replace the canonical model.
 
-The production inference path in this repository delegates the complete OLMo 3 graph to the pinned llama.cpp runtime. llama.cpp registers `Olmo3ForCausalLM` through its OLMo2 GGUF architecture, including the 3:1 sliding-window pattern and the OLMo 3 RoPE behavior. The separate native SIFO Vulkan adapter remains a tiled-matrix-multiplication component and is not used for this inference path. The setup script now refuses unsupported converters or missing Vulkan devices, and it runs a real generation smoke test that requires llama.cpp to report at least one GPU-offloaded layer. A successful CI run alone is not evidence of hardware inference; the target-machine smoke test is the acceptance check.
+## Native implementation status
 
-Memory targets:
-- Minimum constrained-device test target: 2 GB system RAM + 2 GB discrete VRAM.
-- 4 GB system RAM is preferred. More RAM/VRAM is acceptable.
-- UMA shares physical RAM and must not be counted twice.
+Implemented foundations:
 
-The BF16 source snapshot is about 3 GB on the Hub and remains the canonical SQLite checkpoint. The setup pipeline exports it temporarily, converts and quantizes it to Q4_K_M, then stores the quantized GGUF as per-tensor SQLite records and removes temporary GGUF files. The derivative is recorded separately in the model manifest; it does not replace the source weights. The default runtime uses a 2,048-token context, Q8 KV cache, two CPU threads, batch 128 and micro-batch 32. The 2 GB RAM + 2 GB VRAM target is a constrained-device goal, not a guarantee: conversion/build may need more disk and temporary memory, and actual peak RSS, Vulkan heap use and generation speed must be measured on the target machine.
+1. A streaming Safetensors-to-SQLite importer with unique staging IDs and explicit replacement policy.
+2. SQLite page/foreign-key checks, whole-tensor checksums, asset inventory and tokenizer verification.
+3. A native OLMo 3 parameter-name, shape and BF16 contract.
+4. Out-of-core matrix projection reads from SQLite in row tiles, capped at approximately 8 MiB decoded FP32 per projection tile. Large dense matrices are not loaded as whole arrays by that projection path.
+5. A CPU reference graph with Q/K RMSNorm, GQA, SWA/full causal attention, original RoPE/YaRN split, residuals, gated MLP, KV cache, vocabulary tiling and sampling.
+6. A dedicated CI job comparing every hidden state and logits against the official Transformers OLMo3ForCausalLM implementation (4.57.6) using a small four-layer OLMo 3 configuration and synthetic weights. The parity test passes; this establishes operator correctness on that small fixture, not on the complete 1B checkpoint.
+7. A preliminary Vulkan dense-matrix multiplication backend.
 
-## Ollama and Hermes
+Not yet proven:
 
-Stock Ollama does not directly execute SQLite BLOB checkpoints. The repository now includes a SQLite-backed virtual GGUF reader, a read-only FUSE mount, a llama.cpp server launcher and an Ollama public-API compatibility shim. The CLI can target that shim with `OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3`; this is not the stock Ollama daemon and does not place the model in its default model store. The real model still needs to be imported, quantized into per-tensor SQLite records, mounted and run on the target Vulkan device before inference can be called verified. Do not overwrite, reinstall, rebuild, restart or reconfigure the user's existing Ollama/Vulkan installation.
+- The complete official 1B checkpoint has not been downloaded/imported and fully verified in the native SQLite database in this session.
+- No real prompt has yet been shown generating text from that complete checkpoint through SIFO's native graph.
+- Full-checkpoint CPU parity is not yet established.
+- The complete Vulkan graph and every operator's CPU/Vulkan parity are not yet established.
+- No target AMD Vulkan device has been measured for peak RSS, VRAM/heap usage, throughput or sustained generation.
 
-For Hermes Agent, the intended long-term route is a separately managed SIFO OpenAI-compatible endpoint backed by the SQLite/Vulkan runtime. The model's chat template and SFT status do not guarantee reliable function calling. Implement a constrained tool-call parser/bridge and validate tool selection, arguments, permissions, cancellation and audit behavior.
+The constrained-device acceptance target remains at least 2 GB system RAM and 2 GB VRAM. This is a measurement target, not a current guarantee. The default KV cache uses FP16 to reduce memory; FP32 is available for reference parity. Projection tiling and bounded small-tensor caching are implemented, but only target-machine measurements can establish actual total process and GPU memory use.
 
-## Status
+## Experimental native generation
 
-This document defines the target and acceptance criteria. It does **not** claim that the checkpoint has been downloaded, imported, quantized, generated from, loaded by Ollama, accelerated by Vulkan, or verified with Hermes.
+The current native CPU command reads from the native SQLite database:
 
+```bash
+sifo model-generate-olmo3 \
+  --prompt "Explain SQLite-Git orchestration" \
+  --max-tokens 64 \
+  --context-tokens 2048 \
+  --backend cpu
+```
 
-## Interim Ollama compatibility route — not the final architecture
+This command is experimental. Do not advertise it as a working OLMo 3 assistant or run it against an incomplete checkpoint. It becomes a real model-generation proof only after the official 1B snapshot has been imported, verified, and produces actual prompt output through SIFO's own SQLite-backed graph.
 
-Do not feed the OLMo 3 Safetensors directory directly to Ollama's Safetensors importer. That importer is architecture-limited and is not a generic Transformers loader. The current `model-export-ollama-olmo3 --create` route can temporarily export a Safetensors folder, convert it to GGUF, quantize it, and create a standard Ollama model. This is useful only as an interim compatibility route.
+The optional Ollama-compatible API is a SIFO-owned protocol adapter and must call the SIFO native executor directly. It is not a proxy to stock Ollama and does not install, start, stop, restart, configure or write to the user's existing Ollama service or model store. The adapter remains experimental until real-checkpoint generation has been verified.
 
-**This route does not meet the final no-copy requirement.** Ollama stores the imported GGUF as a model blob, so the resulting model is not SQLite-native at inference time. Do not describe it as the completed SIFO architecture or as proof that Ollama reads SQLite directly. The final route is the SQLite-backed virtual GGUF view and an isolated Ollama model-provider/runner integration described in `ROADMAP.md`.
+## Pretrained-only policy
 
-The interim route must remain opt-in, must never alter the user's installed Ollama/Vulkan service, and must not replace the SQLite database as the canonical lossless checkpoint. Conversion can require substantially more disk and RAM than inference.
+The selected artifact is the already-pretrained Stage 4 Instruct SFT checkpoint. The target workflow only resolves, downloads, validates, imports and executes these existing weights. Training, fine-tuning and LoRA specialization are not part of this model-setup or inference path.
+
+## Retired legacy paths
+
+The previous llama.cpp, llama-server, GGUF conversion, virtual-GGUF, FUSE mount and stock-Ollama model-creation routes are retired. Their CLI commands and setup/runner scripts are fail-closed. They are not alternate inference paths for this project.
