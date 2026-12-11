@@ -231,17 +231,9 @@ jobs:
           cp -a "$BUNDLE/lib/." "$ONLINE/"
           # Prebuilt CPython wheels: installer downloads these exact ready-to-install files.
           cp "$BUNDLE"/wheels/sifo_ai_model-*.whl "$ONLINE/"
-          for wheel in "$BUNDLE"/wheels/cp311/*.whl; do
-            install -m 0644 "$wheel" "$ONLINE/cp311-$(basename "$wheel")"
-          done
-          for wheel in "$BUNDLE"/wheels/cp312/*.whl; do
-            install -m 0644 "$wheel" "$ONLINE/cp312-$(basename "$wheel")"
-          done
-          for wheel in "$BUNDLE"/wheels/cp313/*.whl; do
-            install -m 0644 "$wheel" "$ONLINE/cp313-$(basename "$wheel")"
-          done
-          for wheel in "$BUNDLE"/wheels/cp314/*.whl; do
-            install -m 0644 "$wheel" "$ONLINE/cp314-$(basename "$wheel")"
+          for wheel in "$BUNDLE"/wheels/cp311/*.whl "$BUNDLE"/wheels/cp312/*.whl "$BUNDLE"/wheels/cp313/*.whl "$BUNDLE"/wheels/cp314/*.whl; do
+            [[ -f "$wheel" ]] || continue
+            install -m 0644 "$wheel" "$ONLINE/$(basename "$wheel")"
           done
           split -b 64M -d -a 4 "$SIFO_MODEL_DB" "$ONLINE/olmo3-1b-stage4-instruct.sqlite3.part-"
           (cd "$ONLINE" && find . -maxdepth 1 -type f ! -name 'SHA256SUMS.online' -printf '%f\\n' | sort | xargs sha256sum > SHA256SUMS.online)
