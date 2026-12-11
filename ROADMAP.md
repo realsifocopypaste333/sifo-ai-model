@@ -29,6 +29,8 @@ The system must become more capable by composing tools and skills around a real 
 9. No training from scratch and no invented/random replacement weights.
 10. Plugin execution is least-privilege, auditable, cancellable and resource-bounded. Untrusted skills never receive unrestricted host access.
 11. Keep core install lightweight. Language toolchains, SDKs and optional skills are installed only when requested or needed.
+12. **Storage is tiered and SQLite-managed.** The complete model must not be eagerly expanded into RAM. 7-Zip is supported for cold archives, backup and transport; live inference uses independently addressable, checksummed tensor chunks so a single read never requires extracting a whole archive.
+13. Every cache has explicit host-RAM and device-VRAM budgets, admission/eviction policies, telemetry and backpressure. No unbounded cache growth and no assumption that disk-backed data is free to access.
 
 ## 3. Active SQLite-Git Orchestration architecture
 
@@ -46,7 +48,7 @@ Use transactional SQLite tables for:
 - `policies`, `approvals`, `audit_events`, `evaluation_runs`
 - model manifests, tensor metadata, tokenizer/config/chat-template metadata and inference cache metadata.
 
-Requirements: WAL where appropriate, foreign keys, migrations, transactions, busy-timeout, crash recovery, schema versioning, indexes, bounded retention, backup/restore and concurrent-reader safety. Large tensor payloads remain chunked and demand-loaded; do not turn SQLite into a giant in-RAM blob.
+Requirements: WAL where appropriate, foreign keys, migrations, transactions, busy-timeout, crash recovery, schema versioning, indexes, bounded retention, backup/restore and concurrent-reader safety. Large tensor payloads remain chunked and demand-loaded; do not turn SQLite into a giant in-RAM blob. SQLite is the authoritative catalog/controller for storage tiers, chunk locations, codecs, sizes, hashes, access statistics, cache residency, pinning and eviction. Keep DB page cache, application tensor cache and GPU cache separately budgeted.
 
 ### 3.2 Git — durable change history and reproducibility
 
@@ -170,12 +172,16 @@ Orchestration must not distract from the model becoming genuinely runnable.
 - Verify operator, layer and full-model parity against CPU reference.
 - Report actual adapter, device limits, memory budget, transfers and kernel timings.
 
-### Gate D — constrained memory runtime
-- Separate lossless source weights from quantized inference derivatives.
-- Demand-load tensor chunks and layers; bounded host/device caches and eviction.
-- Admission control for context, batch, KV cache and concurrent requests.
-- Measure real peak RSS and VRAM on a 2 GB RAM + 2 GB VRAM target.
-- Reject impossible workloads transparently.
+### Gate D — constrained memory runtime and tiered storage
+- Separate lossless source weights from quantized inference derivatives; preserve source hashes and provenance.
+- Use a tiered store: optional 7-Zip cold archive for backup/transport; independently addressable compressed tensor chunks for live reads; SQLite catalog and orchestration for every chunk and storage transition.
+- Never require extraction of a whole `.7z` archive to read one tensor. Import/restore streams archive members into validated chunks.
+- Prefer per-chunk Zstandard (or another benchmarked codec) for live tensor storage, with codec/version, compressed and uncompressed sizes, checksum and byte ranges recorded in SQLite.
+- Demand-load only required chunks/layers; bounded host/device caches, adaptive eviction, prefetch only when measured beneficial, and backpressure under memory pressure.
+- Budget SQLite page cache, OS page cache, application RAM cache, pinned host buffers, Vulkan allocations, activations and KV cache independently; expose live and peak usage.
+- Keep KV cache policy separate from immutable model-weight storage; support bounded RAM/VRAM residency and an explicitly measured spill strategy where technically valid.
+- Admission control for context, batch, KV cache and concurrent requests; reject impossible workloads transparently.
+- Measure real peak RSS, disk I/O, latency and VRAM on a 2 GB RAM + 2 GB VRAM target. Do not claim that disk-backed weights eliminate inference working memory.
 
 ### Gate E — native API and Ollama drop-in compatibility
 - SIFO-owned generate/chat endpoints, streaming, cancellation and session support.
@@ -274,6 +280,11 @@ Work in thin, end-to-end vertical slices. Keep the native inference track and or
 - Batch small SQLite operations and use transactions for state transitions.
 - Stream large files and tensor chunks; avoid whole-file/whole-model materialization.
 - Use adaptive concurrency based on live memory and device pressure.
+- Maintain explicit storage tiers (cold archive, compressed chunk store, hot host cache, device cache) with SQLite as the source of truth.
+- Benchmark compression ratio against decompression CPU cost and random-read latency; select codecs per artifact class rather than forcing one codec on everything.
+- Use 7-Zip for archival/transport only unless benchmarks prove a specific seekable archive mode meets tensor random-access requirements.
+- Apply cache admission, TTL/size policies, LRU/LFU or cost-aware eviction, pinning for in-flight tensors, and cache deduplication by content hash.
+- Never cache unbounded KV state or duplicate large tensors across layers/processes without an explicit memory budget.
 - Use structured logs, traces and metrics; every task has a correlation ID.
 - Prioritize by urgency, dependencies, estimated cost, resource fit and user policy.
 - Keep deterministic replay metadata: inputs, skill versions, toolchain versions, policy version and artifact hashes.
