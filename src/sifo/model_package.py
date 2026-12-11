@@ -8,8 +8,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
+import shutil
 import sqlite3
+import tempfile
+import uuid
 import zlib
 from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
@@ -107,13 +111,14 @@ def export_sifomodel(
             raise FileExistsError(target)
         if not target.is_dir() or target.is_symlink():
             raise ModelPackageError("overwrite target must be a real directory")
-        import shutil
-        shutil.rmtree(target)
-    target.mkdir(parents=True)
-    (target / "tensors").mkdir()
-    (target / "integrity").mkdir()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    package_dir = Path(tempfile.mkdtemp(
+        prefix=f".{target.name}.staging-", dir=target.parent
+    ))
+    (package_dir / "tensors").mkdir()
+    (package_dir / "integrity").mkdir()
     shard_rel = "tensors/shard-00000.sqlite"
-    shard_path = target / shard_rel
+    shard_path = package_dir / shard_rel
     inventory = []
     try:
         with sqlite3.connect(shard_path) as out:
@@ -166,14 +171,26 @@ def export_sifomodel(
             "tensors": inventory,
             "shards": [{"path": shard_rel, "size_bytes": shard_size, "sha256": shard_hash}],
         }
-        manifest_path = target / "manifest.json"
+        manifest_path = package_dir / "manifest.json"
         manifest_path.write_text(
             json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
         )
         manifest_hash, _ = _hash_file(manifest_path)
         sums = f"{manifest_hash}  manifest.json\n{shard_hash}  {shard_rel}\n"
-        (target / "integrity" / "SHA256SUMS").write_text(sums, encoding="ascii")
+        (package_dir / "integrity" / "SHA256SUMS").write_text(sums, encoding="ascii")
+        backup = None
+        if target.exists():
+            backup = target.parent / f".{target.name}.backup-{uuid.uuid4().hex}"
+            os.replace(target, backup)
+        try:
+            os.replace(package_dir, target)
+        except Exception:
+            if backup is not None and backup.exists() and not target.exists():
+                os.replace(backup, target)
+            raise
+        if backup is not None:
+            shutil.rmtree(backup, ignore_errors=True)
         return {
             "package": str(target), "model_id": model_id,
             "tensor_count": len(inventory), "shard_count": 1,
@@ -181,8 +198,7 @@ def export_sifomodel(
             "verified": True,
         }
     except Exception:
-        import shutil
-        shutil.rmtree(target, ignore_errors=True)
+        shutil.rmtree(package_dir, ignore_errors=True)
         raise
 
 
