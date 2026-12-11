@@ -144,6 +144,10 @@ class _FakeModel:
     def output_rows(self, start, stop):
         return self.embedding_table[start:stop]
 
+    @property
+    def output_vocab_size(self):
+        return self.embedding_table.shape[0]
+
     def final_norm(self):
         return self.final_norm_weight
 
