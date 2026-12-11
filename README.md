@@ -74,6 +74,24 @@ Use --replace only when intentionally replacing an existing model ID. Package ch
 
 The native Ollama protocol adapter is present as an injected-executor boundary. It does not proxy to Ollama or llama.cpp. It is not yet wired to a complete OLMo 3 graph, so it must not be advertised as a working chat server yet.
 
+## SIFO-native Ollama-compatible server
+
+Once the real OLMo 3 checkpoint is imported and the experimental CPU graph can run it, start SIFO's own Ollama-compatible API (this does not start or reconfigure the Ollama daemon):
+
+```bash
+python -m pip install -e '.[inference]'
+sifo ollama-native-serve --port 11435 --context-tokens 2048
+```
+
+In another terminal, point the official Ollama CLI at SIFO:
+
+```bash
+OLLAMA_HOST=http://127.0.0.1:11435 ollama list
+OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo/olmo3:stage4
+```
+
+The bridge exposes the Ollama tags/show/chat/generate protocol subset and calls the SIFO CPU graph directly. Common sampling options are mapped; unsupported options are rejected. The current adapter returns a completed generation as one streamed content chunk, not token-by-token streaming. Existing Ollama services, models, ports and Vulkan settings are left untouched. This path remains experimental until real-checkpoint parity is established; the OLMo 3 Vulkan graph is not wired yet.
+
 ## Experimental native CPU path
 
 A first OLMo 3 CPU reference graph is now implemented for the selected decoder block: Q/K RMSNorm, default and YaRN RoPE, GQA causal attention, sliding-window KV ring buffers, post-attention/post-MLP RMSNorm residuals, SiLU-gated MLP, tiled output projection, and autoregressive sampling. Embedding rows and output-vocabulary tiles are read from SQLite on demand rather than loading the full embedding matrix.
