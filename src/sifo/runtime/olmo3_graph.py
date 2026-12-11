@@ -238,7 +238,7 @@ class OLMo3CPUReferenceGraph:
     def forward_token(self, token_id: int, position: int) -> np.ndarray:
         if position != self._position:
             raise OLMo3OperatorError("forward_token positions must be sequential")
-        hidden = self.model.embedding()[token_id].astype(np.float32, copy=True)
+        hidden = self.model.embedding_row(token_id).reshape(1, -1).astype(np.float32, copy=True)
         profile = self.profile
         for layer_index in range(profile.layers):
             weights = self.model.layer(layer_index)
@@ -289,17 +289,21 @@ class OLMo3CPUReferenceGraph:
         if vocab_tile < 1:
             raise ValueError("vocab_tile must be positive")
         config = self.model.checkpoint.config
-        if config.get("tie_word_embeddings", False):
-            output_weight = self.model.embedding()
-        else:
-            output_weight = self.model.stager.get("lm_head.weight")
-        vocab_size = int(config.get("vocab_size") or output_weight.shape[0])
-        vocab_size = min(vocab_size, output_weight.shape[0])
+        output_name = (
+            "model.embed_tokens.weight"
+            if config.get("tie_word_embeddings", False) else "lm_head.weight"
+        )
+        output_info = self.model.checkpoint.store.tensor_info(
+            self.model.checkpoint.model_id, output_name
+        )
+        vocab_size = min(int(config.get("vocab_size") or output_info["shape"][0]),
+                         int(output_info["shape"][0]))
         output = np.empty(vocab_size, dtype=np.float32)
         for start in range(0, vocab_size, vocab_tile):
             end = min(vocab_size, start + vocab_tile)
+            output_rows = self.model.output_rows(start, end)
             output[start:end] = np.matmul(
-                hidden.astype(np.float32), output_weight[start:end].astype(np.float32).T
+                hidden.astype(np.float32), output_rows.T
             ).reshape(-1)
         return output
 
