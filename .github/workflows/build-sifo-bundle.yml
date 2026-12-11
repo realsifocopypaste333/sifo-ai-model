@@ -240,7 +240,7 @@ jobs:
             install -m 0644 "$wheel" "$ONLINE/$(basename "$wheel")"
           done
           split -b 64M -d -a 4 "$SIFO_MODEL_DB" "$ONLINE/olmo3-1b-stage4-instruct.sqlite3.part-"
-          (cd "$ONLINE" && find . -maxdepth 1 -type f ! -name 'SHA256SUMS.online' -printf '%f\\n' | sort | xargs sha256sum > SHA256SUMS.online)
+          (cd "$ONLINE" && find . -maxdepth 1 -type f ! -name 'SHA256SUMS.online' -printf '%f\n' | sort | xargs sha256sum > SHA256SUMS.online)
           echo "Published raw assets:"
           ls -lh "$ONLINE"
 
