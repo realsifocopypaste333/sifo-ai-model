@@ -12,10 +12,19 @@ PURGE=0
 case "${1:-}" in
   "") ;;
   --purge) PURGE=1 ;;
-  *) echo "Penggunaan: $0 [--purge]" >&2; exit 2 ;;
+  -h|--help)
+    echo "Usage: $0 [--purge] (normal mode preserves models/downloads; --purge removes all SIFO data)"
+    exit 0
+    ;;
+  *) echo "Usage: $0 [--purge]" >&2; exit 2 ;;
 esac
 
-echo "Menghentikan service SIFO saja (Ollama sistem tidak disentuh)..."
+if [[ "${EUID}" -eq 0 ]]; then
+  echo "Run as the installing normal user; do not use sudo." >&2
+  exit 1
+fi
+
+echo "Stopping only SIFO's user service (existing Ollama is untouched)..."
 systemctl --user disable --now sifo-ollama.service 2>/dev/null || true
 if command -v fusermount3 >/dev/null 2>&1; then
   fusermount3 -u "$SIFO_HOME/mnt/olmo3" 2>/dev/null || fusermount3 -uz "$SIFO_HOME/mnt/olmo3" 2>/dev/null || true
@@ -27,12 +36,13 @@ rm -f "$HOME/.config/systemd/user/sifo-ollama.service"
 systemctl --user daemon-reload 2>/dev/null || true
 rm -f "$HOME/.local/bin/sifo-ollama" "$HOME/.local/bin/sifo-ollama-stop" "$HOME/.local/bin/sifo-uninstall"
 
-if [[ "$PURGE" -eq 1 ]]; then
+if (( PURGE )); then
   rm -rf -- "$SIFO_HOME"
-  echo "SIFO dan database modelnya dihapus: $SIFO_HOME"
+  echo "SIFO runtime and model data removed."
 else
   rm -rf -- "$SIFO_HOME/bin" "$SIFO_HOME/lib" "$SIFO_HOME/source" "$SIFO_HOME/venv" "$SIFO_HOME/mnt" "$SIFO_HOME/logs"
   rm -f "$SIFO_HOME/start-sifo-ollama.sh" "$SIFO_HOME/stop-sifo-ollama.sh" "$SIFO_HOME/SHA256SUMS"
-  echo "Runtime SIFO dihapus; database model tetap ada di $SIFO_HOME/models/"
-  echo "Hapus semuanya dengan: $SIFO_HOME/uninstall.sh --purge"
+  echo "SIFO runtime removed; model DB and downloads preserved in $SIFO_HOME."
+  echo "Purge all remaining SIFO data with: $SIFO_HOME/uninstall.sh --purge"
 fi
+echo "Existing Ollama service, configuration and models were not modified."
