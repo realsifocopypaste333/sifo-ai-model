@@ -29,8 +29,9 @@ def _config():
         "qk_norm": True,
         "layer_types": ["sliding_attention", "sliding_attention",
                         "sliding_attention", "full_attention"],
-        "rope_theta": 10000.0,
+        "rope_theta": 500000.0,
         "rope_scaling": {"rope_type": "yarn", "factor": 8.0},
+        "qk_norm_mode": "full_projection",
         "vocab_size": 8,
         "tie_word_embeddings": True,
     }
