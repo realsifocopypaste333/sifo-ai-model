@@ -17,15 +17,6 @@ if [[ "${EUID}" -eq 0 ]]; then
   exit 1
 fi
 command -v sudo >/dev/null || { echo "sudo diperlukan untuk dependency OS." >&2; exit 1; }
-command -v wget >/dev/null || {
-  echo "wget belum tersedia. Pasang wget menggunakan package manager distro, lalu ulangi." >&2
-  exit 1
-}
-command -v jq >/dev/null || {
-  echo "jq belum tersedia. Pasang jq menggunakan package manager distro, lalu ulangi." >&2
-  exit 1
-}
-
 ARCH="$(uname -m)"
 case "$ARCH" in x86_64|amd64) ;; *) echo "Build resmi saat ini hanya Linux x86_64." >&2; exit 1 ;; esac
 if ! getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
@@ -56,6 +47,11 @@ install_os_deps() {
   fi
 }
 install_os_deps
+
+# The dependency bootstrap above installs wget and jq on supported distros.
+# Check them only after bootstrap so a clean Debian install can self-prepare.
+command -v wget >/dev/null || { echo "wget tidak tersedia setelah pemasangan dependency OS." >&2; exit 1; }
+command -v jq >/dev/null || { echo "jq tidak tersedia setelah pemasangan dependency OS." >&2; exit 1; }
 
 PYTHON="${SIFO_PYTHON:-python3}"
 "$PYTHON" -c 'import sys; assert sys.version_info >= (3,11), "SIFO memerlukan Python 3.11+"'
