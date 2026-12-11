@@ -6,7 +6,7 @@ on:
       - olmo3-1b-stage4-sft
     paths:
       - .github/workflows/native-olmo3-checkpoint-acceptance.yml
-  workflow_dispatch:
+  workflow_dispatch: {}
 
 permissions:
   contents: read
@@ -16,11 +16,6 @@ jobs:
     name: Download, import, verify and generate with SIFO native
     runs-on: ubuntu-latest
     timeout-minutes: 120
-    env:
-      SIFO_HOME: ${{ runner.temp }}/sifo-native-acceptance
-      MODEL_DB: ${{ runner.temp }}/sifo-native-acceptance/models/olmo3.sqlite3
-      HF_CACHE: ${{ runner.temp }}/sifo-native-acceptance/downloads/huggingface
-      HF_REVISION: 927c7e727f830e647007195de7c3cdb6508b5d87
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -36,6 +31,11 @@ jobs:
           python -m pip install -e ".[import,inference]"
 
       - name: Download the pinned official checkpoint and import into isolated SQLite
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-native-acceptance
+          MODEL_DB: ${{ runner.temp }}/sifo-native-acceptance/models/olmo3.sqlite3
+          HF_CACHE: ${{ runner.temp }}/sifo-native-acceptance/downloads/huggingface
+          HF_REVISION: 927c7e727f830e647007195de7c3cdb6508b5d87
         run: |
           mkdir -p "$SIFO_HOME/models" "$SIFO_HOME/logs"
           sifo model-setup-native-olmo3 \
@@ -45,6 +45,9 @@ jobs:
             | tee "$SIFO_HOME/logs/import.json"
 
       - name: Verify full SQLite checkpoint, source hashes and tokenizer
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-native-acceptance
+          MODEL_DB: ${{ runner.temp }}/sifo-native-acceptance/models/olmo3.sqlite3
         run: |
           sifo model-verify-olmo3 --db "$MODEL_DB" \
             | tee "$SIFO_HOME/logs/verification.json"
@@ -62,6 +65,9 @@ jobs:
           PY
 
       - name: Generate real text through the SIFO CPU graph
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-native-acceptance
+          MODEL_DB: ${{ runner.temp }}/sifo-native-acceptance/models/olmo3.sqlite3
         run: |
           sifo model-generate-olmo3 \
             --db "$MODEL_DB" \
