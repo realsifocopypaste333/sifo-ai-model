@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: sifo-ready-bundle-${{ github.ref }}
@@ -73,7 +74,42 @@ jobs:
           test -x "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-quantize"
           ldd "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-server"
 
+      - name: Reuse verified model database from build #7
+        id: reuse-model
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: sifo-linux-x86_64
+          path: ${{ runner.temp }}/previous-bundle
+          run-id: 48759315436
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify reused model database
+        id: prepare-model
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-build
+          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-build/models/olmo3-1b-stage4-instruct.sqlite3
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$SIFO_HOME/models"
+          ARCHIVE="$RUNNER_TEMP/previous-bundle/sifo-linux-x86_64.tar.gz"
+          if [[ -s "$ARCHIVE" ]]; then
+            mkdir -p "$RUNNER_TEMP/previous-bundle/extracted"
+            tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/previous-bundle/extracted"
+            CACHED_DB="$RUNNER_TEMP/previous-bundle/extracted/sifo-linux-x86_64/models/olmo3-1b-stage4-instruct.sqlite3"
+            if [[ -s "$CACHED_DB" ]]; then
+              install -m 0644 "$CACHED_DB" "$SIFO_MODEL_DB"
+              sifo model-verify-gguf --db "$SIFO_MODEL_DB"
+              sqlite3 "$SIFO_MODEL_DB" 'PRAGMA integrity_check;' | grep -qx ok
+              echo "available=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "available=false" >> "$GITHUB_OUTPUT"
+          echo "No reusable verified SQLite model artifact; a fresh model build will run."
+
       - name: Install CPU-only converter dependencies
+        if: steps.prepare-model.outputs.available != 'true'
         run: |
           python -m venv "$RUNNER_TEMP/converter-venv"
           "$RUNNER_TEMP/converter-venv/bin/python" -m pip install --upgrade pip
@@ -83,6 +119,7 @@ jobs:
           "$RUNNER_TEMP/converter-venv/bin/python" -c "import torch; print('CPU converter:', torch.__version__)"
 
       - name: Download, import, quantize and store model in SQLite
+        if: steps.prepare-model.outputs.available != 'true'
         env:
           SIFO_HOME: ${{ runner.temp }}/sifo-build
           SIFO_MODEL_DB: ${{ runner.temp }}/sifo-build/models/olmo3-1b-stage4-instruct.sqlite3
