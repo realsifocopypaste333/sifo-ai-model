@@ -303,6 +303,87 @@ class OLMo3CPUReferenceGraph:
             ).reshape(-1)
         return output
 
+    @staticmethod
+    def _sample(
+        logits: np.ndarray,
+        *,
+        temperature: float,
+        top_k: int,
+        top_p: float,
+        rng: np.random.Generator,
+    ) -> int:
+        values = np.asarray(logits, dtype=np.float32).copy()
+        if values.ndim != 1 or values.size == 0:
+            raise OLMo3OperatorError("sampling requires a non-empty one-dimensional logits array")
+        if temperature < 0 or top_k < 0 or not 0 < top_p <= 1:
+            raise ValueError("temperature/top_k/top_p sampling parameters are invalid")
+        if temperature == 0:
+            return int(np.argmax(values))
+        values /= temperature
+        if top_k and top_k < values.size:
+            keep = np.argpartition(values, -top_k)[-top_k:]
+            mask = np.ones(values.size, dtype=bool)
+            mask[keep] = False
+            values[mask] = -np.inf
+        values -= np.max(values)
+        probabilities = np.exp(values)
+        probabilities /= probabilities.sum()
+        if top_p < 1:
+            order = np.argsort(probabilities)[::-1]
+            cumulative = np.cumsum(probabilities[order])
+            remove = cumulative - probabilities[order] >= top_p
+            probabilities[order[remove]] = 0.0
+            probabilities /= probabilities.sum()
+        return int(rng.choice(values.size, p=probabilities))
+
+    def generate(
+        self,
+        prompt: str,
+        *,
+        max_new_tokens: int = 128,
+        temperature: float = 0.7,
+        top_k: int = 50,
+        top_p: float = 0.95,
+        seed: int | None = None,
+    ) -> str:
+        """Generate text through this SIFO CPU graph; no external runtime is used."""
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("prompt must be a non-empty string")
+        if max_new_tokens < 0:
+            raise ValueError("max_new_tokens cannot be negative")
+        if max_new_tokens == 0:
+            return ""
+        prompt_ids = self.model.checkpoint.encode(prompt)
+        if not prompt_ids:
+            raise OLMo3OperatorError("tokenizer produced an empty prompt")
+        if len(prompt_ids) + max_new_tokens > self.context_tokens:
+            raise OLMo3OperatorError(
+                f"prompt plus generation ({len(prompt_ids) + max_new_tokens}) exceeds "
+                f"the configured context budget ({self.context_tokens})"
+            )
+        self.reset()
+        rng = np.random.default_rng(seed)
+        logits = None
+        for position, token_id in enumerate(prompt_ids):
+            hidden = self.forward_token(int(token_id), position)
+            logits = self.logits(hidden)
+        eos_value = self.model.checkpoint.config.get("eos_token_id")
+        eos_ids = set(eos_value if isinstance(eos_value, list) else [eos_value])
+        generated: list[int] = []
+        for index in range(max_new_tokens):
+            assert logits is not None
+            token_id = self._sample(
+                logits, temperature=temperature, top_k=top_k, top_p=top_p, rng=rng
+            )
+            generated.append(token_id)
+            if token_id in eos_ids:
+                break
+            if index + 1 < max_new_tokens:
+                position = len(prompt_ids) + index
+                hidden = self.forward_token(token_id, position)
+                logits = self.logits(hidden)
+        return self.model.checkpoint.decode(generated, skip_special_tokens=True)
+
     def reset(self):
         self.kv = OLMo3KVCache(self.profile, context_tokens=self.context_tokens)
         self._position = 0
