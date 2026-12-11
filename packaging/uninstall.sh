@@ -24,7 +24,7 @@ else
   rm -rf -- "$SIFO_HOME/bin" "$SIFO_HOME/lib" "$SIFO_HOME/source" "$SIFO_HOME/venv" \
     "$SIFO_HOME/mnt" "$SIFO_HOME/logs"
   rm -f "$SIFO_HOME/start-sifo-ollama.sh" "$SIFO_HOME/stop-sifo-ollama.sh" \
-    "$SIFO_HOME/uninstall.sh" "$SIFO_HOME/SHA256SUMS"
+    "$SIFO_HOME/SHA256SUMS"
   echo "Runtime SIFO dihapus. Database model dipertahankan di $SIFO_HOME/models/"
-  echo "Untuk menghapus database dan semua data juga, jalankan uninstall.sh --purge sebelum file uninstall dihapus."
+  echo "Untuk menghapus database dan semua data juga, jalankan: $SIFO_HOME/uninstall.sh --purge"
 fi
