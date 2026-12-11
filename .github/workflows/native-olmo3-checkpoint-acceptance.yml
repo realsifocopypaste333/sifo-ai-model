@@ -25,10 +25,10 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install SIFO native import and inference dependencies
+      - name: Install SIFO native import, inference and reference dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[import,inference]"
+          python -m pip install -e ".[import,inference,reference]"
 
       - name: Download the pinned official checkpoint and import into isolated SQLite
         env:
@@ -69,6 +69,26 @@ jobs:
           print("Verified full OLMo 3 SQLite checkpoint:", json.dumps(report, indent=2))
           PY
 
+      - name: Compare full-checkpoint SIFO CPU activations and logits with official Transformers
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-native-acceptance
+          MODEL_DB: ${{ runner.temp }}/sifo-native-acceptance/models/olmo3.sqlite3
+          HF_CACHE: ${{ runner.temp }}/sifo-native-acceptance/downloads/huggingface
+          HF_REVISION: 927c7e727f830e647007195de7c3cdb6508b5d87
+        run: |
+          SNAPSHOT_DIR="$HF_CACHE/models--ArchSpace-Collection--OLMo3-1B-stage4-instruct/snapshots/$HF_REVISION"
+          python scripts/acceptance/olmo3_full_checkpoint_parity.py \
+            --db "$MODEL_DB" \
+            --snapshot-dir "$SNAPSHOT_DIR" \
+            --model-id olmo3-1b-stage4-instruct \
+            --prompt "Hello. Briefly explain what SQLite is." \
+            --max-prompt-tokens 4 \
+            --tensor-cache-mib 48 \
+            --threads 4 \
+            --rtol 5e-4 \
+            --atol 5e-5 \
+            | tee "$SIFO_HOME/logs/full-checkpoint-parity.json"
+
       - name: Generate real text through the SIFO CPU graph
         env:
           SIFO_HOME: ${{ runner.temp }}/sifo-native-acceptance
@@ -90,7 +110,7 @@ jobs:
           test -s "$SIFO_HOME/logs/generation.txt"
           echo "Full-checkpoint SIFO-native CPU generation produced non-empty output." >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload verification report and generation transcript (never upload model weights or database)
+      - name: Upload verification report, parity metrics and generation transcript (never upload model weights or database)
         if: always()
         uses: actions/upload-artifact@v4
         with:
