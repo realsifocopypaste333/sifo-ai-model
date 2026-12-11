@@ -35,7 +35,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake git pkg-config libvulkan-dev glslc spirv-tools \
             libvulkan1 libstdc++6 libgomp1 libcurl4-openssl-dev python3-venv \
-            fuse3 libfuse2t64 zstd sqlite3 sqlite3
+            fuse3 libfuse2t64 zstd sqlite3
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -119,7 +119,7 @@ jobs:
             echo "This ready-made bundle currently targets Debian/Ubuntu x86_64." >&2; exit 1
           fi
           sudo apt-get update
-          sudo apt-get install -y python3-venv libvulkan1 libstdc++6 libgomp1 fuse3 libfuse2t64
+          sudo apt-get install -y python3-venv libvulkan1 libstdc++6 libgomp1 libcurl4 fuse3 libfuse2t64
           mkdir -p "$SIFO_HOME/bin" "$SIFO_HOME/models" "$SIFO_HOME/source"
           cp "$ROOT/bin/llama-server" "$SIFO_HOME/bin/"
           cp "$ROOT/bin/llama-quantize" "$SIFO_HOME/bin/"
