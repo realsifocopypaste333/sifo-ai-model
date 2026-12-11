@@ -1,53 +1,38 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-SIFO_HOME="${SIFO_HOME:-$HOME/.local/share/sifo}"
+SCRIPT_REAL="$(readlink -f -- "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_REAL")" && pwd -P)"
+DEFAULT_SIFO_HOME="$HOME/.local/share/sifo"
+if [[ -d "$SCRIPT_DIR/models" && ( -d "$SCRIPT_DIR/venv" || -f "$SCRIPT_DIR/start-sifo-ollama.sh" ) ]]; then
+  DEFAULT_SIFO_HOME="$SCRIPT_DIR"
+fi
+SIFO_HOME="${SIFO_HOME:-$DEFAULT_SIFO_HOME}"
 PURGE=0
 case "${1:-}" in
   "") ;;
   --purge) PURGE=1 ;;
-  -h|--help)
-    cat <<'HELP'
-Usage: uninstall.sh [--purge]
-
-Remove only SIFO's user service, runtime binaries, virtual environment and command links.
-The default preserves SQLite model databases and downloaded model snapshots.
-Use --purge to remove all SIFO data as well.
-The system Ollama service, configuration and models are never touched.
-HELP
-    exit 0
-    ;;
-  *) echo "Unknown option: $1" >&2; exit 2 ;;
+  *) echo "Penggunaan: $0 [--purge]" >&2; exit 2 ;;
 esac
 
-if [[ "${EUID}" -eq 0 ]]; then
-  echo "Run as the installing normal user; do not use sudo." >&2
-  exit 1
-fi
-
-echo "Stopping only SIFO's user service..."
+echo "Menghentikan service SIFO saja (Ollama sistem tidak disentuh)..."
 systemctl --user disable --now sifo-ollama.service 2>/dev/null || true
-
 if command -v fusermount3 >/dev/null 2>&1; then
-  fusermount3 -u "$SIFO_HOME/mnt/olmo3" 2>/dev/null || true
+  fusermount3 -u "$SIFO_HOME/mnt/olmo3" 2>/dev/null || fusermount3 -uz "$SIFO_HOME/mnt/olmo3" 2>/dev/null || true
 elif command -v fusermount >/dev/null 2>&1; then
-  fusermount -u "$SIFO_HOME/mnt/olmo3" 2>/dev/null || true
+  fusermount -u "$SIFO_HOME/mnt/olmo3" 2>/dev/null || fusermount -uz "$SIFO_HOME/mnt/olmo3" 2>/dev/null || true
 fi
 
 rm -f "$HOME/.config/systemd/user/sifo-ollama.service"
 systemctl --user daemon-reload 2>/dev/null || true
 rm -f "$HOME/.local/bin/sifo-ollama" "$HOME/.local/bin/sifo-ollama-stop" "$HOME/.local/bin/sifo-uninstall"
 
-if (( PURGE )); then
+if [[ "$PURGE" -eq 1 ]]; then
   rm -rf -- "$SIFO_HOME"
-  echo "SIFO runtime, SQLite model database and downloaded data removed."
+  echo "SIFO dan database modelnya dihapus: $SIFO_HOME"
 else
-  if [[ -d "$SIFO_HOME" ]]; then
-    find "$SIFO_HOME" -mindepth 1 -maxdepth 1 \
-      ! -name models ! -name downloads -exec rm -rf -- {} +
-  fi
-  echo "SIFO runtime removed; models and downloads preserved at $SIFO_HOME."
-  echo "To purge them later, use: $SIFO_HOME/uninstall.sh --purge"
+  rm -rf -- "$SIFO_HOME/bin" "$SIFO_HOME/lib" "$SIFO_HOME/source" "$SIFO_HOME/venv" "$SIFO_HOME/mnt" "$SIFO_HOME/logs"
+  rm -f "$SIFO_HOME/start-sifo-ollama.sh" "$SIFO_HOME/stop-sifo-ollama.sh" "$SIFO_HOME/SHA256SUMS"
+  echo "Runtime SIFO dihapus; database model tetap ada di $SIFO_HOME/models/"
+  echo "Hapus semuanya dengan: $SIFO_HOME/uninstall.sh --purge"
 fi
-
-echo "Existing Ollama service, configuration and models were not modified."
