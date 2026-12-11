@@ -120,11 +120,14 @@ def silu(x: np.ndarray) -> np.ndarray:
     return x32 / (1.0 + np.exp(-np.clip(x32, -80.0, 80.0)))
 
 
-def _linear(x: np.ndarray, weight: np.ndarray) -> np.ndarray:
+def _linear(x: np.ndarray, weight: np.ndarray, backend: Any | None = None) -> np.ndarray:
     matrix = np.asarray(weight, dtype=np.float32)
-    if matrix.ndim != 2 or x.shape[-1] != matrix.shape[1]:
-        raise OLMo3OperatorError(f"linear shape mismatch: {x.shape} @ {matrix.shape}")
-    return np.matmul(np.asarray(x, dtype=np.float32), matrix.T)
+    inputs = np.asarray(x, dtype=np.float32)
+    if matrix.ndim != 2 or inputs.shape[-1] != matrix.shape[1]:
+        raise OLMo3OperatorError(f"linear shape mismatch: {inputs.shape} @ {matrix.shape}")
+    if backend is not None:
+        return backend.matmul(inputs, matrix.T)
+    return np.matmul(inputs, matrix.T)
 
 
 def grouped_causal_attention(
@@ -214,10 +217,11 @@ class OLMo3KVCache:
 class OLMo3CPUReferenceGraph:
     """One-token CPU graph for exact OLMo 3 decoder-layer semantics."""
 
-    def __init__(self, model: Any, *, context_tokens: int):
+    def __init__(self, model: Any, *, context_tokens: int, backend: Any | None = None):
         self.model = model
         self.profile = model.profile
         self.context_tokens = context_tokens
+        self.backend = backend
         config = model.checkpoint.config
         scaling = config.get("rope_scaling")
         if config.get("hidden_act", "silu") != "silu":
@@ -236,7 +240,7 @@ class OLMo3CPUReferenceGraph:
         self._position = 0
 
     def _project(self, x: np.ndarray, weights: Mapping[str, np.ndarray], name: str) -> np.ndarray:
-        result = _linear(x, weights[name])
+        result = _linear(x, weights[name], self.backend)
         if name.startswith("model.layers.") and ".self_attn." in name:
             if self.model.checkpoint.config.get("attention_bias", False):
                 bias_name = name.removesuffix(".weight") + ".bias"
@@ -315,9 +319,11 @@ class OLMo3CPUReferenceGraph:
         for start in range(0, vocab_size, vocab_tile):
             end = min(vocab_size, start + vocab_tile)
             output_rows = self.model.output_rows(start, end)
-            output[start:end] = np.matmul(
-                hidden.astype(np.float32), output_rows.T
-            ).reshape(-1)
+            if self.backend is None:
+                tile_logits = np.matmul(hidden.astype(np.float32), output_rows.T)
+            else:
+                tile_logits = self.backend.matmul(hidden.astype(np.float32), output_rows.T)
+            output[start:end] = tile_logits.reshape(-1)
         return output
 
     @staticmethod
