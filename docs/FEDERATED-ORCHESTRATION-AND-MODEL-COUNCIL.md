@@ -1,8 +1,8 @@
-# SIFO Federated SQLite-Git Orchestration and Auxiliary Model Council
+# SIFO Federated SQLite-Git Orchestration and Universal Model Council
 
 ## Objective
 
-SIFO is a coordinated system of multiple SQLite databases, multiple Git repositories and multiple specialist pretrained models. They cooperate through explicit contracts and a central control plane. Multiplicity must improve isolation, recoverability and parallel work—not create uncontrolled duplication.
+SIFO is a coordinated system of multiple SQLite databases, multiple Git repositories and multiple specialist models managed and executed as SIFO models. Models may originate from pretrained upstream checkpoints, but must be imported, validated, versioned and run through SIFO-owned storage and native architecture adapters. There is no mandatory default model and no external inference fallback. Multiplicity must improve isolation, recoverability and parallel work—not create uncontrolled duplication.
 
 ## 1. Federated SQLite topology
 
@@ -43,7 +43,7 @@ Git repositories are independent versioned units, registered in the control data
 | sifo-core | CLI, config, lifecycle, public contracts and shared types |
 | sifo-orchestrator | scheduler, DAG, event relay, saga coordinator and worker protocol |
 | sifo-storage | SQLite catalog, tensor chunks, compression, 7-Zip archive import/export and cache manager |
-| sifo-native-runtime | OLMo3 CPU graph, Vulkan kernels, tokenizer bridge and inference scheduler |
+| sifo-native-runtime | architecture-neutral graph IR, family-specific CPU graphs, Vulkan kernels, processors and inference scheduler |
 | sifo-model-registry | model manifests, source/license/provenance metadata and compatibility declarations |
 | sifo-skills | first-party Python, Git, Shell, C, C++, Rust, data and quality skills |
 | sifo-security | permission policies, sandbox profiles, signatures, audit and threat model |
@@ -62,9 +62,9 @@ These are target repository boundaries, not a claim that all repositories have a
 - Git operations are serialized per repository; independent repositories can progress concurrently.
 - Failed cross-repo promotion restores the previous workspace lockfile and leaves each repo's commits available for diagnosis.
 
-## 3. Python auxiliary pretrained model council
+## 3. SIFO Model Council and pretrained model origins
 
-Python is the integration/runtime language, not itself an AI model. SIFO may load multiple specialist pretrained models through optional Python adapters. The OLMo3 Stage 4 model remains the primary generative model; auxiliary models provide narrow, measurable capabilities and must never silently replace it.
+Python is an integration and tooling language, not itself an AI model. SIFO may import multiple pretrained checkpoints from different upstream model families. After conversion, each becomes a SIFO-managed model with a SIFO manifest, adapter, tensor store, native graph, evaluation and lifecycle. OLMo3 Stage 4 is the first reference model only; it is not permanently privileged as the primary model. The Council selects among models explicitly installed and enabled by the user or policy.
 
 | Role | Candidate family | Use |
 |---|---|---|
@@ -78,7 +78,7 @@ Python is the integration/runtime language, not itself an AI model. SIFO may loa
 
 Model selection is conditional on license, supported architecture, quality evaluation, quantization support, memory footprint and actual hardware benchmarks. Candidate names are suggestions, not pinned dependencies or a claim of tested compatibility.
 
-### Python runtime adapters
+### Python import, tooling and reference adapters
 
 - Transformers: broad architecture support and reference/parity tooling; heavyweight and optional.
 - ONNX Runtime: optional CPU execution for supported auxiliary models; select execution providers explicitly.
@@ -100,13 +100,13 @@ A central Model Council routes requests by task, not by model popularity:
 2. Retrieve eligible model/skill capabilities from SQLite registry.
 3. Filter by license, trust, hardware support, memory budget, latency target and availability.
 4. Estimate RAM, VRAM, CPU, disk I/O and context/KV requirements.
-5. Choose the smallest adequate specialist; use OLMo3 for general reasoning/generation.
+5. Choose the smallest adequate SIFO-managed model for the task; general reasoning/generation is assigned according to explicit capability and evaluation, not a hard-coded OLMo3 default.
 6. Run retrieval and reranking only when they improve the task; do not invoke every model on every prompt.
 7. Load on demand, enforce one global resource budget, and unload/evict when idle.
 8. Record decision, model/skill revisions, measured cost, result quality and fallback reason.
 9. Compare outcomes against evaluation sets and update routing weights only through versioned policy changes.
 
-For a 2 GB RAM + 2 GB VRAM target, auxiliary models must be small/quantized and sequentially loaded. Never keep OLMo3, embeddings, reranker and speech models resident simultaneously by default. Use disk-backed model artifacts, bounded caches and admission control. If a request cannot fit, choose a smaller compatible model, reduce context/workload with user-visible disclosure, or reject it; never pretend it ran.
+For a 2 GB RAM + 2 GB VRAM target, specialist models must be small/quantized and sequentially loaded. Never keep multiple large SIFO models resident simultaneously by default. Use disk-backed model artifacts, bounded caches and admission control. If a request cannot fit, choose a smaller compatible model, reduce context/workload with user-visible disclosure, or reject it; never pretend it ran.
 
 ## 5. Evaluation and governance
 
@@ -128,4 +128,4 @@ For a 2 GB RAM + 2 GB VRAM target, auxiliary models must be small/quantized and 
 
 ## Status
 
-This is the target architecture. The repository currently contains a single bootstrap Git repository and does not yet implement the complete federated database/repository coordinator or the auxiliary Model Council. Do not claim those features are operational until code, recovery tests and resource benchmarks pass.
+This is the target architecture. The repository currently contains a single bootstrap Git repository and does not yet implement the complete federated database/repository coordinator or production Model Council. The initial universal adapter registry exists, but family-specific importers and native execution adapters remain incomplete. Do not claim model families or federation are operational until code, parity/recovery tests and resource benchmarks pass.
