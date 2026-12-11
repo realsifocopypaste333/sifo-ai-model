@@ -40,7 +40,7 @@ def test_rms_norm_and_rope_primitives_are_finite_and_shape_preserving():
     x = np.array([[3.0, 4.0]], dtype=np.float32)
     result = rms_norm(x, np.ones(2, dtype=np.float32), 1e-6)
     assert result.shape == x.shape
-    np.testing.assert_allclose(np.sum(result * result), 1.0, rtol=1e-5)
+    np.testing.assert_allclose(np.mean(result * result), 1.0, rtol=1e-5)
 
     q = np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)
     k = np.array([[1.0, 0.0]], dtype=np.float32)
