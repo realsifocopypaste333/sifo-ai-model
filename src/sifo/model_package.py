@@ -90,6 +90,13 @@ def export_sifomodel(
     target = Path(destination)
     if target.suffix != ".sifomodel":
         raise ValueError("destination must end with .sifomodel")
+    # Validate the source completely before touching an existing destination.
+    info = store.model_info(model_id)
+    tensors = store.list_tensors(model_id)
+    if not tensors:
+        raise ModelPackageError("cannot export a model with no tensors or assets")
+    for tensor in tensors:
+        store.verify_tensor(model_id, tensor["tensor_name"])
     if target.exists():
         if not overwrite:
             raise FileExistsError(target)
@@ -100,11 +107,6 @@ def export_sifomodel(
     target.mkdir(parents=True)
     (target / "tensors").mkdir()
     (target / "integrity").mkdir()
-
-    info = store.model_info(model_id)
-    tensors = store.list_tensors(model_id)
-    if not tensors:
-        raise ModelPackageError("cannot export a model with no tensors or assets")
     shard_rel = "tensors/shard-00000.sqlite"
     shard_path = target / shard_rel
     inventory = []
