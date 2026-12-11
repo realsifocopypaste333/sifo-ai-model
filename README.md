@@ -52,15 +52,38 @@ Vulkan prototyping dependencies:
 python -m pip install -e '.[vulkan]'
 ```
 
+## Portable SIFO model packages
+
+The first streaming .sifomodel directory importer/exporter is implemented. It packages model metadata, tensor inventory and independently checksummed SQLite tensor shards; import verifies shard hashes, tensor metadata, chunk checksums and whole-tensor hashes before atomically promoting the staged model.
+
+Export an imported model:
+
+```bash
+sifo model-export-sifo --db ~/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3 \\
+  --model-id olmo3-1b-stage4-instruct --output ./olmo3-stage4.sifomodel
+```
+
+Import it into another SIFO store:
+
+```bash
+sifo model-import-sifo --db ~/.local/share/sifo/models/imported.sqlite3 \\
+  --package ./olmo3-stage4.sifomodel
+```
+
+Use --replace only when intentionally replacing an existing model ID. Package checksums provide integrity verification, not publisher authenticity; signed package metadata remains future work.
+
+The native Ollama protocol adapter is present as an injected-executor boundary. It does not proxy to Ollama or llama.cpp. It is not yet wired to a complete OLMo 3 graph, so it must not be advertised as a working chat server yet.
+
 ## Current implementation status
 
-- SQLite model storage and streaming Safetensors import primitives exist.
+- SQLite model storage, streaming Safetensors import primitives, and first .sifomodel package import/export implementation exist.
 - Tiered-storage policy is specified: 7-Zip for cold archives only, independently addressable compressed tensor chunks for live reads, and SQLite-managed bounded RAM/VRAM cache policy. The complete archive pipeline and adaptive cache manager are not yet implemented.
 - Federated multi-database/multi-repository coordination and the universal model factory are specified; the initial fail-closed adapter registry is implemented, but family-specific importers and native execution adapters remain incomplete.
 - OLMo 3 checkpoint importer and strict model profile exist; the real pinned checkpoint still needs full source-to-SQLite validation.
 - A native OLMo 3 parameter-name contract and byte-bounded SQLite tensor staging layer have been added.
 - The old `OLMoEngine` supports the different original OLMo architecture and is **not** an OLMo 3 inference engine.
 - Existing Vulkan code only demonstrates tiled matrix multiplication; it is **not** a complete OLMo 3 Vulkan backend.
+- The Ollama protocol adapter has no upstream inference proxy and requires an injected SIFO-native executor; it is not yet connected to OLMo 3 generation.
 - Complete native OLMo 3 operators, CPU logits parity, Vulkan operator parity, real prompt-to-text generation, constrained-device memory measurements and production packaging remain unfinished.
 
 Do not describe this repository as inference-ready until a real prompt produces verified output through SIFO's own native SQLite-backed graph and the full acceptance gates pass.
