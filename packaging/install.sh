@@ -49,8 +49,16 @@ fi
 
 echo "[4/6] Menyiapkan Python runtime..."
 "$PYTHON" -m venv "$SIFO_HOME/venv"
-"$SIFO_HOME/venv/bin/python" -m pip install --upgrade pip
-"$SIFO_HOME/venv/bin/python" -m pip install "$SIFO_HOME/source[inference,virtual-gguf]"
+PY_ABI="$("$PYTHON" -c 'import sys; print(f"{sys.version_info.major}{sys.version_info.minor}")')"
+WHEEL_DIR="$ROOT/wheels/cp$PY_ABI"
+shopt -s nullglob
+SIFO_WHEELS=("$ROOT"/wheels/sifo_ai_model-*.whl)
+[[ -d "$WHEEL_DIR" && "${#SIFO_WHEELS[@]}" -gt 0 ]] || {
+  echo "Wheelhouse offline untuk Python $PY_ABI tidak ada di paket ini." >&2
+  exit 1
+}
+"$SIFO_HOME/venv/bin/python" -m pip install --no-index \
+  --find-links "$ROOT/wheels" --find-links "$WHEEL_DIR" "${SIFO_WHEELS[0]}"
 
 cat > "$SIFO_HOME/start-sifo-ollama.sh" <<'START'
 #!/usr/bin/env bash
