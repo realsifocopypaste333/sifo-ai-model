@@ -168,11 +168,11 @@ def export_sifomodel(
         }
         manifest_path = target / "manifest.json"
         manifest_path.write_text(
-            json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\\n",
+            json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
         )
         manifest_hash, _ = _hash_file(manifest_path)
-        sums = f"{manifest_hash}  manifest.json\\n{shard_hash}  {shard_rel}\\n"
+        sums = f"{manifest_hash}  manifest.json\n{shard_hash}  {shard_rel}\n"
         (target / "integrity" / "SHA256SUMS").write_text(sums, encoding="ascii")
         return {
             "package": str(target), "model_id": model_id,
