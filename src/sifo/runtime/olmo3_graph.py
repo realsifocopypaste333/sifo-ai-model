@@ -173,13 +173,23 @@ class _LayerKV:
 
 
 class OLMo3KVCache:
-    """Lazy per-layer FP16 KV buffers with bounded context and SWA ring windows."""
+    """Lazy per-layer KV buffers with bounded context and SWA ring windows."""
 
-    def __init__(self, profile: Any, *, context_tokens: int):
+    def __init__(
+        self,
+        profile: Any,
+        *,
+        context_tokens: int,
+        dtype: Any = np.float16,
+    ):
         if context_tokens < 1 or context_tokens > profile.max_context:
             raise ValueError("KV context must be within the model's supported context")
+        selected_dtype = np.dtype(dtype)
+        if selected_dtype not in {np.dtype(np.float16), np.dtype(np.float32)}:
+            raise ValueError("KV cache dtype must be float16 or float32")
         self.profile = profile
         self.context_tokens = context_tokens
+        self.dtype = selected_dtype
         self._layers: dict[int, _LayerKV] = {}
 
     def append(self, layer_index: int, position: int, key: np.ndarray, value: np.ndarray):
@@ -192,11 +202,11 @@ class OLMo3KVCache:
         cache = self._layers.get(layer_index)
         if cache is None:
             shape = (self.profile.kv_heads, capacity, self.profile.head_dim)
-            cache = _LayerKV(np.empty(shape, dtype=np.float16), np.empty(shape, dtype=np.float16))
+            cache = _LayerKV(np.empty(shape, dtype=self.dtype), np.empty(shape, dtype=self.dtype))
             self._layers[layer_index] = cache
         slot = position % capacity
-        cache.keys[:, slot, :] = key.astype(np.float16)
-        cache.values[:, slot, :] = value.astype(np.float16)
+        cache.keys[:, slot, :] = key.astype(self.dtype, copy=False)
+        cache.values[:, slot, :] = value.astype(self.dtype, copy=False)
         cache.length += 1
 
     def length(self, layer_index: int) -> int:
@@ -217,11 +227,19 @@ class OLMo3KVCache:
 class OLMo3CPUReferenceGraph:
     """One-token CPU graph for exact OLMo 3 decoder-layer semantics."""
 
-    def __init__(self, model: Any, *, context_tokens: int, backend: Any | None = None):
+    def __init__(
+        self,
+        model: Any,
+        *,
+        context_tokens: int,
+        backend: Any | None = None,
+        kv_dtype: Any = np.float16,
+    ):
         self.model = model
         self.profile = model.profile
         self.context_tokens = context_tokens
         self.backend = backend
+        self.kv_dtype = np.dtype(kv_dtype)
         config = model.checkpoint.config
         scaling = config.get("rope_scaling")
         if config.get("hidden_act", "silu") != "silu":
@@ -232,7 +250,9 @@ class OLMo3CPUReferenceGraph:
             raise OLMo3OperatorError("native Stage 4 graph requires YaRN on full-attention layers")
         if float(scaling.get("factor", 0.0)) != 8.0 or float(config.get("rope_theta", 0.0)) != 500000.0:
             raise OLMo3OperatorError("unsupported Stage 4 YaRN factor or RoPE theta")
-        self.kv = OLMo3KVCache(self.profile, context_tokens=context_tokens)
+        self.kv = OLMo3KVCache(
+            self.profile, context_tokens=context_tokens, dtype=self.kv_dtype
+        )
         self._rope = {
             kind: rope_parameters(model.checkpoint.config, kind)
             for kind in set(self.profile.layer_types)
@@ -434,7 +454,9 @@ class OLMo3CPUReferenceGraph:
         return decoded
 
     def reset(self):
-        self.kv = OLMo3KVCache(self.profile, context_tokens=self.context_tokens)
+        self.kv = OLMo3KVCache(
+            self.profile, context_tokens=self.context_tokens, dtype=self.kv_dtype
+        )
         self._position = 0
 
 
