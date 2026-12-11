@@ -335,6 +335,12 @@ def import_sifomodel(
             with sqlite3.connect(uri, uri=True) as shard_db:
                 shard_db.execute("PRAGMA query_only=ON")
                 shard_db.execute("PRAGMA foreign_keys=ON")
+                integrity = shard_db.execute("PRAGMA integrity_check").fetchone()
+                if not integrity or integrity[0] != "ok":
+                    raise ModelPackageError(f"SQLite shard integrity check failed: {rel}")
+                foreign_key_errors = shard_db.execute("PRAGMA foreign_key_check").fetchall()
+                if foreign_key_errors:
+                    raise ModelPackageError(f"SQLite shard foreign-key check failed: {rel}")
                 rows = {
                     row[0]: row[1:]
                     for row in shard_db.execute(
