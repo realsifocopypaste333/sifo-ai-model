@@ -1,0 +1,236 @@
+name: Build ready-to-run SIFO SQLite + Vulkan bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - ".github/workflows/build-sifo-bundle.yml"
+      - "src/**"
+      - "scripts/**"
+      - "packaging/**"
+      - "pyproject.toml"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: sifo-ready-bundle-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-linux-x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Free runner disk space
+        run: |
+          set -Eeuo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /opt/ghc /usr/local/.ghcup
+          sudo apt-get clean
+          df -h /
+
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Install Vulkan build and runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake git pkg-config libvulkan-dev glslc glslang-tools spirv-tools spirv-headers \
+            libvulkan1 libstdc++6 libgomp1 libcurl4-openssl-dev python3-venv \
+            fuse3 libfuse2t64 zstd sqlite3
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install SIFO build dependencies
+        run: |
+          python -m pip install --upgrade pip wheel hatchling
+          python -m pip install -e ".[import,virtual-gguf]"
+
+      - name: Build llama.cpp with Vulkan backend
+        env:
+          LLAMA_CPP_COMMIT: 62e9a6c5690a52758c4c0e0ae2512b3f5ddb6d1c
+        run: |
+          git clone https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" checkout --detach "$LLAMA_CPP_COMMIT"
+          cmake -S "$RUNNER_TEMP/llama.cpp" -B "$RUNNER_TEMP/llama.cpp/build-vulkan" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG -g0" \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG -g0" \
+            -DGGML_VULKAN=ON -DGGML_CUDA=OFF -DGGML_NATIVE=OFF \
+            -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/llama.cpp/build-vulkan" \
+            --target llama-server llama-quantize --parallel 2
+          test -x "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-server"
+          test -x "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-quantize"
+          ldd "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-server"
+
+      - name: Reuse verified model database from build #7
+        id: reuse-model
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: sifo-linux-x86_64
+          path: ${{ runner.temp }}/previous-bundle
+          run-id: 48759315436
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify reused model database
+        id: prepare-model
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-linux-x86_64
+          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-linux-x86_64/models/olmo3-1b-stage4-instruct.sqlite3
+        run: |
+          set -Eeuo pipefail
+          mkdir -p "$SIFO_HOME/models"
+          ARCHIVE="$RUNNER_TEMP/previous-bundle/sifo-linux-x86_64.tar.gz"
+          if [[ -s "$ARCHIVE" ]]; then
+            tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP"
+            rm -rf "$RUNNER_TEMP/previous-bundle"
+            if [[ -s "$SIFO_MODEL_DB" ]]; then
+              sqlite3 "$SIFO_MODEL_DB" 'PRAGMA wal_checkpoint(TRUNCATE);'
+              sqlite3 "$SIFO_MODEL_DB" 'PRAGMA journal_mode=DELETE;'
+              sqlite3 "$SIFO_MODEL_DB" 'PRAGMA integrity_check;' | grep -qx ok
+              sifo model-verify-gguf --db "$SIFO_MODEL_DB"
+              echo "available=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+          echo "available=false" >> "$GITHUB_OUTPUT"
+          echo "No reusable verified SQLite model artifact; a fresh model build will run."
+
+      - name: Install CPU-only converter dependencies
+        if: steps.prepare-model.outputs.available != 'true'
+        run: |
+          python -m venv "$RUNNER_TEMP/converter-venv"
+          "$RUNNER_TEMP/converter-venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/converter-venv/bin/python" -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          "$RUNNER_TEMP/converter-venv/bin/python" -m pip install -r \
+            "$RUNNER_TEMP/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt"
+          "$RUNNER_TEMP/converter-venv/bin/python" -c "import torch; print('CPU converter:', torch.__version__)"
+
+      - name: Download, import, quantize and store model in SQLite
+        if: steps.prepare-model.outputs.available != 'true'
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-linux-x86_64
+          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-linux-x86_64/models/olmo3-1b-stage4-instruct.sqlite3
+          SIFO_MODEL_DOWNLOAD_DIR: ${{ runner.temp }}/sifo-build/hf-download
+          SIFO_CONVERSION_TMPDIR: ${{ runner.temp }}/sifo-scratch
+          SIFO_QUANTIZE: q4_K_M
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: |
+          mkdir -p "$SIFO_HOME/models" "$SIFO_MODEL_DOWNLOAD_DIR" "$SIFO_CONVERSION_TMPDIR"
+          export SIFO_HOME SIFO_MODEL_DB SIFO_MODEL_DOWNLOAD_DIR SIFO_CONVERSION_TMPDIR
+          export PATH="$RUNNER_TEMP/converter-venv/bin:$PATH"
+          export LLAMA_CPP_PYTHON="$RUNNER_TEMP/converter-venv/bin/python"
+          sifo model-setup-virtual-gguf \
+            --db "$SIFO_MODEL_DB" \
+            --download-dir "$SIFO_MODEL_DOWNLOAD_DIR" \
+            --llama-cpp-dir "$RUNNER_TEMP/llama.cpp" \
+            --quantize q4_K_M
+          sifo model-verify-gguf --db "$SIFO_MODEL_DB"
+          sqlite3 "$SIFO_MODEL_DB" 'PRAGMA integrity_check;' | grep -qx ok
+
+      - name: Assemble portable runtime bundle
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-linux-x86_64
+          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-linux-x86_64/models/olmo3-1b-stage4-instruct.sqlite3
+        run: |
+          set -Eeuo pipefail
+          BUNDLE="$RUNNER_TEMP/sifo-linux-x86_64"
+          LLAMA_BUILD="$RUNNER_TEMP/llama.cpp/build-vulkan"
+          mkdir -p "$BUNDLE/bin" "$BUNDLE/models" "$BUNDLE/wheels"
+          rm -rf "$BUNDLE/lib" "$BUNDLE/source"
+          mkdir -p "$BUNDLE/lib" "$BUNDLE/source"
+          git archive HEAD | tar -x -C "$BUNDLE/source"
+
+          install -m 0755 "$LLAMA_BUILD/bin/llama-server" "$BUNDLE/bin/llama-server"
+          install -m 0755 "$LLAMA_BUILD/bin/llama-quantize" "$BUNDLE/bin/llama-quantize"
+          shopt -s nullglob
+          LLAMA_LIBS=("$LLAMA_BUILD"/bin/*.so*)
+          (("${#LLAMA_LIBS[@]}" > 0)) || { echo "llama.cpp shared libraries missing from build/bin" >&2; exit 1; }
+          cp -a "${LLAMA_LIBS[@]}" "$BUNDLE/lib/"
+          sqlite3 "$SIFO_MODEL_DB" 'PRAGMA wal_checkpoint(TRUNCATE);'
+          sqlite3 "$SIFO_MODEL_DB" 'PRAGMA journal_mode=DELETE;'
+          sqlite3 "$SIFO_MODEL_DB" 'PRAGMA integrity_check;' | grep -qx ok
+          test -s "$SIFO_MODEL_DB"
+          : > "$BUNDLE/ldd-report.txt"
+
+          # Resolve every bundled llama.cpp dependency before creating the archive.
+          for binary in "$BUNDLE/bin/llama-server" "$BUNDLE/bin/llama-quantize"; do
+            LD_LIBRARY_PATH="$BUNDLE/lib" ldd "$binary" | tee -a "$BUNDLE/ldd-report.txt"
+          done
+          if grep -q "not found" "$BUNDLE/ldd-report.txt"; then
+            echo "Unresolved llama.cpp shared library dependency" >&2
+            exit 1
+          fi
+          LD_LIBRARY_PATH="$BUNDLE/lib" "$BUNDLE/bin/llama-server" --help >/dev/null
+          "$BUNDLE/bin/llama-quantize" --help >/dev/null 2>&1 || true
+
+          # Build the pure-Python SIFO wheel once on GitHub; ship binary runtime wheels
+          # for Debian Testing/Ubuntu Python versions so the target PC never compiles packages.
+          python -m pip wheel --no-deps --no-build-isolation --wheel-dir "$BUNDLE/wheels" .
+          for PY_MINOR in 3.11 3.12 3.13 3.14; do
+            PY_ABI="${PY_MINOR/./}"
+            mkdir -p "$BUNDLE/wheels/cp$PY_ABI"
+            python -m pip download --dest "$BUNDLE/wheels/cp$PY_ABI" \
+              --only-binary=:all: --implementation cp --python-version "$PY_MINOR" \
+              --abi "cp$PY_ABI" --abi abi3 --abi none \
+              --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 \
+              "numpy>=1.26" "tokenizers>=0.19" "zstandard>=0.22" "fusepy>=3.0.1"
+          done
+
+          # Prove the target install can be completed offline with the bundled CPython 3.11 wheels.
+          python -m venv "$RUNNER_TEMP/offline-install-smoke"
+          shopt -s nullglob
+          SIFO_WHEEL=("$BUNDLE"/wheels/sifo_ai_model-*.whl)
+          (("${#SIFO_WHEEL[@]}" == 1)) || { echo "SIFO wheel missing or duplicated" >&2; exit 1; }
+          "$RUNNER_TEMP/offline-install-smoke/bin/python" -m pip install --no-index \
+            --find-links "$BUNDLE/wheels" --find-links "$BUNDLE/wheels/cp311" "${SIFO_WHEEL[0]}" \
+            "numpy>=1.26" "tokenizers>=0.19" "zstandard>=0.22" "fusepy>=3.0.1"
+          "$RUNNER_TEMP/offline-install-smoke/bin/python" -m pip check
+          "$RUNNER_TEMP/offline-install-smoke/bin/sifo" model-verify-gguf --db "$SIFO_MODEL_DB"
+          "$RUNNER_TEMP/offline-install-smoke/bin/sifo" model-serve-gguf --help >/dev/null
+
+          install -m 0755 "$BUNDLE/source/packaging/install.sh" "$BUNDLE/install.sh"
+          install -m 0755 "$BUNDLE/source/packaging/uninstall.sh" "$BUNDLE/uninstall.sh"
+          cat > "$BUNDLE/README.txt" <<'INFO'
+          SIFO prebuilt Linux x86_64 bundle
+          Model: OLMo 3 1B Stage 4 Instruct, SQLite virtual GGUF, Q4_K_M
+          Backend: llama.cpp built with GGML_VULKAN=ON
+          Install: tar -xf sifo-linux-x86_64.tar.gz && cd sifo-linux-x86_64 && ./install.sh
+          Start: ~/.local/share/sifo/start-sifo-ollama.sh
+          Stop: ~/.local/share/sifo/stop-sifo-ollama.sh
+          Uninstall runtime (preserve SQLite model): ~/.local/share/sifo/uninstall.sh
+          Remove everything including model: ~/.local/share/sifo/uninstall.sh --purge
+          API endpoint: http://127.0.0.1:11435
+          Ollama CLI: OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3
+          Existing Ollama service/configuration is not modified.
+          GitHub runners do not expose the target AMD GPU; actual Vulkan offload is checked on the user's PC.
+          INFO
+
+          (cd "$BUNDLE" && find bin lib models wheels -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          bash -n "$BUNDLE/install.sh" "$BUNDLE/uninstall.sh"
+          cd "$RUNNER_TEMP"
+          tar -czf sifo-linux-x86_64.tar.gz sifo-linux-x86_64
+          sha256sum sifo-linux-x86_64.tar.gz > sifo-linux-x86_64.tar.gz.sha256
+          ls -lh sifo-linux-x86_64.tar.gz sifo-linux-x86_64.tar.gz.sha256
+
+      - name: Upload ready-to-install bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: sifo-linux-x86_64
+          path: |
+            ${{ runner.temp }}/sifo-linux-x86_64.tar.gz
+            ${{ runner.temp }}/sifo-linux-x86_64.tar.gz.sha256
+          compression-level: 0
+          retention-days: 30
