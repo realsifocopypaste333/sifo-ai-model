@@ -239,6 +239,7 @@ jobs:
           cp -a "$BUNDLE/lib/." "$ONLINE/"
           # Prebuilt CPython wheels: installer downloads these exact ready-to-install files.
           cp "$BUNDLE"/wheels/sifo_ai_model-*.whl "$ONLINE/"
+          cp "$BUNDLE"/wheels/fusepy-*.whl "$ONLINE/"
           for wheel in "$BUNDLE"/wheels/cp311/*.whl "$BUNDLE"/wheels/cp312/*.whl "$BUNDLE"/wheels/cp313/*.whl "$BUNDLE"/wheels/cp314/*.whl; do
             [[ -f "$wheel" ]] || continue
             install -m 0644 "$wheel" "$ONLINE/$(basename "$wheel")"
