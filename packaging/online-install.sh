@@ -88,7 +88,7 @@ mkdir -p "$FILES"
 while read -r expected name; do
   [[ -n "${name:-}" ]] || continue
   case "$name" in
-    llama-server|llama-quantize|lib*.so*|sifo_ai_model-*.whl|cp311-*.whl|cp312-*.whl|cp313-*.whl|cp314-*.whl)
+    llama-server|llama-quantize|lib*.so*)
       if [[ -f "$FILES/$name" ]] && echo "$expected  $name" | (cd "$FILES" && sha256sum --check --status); then
         echo "OK (sudah ada): $name"
       else
@@ -161,6 +161,18 @@ exec "$H/venv/bin/sifo" model-serve-gguf --db "$H/models/olmo3-1b-stage4-instruc
   --cache-type "${SIFO_CACHE_TYPE:-q8_0}" --ollama-compat --model-name sifo-olmo3
 START
 chmod 0755 "$SIFO_HOME/start-sifo-ollama.sh"
+cat > "$SIFO_HOME/sifo-chat.sh" <<'CHAT'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+if ! command -v ollama >/dev/null 2>&1; then
+  echo "Perintah ollama belum terpasang. SIFO endpoint tetap tersedia di http://127.0.0.1:11435" >&2
+  exit 1
+fi
+systemctl --user start sifo-ollama.service
+export OLLAMA_HOST="http://127.0.0.1:11435"
+exec ollama run sifo-olmo3
+CHAT
+chmod 0755 "$SIFO_HOME/sifo-chat.sh"
 cat > "$SIFO_HOME/stop-sifo-ollama.sh" <<'STOP'
 #!/usr/bin/env bash
 set -u
@@ -172,6 +184,7 @@ STOP
 chmod 0755 "$SIFO_HOME/stop-sifo-ollama.sh"
 mkdir -p "$HOME/.local/bin" "$HOME/.config/systemd/user"
 ln -sfn "$SIFO_HOME/start-sifo-ollama.sh" "$HOME/.local/bin/sifo-ollama"
+ln -sfn "$SIFO_HOME/sifo-chat.sh" "$HOME/.local/bin/sifo-chat"
 ln -sfn "$SIFO_HOME/stop-sifo-ollama.sh" "$HOME/.local/bin/sifo-ollama-stop"
 ln -sfn "$SIFO_HOME/uninstall.sh" "$HOME/.local/bin/sifo-uninstall"
 cat > "$HOME/.config/systemd/user/sifo-ollama.service" <<SERVICE
