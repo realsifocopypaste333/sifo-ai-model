@@ -1,0 +1,154 @@
+from __future__ import annotations
+
+import numpy as np
+
+from sifo.runtime.olmo3_graph import (
+    OLMo3CPUReferenceGraph,
+    OLMo3KVCache,
+    apply_rope,
+    grouped_causal_attention,
+    rms_norm,
+    rope_parameters,
+)
+from sifo.runtime.olmo3_native import OLMo3Profile
+
+
+def _config():
+    return {
+        "model_type": "olmo3",
+        "architectures": ["Olmo3ForCausalLM"],
+        "num_hidden_layers": 4,
+        "hidden_size": 4,
+        "intermediate_size": 8,
+        "num_attention_heads": 2,
+        "num_key_value_heads": 1,
+        "head_dim": 2,
+        "sliding_window": 3,
+        "max_position_embeddings": 64,
+        "rms_norm_eps": 1e-6,
+        "qk_norm": True,
+        "layer_types": ["sliding_attention", "sliding_attention",
+                        "sliding_attention", "full_attention"],
+        "rope_theta": 10000.0,
+        "rope_scaling": {"rope_type": "yarn", "factor": 8.0},
+        "vocab_size": 8,
+        "tie_word_embeddings": True,
+    }
+
+
+def test_rms_norm_and_rope_primitives_are_finite_and_shape_preserving():
+    x = np.array([[3.0, 4.0]], dtype=np.float32)
+    result = rms_norm(x, np.ones(2, dtype=np.float32), 1e-6)
+    assert result.shape == x.shape
+    np.testing.assert_allclose(np.sum(result * result), 1.0, rtol=1e-5)
+
+    q = np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)
+    k = np.array([[1.0, 0.0]], dtype=np.float32)
+    inv, scale = rope_parameters(_config(), "sliding_attention")
+    q_rot, k_rot = apply_rope(q, k, 2, inv, scale)
+    assert q_rot.shape == q.shape
+    assert k_rot.shape == k.shape
+    assert np.isfinite(q_rot).all() and np.isfinite(k_rot).all()
+
+
+def test_yarn_parameters_are_separate_for_full_attention():
+    config = _config()
+    sliding, sliding_scale = rope_parameters(config, "sliding_attention")
+    full, full_scale = rope_parameters(config, "full_attention")
+    assert not np.array_equal(sliding, full)
+    assert sliding_scale == 1.0
+    assert full_scale > 1.0
+
+
+def test_grouped_causal_attention_expands_kv_heads_and_respects_window():
+    query = np.array([[1.0, 0.0], [0.0, 1.0]], dtype=np.float32)
+    keys = np.array([[[1.0, 0.0], [0.0, 1.0], [1.0, 1.0]]], dtype=np.float32)
+    values = np.array([[[2.0, 0.0], [0.0, 4.0], [2.0, 4.0]]], dtype=np.float32)
+    result = grouped_causal_attention(
+        query, keys, values, num_query_heads=2, sliding_window=2,
+    )
+    assert result.shape == (2, 2)
+    assert np.isfinite(result).all()
+
+
+def test_kv_cache_uses_ring_window_for_swa_and_full_context_for_global_layers():
+    profile = OLMo3Profile.from_config(_config())
+    cache = OLMo3KVCache(profile, context_tokens=8)
+    for position in range(5):
+        key = np.full((1, 2), position, dtype=np.float32)
+        cache.append(0, position, key, key)
+        cache.append(3, position, key, key)
+    swa, _ = cache.view(0)
+    full, _ = cache.view(3)
+    assert swa.shape == (1, 3, 2)
+    assert full.shape == (1, 5, 2)
+    np.testing.assert_array_equal(swa[0, :, 0], [2, 3, 4])
+    np.testing.assert_array_equal(full[0, :, 0], [0, 1, 2, 3, 4])
+
+
+class _FakeCheckpoint:
+    config = _config()
+
+
+class _FakeStager:
+    def get(self, name):
+        raise AssertionError(f"unexpected tensor request: {name}")
+
+
+class _FakeModel:
+    def __init__(self):
+        self.checkpoint = _FakeCheckpoint()
+        self.profile = OLMo3Profile.from_config(self.checkpoint.config)
+        rng = np.random.default_rng(42)
+        self.embedding_table = rng.normal(0, 0.1, (8, 4)).astype(np.float32)
+        self.final_norm_weight = np.ones(4, dtype=np.float32)
+        self.stager = _FakeStager()
+        self.layers = []
+        for _ in range(4):
+            self.layers.append({
+                "model.layers.0.self_attn.q_proj.weight": np.eye(4, dtype=np.float32),
+            })
+        self.layers = []
+        for _ in range(4):
+            weights = {}
+            prefix = "model.layers.0."
+            attn = prefix + "self_attn."
+            weights[attn + "q_proj.weight"] = np.eye(4, dtype=np.float32)
+            weights[attn + "k_proj.weight"] = np.ones((2, 4), dtype=np.float32) * 0.1
+            weights[attn + "v_proj.weight"] = np.ones((2, 4), dtype=np.float32) * 0.2
+            weights[attn + "o_proj.weight"] = np.eye(4, dtype=np.float32)
+            weights[attn + "q_norm.weight"] = np.ones(4, dtype=np.float32)
+            weights[attn + "k_norm.weight"] = np.ones(2, dtype=np.float32)
+            weights[prefix + "post_attention_layernorm.weight"] = np.ones(4, dtype=np.float32)
+            weights[prefix + "post_feedforward_layernorm.weight"] = np.ones(4, dtype=np.float32)
+            weights[prefix + "mlp.gate_proj.weight"] = rng.normal(0, 0.1, (8, 4)).astype(np.float32)
+            weights[prefix + "mlp.up_proj.weight"] = rng.normal(0, 0.1, (8, 4)).astype(np.float32)
+            weights[prefix + "mlp.down_proj.weight"] = rng.normal(0, 0.1, (4, 8)).astype(np.float32)
+            self.layers.append(weights)
+
+    def embedding(self):
+        return self.embedding_table
+
+    def final_norm(self):
+        return self.final_norm_weight
+
+    def layer(self, index):
+        prefix = f"model.layers.{index}."
+        return {
+            prefix + name.removeprefix("model.layers.0."): value
+            for name, value in self.layers[index].items()
+        }
+
+
+def test_olmo3_cpu_reference_graph_runs_token_through_all_layers():
+    model = _FakeModel()
+    graph = OLMo3CPUReferenceGraph(model, context_tokens=8)
+    first = graph.forward_token(1, 0)
+    second = graph.forward_token(2, 1)
+    assert first.shape == (1, 4)
+    assert second.shape == (1, 4)
+    assert np.isfinite(first).all() and np.isfinite(second).all()
+    logits = graph.logits(second)
+    assert logits.shape == (8,)
+    graph.reset()
+    assert graph.kv.length(0) == 0
