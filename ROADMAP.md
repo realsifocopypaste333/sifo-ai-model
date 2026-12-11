@@ -20,14 +20,15 @@ The system must become more capable by composing tools and skills around a real 
 
 1. Model target: `ArchSpace-Collection/OLMo3-1B-stage4-instruct`, exact `Olmo3ForCausalLM` checkpoint, pinned immutable source revision.
 2. Preserve source checkpoint tensors losslessly in SQLite. Quantized representations are separately identified, checksummed derivatives.
-3. Native SIFO CPU reference and SIFO Vulkan execution are the inference implementations.
-4. Ollama-compatible API is optional protocol compatibility only; it must call SIFO's own engine.
-5. Never install, stop, restart, modify or reconfigure the user's existing Ollama service, Vulkan stack or models.
-6. Minimum hardware validation target: 2 GB system RAM and 2 GB VRAM. This is an acceptance target, not a promise that every context or workload fits.
-7. Keep large model databases, downloaded weights, caches and generated artifacts outside Git. Git versions code, manifests, schemas, policies, skills and reproducible metadata.
-8. No training from scratch and no invented/random replacement weights.
-9. Plugin execution is least-privilege, auditable, cancellable and resource-bounded. Untrusted skills never receive unrestricted host access.
-10. Keep core install lightweight. Language toolchains, SDKs and optional skills are installed only when requested or needed.
+3. Native SIFO CPU reference and SIFO Vulkan execution are the only inference implementations for SIFO models.
+4. **Ollama compatibility is a first-class required interface, not an optional feature.** SIFO must implement the Ollama HTTP protocol itself and route every inference request directly to SIFO's native SQLite-backed engine.
+5. Ollama clients—including the standard Ollama CLI and compatible desktop applications—should be able to use SIFO by changing only the server endpoint (for example, `OLLAMA_HOST`). From the client's perspective it behaves like an Ollama server; internally it is SIFO, not an Ollama backend or proxy.
+6. Never install, stop, restart, modify or reconfigure the user's existing Ollama service, Vulkan stack or models. Run SIFO on a separately configurable port by default so it can coexist with Ollama; users may deliberately select another port after resolving any conflict.
+7. Minimum hardware validation target: 2 GB system RAM and 2 GB VRAM. This is an acceptance target, not a promise that every context or workload fits.
+8. Keep large model databases, downloaded weights, caches and generated artifacts outside Git. Git versions code, manifests, schemas, policies, skills and reproducible metadata.
+9. No training from scratch and no invented/random replacement weights.
+10. Plugin execution is least-privilege, auditable, cancellable and resource-bounded. Untrusted skills never receive unrestricted host access.
+11. Keep core install lightweight. Language toolchains, SDKs and optional skills are installed only when requested or needed.
 
 ## 3. Active SQLite-Git Orchestration architecture
 
@@ -176,11 +177,16 @@ Orchestration must not distract from the model becoming genuinely runnable.
 - Measure real peak RSS and VRAM on a 2 GB RAM + 2 GB VRAM target.
 - Reject impossible workloads transparently.
 
-### Gate E — native API and usable model
+### Gate E — native API and Ollama drop-in compatibility
 - SIFO-owned generate/chat endpoints, streaming, cancellation and session support.
-- Optional OpenAI/Ollama-compatible routes call native SIFO inference directly.
+- Implement Ollama-compatible routes natively: at minimum `/api/version`, `/api/tags`, `/api/show`, `/api/chat`, `/api/generate`, `/api/embed` (and legacy embeddings where needed), plus model metadata/listing and streaming NDJSON semantics.
+- Match Ollama request/response fields, finish reasons, errors, keep-alive behavior and streaming chunk boundaries closely enough for the official Ollama CLI and common clients.
+- `ollama run <sifo-model>` works when the CLI's `OLLAMA_HOST` points to the SIFO compatibility server; client configuration changes only the endpoint, not the model's inference backend.
+- Model names/tags map to SIFO model manifests and SQLite-Git model identities. Pull/create/copy/delete operations must be explicitly supported, safely mapped, or return accurate unsupported-operation errors—never silently fake success.
+- OpenAI-compatible routes are also implemented by SIFO and share the same native inference engine.
 - A real prompt must generate text through SIFO's own SQLite-backed graph.
-- Logs prove selected SIFO CPU/Vulkan backend; no llama.cpp/Ollama inference subprocess.
+- Logs and process inspection prove the selected SIFO CPU/Vulkan backend; no llama.cpp/Ollama inference subprocess or proxy.
+- Installer provides a separate configurable listen port and optional compatibility setup instructions; it never takes over or edits the existing Ollama service.
 - Install, upgrade, restart and uninstall without touching external Ollama.
 
 ## 6. Agent capabilities built on orchestration
