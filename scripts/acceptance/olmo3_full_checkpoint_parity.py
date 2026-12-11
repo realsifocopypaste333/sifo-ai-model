@@ -124,6 +124,7 @@ def main() -> int:
             reference_logits = (
                 reference.lm_head(output.last_hidden_state[:, -1:, :])
                 .squeeze(0)
+                .squeeze(0)
                 .cpu()
                 .numpy()
             )
