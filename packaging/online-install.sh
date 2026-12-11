@@ -72,7 +72,7 @@ download() {
 
 echo "[1/7] Ambil metadata release resmi"
 RELEASES="$WORK/releases.json"
-download "$API/releases?per_page=100" "$RELEASES"
+rm -f "$RELEASES"\ndownload "$API/releases?per_page=100" "$RELEASES"
 TAG="$(jq -r '[.[] | select(.draft == false and (.tag_name | startswith("sifo-olmo3-linux-x86_64-")))] | sort_by(.published_at // .created_at) | last | .tag_name // empty' "$RELEASES")"
 [[ -n "$TAG" ]] || { echo "Belum ada release berisi raw runtime dan SQLite. Build workflow harus sukses dahulu." >&2; exit 1; }
 REL="$(jq -c --arg tag "$TAG" '.[] | select(.tag_name == $tag)' "$RELEASES")"
@@ -80,7 +80,7 @@ ASSETS="$WORK/assets-$TAG.json"
 printf '%s\n' "$REL" | jq '.assets' > "$ASSETS"
 BASE="https://github.com/$OWNER/$REPO/releases/download/$TAG"
 MANIFEST="$WORK/SHA256SUMS.online"
-download "$BASE/SHA256SUMS.online" "$MANIFEST"
+rm -f "$MANIFEST"\ndownload "$BASE/SHA256SUMS.online" "$MANIFEST"
 
 echo "[2/7] Unduh binary Vulkan, library dan potongan database mentah"
 FILES="$WORK/files-$TAG"
