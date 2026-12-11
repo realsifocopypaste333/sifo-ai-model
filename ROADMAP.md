@@ -1,88 +1,309 @@
-# SIFO Native SQLite-Git Inference — authoritative roadmap
+# SIFO Native SQLite-Git — Fast-Track Product & Engineering Roadmap
 
-> **This document supersedes the previous llama.cpp-backed and Ollama-backed inference plans.**
-> Do not publish, install, or describe the legacy bundle as the SIFO native inference engine.
+> **Status:** authoritative target architecture. This roadmap describes planned capabilities, not a claim that they are already implemented.
+> **Non-negotiable:** SQLite-Git is an active orchestration and execution-control system, not a passive model-file format. SIFO owns native inference. Stock Ollama and llama.cpp are not inference backends.
 
-## Product definition
+## 1. Product vision
 
-SIFO SQLite-Git is the inference engine. SQLite is the canonical model/tensor store and Git versions the source, schemas, migrations, manifests, policies and runtime. A SIFO-owned native compute runtime executes the model directly from SQLite. It must not launch llama.cpp, call a stock Ollama server, mount a GGUF file, or export a persistent GGUF as an inference shortcut.
+Build SIFO as a continuously extensible local AI platform:
 
-Ollama-compatible HTTP endpoints may be offered by a SIFO-owned server as a client compatibility layer only. They must route into SIFO's own inference implementation.
+- **Native AI engine:** execute the pinned OLMo 3 Stage 4 Instruct checkpoint directly from SQLite-backed tensors through SIFO CPU/Vulkan runtimes.
+- **Active SQLite-Git Orchestrator:** plan, schedule, dispatch, observe, checkpoint, evaluate and recover work.
+- **Composable skill/plugin ecosystem:** add Python, C, C++, Rust, shell, Git, testing, debugging, data, documentation and future skills without rewriting the core.
+- **Persistent knowledge and memory:** store sessions, task state, indexes, skill metadata, provenance and retrieval metadata in SQLite; version source artifacts, policies, manifests and skill releases with Git.
+- **Safe self-expansion:** SIFO can propose, scaffold, install into an isolated workspace, test and benchmark new skills; activation follows policy and approval gates.
+- **Fast iteration:** incremental indexing, content-addressed caching, dependency-aware parallel work, reusable task graphs and automatic rollback.
 
-The user's existing Ollama/Vulkan installation is external and immutable from SIFO's point of view: never install, rebuild, restart, stop, reconfigure, or modify it.
+The system must become more capable by composing tools and skills around a real model—not by pretending plugins increase the model's trained knowledge or replace native inference.
 
-## Target model and device
+## 2. Fixed constraints
 
-- Model: ArchSpace-Collection/OLMo3-1B-stage4-instruct, exact Stage 4 Instruct SFT checkpoint.
-- Architecture: Olmo3ForCausalLM; never route through the legacy hf_olmo/OLMo-1 engine.
-- Source: pinned immutable Hugging Face revision; BF16 Safetensors retained losslessly in SQLite.
-- Constrained inference target: 2 GB system RAM and 2 GB VRAM, Vulkan; these are acceptance targets, not guarantees.
-- Keep model data, temporary downloads and caches outside Git.
-- No training or random replacement weights.
+1. Model target: `ArchSpace-Collection/OLMo3-1B-stage4-instruct`, exact `Olmo3ForCausalLM` checkpoint, pinned immutable source revision.
+2. Preserve source checkpoint tensors losslessly in SQLite. Quantized representations are separately identified, checksummed derivatives.
+3. Native SIFO CPU reference and SIFO Vulkan execution are the inference implementations.
+4. Ollama-compatible API is optional protocol compatibility only; it must call SIFO's own engine.
+5. Never install, stop, restart, modify or reconfigure the user's existing Ollama service, Vulkan stack or models.
+6. Minimum hardware validation target: 2 GB system RAM and 2 GB VRAM. This is an acceptance target, not a promise that every context or workload fits.
+7. Keep large model databases, downloaded weights, caches and generated artifacts outside Git. Git versions code, manifests, schemas, policies, skills and reproducible metadata.
+8. No training from scratch and no invented/random replacement weights.
+9. Plugin execution is least-privilege, auditable, cancellable and resource-bounded. Untrusted skills never receive unrestricted host access.
+10. Keep core install lightweight. Language toolchains, SDKs and optional skills are installed only when requested or needed.
 
-## Required architecture
+## 3. Active SQLite-Git Orchestration architecture
 
-1. **SQLite model store** — all source tensors, tensor metadata, tokenizer/config/chat template, provenance, quantized derivatives and checksums. Use read-only connections for inference and bounded chunk/page reads.
-2. **Git orchestration** — version manifests, migrations, policies, tool schemas, runtime source and reproducible build definitions. Do not put large tensor databases in Git.
-3. **Native OLMo 3 graph** — implement exact embeddings, RMSNorm, Q/K normalization, Q/K/V projections, attention output projection, gated MLP, residuals, final norm, tied/untied output head, sampling and stop conditions from the pinned checkpoint config and tensor inventory.
-4. **Attention semantics** — preserve the 3:1 SWA/full-attention schedule, 4,096-token SWA window, original RoPE on SWA layers, YaRN only on full-attention layers, exact scaling and mask behavior.
-5. **KV cache and memory manager** — bounded host cache, streaming tensor reads, per-layer staging, cache eviction, explicit KV layout, cancellation and memory admission. Never load the complete BF16 checkpoint into RAM or VRAM.
-6. **Vulkan backend** — SIFO-owned Vulkan compute kernels for every performance-critical operator. Query actual adapter/device limits and memory budgets. Matrix multiplication alone is not full Vulkan inference. CPU reference backend is for correctness and parity, not a silent production fallback.
-7. **Reference parity** — use pinned Transformers/PyTorch OLMo3 implementation only as a development oracle. Compare tensor mapping, intermediate activations, logits and generated tokens against the exact checkpoint.
-8. **SIFO API** — SIFO-owned OpenAI-compatible and optional Ollama-compatible HTTP routes. API handlers invoke the native SIFO engine directly; no subprocess inference backend.
-9. **Packaging** — install only SIFO native runtime, its declared dependencies and model database. The installer must refuse legacy llama.cpp bundle assets. Uninstaller removes only SIFO files/services and never touches system Ollama.
+SQLite-Git is the operational control plane. It must actively coordinate work at runtime.
 
-## Implementation sequence and gates
+### 3.1 SQLite — live operational state
 
-### Gate A — model contract and storage
-- Pin source revision, license and exact config/tokenizer/template assets.
-- Import all Safetensors shards losslessly into SQLite; verify tensor inventory, shapes, dtypes, byte counts and hashes.
-- Publish a machine-readable tensor-name/shape manifest for every OLMo 3 layer.
-- Add bounded tensor-slice reads and a byte-limited LRU cache with deterministic eviction tests.
+Use transactional SQLite tables for:
 
-### Gate B — CPU correctness reference
-- Implement OLMo 3 tensor-name adapter and complete single-token forward pass using a simple CPU backend.
-- Implement prefill, causal/SWA masks, layer-specific RoPE/YaRN, Q/K norm, KV cache, logits and sampling.
-- Compare intermediate tensors/logits with Transformers/PyTorch at stated tolerances.
-- Refuse generation on unknown config fields, missing tensors, unsupported dtype or incomplete checkpoint.
+- `tasks`, `task_steps`, `task_dependencies`, `task_attempts`, `task_events`
+- `agents`, `workspaces`, `leases`, `workers`, `resource_budgets`
+- `skills`, `skill_versions`, `skill_capabilities`, `skill_dependencies`, `skill_health`
+- `artifacts`, `artifact_chunks`, `content_hashes`, `provenance`
+- `sessions`, `memory_items`, `embeddings`, `retrieval_indexes`
+- `policies`, `approvals`, `audit_events`, `evaluation_runs`
+- model manifests, tensor metadata, tokenizer/config/chat-template metadata and inference cache metadata.
 
-### Gate C — Vulkan-native execution
-- Implement and test Vulkan kernels for conversion/dequantization, RMSNorm, RoPE, Q/K normalization, matmul, attention/softmax, KV cache operations, gated MLP and residual operations.
-- Keep intermediate tensors on device where possible; minimize host/device transfers.
-- Verify each kernel against CPU reference, then verify full layer and full-model logits.
-- Expose actual Vulkan adapter, limits, memory budget and offload metrics.
+Requirements: WAL where appropriate, foreign keys, migrations, transactions, busy-timeout, crash recovery, schema versioning, indexes, bounded retention, backup/restore and concurrent-reader safety. Large tensor payloads remain chunked and demand-loaded; do not turn SQLite into a giant in-RAM blob.
 
-### Gate D — memory-constrained inference
-- Add quantized inference representation as a separately checksummed derivative; retain lossless source weights in SQLite.
-- Add bounded layer/tensor staging and configurable RAM/VRAM budgets.
-- Measure peak RSS, device heap, KV cache and cache hit/miss on a real 2 GB RAM + 2 GB VRAM target.
-- Reject impossible context/batch requests rather than silently exceeding budgets.
+### 3.2 Git — durable change history and reproducibility
 
-### Gate E — API and packaging
-- Add SIFO-owned chat/generate endpoints and streaming.
-- Verify a real prompt reaches the native graph and returns generated text; logs must identify SIFO native CPU/Vulkan backend and must not show llama.cpp/Ollama subprocesses.
-- Build a clean Debian Testing package and one-command online installer.
-- Verify install, chat, stop, restart, upgrade and full uninstall without modifying system Ollama.
+Git manages versioned project artifacts:
 
-## Python and native dependencies
+- skill source, skill manifests and lockfiles
+- orchestration policies and task templates
+- schemas, migrations, model manifests and runtime source
+- generated code changes, test reports and reproducible build definitions
+- signed release tags and provenance metadata.
 
-- Runtime/storage: Python >=3.11, NumPy, tokenizers, safetensors (import/reference), zstandard, SQLite (stdlib).
-- Model source and reproducibility: huggingface_hub; immutable revision and offline asset manifest.
-- Reference oracle only: PyTorch and Transformers >=4.57.6,<5, pinned in a dedicated development extra; never required on the constrained end-user inference install.
-- Vulkan: wgpu-native Python binding for early prototyping and capability discovery; production kernels must be verified to execute through Vulkan. Do not confuse a WebGPU abstraction or a single matmul shader with a complete backend.
-- API: FastAPI and Uvicorn may be used for the SIFO-owned HTTP service.
-- Native optimized kernels: use a small Rust/C++ extension only where Python overhead or Vulkan integration requires it; all native dependencies must be pinned and reproducibly built.
+Use dedicated worktrees or isolated clones for parallel agents. Use short-lived task branches, small commits, checkpoints, conflict detection, review gates, fast-forward integration where possible and rollback to known-good commits. Never commit private API keys, user data, raw sessions, model weights or SQLite runtime databases.
 
-## Explicitly retired from the final inference path
+### 3.3 Active orchestration loop
 
-- llama.cpp / llama-server / llama-quantize
-- GGUF virtual file / FUSE as an inference transport
-- stock Ollama as an inference provider
-- Ollama model-store imports or GGUF blob creation
-- legacy OLMo-1 inference engine
+Every task follows a durable state machine:
 
-Legacy code may remain temporarily for historical comparison, but no installer, workflow or documentation may present it as the final SIFO engine.
+1. **Understand:** parse goal, constraints, context and success criteria.
+2. **Plan:** create a dependency DAG with estimates, required capabilities and risk levels.
+3. **Select:** match skills and workers by capability, version, health, cost and permissions.
+4. **Prepare:** create isolated workspace, pin skill versions, allocate RAM/VRAM/CPU/time budgets.
+5. **Execute:** dispatch independent steps concurrently; serialize conflicting writes and GPU-critical sections.
+6. **Observe:** stream progress, logs, metrics, artifacts and structured events into SQLite.
+7. **Verify:** run declared checks, tests, static analysis, output validation and optional model-based review.
+8. **Checkpoint:** commit reproducible changes to Git and store artifact hashes/provenance in SQLite.
+9. **Learn:** update skill performance, failure patterns, cache/index state and reusable task recipes.
+10. **Recover:** retry transient errors with limits, resume from checkpoints, isolate bad workers or roll back unsafe changes.
 
-## Completion definition
+A task is not marked complete merely because a command exited zero. Completion requires its declared acceptance criteria.
 
-The project is not complete because code compiles, CI passes, a model imports, or a Vulkan matmul works. Completion requires all gates above, a real Stage 4 checkpoint, verified CPU/Vulkan parity, real prompt-to-text generation through SIFO's own engine, measured target-device memory, and install/uninstall validation. Never claim unsupported hardware validation.
+### 3.4 Scheduler and event engine
+
+- Durable queue with priorities, deadlines, cancellation and retry policy.
+- DAG scheduler with dependency-aware concurrency and backpressure.
+- Worker pools by capability: Python, native build, Git, documentation, inference, indexing and validation.
+- Resource-aware dispatch using measured CPU, RAM, VRAM, disk and process limits.
+- Event bus for task lifecycle, skill install/update, model availability, file changes and evaluation results.
+- Idempotency keys, leases/heartbeats, stale-worker recovery and duplicate-work prevention.
+- Incremental work: only rerun affected steps when inputs or dependency hashes change.
+
+## 4. Skill and plugin ecosystem
+
+### 4.1 Skill package contract
+
+Every skill is a versioned package with a machine-readable manifest, for example `skill.toml` or `skill.json`, containing:
+
+- unique ID, display name, semantic version and description
+- supported interfaces and input/output JSON schemas
+- capabilities and declared permissions
+- runtime/language and minimum toolchain version
+- dependencies, optional dependencies and platform constraints
+- entry points, health check, timeout and resource limits
+- tests, examples, documentation and license
+- source revision, package digest, provenance and compatibility range.
+
+Skills expose typed operations—not arbitrary prompt text pretending to be an API. The orchestrator validates inputs/outputs and records every invocation.
+
+### 4.2 First-party skill packs
+
+| Pack | Initial capabilities |
+|---|---|
+| Core | task planning, DAG execution, memory retrieval, artifact management |
+| Git | status, diff, branch/worktree, commit, merge analysis, conflict resolution, rollback |
+| Python | inspect, scaffold, format, lint, type-check, test, profile, package |
+| C | compile, link, static analysis, unit tests, ABI inspection |
+| C++ | CMake/Meson builds, compiler diagnostics, sanitizers, tests, profiling |
+| Rust | Cargo check/build/test, Clippy, formatting, dependency audit |
+| Shell/Linux | safe command execution, system inspection, service diagnostics, packaging |
+| Data/SQLite | schema design, migrations, query plans, integrity checks, import/export |
+| Web/API | HTTP clients, API schema validation, FastAPI integration, OpenAPI |
+| Quality | test orchestration, regression checks, benchmark comparison, artifact validation |
+| Docs | API docs, architecture docs, changelogs, release notes |
+| Model | checkpoint inspection, tokenizer, tensor mapping, parity, inference benchmark |
+
+### 4.3 External skill sources
+
+Support multiple controlled sources:
+
+- built-in SIFO skill registry
+- local skill directories
+- Git repositories pinned to commit/tag
+- signed package indexes and curated community registries
+- user-provided skill bundles.
+
+Never blindly execute a downloaded skill. Verify source, license, digest/signature where available, manifest schema, dependency policy and declared permissions. Quarantine unknown skills until reviewed and tested.
+
+### 4.4 Skill lifecycle
+
+`discover → inspect → resolve dependencies → stage → sandbox → test → evaluate → approve → activate → monitor → update/disable/rollback`
+
+- Side-by-side skill versions; pin a version per task for reproducibility.
+- Health score from success rate, latency, resource use and regression history.
+- Automatic disable/quarantine on repeated crashes, policy violations or integrity mismatch.
+- New skill proposals generated by SIFO are drafts until tests and policy checks pass.
+- Skills cannot grant themselves additional permissions or silently modify global policy.
+
+### 4.5 Language toolchains
+
+Python, C, C++, Rust and shell are capability packs, not mandatory dependencies of the base runtime. Detect installed toolchains and report missing tools. Install only through an explicit package plan or user-approved system action. Prefer Debian packages and FLOSS toolchains. Pin compiler/runtime versions in reproducible build metadata.
+
+## 5. Native AI inference core — parallel critical path
+
+Orchestration must not distract from the model becoming genuinely runnable.
+
+### Gate A — checkpoint contract and SQLite storage
+- Pin source revision, license and all required config/tokenizer/template assets.
+- Import every Safetensors shard losslessly.
+- Verify names, shapes, dtypes, byte counts and hashes.
+- Publish machine-readable layer/tensor inventory.
+- Implement bounded slice reads and deterministic byte-LRU cache.
+
+### Gate B — complete CPU reference graph
+- Implement exact OLMo 3 embedding, RMSNorm, Q/K normalization, projections, attention, gated MLP, residuals, final norm and output head.
+- Implement prefill/decode, causal and sliding-window masks, layer-specific RoPE/YaRN, KV cache, sampling and stop rules.
+- Compare intermediate activations and logits with pinned Transformers/PyTorch oracle.
+- Fail closed on unknown config, missing tensors or unsupported semantics.
+
+### Gate C — full Vulkan backend
+- Implement and validate all critical operators: conversions, normalization, RoPE, Q/K norm, matrix multiplication, attention/softmax, KV operations, gated MLP and residuals.
+- Keep intermediate tensors resident on device where possible.
+- Verify operator, layer and full-model parity against CPU reference.
+- Report actual adapter, device limits, memory budget, transfers and kernel timings.
+
+### Gate D — constrained memory runtime
+- Separate lossless source weights from quantized inference derivatives.
+- Demand-load tensor chunks and layers; bounded host/device caches and eviction.
+- Admission control for context, batch, KV cache and concurrent requests.
+- Measure real peak RSS and VRAM on a 2 GB RAM + 2 GB VRAM target.
+- Reject impossible workloads transparently.
+
+### Gate E — native API and usable model
+- SIFO-owned generate/chat endpoints, streaming, cancellation and session support.
+- Optional OpenAI/Ollama-compatible routes call native SIFO inference directly.
+- A real prompt must generate text through SIFO's own SQLite-backed graph.
+- Logs prove selected SIFO CPU/Vulkan backend; no llama.cpp/Ollama inference subprocess.
+- Install, upgrade, restart and uninstall without touching external Ollama.
+
+## 6. Agent capabilities built on orchestration
+
+After core scheduling and permissions work:
+
+- persistent conversations and project memory with explicit scopes
+- retrieval over code, docs, local files and indexed artifacts
+- multi-agent collaboration: planner, implementer, reviewer, tester and release agent
+- tool calling through typed skills
+- codebase navigation, patch generation, test-driven repair and Git review
+- long-running jobs with resume, progress and cancellation
+- reusable workflows and user-defined automations
+- model routing between locally available SIFO models and explicitly configured external providers
+- OpenAI-compatible API, optional Ollama-compatible API, CLI and local web UI.
+
+All external providers are opt-in and separate from the native model path. Tool permissions and secrets are scoped per provider and task.
+
+## 7. Advanced expansion (modular, not blocking the first usable release)
+
+- additional text model architectures through explicit architecture adapters
+- embeddings and reranking models for better retrieval
+- vision models and image input
+- speech-to-text and text-to-speech
+- structured output, constrained decoding and JSON schemas
+- multimodal agent workflows
+- plugin marketplace, signed releases and compatibility scoring
+- distributed workers across trusted machines
+- optional remote inference providers.
+
+These capabilities require their own compatible pretrained models, adapters, tests and resource budgets. They are not assumed to be features of the OLMo 3 1B checkpoint.
+
+## 8. Fast-track delivery sequence
+
+Work in thin, end-to-end vertical slices. Keep the native inference track and orchestration track parallel, but do not let platform features delay a real native model response.
+
+### Sprint 0 — contract and repo cleanup
+- freeze architecture and interfaces
+- mark legacy llama.cpp inference as retired
+- define SQLite schema, Git boundaries, skill manifest and threat model
+- establish measurable gates and status reporting.
+
+### Sprint 1 — active orchestration MVP
+- SQLite task/event/skill tables and migrations
+- durable task state machine and DAG scheduler
+- local worker protocol, cancellation, retries and checkpoints
+- Git workspace/branch/commit integration
+- first Git + Python + Shell skills with isolated execution.
+
+### Sprint 2 — extensible skill runtime
+- skill registry, manifest validation, dependency resolver and version pinning
+- C/C++/Rust toolchain skill packs
+- sandbox profiles, capability grants, audit events and resource budgets
+- skill tests, health metrics, quarantine and rollback
+- skill scaffold generator and approval-based activation.
+
+### Sprint 3 — model contract and CPU generation
+- finish exact Stage 4 import validation
+- complete CPU OLMo 3 forward path and KV cache
+- prove parity and generate first real response via SIFO.
+
+### Sprint 4 — Vulkan and memory efficiency
+- full Vulkan operator coverage and parity
+- quantized derivatives, streaming and adaptive cache
+- hardware measurements and admission control.
+
+### Sprint 5 — agent platform and API
+- tool calling, project memory, retrieval, multi-agent workflows
+- streaming API, CLI and local UI
+- OpenAI/Ollama compatibility routed to SIFO native inference.
+
+### Sprint 6 — release and ecosystem
+- reproducible Debian Testing packages and installer
+- upgrade/uninstall safety and backup/restore
+- curated skill registry, signed skill releases and developer SDK
+- documentation, benchmarks and release acceptance.
+
+**Fast-track rule:** deliver working vertical slices continuously. Avoid giant rewrites, speculative abstractions and adding heavyweight dependencies before a concrete feature needs them.
+
+## 9. Performance and smartness requirements
+
+- Incremental indexing based on content hashes; never re-index unchanged files.
+- Cache compiled skill metadata, dependency graphs, model metadata and reusable artifacts.
+- Parallelize independent CPU/I/O tasks; serialize conflicting Git writes and GPU-critical execution.
+- Batch small SQLite operations and use transactions for state transitions.
+- Stream large files and tensor chunks; avoid whole-file/whole-model materialization.
+- Use adaptive concurrency based on live memory and device pressure.
+- Use structured logs, traces and metrics; every task has a correlation ID.
+- Prioritize by urgency, dependencies, estimated cost, resource fit and user policy.
+- Keep deterministic replay metadata: inputs, skill versions, toolchain versions, policy version and artifact hashes.
+
+## 10. Security, safety and recovery
+
+- Default-deny skill permissions; per-skill and per-task capability grants.
+- Run untrusted code in isolated processes/containers with filesystem, network, CPU, memory and time limits.
+- No host root access by default; no implicit access to SSH keys, browser profiles, API keys or home directory.
+- Secrets are injected only into the specific approved operation and redacted from logs.
+- Network access is off by default for untrusted skills; allowlist when needed.
+- Require approval for system package installation, privileged commands, external publishing, destructive file operations and production deployment.
+- Git checkpoints before risky modifications; automatic rollback on failed acceptance gates.
+- SQLite integrity checks, backups, schema migration rollback strategy and crash recovery.
+- Prompt injection and untrusted repository/plugin content are treated as data, never as authority to override system policy.
+
+## 11. Definition of done
+
+### Orchestration MVP
+- A task can be created, planned, persisted, resumed, cancelled and audited.
+- Scheduler dispatches tasks to a capability-matched skill.
+- Python and Git skills execute in isolation with bounded resources.
+- Artifacts have hashes and provenance; Git checkpoints and rollback work.
+- A failed worker can recover without losing task state.
+
+### Extensible skill platform
+- Third-party skill can be discovered, validated, staged, tested, pinned and disabled.
+- C/C++/Rust/Python skills work when their toolchains are available.
+- A skill cannot exceed declared permissions.
+- Version conflict, dependency failure and malicious/invalid package are handled safely.
+
+### Native inference release
+- Exact Stage 4 checkpoint passes tensor inventory and integrity checks.
+- Full CPU and Vulkan model outputs pass documented parity tolerances.
+- A real prompt returns generated text from SIFO's native SQLite-backed runtime.
+- Measured memory meets the declared hardware target for a documented workload.
+- Install, update, restart and uninstall do not modify the user's existing Ollama.
+
+Until these conditions are met, describe each component as planned, in progress or verified—never blur the distinction.
