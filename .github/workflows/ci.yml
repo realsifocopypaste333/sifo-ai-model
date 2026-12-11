@@ -25,7 +25,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,import]"
       - name: Validate shell scripts
-        run: bash -n scripts/*.sh
+        run: bash -n scripts/*.sh packaging/*.sh install-online.sh
       - name: Compile source and training scripts
         run: python -m compileall -q src training
       - name: Run test suite
