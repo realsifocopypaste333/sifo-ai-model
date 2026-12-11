@@ -13,18 +13,11 @@ example.sifomodel/
   manifest.json
   tensors/
     shard-00000.sqlite
-    shard-00001.sqlite
-  assets/
-    tokenizer.json
-    tokenizer_config.json
-    special_tokens_map.json
-    chat_template.jinja
-    processor/
   integrity/
     SHA256SUMS
 ```
 
-The exact set of assets is architecture/task-dependent. A manifest may instead reference content-addressed chunks already stored in a SIFO federated store. Model weights are not committed to Git.
+The current exporter stores both weights and model assets as independently indexed tensor records in the SQLite shard; asset records use the reserved __asset__/ prefix (for example, __asset__/tokenizer.json). The exact asset set is architecture/task-dependent. Future package versions may split large packages across multiple SQLite shards or reference content-addressed chunks already stored in a SIFO federated store. Model weights are not committed to Git.
 
 ### Manifest contract
 
