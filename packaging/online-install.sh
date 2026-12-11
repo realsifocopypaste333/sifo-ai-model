@@ -88,7 +88,7 @@ mkdir -p "$FILES"
 while read -r expected name; do
   [[ -n "${name:-}" ]] || continue
   case "$name" in
-    llama-server|llama-quantize|lib*.so*)
+    llama-server|llama-quantize|lib*.so*|sifo_ai_model-*.whl|cp311-*.whl|cp312-*.whl|cp313-*.whl|cp314-*.whl)
       if [[ -f "$FILES/$name" ]] && echo "$expected  $name" | (cd "$FILES" && sha256sum --check --status); then
         echo "OK (sudah ada): $name"
       else
@@ -106,7 +106,7 @@ while read -r expected name; do
 done < "$MANIFEST"
 
 echo "[3/7] Verifikasi checksum setiap file"
-(cd "$FILES" && sha256sum --check --strict "$MANIFEST")
+(cd "$FILES" && sha256sum --check --strict --ignore-missing "$MANIFEST")
 
 echo "[4/7] Siapkan Python runtime dari wheel siap pakai (tanpa build/compile)"
 PY_MINOR="$("$PYTHON" -c 'import sys; print(f"{sys.version_info.major}{sys.version_info.minor}")')"
@@ -116,7 +116,6 @@ echo "[5/7] Install runtime Python dan raw model"
 mkdir -p "$SIFO_HOME"/{bin,lib,models,mnt,logs}
 VENV="$SIFO_HOME/venv"
 if [[ ! -x "$VENV/bin/python" ]]; then "$PYTHON" -m venv "$VENV"; fi
-"$VENV/bin/python" -m pip install --upgrade pip
 WHEEL_DIR="$WORK/wheels-$TAG"
 mkdir -p "$WHEEL_DIR"
 while IFS= read -r name; do
@@ -126,7 +125,7 @@ done < <(jq -r --arg prefix "cp$PY_MINOR-" '.[] | .name | select(startswith($pre
 SIFO_WHEEL="$(jq -r '.[] | .name | select(startswith("sifo_ai_model-") and endswith(".whl"))' "$ASSETS" | head -n1)"
 [[ -n "$SIFO_WHEEL" ]] || { echo "Prebuilt SIFO Python wheel tidak ditemukan." >&2; exit 1; }
 download "$BASE/$SIFO_WHEEL" "$WHEEL_DIR/$SIFO_WHEEL"
-(cd "$WHEEL_DIR" && sha256sum --check --strict "$MANIFEST" --ignore-missing)
+(cd "$WHEEL_DIR" && sha256sum --check --strict --ignore-missing "$MANIFEST")
 "$VENV/bin/python" -m pip install --no-index --find-links "$WHEEL_DIR" "$WHEEL_DIR/$SIFO_WHEEL"
 install -m 0755 "$FILES/llama-server" "$SIFO_HOME/bin/llama-server"
 install -m 0755 "$FILES/llama-quantize" "$SIFO_HOME/bin/llama-quantize"
