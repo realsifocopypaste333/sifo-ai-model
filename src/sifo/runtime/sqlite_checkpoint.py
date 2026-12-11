@@ -222,6 +222,7 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         missing_assets = sorted(required_assets - names)
         if missing_assets:
             raise CheckpointError(f"checkpoint is missing required assets: {missing_assets}")
+        database_integrity = self.store.verify_database_integrity()
         manifest = self.provenance["manifest"]
         asset_manifest = manifest.get("asset_files")
         if not isinstance(asset_manifest, list):
@@ -281,6 +282,7 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             raise CheckpointError(f"tokenizer asset is invalid: {exc}") from exc
         return {
             "ok": True,
+            "database_integrity": database_integrity,
             "model_id": self.model_id,
             "verified_tensor_count": verified,
             "verified_bytes": total_bytes,
