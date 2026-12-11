@@ -76,7 +76,7 @@ def test_tensor_stager_is_byte_bounded_lru_and_evicts():
 
 def test_tensor_stager_does_not_cache_oversized_tensor():
     checkpoint = FakeCheckpoint()
-    cache = SQLiteTensorStager(checkpoint, max_bytes=8)
+    cache = SQLiteTensorStager(checkpoint, max_bytes=4)
     cache.get("large")
     cache.get("large")
     assert cache.cached_bytes == 0
