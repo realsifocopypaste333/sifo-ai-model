@@ -222,17 +222,24 @@ jobs:
 
           (cd "$BUNDLE" && find bin lib models wheels -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           bash -n "$BUNDLE/install.sh" "$BUNDLE/uninstall.sh"
-          cd "$RUNNER_TEMP"
-          tar -czf sifo-linux-x86_64.tar.gz sifo-linux-x86_64
-          sha256sum sifo-linux-x86_64.tar.gz > sifo-linux-x86_64.tar.gz.sha256
-          ls -lh sifo-linux-x86_64.tar.gz sifo-linux-x86_64.tar.gz.sha256
 
-      - name: Upload ready-to-install bundle
-        uses: actions/upload-artifact@v4
+          # Publish plain, individually downloadable files (no tar/zip).
+          ONLINE="$RUNNER_TEMP/online-assets"
+          mkdir -p "$ONLINE"
+          install -m 0755 "$BUNDLE/bin/llama-server" "$ONLINE/llama-server"
+          install -m 0755 "$BUNDLE/bin/llama-quantize" "$ONLINE/llama-quantize"
+          cp -a "$BUNDLE/lib/." "$ONLINE/"
+          split -b 64M -d -a 4 "$SIFO_MODEL_DB" "$ONLINE/olmo3-1b-stage4-instruct.sqlite3.part-"
+          (cd "$ONLINE" && find . -maxdepth 1 -type f ! -name 'SHA256SUMS.online' -printf '%f\\n' | sort | xargs sha256sum > SHA256SUMS.online)
+          echo "Published raw assets:"
+          ls -lh "$ONLINE"
+
+      - name: Publish raw online-install assets as GitHub Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: sifo-linux-x86_64
-          path: |
-            ${{ runner.temp }}/sifo-linux-x86_64.tar.gz
-            ${{ runner.temp }}/sifo-linux-x86_64.tar.gz.sha256
-          compression-level: 0
-          retention-days: 30
+          tag_name: sifo-olmo3-linux-x86_64-${{ github.run_number }}
+          name: SIFO OLMo 3 Linux x86_64 build ${{ github.run_number }}
+          generate_release_notes: true
+          files: ${{ runner.temp }}/online-assets/*
+          fail_on_unmatched_files: true
+
