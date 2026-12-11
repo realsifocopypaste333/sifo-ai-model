@@ -109,6 +109,51 @@ def expected_tensor_names(profile: OLMo3Profile, *, attention_bias: bool = False
     return names
 
 
+def expected_tensor_shapes(
+    profile: OLMo3Profile,
+    vocab_size: int,
+    *,
+    attention_bias: bool = False,
+    tie_word_embeddings: bool = False,
+) -> dict[str, tuple[int, ...]]:
+    """Return exact tensor shapes for the selected OLMo 3 architecture."""
+    if vocab_size < 1:
+        raise NativeRuntimeError("OLMo 3 vocabulary size must be positive")
+    hidden = profile.hidden_size
+    intermediate = profile.intermediate_size
+    attention_width = profile.attention_heads * profile.head_dim
+    kv_width = profile.kv_heads * profile.head_dim
+    shapes: dict[str, tuple[int, ...]] = {
+        "model.embed_tokens.weight": (vocab_size, hidden),
+        "model.norm.weight": (hidden,),
+    }
+    if not tie_word_embeddings:
+        shapes["lm_head.weight"] = (vocab_size, hidden)
+    for index in range(profile.layers):
+        prefix = f"model.layers.{index}."
+        shapes.update({
+            prefix + "self_attn.q_proj.weight": (attention_width, hidden),
+            prefix + "self_attn.k_proj.weight": (kv_width, hidden),
+            prefix + "self_attn.v_proj.weight": (kv_width, hidden),
+            prefix + "self_attn.o_proj.weight": (hidden, attention_width),
+            prefix + "self_attn.q_norm.weight": (attention_width,),
+            prefix + "self_attn.k_norm.weight": (kv_width,),
+            prefix + "post_attention_layernorm.weight": (hidden,),
+            prefix + "post_feedforward_layernorm.weight": (hidden,),
+            prefix + "mlp.gate_proj.weight": (intermediate, hidden),
+            prefix + "mlp.up_proj.weight": (intermediate, hidden),
+            prefix + "mlp.down_proj.weight": (hidden, intermediate),
+        })
+        if attention_bias:
+            shapes.update({
+                prefix + "self_attn.q_proj.bias": (attention_width,),
+                prefix + "self_attn.k_proj.bias": (kv_width,),
+                prefix + "self_attn.v_proj.bias": (kv_width,),
+                prefix + "self_attn.o_proj.bias": (hidden,),
+            })
+    return shapes
+
+
 class SQLiteTensorStager:
     """Byte-bounded LRU for decoded tensors; never eagerly loads the full model."""
 
@@ -174,19 +219,47 @@ class SQLiteNativeOLMo3Model:
         # One tile is kept below 8 MiB when decoded as float32. This is a
         # per-projection scratch bound, independent of model size.
         self.projection_tile_bytes = 8 * 1024 * 1024
-        self.tensor_names = {
-            item["tensor_name"] for item in checkpoint.store.list_tensors(checkpoint.model_id)
+        tensor_rows = {
+            item["tensor_name"]: item
+            for item in checkpoint.store.list_tensors(checkpoint.model_id)
             if not item["tensor_name"].startswith("__asset__/")
         }
-        required = expected_tensor_names(
-            self.profile,
-            attention_bias=bool(checkpoint.config.get("attention_bias", False)),
-            tie_word_embeddings=bool(checkpoint.config.get("tie_word_embeddings", False)),
+        self.tensor_names = set(tensor_rows)
+        attention_bias = bool(checkpoint.config.get("attention_bias", False))
+        tie_word_embeddings = bool(checkpoint.config.get("tie_word_embeddings", False))
+        vocab_size = int(
+            checkpoint.config.get("true_vocab_size")
+            or checkpoint.config.get("vocab_size")
+            or 0
         )
-        missing = sorted(required - self.tensor_names)
+        expected_shapes = expected_tensor_shapes(
+            self.profile,
+            vocab_size,
+            attention_bias=attention_bias,
+            tie_word_embeddings=tie_word_embeddings,
+        )
+        missing = sorted(set(expected_shapes) - self.tensor_names)
         if missing:
             raise NativeRuntimeError(
                 "SQLite checkpoint is missing OLMo 3 graph parameters: " + ", ".join(missing[:12])
+            )
+        wrong_shapes = [
+            f"{name}: expected {expected}, found {tuple(tensor_rows[name]['shape'])}"
+            for name, expected in expected_shapes.items()
+            if tuple(tensor_rows[name]["shape"]) != expected
+        ]
+        if wrong_shapes:
+            raise NativeRuntimeError(
+                "SQLite OLMo 3 tensor shape mismatch: " + "; ".join(wrong_shapes[:8])
+            )
+        non_bf16 = [
+            f"{name}: {tensor_rows[name]['dtype']}"
+            for name in expected_shapes
+            if str(tensor_rows[name]["dtype"]).upper() != "BF16"
+        ]
+        if non_bf16:
+            raise NativeRuntimeError(
+                "native OLMo 3 checkpoint requires BF16 weights: " + "; ".join(non_bf16[:8])
             )
 
     def layer(self, index: int) -> dict[str, np.ndarray]:
