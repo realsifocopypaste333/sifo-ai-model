@@ -8,7 +8,7 @@ from sifo.runtime.chat_template import render_model_chat_template
 from sifo.runtime.ollama_native_bridge import NativeBridgeError
 
 
-_SUPPORTED_OPTIONS = {"temperature", "top_k", "top_p", "num_predict", "seed"}
+_SUPPORTED_OPTIONS = {"temperature", "top_k", "top_p", "num_predict", "seed", "num_ctx", "repeat_penalty", "repeat_last_n", "stop"}
 
 
 def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
@@ -31,8 +31,19 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
         top_k = int(options.get("top_k", 50))
         top_p = float(options.get("top_p", 0.95))
         max_new_tokens = int(options.get("num_predict", 128))
+        context_limit = int(options.get("num_ctx", graph.context_tokens))
+        if context_limit < 1 or context_limit > graph.context_tokens:
+            raise NativeBridgeError(
+                f"requested num_ctx={context_limit} exceeds SIFO server context budget {graph.context_tokens}"
+            )
         seed_value = options.get("seed")
         seed = None if seed_value is None or int(seed_value) < 0 else int(seed_value)
+        repeat_penalty = float(options.get("repeat_penalty", 1.0))
+        repeat_last_n = int(options.get("repeat_last_n", 64))
+        stop_value = options.get("stop") or []
+        stop = [stop_value] if isinstance(stop_value, str) else stop_value
+        if not isinstance(stop, list) or any(not isinstance(item, str) for item in stop):
+            raise NativeBridgeError("stop must be a string or an array of strings")
         if mode == "chat":
             try:
                 prompt = render_model_chat_template(
@@ -48,6 +59,16 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
             prompt = "\n\n".join(system + user)
         else:
             raise NativeBridgeError(f"unknown SIFO API mode: {mode}")
+        prompt_tokens = len(model.checkpoint.encode(prompt))
+        remaining = context_limit - prompt_tokens
+        if remaining < 0:
+            raise NativeBridgeError(
+                f"prompt has {prompt_tokens} tokens but request num_ctx is {context_limit}"
+            )
+        if max_new_tokens < 0:
+            max_new_tokens = remaining
+        else:
+            max_new_tokens = min(max_new_tokens, remaining)
         with lock:
             try:
                 return graph.generate(
@@ -57,6 +78,9 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                     top_k=top_k,
                     top_p=top_p,
                     seed=seed,
+                    repeat_penalty=repeat_penalty,
+                    repeat_last_n=repeat_last_n,
+                    stop=stop,
                 )
             except Exception as exc:
                 raise NativeBridgeError(f"SIFO native OLMo 3 generation failed: {exc}") from exc
