@@ -53,6 +53,9 @@ def test_native_ollama_executor_uses_chat_template_and_serialized_graph():
         def __init__(self):
             self.store = store
 
+        def encode(self, prompt):
+            return [1, 2]
+
     class Model:
         checkpoint = Checkpoint()
 
@@ -76,7 +79,8 @@ def test_native_ollama_executor_uses_chat_template_and_serialized_graph():
     assert graph.calls == [(
         "user=hi;assistant=",
         {"max_new_tokens": 12, "temperature": 0.2, "top_k": 8,
-         "top_p": 0.9, "seed": 4},
+         "top_p": 0.9, "seed": 4, "repeat_penalty": 1.0,
+         "repeat_last_n": 64, "stop": []},
     )]
 
 
