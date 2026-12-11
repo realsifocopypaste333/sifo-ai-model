@@ -62,12 +62,18 @@ PYTHON="${SIFO_PYTHON:-python3}"
 command -v sqlite3 >/dev/null || { echo "sqlite3 CLI tidak tersedia setelah dependency install." >&2; exit 1; }
 
 download() {
-  local url="$1" dest="$2"
+  local url="$1" dest="$2" url_name
   mkdir -p "$(dirname "$dest")"
-  # -c resumes an existing partial file. Infinite retries cover transient network drops.
-  wget --continue --tries=0 --retry-connrefused --timeout=30 --waitretry=5 \
-    --read-timeout=60 --progress=bar:force:noscroll --https-only \
-    --output-document="$dest" "$url"
+  # Resume large Release assets without -O (which can defeat wget continuation).
+  url_name="${url##*/}"
+  if [[ "$url_name" == "$(basename "$dest")" ]]; then
+    (cd "$(dirname "$dest")" && wget --continue --tries=0 --retry-connrefused --timeout=30 --waitretry=5 \
+      --read-timeout=60 --progress=bar:force:noscroll --https-only "$url")
+  else
+    # Small API metadata has a query string, so refresh it atomically.
+    wget --tries=5 --timeout=30 --https-only --output-document="$dest.tmp" "$url"
+    mv -f "$dest.tmp" "$dest"
+  fi
 }
 
 echo "[1/7] Ambil metadata release resmi"
