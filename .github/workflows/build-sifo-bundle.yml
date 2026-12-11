@@ -3,7 +3,7 @@ name: Build ready-to-run SIFO SQLite + Vulkan bundle
 on:
   workflow_dispatch:
   push:
-    branches: [master]
+    branches: [olmo3-1b-stage4-sft]
     paths:
       - ".github/workflows/build-sifo-bundle.yml"
       - "src/**"
@@ -35,7 +35,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
         with:
-          ref: master
+          ref: olmo3-1b-stage4-sft
 
       - name: Install Vulkan build and runtime dependencies
         run: |
