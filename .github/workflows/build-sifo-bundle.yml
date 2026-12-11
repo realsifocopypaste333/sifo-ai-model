@@ -35,7 +35,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake git pkg-config libvulkan-dev glslc spirv-tools \
             libvulkan1 libstdc++6 libgomp1 libcurl4-openssl-dev python3-venv \
-            fuse3 libfuse2t64 zstd sqlite3
+            fuse3 libfuse2t64 zstd sqlite3 sqlite3
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -87,6 +87,7 @@ jobs:
           mkdir -p "$SIFO_HOME/models" "$SIFO_MODEL_DOWNLOAD_DIR" "$SIFO_CONVERSION_TMPDIR"
           export SIFO_HOME SIFO_MODEL_DB SIFO_MODEL_DOWNLOAD_DIR SIFO_CONVERSION_TMPDIR
           export PATH="$RUNNER_TEMP/converter-venv/bin:$PATH"
+          export LLAMA_CPP_PYTHON="$RUNNER_TEMP/converter-venv/bin/python"
           sifo model-setup-virtual-gguf \
             --db "$SIFO_MODEL_DB" \
             --download-dir "$SIFO_MODEL_DOWNLOAD_DIR" \
