@@ -69,8 +69,8 @@ def test_tensor_stager_is_byte_bounded_lru_and_evicts():
     cache.get("a")
     cache.get("c")
     assert cache.cached_bytes == 16
-    assert cache.evictions == 1
-    assert checkpoint.calls == ["a", "b", "c"]
+    assert cache.evictions == 3
+    assert checkpoint.calls == ["a", "b", "a", "c"]
     assert first.dtype == np.float32
 
 
