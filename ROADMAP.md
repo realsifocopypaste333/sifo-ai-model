@@ -7,7 +7,8 @@
 
 Build SIFO as a continuously extensible local AI platform:
 
-- **Native AI engine:** execute the pinned OLMo 3 Stage 4 Instruct checkpoint directly from SQLite-backed tensors through SIFO CPU/Vulkan runtimes.
+- **Universal native AI engine:** import compatible pretrained models from multiple architecture families into SIFO Model IR and execute supported models directly from SQLite-backed tensors through SIFO CPU/Vulkan runtimes. OLMo 3 Stage 4 is the first reference adapter, not the platform's only model.
+- **No mandatory standard/default model:** users choose among installed SIFO-managed models. Every model must have explicit provenance, license, adapter and compatibility status. SIFO never silently falls back to an external inference runtime or API.
 - **Active SQLite-Git Orchestrator:** plan, schedule, dispatch, observe, checkpoint, evaluate and recover work.
 - **Composable skill/plugin ecosystem:** add Python, C, C++, Rust, shell, Git, testing, debugging, data, documentation and future skills without rewriting the core.
 - **Persistent knowledge and memory:** store sessions, task state, indexes, skill metadata, provenance and retrieval metadata in SQLite; version source artifacts, policies, manifests and skill releases with Git.
@@ -18,7 +19,7 @@ The system must become more capable by composing tools and skills around a real 
 
 ## 2. Fixed constraints
 
-1. Model target: `ArchSpace-Collection/OLMo3-1B-stage4-instruct`, exact `Olmo3ForCausalLM` checkpoint, pinned immutable source revision.
+1. First reference checkpoint: `ArchSpace-Collection/OLMo3-1B-stage4-instruct`, exact `Olmo3ForCausalLM` architecture, pinned immutable source revision. The platform itself is architecture-extensible and must not be hard-coded to OLMo3.
 2. Preserve source checkpoint tensors losslessly in SQLite. Quantized representations are separately identified, checksummed derivatives.
 3. Native SIFO CPU reference and SIFO Vulkan execution are the only inference implementations for SIFO models.
 4. **Ollama compatibility is a first-class required interface, not an optional feature.** SIFO must implement the Ollama HTTP protocol itself and route every inference request directly to SIFO's native SQLite-backed engine.
@@ -91,7 +92,7 @@ A task is not marked complete merely because a command exited zero. Completion r
 
 ## 4. Federated SQLite-Git and auxiliary model council
 
-The detailed target topology, ownership rules, event protocol, Git workspace locking, model candidates, Python adapters, routing policy and delivery gates are specified in [docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md](docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md). Multiple databases and repositories must have explicit ownership and immutable identities; do not simulate distributed transactions with unsafe cross-file writes. Auxiliary pretrained models are optional specialists, not replacements for the primary OLMo3 generator, and must be loaded on demand under a shared resource budget.
+The detailed target topology, ownership rules, event protocol and Git workspace locking are specified in [docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md](docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md). The universal import, Model IR and adapter contract is specified in [docs/UNIVERSAL-MODEL-FACTORY.md](docs/UNIVERSAL-MODEL-FACTORY.md). Multiple databases and repositories must have explicit ownership and immutable identities; do not simulate distributed transactions with unsafe cross-file writes. The Model Council may route only among explicitly installed SIFO-managed models, all executed by SIFO native adapters under a shared resource budget. No external AI inference fallback.
 
 ## 5. Skill and plugin ecosystem
 
@@ -210,17 +211,17 @@ After core scheduling and permissions work:
 - codebase navigation, patch generation, test-driven repair and Git review
 - long-running jobs with resume, progress and cancellation
 - reusable workflows and user-defined automations
-- model routing between locally available SIFO models and explicitly configured external providers
+- model routing only between locally available SIFO-managed models; external inference providers are not part of the SIFO model ecosystem
 - OpenAI-compatible API, optional Ollama-compatible API, CLI and local web UI.
 
 All external providers are opt-in and separate from the native model path. Tool permissions and secrets are scoped per provider and task.
 
 ## 8. Advanced expansion (modular, not blocking the first usable release)
 
-- additional text model architectures through explicit architecture adapters
-- embeddings and reranking models for better retrieval
-- vision models and image input
-- speech-to-text and text-to-speech
+- additional text model architectures through explicit SIFO-native architecture adapters
+- SIFO-managed embedding, reranking and classifier models
+- SIFO-managed vision and image-input models
+- SIFO-managed speech-to-text and text-to-speech models
 - structured output, constrained decoding and JSON schemas
 - multimodal agent workflows
 - plugin marketplace, signed releases and compatibility scoring
@@ -328,3 +329,10 @@ Work in thin, end-to-end vertical slices. Keep the native inference track and or
 - Install, update, restart and uninstall do not modify the user's existing Ollama.
 
 Until these conditions are met, describe each component as planned, in progress or verified—never blur the distinction.
+
+
+## 13. Universal model support contract
+
+SIFO is not an OLMo-only project and has no mandatory stock/default model. Every supported pretrained checkpoint follows the universal pipeline: inspect source and license, resolve a concrete architecture adapter, validate tensors and processor assets, map into versioned SIFO Model IR, store chunked tensors in federated SQLite, then execute through SIFO-owned CPU/Vulkan graph implementations and SIFO APIs. Input formats such as Safetensors, GGUF, PyTorch checkpoints or ONNX are import containers only, never inference backends.
+
+The adapter roadmap covers decoder-only language models, encoder-only models, encoder-decoder models, vision and vision-language models, audio/speech models, and later diffusion/non-autoregressive graphs. These are compatibility targets, not claims of current support. Each exact model/config must independently pass import, storage integrity, CPU parity, Vulkan parity, API and production qualification gates. Unknown architectures/operators fail closed. The Model Council chooses only among explicitly installed SIFO-managed models; it never substitutes an external model or runtime. See [Universal Model Factory](docs/UNIVERSAL-MODEL-FACTORY.md).
