@@ -236,6 +236,15 @@ class OLMo3CPUReferenceGraph:
         return result
 
     def forward_token(self, token_id: int, position: int) -> np.ndarray:
+        try:
+            return self._forward_token_impl(token_id, position)
+        except Exception:
+            # A failure midway through the layer stack leaves some layer KV
+            # buffers advanced; discard the whole request state before reuse.
+            self.reset()
+            raise
+
+    def _forward_token_impl(self, token_id: int, position: int) -> np.ndarray:
         if position != self._position:
             raise OLMo3OperatorError("forward_token positions must be sequential")
         hidden = self.model.embedding_row(token_id).reshape(1, -1).astype(np.float32, copy=True)
