@@ -16,6 +16,7 @@ from pathlib import Path
 DEFAULT_HOME = Path(os.environ.get("SIFO_HOME", Path.home() / ".local" / "share" / "sifo"))
 OLMO3_MODEL_ID = "olmo3-1b-stage4-instruct"
 OLMO3_NATIVE_DB = DEFAULT_HOME / "models" / "olmo3-native.sqlite3"
+OLMO3_DEFAULT_REVISION = "927c7e727f830e647007195de7c3cdb6508b5d87"
 RETIRED_LEGACY_COMMANDS = {
     "model-import-gguf",
     "model-verify-gguf",
@@ -117,7 +118,10 @@ def main() -> None:
     )
     native_setup_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     native_setup_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
-    native_setup_olmo3.add_argument("--revision", help="optional immutable 40-character Hugging Face commit SHA")
+    native_setup_olmo3.add_argument(
+        "--revision", default=OLMO3_DEFAULT_REVISION,
+        help="immutable 40-character Hugging Face commit SHA (defaults to the verified model pin)",
+    )
     native_setup_olmo3.add_argument(
         "--download-cache", default=str(DEFAULT_HOME / "downloads" / "huggingface")
     )

@@ -14,6 +14,7 @@ from sifo.storage.model_store import SQLiteModelStore
 
 
 _REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
+DEFAULT_OLMO3_REVISION = "927c7e727f830e647007195de7c3cdb6508b5d87"
 
 
 class NativeSetupError(RuntimeError):
@@ -25,7 +26,7 @@ def setup_native_olmo3(
     download_cache: str | Path,
     *,
     model_id: str = MODEL_ID,
-    revision: str | None = None,
+    revision: str | None = DEFAULT_OLMO3_REVISION,
     chunk_bytes: int = 4 * 1024 * 1024,
     read_bytes: int = 4 * 1024 * 1024,
     hf_api: Any | None = None,
@@ -42,7 +43,7 @@ def setup_native_olmo3(
         raise ValueError("model_id is required")
     if chunk_bytes < 1 or read_bytes < 1:
         raise ValueError("chunk_bytes and read_bytes must be positive")
-    requested_revision = revision.lower() if revision else "main"
+    requested_revision = revision.lower() if revision else DEFAULT_OLMO3_REVISION
     if revision and not _REVISION_RE.fullmatch(requested_revision):
         raise NativeSetupError("--revision must be an immutable 40-character Hugging Face commit SHA")
 
@@ -78,7 +79,7 @@ def setup_native_olmo3(
     resolved_revision = str(getattr(info, "sha", "") or "").lower()
     if not _REVISION_RE.fullmatch(resolved_revision):
         raise NativeSetupError("Hugging Face did not return a valid immutable 40-character commit SHA")
-    if revision and resolved_revision != requested_revision:
+    if resolved_revision != requested_revision:
         raise NativeSetupError(
             f"Hugging Face resolved {MODEL_REPO}@{requested_revision} to unexpected "
             f"commit {resolved_revision}"

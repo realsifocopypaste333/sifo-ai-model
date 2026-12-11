@@ -39,7 +39,7 @@ The command defaults to:
 - Model ID: `olmo3-1b-stage4-instruct`
 - Snapshot directory: `~/.local/share/sifo/downloads/huggingface/models--ArchSpace-Collection--OLMo3-1B-stage4-instruct/snapshots/<commit-sha>`
 
-Pin a known, verified revision explicitly when desired:
+The current verified model pin is `927c7e727f830e647007195de7c3cdb6508b5d87`. Setup uses that immutable commit by default. To choose a different verified commit, pass it explicitly:
 
 ```bash
 sifo model-setup-native-olmo3 --revision <40-character-commit-sha>

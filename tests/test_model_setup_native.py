@@ -8,7 +8,7 @@ from sifo.model_setup_native import NativeSetupError, setup_native_olmo3
 from sifo.storage.model_store import SQLiteModelStore
 
 
-_REVISION = "a" * 40
+_REVISION = "927c7e727f830e647007195de7c3cdb6508b5d87"
 
 
 class FakeHub:
@@ -21,7 +21,7 @@ class FakeHub:
         return SimpleNamespace(sha=self.sha, cardData={"license": "apache-2.0"})
 
 
-def test_native_setup_resolves_main_to_immutable_sha_and_imports_that_revision(tmp_path):
+def test_native_setup_uses_pinned_immutable_sha_and_imports_that_revision(tmp_path):
     hub = FakeHub()
     downloads = []
     imports = []
@@ -49,7 +49,7 @@ def test_native_setup_resolves_main_to_immutable_sha_and_imports_that_revision(t
     )
 
     assert hub.calls == [
-        ("ArchSpace-Collection/OLMo3-1B-stage4-instruct", "main", 30)
+        ("ArchSpace-Collection/OLMo3-1B-stage4-instruct", _REVISION, 30)
     ]
     assert downloads[0]["revision"] == _REVISION
     expected_local_dir = (

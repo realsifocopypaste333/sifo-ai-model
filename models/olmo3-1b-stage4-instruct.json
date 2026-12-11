@@ -4,8 +4,8 @@
   "source": {
     "type": "huggingface",
     "repo_id": "ArchSpace-Collection/OLMo3-1B-stage4-instruct",
-    "revision": null,
-    "revision_policy": "Resolve and commit an immutable 40-character Hugging Face commit SHA before downloading or importing."
+    "revision": "927c7e727f830e647007195de7c3cdb6508b5d87",
+    "revision_policy": "Pinned to verified upstream commit 927c7e727f830e647007195de7c3cdb6508b5d87; imports must use this exact immutable revision."
   },
   "identity": {
     "display_name": "OLMo 3 1B Baseline — Stage 4 Instruct SFT",
@@ -49,7 +49,7 @@
   },
   "verification": {
     "license_verified": false,
-    "revision_pinned": false,
+    "revision_pinned": true,
     "source_hashes_verified": false,
     "sqlite_import_verified": false,
     "native_tensor_contract_tests": true,
