@@ -111,7 +111,7 @@ def test_cpu_graph_matches_transformers_olmo3_hidden_states_and_logits():
         graph.forward_token(token_id, position)
         for position, token_id in enumerate(input_ids)
     ], axis=0)
-    sifo_logits = np.concatenate([
+    sifo_logits = np.stack([
         graph.logits(sifo_hidden[index:index + 1])
         for index in range(len(input_ids))
     ], axis=0)
