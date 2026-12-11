@@ -56,7 +56,7 @@ def test_native_bridge_calls_injected_executor_and_returns_ollama_chat_shape():
         status, _, raw = _request(f"http://{host}:{port}/api/chat", {
             "model": "sifo/olmo3:stage4",
             "messages": [{"role": "user", "content": "hello"}],
-            "options": {"temperature": 0.2, "_sifo_api_mode": "chat"},
+            "options": {"temperature": 0.2},
             "stream": False,
         })
         assert status == 200
@@ -65,7 +65,7 @@ def test_native_bridge_calls_injected_executor_and_returns_ollama_chat_shape():
         assert calls == [(
             "olmo3-stage4",
             [{"role": "user", "content": "hello"}],
-            {"temperature": 0.2},
+            {"temperature": 0.2, "_sifo_api_mode": "chat"},
         )]
     finally:
         server.shutdown()
