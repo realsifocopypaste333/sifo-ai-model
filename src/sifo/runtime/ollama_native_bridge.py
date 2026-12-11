@@ -101,6 +101,11 @@ def create_native_ollama_server(
                 return None
             resolved = registry.get(requested)
             if resolved is None:
+                try:
+                    resolved = registry.get(_normalise_model_name(requested))
+                except ValueError:
+                    resolved = None
+            if resolved is None:
                 self._send(404, {"error": f"model not found in SIFO registry: {requested}"})
             return resolved
 
