@@ -45,7 +45,7 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
             user = [item["content"] for item in messages if item["role"] == "user"]
             if not user:
                 raise NativeBridgeError("generate request is missing a user prompt")
-            prompt = "\\n\\n".join(system + user)
+            prompt = "\n\n".join(system + user)
         else:
             raise NativeBridgeError(f"unknown SIFO API mode: {mode}")
         with lock:
