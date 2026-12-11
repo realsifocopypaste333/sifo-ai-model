@@ -87,18 +87,16 @@ jobs:
       - name: Verify reused model database
         id: prepare-model
         env:
-          SIFO_HOME: ${{ runner.temp }}/sifo-build
-          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-build/models/olmo3-1b-stage4-instruct.sqlite3
+          SIFO_HOME: ${{ runner.temp }}/sifo-linux-x86_64
+          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-linux-x86_64/models/olmo3-1b-stage4-instruct.sqlite3
         run: |
           set -Eeuo pipefail
           mkdir -p "$SIFO_HOME/models"
           ARCHIVE="$RUNNER_TEMP/previous-bundle/sifo-linux-x86_64.tar.gz"
           if [[ -s "$ARCHIVE" ]]; then
-            mkdir -p "$RUNNER_TEMP/previous-bundle/extracted"
-            tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP/previous-bundle/extracted"
-            CACHED_DB="$RUNNER_TEMP/previous-bundle/extracted/sifo-linux-x86_64/models/olmo3-1b-stage4-instruct.sqlite3"
-            if [[ -s "$CACHED_DB" ]]; then
-              install -m 0644 "$CACHED_DB" "$SIFO_MODEL_DB"
+            tar -xzf "$ARCHIVE" -C "$RUNNER_TEMP"
+            rm -rf "$RUNNER_TEMP/previous-bundle"
+            if [[ -s "$SIFO_MODEL_DB" ]]; then
               sqlite3 "$SIFO_MODEL_DB" 'PRAGMA wal_checkpoint(TRUNCATE);'
               sqlite3 "$SIFO_MODEL_DB" 'PRAGMA journal_mode=DELETE;'
               sqlite3 "$SIFO_MODEL_DB" 'PRAGMA integrity_check;' | grep -qx ok
@@ -123,8 +121,8 @@ jobs:
       - name: Download, import, quantize and store model in SQLite
         if: steps.prepare-model.outputs.available != 'true'
         env:
-          SIFO_HOME: ${{ runner.temp }}/sifo-build
-          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-build/models/olmo3-1b-stage4-instruct.sqlite3
+          SIFO_HOME: ${{ runner.temp }}/sifo-linux-x86_64
+          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-linux-x86_64/models/olmo3-1b-stage4-instruct.sqlite3
           SIFO_MODEL_DOWNLOAD_DIR: ${{ runner.temp }}/sifo-build/hf-download
           SIFO_CONVERSION_TMPDIR: ${{ runner.temp }}/sifo-scratch
           SIFO_QUANTIZE: q4_K_M
@@ -144,13 +142,15 @@ jobs:
 
       - name: Assemble portable runtime bundle
         env:
-          SIFO_HOME: ${{ runner.temp }}/sifo-build
-          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-build/models/olmo3-1b-stage4-instruct.sqlite3
+          SIFO_HOME: ${{ runner.temp }}/sifo-linux-x86_64
+          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-linux-x86_64/models/olmo3-1b-stage4-instruct.sqlite3
         run: |
           set -Eeuo pipefail
           BUNDLE="$RUNNER_TEMP/sifo-linux-x86_64"
           LLAMA_BUILD="$RUNNER_TEMP/llama.cpp/build-vulkan"
-          mkdir -p "$BUNDLE/bin" "$BUNDLE/lib" "$BUNDLE/models" "$BUNDLE/source" "$BUNDLE/wheels"
+          mkdir -p "$BUNDLE/bin" "$BUNDLE/models" "$BUNDLE/wheels"
+          rm -rf "$BUNDLE/lib" "$BUNDLE/source"
+          mkdir -p "$BUNDLE/lib" "$BUNDLE/source"
           git archive HEAD | tar -x -C "$BUNDLE/source"
 
           install -m 0755 "$LLAMA_BUILD/bin/llama-server" "$BUNDLE/bin/llama-server"
@@ -162,7 +162,8 @@ jobs:
           sqlite3 "$SIFO_MODEL_DB" 'PRAGMA wal_checkpoint(TRUNCATE);'
           sqlite3 "$SIFO_MODEL_DB" 'PRAGMA journal_mode=DELETE;'
           sqlite3 "$SIFO_MODEL_DB" 'PRAGMA integrity_check;' | grep -qx ok
-          cp "$SIFO_MODEL_DB" "$BUNDLE/models/olmo3-1b-stage4-instruct.sqlite3"
+          test -s "$SIFO_MODEL_DB"
+          : > "$BUNDLE/ldd-report.txt"
 
           # Resolve every bundled llama.cpp dependency before creating the archive.
           for binary in "$BUNDLE/bin/llama-server" "$BUNDLE/bin/llama-quantize"; do
