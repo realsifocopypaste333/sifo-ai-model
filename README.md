@@ -201,6 +201,16 @@ The server exposes an OpenAI-compatible API at `http://127.0.0.1:11435/v1`. It v
 - The OLMo 3 Safetensors importer has not yet been run against the real pinned HF snapshot. Real-checkpoint GGUF import, FUSE mmap behavior, actual Vulkan prompt-to-text generation, memory measurements, numerical parity and Hermes tool calling remain unverified.
 - Do not claim the model runs until a real prompt produces verified output from the imported SQLite checkpoint on the target device.
 
+## Uninstall SIFO completely
+
+Run the installed shortcut:
+
+```bash
+sifo-uninstall
+```
+
+This is a **full uninstall by default**. It stops and removes only the isolated `sifo-ollama.service`, removes the SIFO command shortcuts, and deletes the complete SIFO installation directory, including the SQLite model database, downloaded model data, runtime, virtual environment, logs and local configuration. There is no database-preserving uninstall mode. The system Ollama service, its configuration, and all other Ollama models are left untouched. Run it as the installing user, without `sudo`.
+
 ## Safety and data boundaries
 
 Model download/import, quantization, model creation in Ollama, and service integration require explicit operator action. Model weights and local databases never enter Git. Never silently substitute OLMo 2/OLMo 1B, a different OLMo 3 variant, GGUF, CPU inference, or another provider. Never alter the user's Ollama/Vulkan installation.
