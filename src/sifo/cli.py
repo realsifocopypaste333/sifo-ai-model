@@ -230,6 +230,20 @@ def main() -> None:
     generate_olmo3.add_argument("--context-tokens", type=int, default=2048)
     generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=192)
 
+    ollama_native_serve = sub.add_parser(
+        "ollama-native-serve",
+        help="serve SIFO-native OLMo 3 through an Ollama-compatible API; does not start or modify Ollama",
+    )
+    ollama_native_serve.add_argument(
+        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
+    )
+    ollama_native_serve.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    ollama_native_serve.add_argument("--name", default="sifo/olmo3:stage4")
+    ollama_native_serve.add_argument("--host", default="127.0.0.1")
+    ollama_native_serve.add_argument("--port", type=int, default=11435)
+    ollama_native_serve.add_argument("--context-tokens", type=int, default=2048)
+    ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=192)
+
     package_export = sub.add_parser(
         "model-export-sifo", help="export a registered SQLite model as a portable .sifomodel package"
     )
@@ -269,7 +283,58 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    if args.command == "model-generate-olmo3":
+    if args.command == "ollama-native-serve":
+        import hashlib
+        from sifo.runtime.olmo3_graph import OLMo3CPUReferenceGraph
+        from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+        from sifo.runtime.ollama_native_bridge import create_native_ollama_server
+        from sifo.runtime.ollama_native_executor import create_olmo3_native_executor
+        from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
+        from sifo.storage.model_store import SQLiteModelStore
+
+        if args.tensor_cache_mib < 1:
+            raise SystemExit("--tensor-cache-mib must be positive")
+        store = SQLiteModelStore(args.db)
+        checkpoint = SQLiteOLMo3Checkpoint(store, args.model_id)
+        model = SQLiteNativeOLMo3Model(
+            checkpoint, tensor_cache_bytes=args.tensor_cache_mib * 1024 * 1024
+        )
+        try:
+            graph = OLMo3CPUReferenceGraph(model, context_tokens=args.context_tokens)
+            manifest_bytes = json.dumps(
+                checkpoint.provenance["manifest"], sort_keys=True
+            ).encode("utf-8")
+            model_size = sum(
+                int(item["byte_length"]) for item in store.list_tensors(args.model_id)
+            )
+            executor = create_olmo3_native_executor(model, graph, args.model_id)
+            server = create_native_ollama_server(
+                args.host, args.port,
+                models={args.model_id: {
+                    "name": args.name, "family": "olmo3",
+                    "parameter_size": "1B", "quantization_level": "BF16",
+                    "size": model_size,
+                    "digest": hashlib.sha256(manifest_bytes).hexdigest(),
+                }},
+                executor=executor,
+            )
+            print(
+                f"SIFO native Ollama-compatible API listening at http://{args.host}:{args.port}\\n"
+                f"Use: OLLAMA_HOST=http://{args.host}:{args.port} ollama list\\n"
+                f"Run: OLLAMA_HOST=http://{args.host}:{args.port} ollama run {args.name}\\n"
+                "Inference is executed by SIFO's CPU graph; the Ollama daemon is not started or modified.",
+                flush=True,
+            )
+            try:
+                server.serve_forever()
+            except KeyboardInterrupt:
+                print("Stopping SIFO native Ollama-compatible API.", flush=True)
+            finally:
+                server.shutdown()
+                server.server_close()
+        finally:
+            model.close()
+    elif args.command == "model-generate-olmo3":
         from sifo.runtime.olmo3_graph import OLMo3CPUReferenceGraph
         from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
         from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
