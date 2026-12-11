@@ -298,15 +298,9 @@ class OLMo3CPUReferenceGraph:
         if vocab_tile < 1:
             raise ValueError("vocab_tile must be positive")
         config = self.model.checkpoint.config
-        output_name = (
-            "model.embed_tokens.weight"
-            if config.get("tie_word_embeddings", False) else "lm_head.weight"
-        )
-        output_info = self.model.checkpoint.store.tensor_info(
-            self.model.checkpoint.model_id, output_name
-        )
-        vocab_size = min(int(config.get("vocab_size") or output_info["shape"][0]),
-                         int(output_info["shape"][0]))
+        output_vocab_size = int(self.model.output_vocab_size)
+        vocab_size = min(int(config.get("vocab_size") or output_vocab_size),
+                         output_vocab_size)
         output = np.empty(vocab_size, dtype=np.float32)
         for start in range(0, vocab_size, vocab_tile):
             end = min(vocab_size, start + vocab_tile)
