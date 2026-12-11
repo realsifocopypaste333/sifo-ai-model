@@ -218,6 +218,16 @@ class OLMo3CPUReferenceGraph:
         self.model = model
         self.profile = model.profile
         self.context_tokens = context_tokens
+        config = model.checkpoint.config
+        scaling = config.get("rope_scaling")
+        if config.get("hidden_act", "silu") != "silu":
+            raise OLMo3OperatorError("native Stage 4 graph requires hidden_act=silu")
+        if config.get("qk_norm_mode") != "full_projection":
+            raise OLMo3OperatorError("native Stage 4 graph requires qk_norm_mode=full_projection")
+        if not isinstance(scaling, dict) or scaling.get("rope_type", scaling.get("type")) != "yarn":
+            raise OLMo3OperatorError("native Stage 4 graph requires YaRN on full-attention layers")
+        if float(scaling.get("factor", 0.0)) != 8.0 or float(config.get("rope_theta", 0.0)) != 500000.0:
+            raise OLMo3OperatorError("unsupported Stage 4 YaRN factor or RoPE theta")
         self.kv = OLMo3KVCache(self.profile, context_tokens=context_tokens)
         self._rope = {
             kind: rope_parameters(model.checkpoint.config, kind)
