@@ -116,7 +116,7 @@ class SQLiteOLMoCheckpoint:
         stop_row: int,
         *,
         output_dtype: str = "float32",
-        max_bytes: int = 8 * 1024 * 1024,
+        max_bytes: int = 16 * 1024 * 1024,
     ):
         """Read a bounded row range from a 2-D tensor without materializing the tensor."""
         try:
