@@ -98,5 +98,5 @@ def test_native_ollama_executor_rejects_unsupported_options():
     execute = create_olmo3_native_executor(Model(), Graph(), "fixture")
     with pytest.raises(Exception, match="unsupported Ollama generation options"):
         execute("fixture", [{"role": "user", "content": "hi"}], {
-            "_sifo_api_mode": "generate", "repeat_penalty": 1.1,
+            "_sifo_api_mode": "generate", "mirostat": 1,
         })
