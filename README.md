@@ -76,7 +76,7 @@ The native Ollama protocol adapter is present as an injected-executor boundary. 
 
 ## SIFO-native Ollama-compatible server
 
-Once the real OLMo 3 checkpoint is imported and the experimental CPU graph can run it, start SIFO's own Ollama-compatible API (this does not start or reconfigure the Ollama daemon):
+Once the real OLMo 3 checkpoint is imported and the experimental native graph can run it, start SIFO's own Ollama-compatible API (this does not start or reconfigure the Ollama daemon):
 
 ```bash
 python -m pip install -e '.[inference,vulkan]'
@@ -90,7 +90,7 @@ OLLAMA_HOST=http://127.0.0.1:11435 ollama list
 OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo/olmo3:stage4
 ```
 
-The bridge exposes the Ollama tags/show/chat/generate protocol subset and calls the SIFO CPU graph directly. Common sampling options are mapped; unsupported options are rejected. The current adapter returns a completed generation as one streamed content chunk, not token-by-token streaming. Existing Ollama services, models, ports and Vulkan settings are left untouched. The optional SIFO Vulkan backend accelerates dense matrix products through its own wgpu/Vulkan device; RoPE, attention softmax and KV bookkeeping remain on CPU. It is not yet a fully Vulkan-resident graph. This path remains experimental until real-checkpoint parity and hardware qualification are established.
+The bridge exposes the Ollama tags/show/chat/generate protocol subset and calls the SIFO native graph directly. Common sampling options are mapped; unsupported options are rejected. The current adapter returns a completed generation as one streamed content chunk, not token-by-token streaming. Existing Ollama services, models, ports and Vulkan settings are left untouched. The optional SIFO Vulkan backend accelerates dense matrix products through its own wgpu/Vulkan device; RoPE, attention softmax and KV bookkeeping remain on CPU. It is not yet a fully Vulkan-resident graph. This path remains experimental until real-checkpoint parity and hardware qualification are established.
 
 ## Experimental native CPU path
 
