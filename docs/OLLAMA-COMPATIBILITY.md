@@ -4,7 +4,7 @@
 
 SIFO must provide a native `.sifomodel` package and behave like an Ollama server to Ollama clients while remaining a completely independent inference engine. See [SIFO Model Format and Ollama Bridge](SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md) for the package contract and the distinction between protocol compatibility and stock Ollama's internal model format.
 
-The Ollama CLI and compatible applications speak the Ollama HTTP protocol to SIFO's bridge service (for example, `sifo-ollama serve`). SIFO lists `.sifomodel` imports as Ollama-compatible model names and executes requests through its own native CPU/Vulkan runtime, reading model tensors from its SQLite-Git model store. Stock Ollama itself does not natively understand `.sifomodel` files; clients must point to the SIFO bridge endpoint. It does not launch, call, proxy to, or depend on the Ollama daemon or llama.cpp.
+The Ollama CLI and compatible applications speak the Ollama HTTP protocol to SIFO's bridge service (using `sifo ollama-native-serve`). SIFO lists `.sifomodel` imports as Ollama-compatible model names and executes requests through its own native CPU/Vulkan runtime, reading model tensors from its SQLite-Git model store. Stock Ollama itself does not natively understand `.sifomodel` files; clients must point to the SIFO bridge endpoint. It does not launch, call, proxy to, or depend on the Ollama daemon or llama.cpp.
 
 **Compatibility is at the client/protocol boundary only.** The internal model runtime, scheduler, memory manager, model storage and plugin orchestration remain SIFO-owned.
 
@@ -17,7 +17,7 @@ OLLAMA_HOST=http://127.0.0.1:<sifo-port> ollama list
 OLLAMA_HOST=http://127.0.0.1:<sifo-port> ollama run <sifo-model-name>
 ```
 
-The placeholder port is supplied by SIFO's installer/configuration. The implementation must document persistent shell configuration and application-specific endpoint settings. The existing Ollama server can remain installed and running on its own port.
+The current experimental CLI defaults to port `11435` and binds to `127.0.0.1`; both are configurable. The implementation must document persistent shell configuration and application-specific endpoint settings. The existing Ollama server can remain installed and running on its own port.
 
 The model is listed by the connected SIFO bridge, not by an unrelated stock Ollama daemon. The SIFO bridge must be running for these commands to use SIFO models. This is not a claim that every Ollama command is already supported. Compatibility must be implemented and verified endpoint by endpoint.
 
@@ -34,15 +34,15 @@ The model is listed by the connected SIFO bridge, not by an unrelated stock Olla
 
 ## Compatibility endpoint matrix
 
-The initial required surface:
+The current experimental surface and remaining work:
 
 | Endpoint | Purpose | Requirement |
 |---|---|---|
 | `GET /api/version` | Server version | Compatible response |
-| `GET /api/tags` | List available models | SIFO model registry |
-| `POST /api/show` | Model metadata/template | SIFO manifest |
-| `POST /api/chat` | Chat generation | Native SIFO inference + NDJSON |
-| `POST /api/generate` | Text generation | Native SIFO inference + NDJSON |
+| `GET /api/tags` | List available models | Implemented for the loaded SIFO model |
+| `POST /api/show` | Model metadata/template | Implemented for the loaded SIFO model |
+| `POST /api/chat` | Chat generation | Experimental SIFO graph; requires model chat template |
+| `POST /api/generate` | Text generation | Experimental SIFO graph |
 | `POST /api/embed` | Embeddings | Supported only when an embedding model/runtime exists |
 | `POST /api/embeddings` | Legacy embedding clients | Implement or return documented compatibility error |
 | `POST /api/pull` | Download model | Only support a safe SIFO registry/import mapping; never pretend an unavailable model was pulled |
@@ -112,4 +112,16 @@ The protocol adapter must not invoke an Ollama process, llama-server, llama.cpp 
 
 ## Status
 
-This document specifies the required architecture and acceptance criteria. It does not claim the `.sifomodel` importer/exporter, Ollama bridge server or complete native model inference graphs are already implemented.
+Implemented foundations:
+- Streaming .sifomodel directory import/export with SQLite tensor shards, manifest inventory, checksum validation and staged model promotion.
+- SIFO-owned Ollama-compatible HTTP bridge with GET /api/version, GET /api/tags, GET /api/ps, POST /api/show, POST /api/chat and POST /api/generate.
+- CLI command: `sifo ollama-native-serve --port 11435 --backend auto`. It does not launch, modify, stop or proxy to the stock Ollama daemon.
+- Experimental OLMo 3 Stage 4 reference graph with CPU operators and optional Vulkan dense-matmul acceleration. Chat requests use the model's sandbox-rendered Jinja template. Common temperature/top-k/top-p/seed/repetition/stop/context options are mapped; unsupported options fail explicitly.
+- CI currently validates synthetic graph fixtures and protocol behavior, not the actual pinned OLMo 3 checkpoint on Vulkan hardware.
+
+Known gaps (do not advertise full Ollama compatibility):
+- Real-checkpoint logits and prompt-output parity against official Transformers remains unverified.
+- Vulkan accelerates dense matrix products only; attention, RoPE, RMSNorm and KV management remain host-side.
+- Streaming currently emits the completed response as one content chunk, not incremental token chunks; cancellation is not implemented.
+- Embedding, pull, create, copy, delete and other Ollama endpoints are not implemented.
+- Official Ollama CLI end-to-end smoke test and coexistence test remain outstanding.
