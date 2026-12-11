@@ -58,7 +58,9 @@ SIFO_WHEELS=("$ROOT"/wheels/sifo_ai_model-*.whl)
   exit 1
 }
 "$SIFO_HOME/venv/bin/python" -m pip install --no-index \
-  --find-links "$ROOT/wheels" --find-links "$WHEEL_DIR" "${SIFO_WHEELS[0]}"
+  --find-links "$ROOT/wheels" --find-links "$WHEEL_DIR" "${SIFO_WHEELS[0]}" \
+  "numpy>=1.26" "tokenizers>=0.19" "zstandard>=0.22" "fusepy>=3.0.1"
+"$SIFO_HOME/venv/bin/python" -m pip check
 
 cat > "$SIFO_HOME/start-sifo-ollama.sh" <<'START'
 #!/usr/bin/env bash
