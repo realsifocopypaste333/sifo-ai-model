@@ -111,7 +111,7 @@ jobs:
           set -Eeuo pipefail
           BUNDLE="$RUNNER_TEMP/sifo-linux-x86_64"
           LLAMA_BUILD="$RUNNER_TEMP/llama.cpp/build-vulkan"
-          mkdir -p "$BUNDLE/bin" "$BUNDLE/lib" "$BUNDLE/models" "$BUNDLE/source"
+          mkdir -p "$BUNDLE/bin" "$BUNDLE/lib" "$BUNDLE/models" "$BUNDLE/source" "$BUNDLE/wheels"
           git archive HEAD | tar -x -C "$BUNDLE/source"
 
           install -m 0755 "$LLAMA_BUILD/bin/llama-server" "$BUNDLE/bin/llama-server"
@@ -133,6 +133,19 @@ jobs:
           LD_LIBRARY_PATH="$BUNDLE/lib" "$BUNDLE/bin/llama-server" --help >/dev/null
           "$BUNDLE/bin/llama-quantize" --help >/dev/null 2>&1 || true
 
+          # Build the pure-Python SIFO wheel once on GitHub; ship binary runtime wheels
+          # for Debian Testing/Ubuntu Python versions so the target PC never compiles packages.
+          python -m pip wheel --no-deps --no-build-isolation --wheel-dir "$BUNDLE/wheels" .
+          for PY_MINOR in 3.11 3.12 3.13 3.14; do
+            PY_ABI="${PY_MINOR/./}"
+            mkdir -p "$BUNDLE/wheels/cp$PY_ABI"
+            python -m pip download --dest "$BUNDLE/wheels/cp$PY_ABI" \
+              --only-binary=:all: --implementation cp --python-version "$PY_MINOR" \
+              --abi "cp$PY_ABI" --abi abi3 --abi none \
+              --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 \
+              "numpy>=1.26" "tokenizers>=0.19" "zstandard>=0.22" "fusepy>=3.0.1"
+          done
+
           install -m 0755 "$BUNDLE/source/packaging/install.sh" "$BUNDLE/install.sh"
           install -m 0755 "$BUNDLE/source/packaging/uninstall.sh" "$BUNDLE/uninstall.sh"
           cat > "$BUNDLE/README.txt" <<'INFO'
@@ -150,7 +163,7 @@ jobs:
           GitHub runners do not expose the target AMD GPU; actual Vulkan offload is checked on the user's PC.
           INFO
 
-          (cd "$BUNDLE" && sha256sum bin/* lib/* models/* > SHA256SUMS)
+          (cd "$BUNDLE" && find bin lib models wheels -type f -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
           bash -n "$BUNDLE/install.sh" "$BUNDLE/uninstall.sh"
           cd "$RUNNER_TEMP"
           tar -czf sifo-linux-x86_64.tar.gz sifo-linux-x86_64
