@@ -88,7 +88,13 @@ def test_imports_olmo3_stage4_tensors_and_assets(tmp_path):
     imported_names = {item["tensor_name"] for item in store.list_tensors("olmo3-1b-stage4-instruct")}
     assert "stale.old.weight" not in imported_names
     assert not store.model_info("olmo3-1b-stage4-instruct")["upstream_name"] == "old-checkpoint"
-    assert not store.list_tensors("olmo3-1b-stage4-instruct.__import_staging__")
+    with store._connect() as conn:
+        staged = conn.execute(
+            "SELECT model_id FROM models WHERE model_id LIKE ?",
+            ("olmo3-1b-stage4-instruct.__import_staging__.%",),
+        ).fetchall()
+    assert staged == []
+    assert result["verification"]["complete"] is False
     assert store.tensor_info(
         "olmo3-1b-stage4-instruct", "model.layers.0.self_attn.q_proj.weight"
     )["layer_index"] == 0
@@ -202,3 +208,26 @@ def test_rejects_conversion_manifest_tensor_hash_mismatch(tmp_path):
             SQLiteModelStore(tmp_path / "manifest-invalid.sqlite3"), source,
             upstream_revision=REVISION, read_bytes=16,
         )
+
+
+def test_import_refuses_existing_model_without_explicit_replace(tmp_path):
+    store = SQLiteModelStore(tmp_path / "no-replace.sqlite3")
+    store.register_model(
+        "olmo3-1b-stage4-instruct",
+        upstream_name="preserved-source",
+        upstream_revision=REVISION,
+        manifest={"preserve": True},
+    )
+    store.put_tensor(
+        "olmo3-1b-stage4-instruct", "preserved.weight",
+        b"keep-this-model", dtype="U8", shape=(15,), compression=False,
+    )
+
+    with pytest.raises(OLMo3ImportError, match="pass replace=True"):
+        import_olmo3_stage4_sft(
+            store, tmp_path / "does-not-need-to-exist",
+            upstream_revision=REVISION,
+        )
+
+    assert store.model_info("olmo3-1b-stage4-instruct")["upstream_name"] == "preserved-source"
+    assert store.get_tensor_bytes("olmo3-1b-stage4-instruct", "preserved.weight") == b"keep-this-model"

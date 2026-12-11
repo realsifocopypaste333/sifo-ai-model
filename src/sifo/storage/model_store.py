@@ -422,7 +422,9 @@ class SQLiteModelStore:
             cursor = conn.execute("DELETE FROM models WHERE model_id=?", (model_id,))
             return cursor.rowcount > 0
 
-    def promote_model(\n        self, staging_model_id: str, model_id: str, *, replace: bool = False\n    ) -> None:
+    def promote_model(
+        self, staging_model_id: str, model_id: str, *, replace: bool = False
+    ) -> None:
         """Atomically replace a canonical model with a fully imported staging model.
 
         Tensor BLOBs are reassigned inside SQLite; no model payload is copied

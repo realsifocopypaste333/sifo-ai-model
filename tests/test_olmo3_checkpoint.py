@@ -40,7 +40,7 @@ def test_olmo3_checkpoint_adapter_exposes_model_metadata_and_layers(tmp_path):
         for index in range(16)
     }, str(source / "model.safetensors"))
     store = SQLiteModelStore(tmp_path / "models.sqlite3", chunk_bytes=64)
-    import_olmo3_stage4_sft(store, source, upstream_revision=REVISION, read_bytes=64)
+    _import_fixture(store, source, upstream_revision=REVISION, read_bytes=64)
 
     checkpoint = SQLiteOLMo3Checkpoint(store)
     assert checkpoint.num_layers == 16
@@ -107,7 +107,7 @@ def test_olmo3_checkpoint_integrity_detects_corrupted_tensor(tmp_path):
         for index in range(16)
     }, str(source / "model.safetensors"))
     store = SQLiteModelStore(tmp_path / "corrupt.sqlite3", chunk_bytes=64)
-    import_olmo3_stage4_sft(store, source, upstream_revision=REVISION, read_bytes=64)
+    _import_fixture(store, source, upstream_revision=REVISION, read_bytes=64)
     with store._connect() as conn:
         conn.execute(
             "UPDATE tensors SET sha256=? WHERE model_id=? AND tensor_name=?",
@@ -140,7 +140,7 @@ def test_olmo3_checkpoint_reads_bounded_tensor_row_ranges(tmp_path):
         for index in range(16)
     }, str(source / "model.safetensors"))
     store = SQLiteModelStore(tmp_path / "ranges.sqlite3", chunk_bytes=7)
-    import_olmo3_stage4_sft(store, source, upstream_revision=REVISION, read_bytes=64)
+    _import_fixture(store, source, upstream_revision=REVISION, read_bytes=64)
     matrix = np.arange(24, dtype=np.float16).reshape(6, 4)
     store.put_tensor(
         "olmo3-1b-stage4-instruct", "fixture.matrix", matrix.tobytes(),
