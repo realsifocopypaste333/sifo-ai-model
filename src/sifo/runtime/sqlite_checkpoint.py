@@ -109,6 +109,58 @@ class SQLiteOLMoCheckpoint:
             )
         return result.reshape(info["shape"])
 
+    def tensor_array_range(
+        self,
+        tensor_name: str,
+        start_row: int,
+        stop_row: int,
+        *,
+        output_dtype: str = "float32",
+        max_bytes: int = 8 * 1024 * 1024,
+    ):
+        """Read a bounded row range from a 2-D tensor without materializing the tensor."""
+        try:
+            import numpy as np
+        except ImportError as exc:
+            raise CheckpointError("tensor inference requires the optional numpy package") from exc
+        if output_dtype not in {"float32", "float16"}:
+            raise ValueError("output_dtype must be float32 or float16")
+        if max_bytes < 1:
+            raise ValueError("max_bytes must be positive")
+        info = self.store.tensor_info(self.model_id, tensor_name)
+        shape = info["shape"]
+        if len(shape) != 2:
+            raise CheckpointError(f"row-range reads require a 2-D tensor: {tensor_name}")
+        rows, columns = map(int, shape)
+        if not 0 <= start_row <= stop_row <= rows:
+            raise ValueError(f"invalid row range [{start_row}, {stop_row}) for {tensor_name}")
+        dtype = info["dtype"].upper()
+        dtypes = {
+            "F16": "<f2", "F32": "<f4", "F64": "<f8",
+            "I8": "i1", "U8": "u1", "I16": "<i2", "I32": "<i4",
+        }
+        if dtype != "BF16" and dtype not in dtypes:
+            raise CheckpointError(f"unsupported inference tensor dtype: {dtype}")
+        item_size = 2 if dtype == "BF16" else np.dtype(dtypes[dtype]).itemsize
+        row_bytes = columns * item_size
+        byte_length = (stop_row - start_row) * row_bytes
+        if byte_length > max_bytes:
+            raise CheckpointError(
+                f"requested tensor rows exceed max_bytes ({byte_length} > {max_bytes})"
+            )
+        raw = self.store.read_tensor_range(
+            self.model_id, tensor_name, start_row * row_bytes, byte_length,
+            max_read_bytes=max_bytes,
+        )
+        if dtype == "BF16":
+            words = np.frombuffer(raw, dtype="<u2")
+            values = (words.astype(np.uint32) << 16).view(np.float32)
+        else:
+            values = np.frombuffer(raw, dtype=dtypes[dtype])
+        if values.size != (stop_row - start_row) * columns:
+            raise CheckpointError(f"tensor row range returned an invalid element count: {tensor_name}")
+        return values.astype(output_dtype, copy=False).reshape(stop_row - start_row, columns)
+
     def encode(self, text: str) -> list[int]:
         if not isinstance(text, str):
             raise TypeError("text must be a string")
