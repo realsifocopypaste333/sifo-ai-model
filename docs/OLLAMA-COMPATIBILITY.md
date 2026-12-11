@@ -2,9 +2,9 @@
 
 ## Goal
 
-SIFO must behave like an Ollama server to Ollama clients while remaining a completely independent inference engine.
+SIFO must provide a native `.sifomodel` package and behave like an Ollama server to Ollama clients while remaining a completely independent inference engine. See [SIFO Model Format and Ollama Bridge](SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md) for the package contract and the distinction between protocol compatibility and stock Ollama's internal model format.
 
-The Ollama CLI and compatible applications speak the Ollama HTTP protocol to SIFO. SIFO parses those requests and executes them through its own native CPU/Vulkan inference runtime, reading model tensors from its SQLite-Git model store. It does not launch, call, proxy to, or depend on the Ollama daemon or llama.cpp.
+The Ollama CLI and compatible applications speak the Ollama HTTP protocol to SIFO's bridge service (for example, `sifo-ollama serve`). SIFO lists `.sifomodel` imports as Ollama-compatible model names and executes requests through its own native CPU/Vulkan runtime, reading model tensors from its SQLite-Git model store. Stock Ollama itself does not natively understand `.sifomodel` files; clients must point to the SIFO bridge endpoint. It does not launch, call, proxy to, or depend on the Ollama daemon or llama.cpp.
 
 **Compatibility is at the client/protocol boundary only.** The internal model runtime, scheduler, memory manager, model storage and plugin orchestration remain SIFO-owned.
 
@@ -19,7 +19,7 @@ OLLAMA_HOST=http://127.0.0.1:<sifo-port> ollama run <sifo-model-name>
 
 The placeholder port is supplied by SIFO's installer/configuration. The implementation must document persistent shell configuration and application-specific endpoint settings. The existing Ollama server can remain installed and running on its own port.
 
-This is not a claim that every Ollama command is already supported. Compatibility must be implemented and verified endpoint by endpoint.
+The model is listed by the connected SIFO bridge, not by an unrelated stock Ollama daemon. The SIFO bridge must be running for these commands to use SIFO models. This is not a claim that every Ollama command is already supported. Compatibility must be implemented and verified endpoint by endpoint.
 
 ## Server requirements
 
@@ -82,7 +82,7 @@ The protocol adapter must not invoke an Ollama process, llama-server, llama.cpp 
 
 ## Model naming and lifecycle
 
-- A SIFO model appears in `/api/tags` with an Ollama-compatible name/tag representation.
+- A SIFO model imported from `.sifomodel` appears in `/api/tags` with an Ollama-compatible name/tag representation.
 - `/api/show` returns truthful metadata derived from the pinned SIFO manifest.
 - `ollama run <name>` must resolve to the SIFO model identity and use SIFO's tokenizer, template and generation configuration.
 - A model is not listed as runnable until its tokenizer, required tensors and inference implementation are available.
@@ -112,4 +112,4 @@ The protocol adapter must not invoke an Ollama process, llama-server, llama.cpp 
 
 ## Status
 
-This document specifies the required architecture and acceptance criteria. It does not claim the Ollama-compatible server or a complete native OLMo 3 inference engine is already implemented.
+This document specifies the required architecture and acceptance criteria. It does not claim the `.sifomodel` importer/exporter, Ollama bridge server or complete native model inference graphs are already implemented.
