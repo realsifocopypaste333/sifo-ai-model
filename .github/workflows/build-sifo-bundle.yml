@@ -42,7 +42,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            build-essential cmake git pkg-config libvulkan-dev glslc spirv-tools \
+            build-essential cmake git pkg-config libvulkan-dev glslc glslang-tools spirv-tools spirv-headers \
             libvulkan1 libstdc++6 libgomp1 libcurl4-openssl-dev python3-venv \
             fuse3 libfuse2t64 zstd sqlite3
 
