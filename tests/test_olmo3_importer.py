@@ -231,3 +231,50 @@ def test_import_refuses_existing_model_without_explicit_replace(tmp_path):
 
     assert store.model_info("olmo3-1b-stage4-instruct")["upstream_name"] == "preserved-source"
     assert store.get_tensor_bytes("olmo3-1b-stage4-instruct", "preserved.weight") == b"keep-this-model"
+
+
+def test_import_rejects_upstream_sha256sum_mismatch(tmp_path):
+    source = tmp_path / "bad-sums"
+    source.mkdir()
+    (source / "config.json").write_text(json.dumps(_config()))
+    tensor_name = "model.layers.0.self_attn.q_proj.weight"
+    raw = np.arange(8, dtype=np.uint16).tobytes()
+    _write_safetensors(source / "model.safetensors", {
+        tensor_name: ("BF16", (2, 4), raw),
+    })
+    (source / "tokenizer.json").write_text('{"model": {}}')
+    (source / "SHA256SUMS").write_text(
+        "0" * 64 + "  model.safetensors\n"
+    )
+
+    with pytest.raises(OLMo3ImportError, match="SHA256SUMS mismatch"):
+        _import_fixture(
+            SQLiteModelStore(tmp_path / "bad-sums.sqlite3"),
+            source,
+            upstream_revision=REVISION,
+            read_bytes=16,
+        )
+
+
+def test_complete_import_requires_upstream_sha256sums(tmp_path):
+    source = tmp_path / "missing-sums"
+    source.mkdir()
+    (source / "config.json").write_text(json.dumps(_config()))
+    _write_safetensors(source / "model.safetensors", {
+        "model.layers.0.self_attn.q_proj.weight": (
+            "BF16", (2, 4), np.arange(8, dtype=np.uint16).tobytes()
+        ),
+    })
+    store = SQLiteModelStore(tmp_path / "missing-sums.sqlite3")
+
+    with pytest.raises(OLMo3ImportError, match="require the upstream SHA256SUMS"):
+        import_olmo3_stage4_sft(
+            store, source, upstream_revision=REVISION, require_complete=True,
+        )
+
+    with store._connect() as conn:
+        staged = conn.execute(
+            "SELECT model_id FROM models WHERE model_id LIKE ?",
+            ("olmo3-1b-stage4-instruct.__import_staging__.%",),
+        ).fetchall()
+    assert staged == []

@@ -10,7 +10,7 @@ import json
 import math
 import re
 import uuid
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Iterator
 
 from sifo.storage.model_store import SQLiteModelStore
@@ -54,6 +54,87 @@ def _source_inventory(root: Path, shard_paths: list[Path], read_bytes: int):
         if role == "asset":
             assets.append((relative, path, size, digest))
     return inventory, assets
+
+
+def _verify_source_sha256sums(
+    root: Path,
+    source_files: list[dict[str, Any]],
+    *,
+    required: bool,
+) -> dict[str, str]:
+    """Verify the upstream SHA256SUMS file against the streamed source inventory."""
+    sums_path = root / "SHA256SUMS"
+    if not sums_path.is_file():
+        if required:
+            raise OLMo3ImportError(
+                "complete OLMo 3 imports require the upstream SHA256SUMS file"
+            )
+        return {}
+
+    actual_hashes = {item["path"]: item["sha256"] for item in source_files}
+    verified: dict[str, str] = {}
+    try:
+        lines = sums_path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise OLMo3ImportError(f"cannot read upstream SHA256SUMS: {exc}") from exc
+
+    for line_number, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        parts = line.split(maxsplit=1)
+        if len(parts) != 2:
+            raise OLMo3ImportError(
+                f"malformed SHA256SUMS entry at line {line_number}"
+            )
+        digest, filename = parts
+        filename = filename.strip()
+        if filename.startswith("*"):
+            filename = filename[1:]
+        if (
+            not re.fullmatch(r"[0-9a-fA-F]{64}", digest)
+            or not filename
+            or "\\" in filename
+        ):
+            raise OLMo3ImportError(
+                f"invalid SHA256SUMS entry at line {line_number}"
+            )
+        relative = PurePosixPath(filename)
+        if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+            raise OLMo3ImportError(
+                f"unsafe path in SHA256SUMS entry at line {line_number}: {filename}"
+            )
+        if filename in verified:
+            raise OLMo3ImportError(f"duplicate SHA256SUMS path: {filename}")
+        candidate = (root / relative.as_posix()).resolve()
+        try:
+            candidate.relative_to(root.resolve())
+        except ValueError as exc:
+            raise OLMo3ImportError(
+                f"SHA256SUMS path escapes checkpoint directory: {filename}"
+            ) from exc
+        if not candidate.is_file():
+            raise OLMo3ImportError(f"SHA256SUMS file is missing: {filename}")
+        expected = digest.lower()
+        actual = actual_hashes.get(filename)
+        if actual is None or actual != expected:
+            raise OLMo3ImportError(
+                f"SHA256SUMS mismatch for {filename}: expected {expected}, found {actual}"
+            )
+        verified[filename] = expected
+
+    if not verified:
+        raise OLMo3ImportError("upstream SHA256SUMS contains no file entries")
+    if required:
+        required_files = {"config.json", "model.safetensors", "tokenizer.json"}
+        missing = sorted(required_files - set(verified))
+        if missing:
+            raise OLMo3ImportError(
+                "upstream SHA256SUMS does not cover required checkpoint files: "
+                + ", ".join(missing)
+            )
+    return verified
+
+
 _DTYPE_BYTES = {
     "BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1,
     "F16": 2, "BF16": 2, "I16": 2, "U16": 2,
@@ -325,6 +406,9 @@ def import_olmo3_stage4_sft(
     source_files, asset_paths = _source_inventory(root, shard_paths, read_bytes)
     if not source_files:
         raise OLMo3ImportError("checkpoint snapshot contains no source files")
+    source_checksums = _verify_source_sha256sums(
+        root, source_files, required=require_complete,
+    )
     staging_model_id = f"{model_id}.__import_staging__.{uuid.uuid4().hex}"
     store.register_model(
         staging_model_id,
@@ -414,6 +498,7 @@ def import_olmo3_stage4_sft(
         "asset_count": asset_count,
         "weight_bytes": total_bytes,
         "integrity_manifest_version": 1,
+        "verified_upstream_sha256sum_count": len(source_checksums),
     })
     store.register_model(
         staging_model_id, upstream_name=MODEL_REPO,
@@ -450,5 +535,6 @@ def import_olmo3_stage4_sft(
         "weight_bytes": total_bytes,
         "source_file_count": len(source_files),
         "source_bytes": manifest["source_bytes"],
+        "verified_upstream_sha256sum_count": len(source_checksums),
         "revision": upstream_revision,
     }
