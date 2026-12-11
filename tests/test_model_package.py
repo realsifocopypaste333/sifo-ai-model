@@ -100,3 +100,28 @@ def test_sifomodel_rejects_unexpected_files_and_path_traversal(tmp_path):
     manifest_path.write_text(json.dumps(manifest))
     with pytest.raises(ModelPackageError, match="unsafe package path"):
         import_sifomodel(target, clean)
+
+
+def test_sifomodel_overwrite_is_staged_and_preserves_previous_package_on_failure(tmp_path):
+    source = SQLiteModelStore(tmp_path / "source.sqlite3")
+    _model(source)
+    package = tmp_path / "fixture.sifomodel"
+    export_sifomodel(source, "test-model", package)
+    original_manifest = (package / "manifest.json").read_bytes()
+    sentinel = package / "keep-on-failure.txt"
+    sentinel.write_text("old package remains intact")
+
+    class FailingExportStore:
+        def __getattr__(self, name):
+            if name == "_connect":
+                def fail_connect():
+                    raise RuntimeError("simulated package write failure")
+                return fail_connect
+            return getattr(source, name)
+
+    with pytest.raises(RuntimeError, match="simulated package write failure"):
+        export_sifomodel(
+            FailingExportStore(), "test-model", package, overwrite=True
+        )
+    assert (package / "manifest.json").read_bytes() == original_manifest
+    assert sentinel.read_text() == "old package remains intact"
