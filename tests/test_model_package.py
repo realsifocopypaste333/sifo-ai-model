@@ -25,7 +25,7 @@ def _model(store: SQLiteModelStore, model_id: str = "test-model") -> None:
     store.put_tensor(
         model_id, "__asset__/tokenizer.json",
         b'{"version":"1.0","model":{"type":"BPE"}}',
-        dtype="U8", shape=(39,), compression=False,
+        dtype="U8", shape=(40,), compression=False,
     )
 
 
