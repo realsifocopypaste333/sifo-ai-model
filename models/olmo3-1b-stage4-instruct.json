@@ -38,30 +38,31 @@
     "keep_weights_out_of_git": true
   },
   "runtime": {
-    "target_backend": "vulkan",
+    "target_backend": "sifo-native-vulkan",
     "inference_ready": false,
-    "ollama_direct_sqlite_support": false,
-    "hermes_tool_calling_verified": false,
-    "virtual_gguf_reader_implemented": true,
-    "ollama_cli_compatibility_shim_implemented": true,
-    "native_ollama_sqlite_backend": false
+    "native_cpu_forward_implemented": false,
+    "native_vulkan_full_graph_implemented": false,
+    "ollama_compatibility": "optional-client-api-only; must call SIFO native inference directly",
+    "legacy_llama_cpp_runtime_retired": true,
+    "legacy_virtual_gguf_code_retained_for_reference": true,
+    "legacy_ollama_cli_shim_retired": true
   },
   "verification": {
     "license_verified": false,
     "revision_pinned": false,
     "source_hashes_verified": false,
     "sqlite_import_verified": false,
-    "transformers_parity_verified": false,
+    "native_tensor_contract_tests": true,
+    "native_cpu_forward_parity_verified": false,
     "vulkan_operator_parity_verified": false,
     "end_to_end_generation_verified": false,
-    "virtual_gguf_fixture_tests": true,
-    "real_checkpoint_virtual_gguf_verified": false,
-    "vulkan_generation_verified": false,
-    "ollama_cli_end_to_end_verified": false
+    "target_memory_verified": false,
+    "hermes_tool_calling_verified": false
   },
   "notes": [
-    "This is a community-hosted HF checkpoint, not an AllenAI-owned upload.",
-    "The Hugging Face model page's embedded loading snippet contains a different repo_id in its code block; verify the exact repository files and config before import.",
-    "The legacy hf_olmo importer and OLMo-1 inference engine are not compatible with this model."
+    "The authoritative runtime target is SIFO-owned native SQLite-Git inference; llama.cpp, GGUF/FUSE and stock Ollama are not inference dependencies.",
+    "The native OLMo 3 checkpoint contract and bounded SQLite tensor staging are initial foundations only; no native prompt-to-text inference is available yet.",
+    "The selected Stage 4 model architecture must be implemented and parity-checked against the official Transformers Olmo3ForCausalLM implementation.",
+    "The 2 GB RAM + 2 GB VRAM Vulkan configuration is an acceptance target, not a verified guarantee."
   ]
 }
