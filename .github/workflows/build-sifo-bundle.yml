@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   build-linux-x86_64:
+    if: false # Retired: this workflow packages llama.cpp and is incompatible with native SIFO inference.
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
