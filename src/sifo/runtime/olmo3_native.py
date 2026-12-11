@@ -194,6 +194,27 @@ class SQLiteNativeOLMo3Model:
     def embedding(self) -> np.ndarray:
         return self.stager.get("model.embed_tokens.weight")
 
+    def embedding_row(self, token_id: int) -> np.ndarray:
+        """Fetch one embedding row directly from SQLite."""
+        info = self.checkpoint.store.tensor_info(self.checkpoint.model_id, "model.embed_tokens.weight")
+        if not 0 <= token_id < int(info["shape"][0]):
+            raise NativeRuntimeError(f"token id {token_id} is outside embedding table")
+        return self.checkpoint.tensor_array_range(
+            "model.embed_tokens.weight", token_id, token_id + 1,
+            output_dtype="float32",
+        )[0]
+
+    def output_rows(self, start: int, stop: int) -> np.ndarray:
+        """Fetch a bounded vocabulary tile from the tied or untied output matrix."""
+        name = (
+            "model.embed_tokens.weight"
+            if self.checkpoint.config.get("tie_word_embeddings", False)
+            else "lm_head.weight"
+        )
+        return self.checkpoint.tensor_array_range(
+            name, start, stop, output_dtype="float32",
+        )
+
     def final_norm(self) -> np.ndarray:
         return self.stager.get("model.norm.weight")
 
