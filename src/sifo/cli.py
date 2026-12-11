@@ -318,12 +318,10 @@ def main() -> None:
                 }},
                 executor=executor,
             )
-            print(
             print(f"SIFO native Ollama-compatible API listening at http://{args.host}:{args.port}")
             print(f"Use: OLLAMA_HOST=http://{args.host}:{args.port} ollama list")
             print(f"Run: OLLAMA_HOST=http://{args.host}:{args.port} ollama run {args.name}")
             print("Inference is executed by SIFO CPU graph; Ollama daemon is not started or modified.", flush=True)
-            )
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
