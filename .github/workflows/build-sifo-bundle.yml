@@ -1,0 +1,179 @@
+name: Build ready-to-run SIFO SQLite + Vulkan bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - ".github/workflows/build-sifo-bundle.yml"
+      - "src/**"
+      - "scripts/**"
+      - "pyproject.toml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-linux-x86_64:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          df -h /
+
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          ref: master
+
+      - name: Install Vulkan build and runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake git pkg-config libvulkan-dev glslc spirv-tools \
+            libvulkan1 libstdc++6 libgomp1 libcurl4-openssl-dev python3-venv \
+            fuse3 libfuse2t64 zstd
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install SIFO build dependencies
+        run: |
+          python -m pip install --upgrade pip wheel
+          python -m pip install -e ".[import,virtual-gguf]"
+
+      - name: Build llama.cpp with Vulkan backend
+        env:
+          LLAMA_CPP_COMMIT: 62e9a6c5690a52758c4c0e0ae2512b3f5ddb6d1c
+        run: |
+          git clone https://github.com/ggml-org/llama.cpp.git "$RUNNER_TEMP/llama.cpp"
+          git -C "$RUNNER_TEMP/llama.cpp" checkout --detach "$LLAMA_CPP_COMMIT"
+          cmake -S "$RUNNER_TEMP/llama.cpp" -B "$RUNNER_TEMP/llama.cpp/build-vulkan" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG -g0" \
+            -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG -g0" \
+            -DGGML_VULKAN=ON -DGGML_CUDA=OFF -DGGML_NATIVE=OFF \
+            -DLLAMA_BUILD_SERVER=ON -DLLAMA_BUILD_TESTS=OFF
+          cmake --build "$RUNNER_TEMP/llama.cpp/build-vulkan" \
+            --target llama-server llama-quantize --parallel 2
+          test -x "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-server"
+          test -x "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-quantize"
+          ldd "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-server"
+
+      - name: Install CPU-only converter dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/converter-venv"
+          "$RUNNER_TEMP/converter-venv/bin/python" -m pip install --upgrade pip
+          "$RUNNER_TEMP/converter-venv/bin/python" -m pip install torch --index-url https://download.pytorch.org/whl/cpu
+          "$RUNNER_TEMP/converter-venv/bin/python" -m pip install -r \
+            "$RUNNER_TEMP/llama.cpp/requirements/requirements-convert_hf_to_gguf.txt"
+          "$RUNNER_TEMP/converter-venv/bin/python" -c "import torch; print('CPU converter:', torch.__version__)"
+
+      - name: Download, import, quantize and store model in SQLite
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-build
+          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-build/models/olmo3-1b-stage4-instruct.sqlite3
+          SIFO_MODEL_DOWNLOAD_DIR: ${{ runner.temp }}/sifo-build/hf-download
+          SIFO_CONVERSION_TMPDIR: ${{ runner.temp }}/sifo-scratch
+          SIFO_QUANTIZE: q4_K_M
+          HF_HUB_DISABLE_TELEMETRY: "1"
+        run: |
+          mkdir -p "$SIFO_HOME/models" "$SIFO_MODEL_DOWNLOAD_DIR" "$SIFO_CONVERSION_TMPDIR"
+          export SIFO_HOME SIFO_MODEL_DB SIFO_MODEL_DOWNLOAD_DIR SIFO_CONVERSION_TMPDIR
+          export PATH="$RUNNER_TEMP/converter-venv/bin:$PATH"
+          sifo model-setup-virtual-gguf \
+            --db "$SIFO_MODEL_DB" \
+            --download-dir "$SIFO_MODEL_DOWNLOAD_DIR" \
+            --llama-cpp-dir "$RUNNER_TEMP/llama.cpp" \
+            --quantize q4_K_M
+          sifo model-verify-gguf --db "$SIFO_MODEL_DB"
+          sqlite3 "$SIFO_MODEL_DB" 'PRAGMA integrity_check;' | grep -qx ok
+
+      - name: Assemble portable runtime bundle
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-build
+          SIFO_MODEL_DB: ${{ runner.temp }}/sifo-build/models/olmo3-1b-stage4-instruct.sqlite3
+        run: |
+          set -Eeuo pipefail
+          BUNDLE="$RUNNER_TEMP/sifo-linux-x86_64"
+          mkdir -p "$BUNDLE/bin" "$BUNDLE/models" "$BUNDLE/source"
+          git archive HEAD | tar -x -C "$BUNDLE/source"
+          install -m 0755 "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-server" "$BUNDLE/bin/llama-server"
+          install -m 0755 "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-quantize" "$BUNDLE/bin/llama-quantize"
+          cp "$SIFO_MODEL_DB" "$BUNDLE/models/olmo3-1b-stage4-instruct.sqlite3"
+          cat > "$BUNDLE/install.sh" <<'INSTALL'
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+          SIFO_HOME="${SIFO_HOME:-$HOME/.local/share/sifo}"
+          PYTHON="${SIFO_PYTHON:-python3}"
+          command -v "$PYTHON" >/dev/null || { echo "Python 3 is required." >&2; exit 1; }
+          if ! command -v apt-get >/dev/null; then
+            echo "This ready-made bundle currently targets Debian/Ubuntu x86_64." >&2; exit 1
+          fi
+          sudo apt-get update
+          sudo apt-get install -y python3-venv libvulkan1 libstdc++6 libgomp1 fuse3 libfuse2t64
+          mkdir -p "$SIFO_HOME/bin" "$SIFO_HOME/models" "$SIFO_HOME/source"
+          cp "$ROOT/bin/llama-server" "$SIFO_HOME/bin/"
+          cp "$ROOT/bin/llama-quantize" "$SIFO_HOME/bin/"
+          cp "$ROOT/models/olmo3-1b-stage4-instruct.sqlite3" "$SIFO_HOME/models/"
+          cp -a "$ROOT/source/." "$SIFO_HOME/source/"
+          "$PYTHON" -m venv "$SIFO_HOME/venv"
+          "$SIFO_HOME/venv/bin/python" -m pip install --upgrade pip
+          "$SIFO_HOME/venv/bin/python" -m pip install "$SIFO_HOME/source[virtual-gguf]"
+          cat > "$SIFO_HOME/start-sifo-ollama.sh" <<'START'
+          #!/usr/bin/env bash
+          set -Eeuo pipefail
+          H="${SIFO_HOME:-$HOME/.local/share/sifo}"
+          export SIFO_HOME="$H"
+          exec "$H/venv/bin/sifo" model-serve-gguf \
+            --db "$H/models/olmo3-1b-stage4-instruct.sqlite3" \
+            --llama-server "$H/bin/llama-server" \
+            --mountpoint "$H/mnt/olmo3" --host 127.0.0.1 --port 11435 \
+            --ctx-size "${SIFO_CONTEXT_SIZE:-2048}" \
+            --gpu-layers "${SIFO_GPU_LAYERS:-auto}" --threads "${SIFO_THREADS:-2}" \
+            --batch-size 128 --ubatch-size 32 --cache-type q8_0 \
+            --ollama-compat --model-name sifo-olmo3
+          START
+          chmod +x "$SIFO_HOME/start-sifo-ollama.sh"
+          cat > "$SIFO_HOME/README-INSTALL.txt" <<'INFO'
+          SIFO prebuilt SQLite + Vulkan runtime
+          Start: ~/.local/share/sifo/start-sifo-ollama.sh
+          API:   http://127.0.0.1:11435
+          Ollama CLI: OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3
+          This is an Ollama-compatible SIFO endpoint; it does not replace or reconfigure
+          the existing Ollama daemon. Vulkan device availability is checked on this PC.
+          INFO
+          echo "Installed. Start with: $SIFO_HOME/start-sifo-ollama.sh"
+          INSTALL
+          chmod +x "$BUNDLE/install.sh"
+          cat > "$BUNDLE/README.txt" <<'INFO'
+          SIFO prebuilt Linux x86_64 bundle
+          Model: OLMo 3 1B Stage 4 Instruct, SQLite virtual GGUF, Q4_K_M
+          Backend: llama.cpp built with GGML_VULKAN=ON
+          Install: tar -xf sifo-linux-x86_64.tar.gz && cd sifo-linux-x86_64 && ./install.sh
+          Start after install: ~/.local/share/sifo/start-sifo-ollama.sh
+          API endpoint: http://127.0.0.1:11435
+          This bundle does not modify the existing Ollama service.
+          The GitHub runner has no AMD GPU; actual Vulkan offload must be verified on target hardware.
+          INFO
+          cd "$RUNNER_TEMP"
+          tar -czf sifo-linux-x86_64.tar.gz sifo-linux-x86_64
+          sha256sum sifo-linux-x86_64.tar.gz > sifo-linux-x86_64.tar.gz.sha256
+          ls -lh sifo-linux-x86_64.tar.gz sifo-linux-x86_64.tar.gz.sha256
+
+      - name: Upload ready-to-install bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: sifo-linux-x86_64
+          path: |
+            ${{ runner.temp }}/sifo-linux-x86_64.tar.gz
+            ${{ runner.temp }}/sifo-linux-x86_64.tar.gz.sha256
+          compression-level: 0
+          retention-days: 30
