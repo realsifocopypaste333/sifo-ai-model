@@ -408,7 +408,7 @@ def import_sifomodel(
         if imported != len(tensors):
             raise ModelPackageError("not all manifest tensors were imported")
         if replace:
-            store.promote_model(staging_id, target_id)
+            store.promote_model(staging_id, target_id, replace=True)
         else:
             if target_id != staging_id:
                 existing = True
@@ -418,7 +418,7 @@ def import_sifomodel(
                     existing = False
                 if existing:
                     raise ModelPackageError(f"target model already exists: {target_id}; pass replace=True")
-            store.promote_model(staging_id, target_id)
+            store.promote_model(staging_id, target_id, replace=False)
         return {"model_id": target_id, "tensor_count": imported, "verified": True,
                 "upstream_revision": model.get("upstream_revision")}
     except Exception:

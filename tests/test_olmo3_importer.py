@@ -123,7 +123,7 @@ def test_imports_bfloat16_as_opaque_bytes_without_numpy_conversion(tmp_path):
         "model.layers.0.self_attn.q_proj.weight": ("BF16", (2,), expected),
     })
     store = SQLiteModelStore(tmp_path / "bf16.sqlite3", chunk_bytes=2)
-    result = import_olmo3_stage4_sft(
+    result = _import_fixture(
         store, source, upstream_revision=REVISION, read_bytes=2,
     )
     assert result["tensor_count"] == 1
@@ -195,7 +195,7 @@ def test_rejects_conversion_manifest_tensor_hash_mismatch(tmp_path):
         },
     }
     (source / "conversion_manifest.json").write_text(json.dumps(manifest))
-    valid = import_olmo3_stage4_sft(
+    valid = _import_fixture(
         SQLiteModelStore(tmp_path / "manifest-valid.sqlite3"), source,
         upstream_revision=REVISION, read_bytes=16,
     )
