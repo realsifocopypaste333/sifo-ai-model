@@ -13,16 +13,25 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sifo-ready-bundle-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-linux-x86_64:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
       - name: Free runner disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache/CodeQL
-          sudo apt-get clean
-          df -h /
+        uses: jlumbroso/free-disk-space@v2
+        with:
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          preinstalled-runtimes: false
+          swap-storage: false
 
       - name: Check out source
         uses: actions/checkout@v4
