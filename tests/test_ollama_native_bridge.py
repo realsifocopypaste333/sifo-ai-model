@@ -106,7 +106,7 @@ def test_native_bridge_does_not_fallback_for_unknown_model():
 def test_native_bridge_streams_valid_ndjson_with_terminal_chunk():
     server = create_native_ollama_server(
         "127.0.0.1", 0,
-        models={"fixture": {"name": "sifo/fixture"}},
+        models={"fixture": {"name": "sifo/fixture:latest"}},
         executor=lambda model, messages, options: "streamed answer",
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -115,7 +115,7 @@ def test_native_bridge_streams_valid_ndjson_with_terminal_chunk():
         host, port = server.server_address
         status, content_type, raw = _request(
             f"http://{host}:{port}/api/chat",
-            {"model": "sifo/fixture", "messages": [{"role": "user", "content": "hi"}]},
+            {"model": "sifo/fixture:latest", "messages": [{"role": "user", "content": "hi"}]},
         )
         assert status == 200
         assert content_type.startswith("application/x-ndjson")
