@@ -19,6 +19,11 @@ from sifo.storage.model_store import ModelStoreError, SQLiteModelStore
 SCHEMA = "sifo.model-package/v1"
 MODEL_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+DTYPE_BYTES = {
+    "BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1,
+    "F16": 2, "BF16": 2, "I16": 2, "U16": 2,
+    "F32": 4, "I32": 4, "U32": 4, "F64": 8, "I64": 8, "U64": 8,
+}
 SHARD_SCHEMA = """
 CREATE TABLE tensors (
  tensor_name TEXT PRIMARY KEY, dtype TEXT NOT NULL, shape_json TEXT NOT NULL,
@@ -118,7 +123,6 @@ def export_sifomodel(
             with store._connect() as source:
                 for tensor in tensors:
                     name = tensor["tensor_name"]
-                    store.verify_tensor(model_id, name)
                     row = source.execute(
                         "SELECT dtype, shape_json, layer_index, byte_length, chunk_count, sha256 "
                         "FROM tensors WHERE model_id=? AND tensor_name=?",
@@ -287,10 +291,27 @@ def import_sifomodel(
         rel = _safe_relative(item.get("shard"))
         if rel not in shard_paths:
             raise ModelPackageError(f"tensor references unknown shard: {rel}")
-        if not isinstance(item.get("dtype"), str) or not isinstance(item.get("shape"), list):
-            raise ModelPackageError(f"invalid tensor metadata: {name}")
-        if any(not isinstance(dim, int) or dim < 0 for dim in item["shape"]):
+        if not isinstance(item.get("dtype"), str) or item["dtype"] not in DTYPE_BYTES:
+            raise ModelPackageError(f"unsupported tensor dtype: {name}")
+        if not isinstance(item.get("shape"), list):
             raise ModelPackageError(f"invalid tensor shape: {name}")
+        if any(not isinstance(dim, int) or isinstance(dim, bool) or dim < 0 for dim in item["shape"]):
+            raise ModelPackageError(f"invalid tensor shape: {name}")
+        if not isinstance(item.get("byte_length"), int) or item["byte_length"] < 0:
+            raise ModelPackageError(f"invalid tensor byte length: {name}")
+        elements = 1
+        for dimension in item["shape"]:
+            elements *= dimension
+        if elements * DTYPE_BYTES[item["dtype"]] != item["byte_length"]:
+            raise ModelPackageError(f"tensor shape/dtype/byte length mismatch: {name}")
+        if not isinstance(item.get("chunk_count"), int) or item["chunk_count"] < 0:
+            raise ModelPackageError(f"invalid tensor chunk count: {name}")
+        if item.get("layer_index") is not None and (
+            not isinstance(item["layer_index"], int) or item["layer_index"] < 0
+        ):
+            raise ModelPackageError(f"invalid tensor layer index: {name}")
+        if name.startswith("__asset__/"):
+            _safe_relative(name[len("__asset__/"):])
         if not isinstance(item.get("sha256"), str) or not SHA256_RE.fullmatch(item["sha256"]):
             raise ModelPackageError(f"invalid tensor digest: {name}")
         tensor_records[name] = item
