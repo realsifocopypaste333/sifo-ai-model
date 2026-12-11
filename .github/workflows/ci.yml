@@ -23,7 +23,7 @@ jobs:
       - name: Install project and test dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,import]"
+          python -m pip install -e ".[dev,import,inference]"
       - name: Validate shell scripts
         run: bash -n scripts/*.sh packaging/*.sh install-online.sh
       - name: Compile source and training scripts
