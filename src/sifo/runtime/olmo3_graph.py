@@ -1,0 +1,298 @@
+"""NumPy CPU reference operators for the OLMo 3 decoder graph.
+
+These operators implement the Hugging Face OLMo 3 block equations: Q/K RMSNorm
+before head reshape, per-attention-type RoPE, GQA causal attention, post-attention
+RMSNorm residual, SiLU-gated MLP, and post-feedforward RMSNorm residual.
+They are a CPU reference layer, not yet a qualified end-to-end generator.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import math
+from typing import Any, Mapping
+
+import numpy as np
+
+
+class OLMo3OperatorError(RuntimeError):
+    """Invalid tensor layout or unsupported OLMo 3 operator configuration."""
+
+
+def rms_norm(x: np.ndarray, weight: np.ndarray, eps: float) -> np.ndarray:
+    x32 = np.asarray(x, dtype=np.float32)
+    w32 = np.asarray(weight, dtype=np.float32)
+    if x32.shape[-1] != w32.shape[-1] or eps <= 0:
+        raise OLMo3OperatorError("RMSNorm input/weight dimensions or epsilon are invalid")
+    variance = np.mean(x32 * x32, axis=-1, keepdims=True)
+    return (x32 * (1.0 / np.sqrt(variance + eps))) * w32
+
+
+def rotate_half(x: np.ndarray) -> np.ndarray:
+    if x.shape[-1] % 2:
+        raise OLMo3OperatorError("RoPE head dimension must be even")
+    half = x.shape[-1] // 2
+    return np.concatenate((-x[..., half:], x[..., :half]), axis=-1)
+
+
+def _yarn_mscale(factor: float, mscale: float = 1.0) -> float:
+    return 1.0 if factor <= 1.0 else 0.1 * mscale * math.log(factor) + 1.0
+
+
+def rope_parameters(config: Mapping[str, Any], layer_type: str) -> tuple[np.ndarray, float]:
+    """Return HF-compatible inverse frequencies and attention scaling.
+
+    OLMo 3 uses default RoPE for sliding-attention layers and YaRN for full
+    attention layers in the selected Stage 4 profile.
+    """
+    if layer_type not in {"sliding_attention", "full_attention"}:
+        raise OLMo3OperatorError(f"unsupported attention type: {layer_type}")
+    hidden = int(config["hidden_size"])
+    heads = int(config["num_attention_heads"])
+    head_dim = int(config.get("head_dim") or hidden // heads)
+    if hidden != heads * head_dim or head_dim % 2:
+        raise OLMo3OperatorError("invalid OLMo 3 rotary dimensions")
+    scaling = config.get("rope_scaling") or {}
+    theta = float(config.get("rope_theta", 500000.0))
+    dim = head_dim
+    base_freqs = theta ** (np.arange(0, dim, 2, dtype=np.float32) / dim)
+    inv_extrapolation = 1.0 / base_freqs
+    if layer_type == "sliding_attention":
+        return inv_extrapolation, 1.0
+    rope_type = scaling.get("rope_type", scaling.get("type", "default"))
+    if rope_type == "default":
+        return inv_extrapolation, 1.0
+    if rope_type != "yarn":
+        raise OLMo3OperatorError(f"unsupported full-attention RoPE type: {rope_type}")
+    factor = float(scaling.get("factor", 0.0))
+    if factor <= 0:
+        raise OLMo3OperatorError("YaRN factor must be positive")
+    original = scaling.get("original_max_position_embeddings")
+    if original is None:
+        original = config.get("original_max_position_embeddings")
+    if original is None:
+        max_positions = int(config.get("max_position_embeddings", 0))
+        if max_positions <= 0 or max_positions % factor:
+            raise OLMo3OperatorError(
+                "YaRN requires original_max_position_embeddings or an exact max_position_embeddings/factor ratio"
+            )
+        original = int(max_positions / factor)
+    original = int(original)
+    if original <= 0:
+        raise OLMo3OperatorError("YaRN original context length must be positive")
+    beta_fast = float(scaling.get("beta_fast") or 32.0)
+    beta_slow = float(scaling.get("beta_slow") or 1.0)
+    if beta_fast <= 0 or beta_slow <= 0:
+        raise OLMo3OperatorError("YaRN beta values must be positive")
+
+    def correction_dim(rotations: float) -> float:
+        return dim * math.log(original / (rotations * 2.0 * math.pi)) / (2.0 * math.log(theta))
+
+    low = max(math.floor(correction_dim(beta_fast)), 0)
+    high = min(math.ceil(correction_dim(beta_slow)), dim - 1)
+    if low == high:
+        high += 0.001
+    ramp = np.clip((np.arange(dim // 2, dtype=np.float32) - low) / (high - low), 0.0, 1.0)
+    extrapolation_factor = 1.0 - ramp
+    inv_interpolation = inv_extrapolation / factor
+    inv_freq = inv_interpolation * (1.0 - extrapolation_factor) + inv_extrapolation * extrapolation_factor
+    attention_factor = float(scaling.get("attention_factor") or _yarn_mscale(
+        factor, float(scaling.get("mscale") or 1.0)
+    ))
+    return inv_freq.astype(np.float32), attention_factor
+
+
+def apply_rope(q: np.ndarray, k: np.ndarray, position: int,
+               inv_freq: np.ndarray, attention_factor: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    if position < 0 or q.shape[-1] != k.shape[-1] or q.shape[-1] != 2 * len(inv_freq):
+        raise OLMo3OperatorError("RoPE position or tensor dimensions are invalid")
+    angles = np.asarray(inv_freq, dtype=np.float32) * position
+    phase = np.concatenate((angles, angles), axis=0)
+    cos = np.cos(phase) * attention_factor
+    sin = np.sin(phase) * attention_factor
+    return (
+        q * cos + rotate_half(q) * sin,
+        k * cos + rotate_half(k) * sin,
+    )
+
+
+def silu(x: np.ndarray) -> np.ndarray:
+    x32 = np.asarray(x, dtype=np.float32)
+    return x32 / (1.0 + np.exp(-np.clip(x32, -80.0, 80.0)))
+
+
+def _linear(x: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    matrix = np.asarray(weight, dtype=np.float32)
+    if matrix.ndim != 2 or x.shape[-1] != matrix.shape[1]:
+        raise OLMo3OperatorError(f"linear shape mismatch: {x.shape} @ {matrix.shape}")
+    return np.matmul(np.asarray(x, dtype=np.float32), matrix.T)
+
+
+def grouped_causal_attention(
+    query: np.ndarray,
+    keys: np.ndarray,
+    values: np.ndarray,
+    *,
+    num_query_heads: int,
+    sliding_window: int | None = None,
+) -> np.ndarray:
+    """Single-token GQA attention; keys/values are [kv_heads, seq, head_dim]."""
+    if query.ndim != 2 or keys.ndim != 3 or values.shape != keys.shape:
+        raise OLMo3OperatorError("attention tensors must have [heads,dim] and [kv_heads,seq,dim] layouts")
+    kv_heads, seq_len, head_dim = keys.shape
+    if seq_len < 1 or query.shape != (num_query_heads, head_dim):
+        raise OLMo3OperatorError("attention query/key dimensions do not match")
+    if num_query_heads % kv_heads:
+        raise OLMo3OperatorError("query heads must be divisible by key/value heads")
+    if sliding_window is not None:
+        if sliding_window < 1:
+            raise OLMo3OperatorError("sliding window must be positive")
+        keys = keys[:, -sliding_window:, :]
+        values = values[:, -sliding_window:, :]
+    repeats = num_query_heads // kv_heads
+    if repeats > 1:
+        keys = np.repeat(keys, repeats, axis=0)
+        values = np.repeat(values, repeats, axis=0)
+    scores = np.einsum("hd,htd->ht", query.astype(np.float32), keys.astype(np.float32))
+    scores *= 1.0 / math.sqrt(head_dim)
+    scores -= np.max(scores, axis=-1, keepdims=True)
+    probabilities = np.exp(scores)
+    probabilities /= np.maximum(
+        np.sum(probabilities, axis=-1, keepdims=True), np.finfo(np.float32).tiny
+    )
+    return np.einsum("ht,htd->hd", probabilities, values.astype(np.float32))
+
+
+@dataclass
+class _LayerKV:
+    keys: np.ndarray
+    values: np.ndarray
+    length: int = 0
+
+
+class OLMo3KVCache:
+    """Lazy per-layer FP16 KV buffers with bounded context and SWA ring windows."""
+
+    def __init__(self, profile: Any, *, context_tokens: int):
+        if context_tokens < 1 or context_tokens > profile.max_context:
+            raise ValueError("KV context must be within the model's supported context")
+        self.profile = profile
+        self.context_tokens = context_tokens
+        self._layers: dict[int, _LayerKV] = {}
+
+    def append(self, layer_index: int, position: int, key: np.ndarray, value: np.ndarray):
+        if not 0 <= layer_index < self.profile.layers or position != self.length(layer_index):
+            raise OLMo3OperatorError("KV cache writes must be sequential and target a valid layer")
+        kind = self.profile.layer_types[layer_index]
+        capacity = min(self.context_tokens, self.profile.sliding_window) if kind == "sliding_attention" else self.context_tokens
+        if position >= self.context_tokens:
+            raise OLMo3OperatorError("KV cache context capacity exceeded")
+        cache = self._layers.get(layer_index)
+        if cache is None:
+            shape = (self.profile.kv_heads, capacity, self.profile.head_dim)
+            cache = _LayerKV(np.empty(shape, dtype=np.float16), np.empty(shape, dtype=np.float16))
+            self._layers[layer_index] = cache
+        slot = position % capacity
+        cache.keys[:, slot, :] = key.astype(np.float16)
+        cache.values[:, slot, :] = value.astype(np.float16)
+        cache.length += 1
+
+    def length(self, layer_index: int) -> int:
+        cache = self._layers.get(layer_index)
+        return 0 if cache is None else cache.length
+
+    def view(self, layer_index: int) -> tuple[np.ndarray, np.ndarray]:
+        cache = self._layers.get(layer_index)
+        if cache is None or cache.length == 0:
+            raise OLMo3OperatorError("KV cache is empty for this layer")
+        kind = self.profile.layer_types[layer_index]
+        capacity = cache.keys.shape[1]
+        start = max(0, cache.length - capacity)
+        positions = np.arange(start, cache.length, dtype=np.int64) % capacity
+        return cache.keys[:, positions, :], cache.values[:, positions, :]
+
+
+class OLMo3CPUReferenceGraph:
+    """One-token CPU graph for exact OLMo 3 decoder-layer semantics."""
+
+    def __init__(self, model: Any, *, context_tokens: int):
+        self.model = model
+        self.profile = model.profile
+        self.context_tokens = context_tokens
+        self.kv = OLMo3KVCache(self.profile, context_tokens=context_tokens)
+        self._rope = {
+            kind: rope_parameters(model.checkpoint.config, kind)
+            for kind in set(self.profile.layer_types)
+        }
+
+    def _project(self, x: np.ndarray, weights: Mapping[str, np.ndarray], name: str) -> np.ndarray:
+        return _linear(x, weights[name])
+
+    def forward_token(self, token_id: int, position: int) -> np.ndarray:
+        if position != self._position:
+            raise OLMo3OperatorError("forward_token positions must be sequential")
+        hidden = self.model.embedding()[token_id].astype(np.float32, copy=True)
+        profile = self.profile
+        for layer_index in range(profile.layers):
+            weights = self.model.layer(layer_index)
+            prefix = f"model.layers.{layer_index}."
+            attn = prefix + "self_attn."
+            residual = hidden
+            q = rms_norm(
+                self._project(hidden, weights, attn + "q_proj.weight"),
+                weights[attn + "q_norm.weight"], profile.rms_norm_eps,
+            ).reshape(profile.attention_heads, profile.head_dim)
+            k = rms_norm(
+                self._project(hidden, weights, attn + "k_proj.weight"),
+                weights[attn + "k_norm.weight"], profile.rms_norm_eps,
+            ).reshape(profile.kv_heads, profile.head_dim)
+            v = self._project(hidden, weights, attn + "v_proj.weight").reshape(
+                profile.kv_heads, profile.head_dim
+            )
+            kind = profile.layer_types[layer_index]
+            inv_freq, attention_factor = self._rope[kind]
+            q, k = apply_rope(q, k, position, inv_freq, attention_factor)
+            self.kv.append(layer_index, position, k[:, None, :], v[:, None, :])
+            keys, values = self.kv.view(layer_index)
+            context = grouped_causal_attention(
+                q, keys, values, num_query_heads=profile.attention_heads,
+                sliding_window=profile.sliding_window if kind == "sliding_attention" else None,
+            ).reshape(1, profile.hidden_size)
+            attention_output = self._project(context, weights, attn + "o_proj.weight")
+            attention_output = rms_norm(
+                attention_output, weights[prefix + "post_attention_layernorm.weight"],
+                profile.rms_norm_eps,
+            )
+            hidden = residual + attention_output
+
+            residual = hidden
+            gate = silu(self._project(hidden, weights, prefix + "mlp.gate_proj.weight"))
+            up = self._project(hidden, weights, prefix + "mlp.up_proj.weight")
+            mlp_output = self._project(gate * up, weights, prefix + "mlp.down_proj.weight")
+            mlp_output = rms_norm(
+                mlp_output, weights[prefix + "post_feedforward_layernorm.weight"],
+                profile.rms_norm_eps,
+            )
+            hidden = residual + mlp_output
+        hidden = rms_norm(hidden, self.model.final_norm(), profile.rms_norm_eps)
+        self._position += 1
+        return hidden
+
+    def logits(self, hidden: np.ndarray, *, vocab_tile: int = 2048) -> np.ndarray:
+        if vocab_tile < 1:
+            raise ValueError("vocab_tile must be positive")
+        embedding = self.model.embedding()
+        vocab_size = int(self.model.checkpoint.config.get("vocab_size") or embedding.shape[0])
+        vocab_size = min(vocab_size, embedding.shape[0])
+        output = np.empty(vocab_size, dtype=np.float32)
+        for start in range(0, vocab_size, vocab_tile):
+            end = min(vocab_size, start + vocab_tile)
+            output[start:end] = np.matmul(
+                hidden.astype(np.float32), embedding[start:end].astype(np.float32).T
+            ).reshape(-1)
+        return output
+
+    def reset(self):
+        self.kv = OLMo3KVCache(self.profile, context_tokens=self.context_tokens)
+        self._position = 0
+
+
