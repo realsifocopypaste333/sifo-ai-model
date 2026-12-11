@@ -121,7 +121,7 @@ mkdir -p "$WHEEL_DIR"
 while IFS= read -r name; do
   [[ -n "$name" ]] || continue
   download "$BASE/$name" "$WHEEL_DIR/$name"
-done < <(jq -r --arg prefix "cp$PY_MINOR-" '.[] | .name | select(startswith($prefix))' "$ASSETS")
+done < <(jq -r --arg py "cp$PY_MINOR" '.[] | .name | select(contains("-" + $py + "-") or endswith("-py3-none-any.whl"))' "$ASSETS")
 SIFO_WHEEL="$(jq -r '.[] | .name | select(startswith("sifo_ai_model-") and endswith(".whl"))' "$ASSETS" | head -n1)"
 [[ -n "$SIFO_WHEEL" ]] || { echo "Prebuilt SIFO Python wheel tidak ditemukan." >&2; exit 1; }
 download "$BASE/$SIFO_WHEEL" "$WHEEL_DIR/$SIFO_WHEEL"
