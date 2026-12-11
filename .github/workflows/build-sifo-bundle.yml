@@ -1,4 +1,4 @@
-name: Build ready-to-run SIFO SQLite + Vulkan bundle
+name: Build ready-to-install SIFO SQLite + Vulkan bundle
 
 on:
   workflow_dispatch:
@@ -32,10 +32,10 @@ jobs:
           sudo apt-get clean
           df -h /
 
-      - name: Check out source
+      - name: Check out OLMo branch
         uses: actions/checkout@v4
         with:
-          ref: olmo3-1b-stage4-sft
+          ref: ${{ github.ref }}
 
       - name: Install Vulkan build and runtime dependencies
         run: |
@@ -74,7 +74,7 @@ jobs:
           test -x "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-quantize"
           ldd "$RUNNER_TEMP/llama.cpp/build-vulkan/bin/llama-server"
 
-      - name: Reuse verified model database from build #7
+      - name: Reuse verified model database from prior bundle
         id: reuse-model
         continue-on-error: true
         uses: actions/download-artifact@v4
@@ -156,7 +156,6 @@ jobs:
           install -m 0755 "$LLAMA_BUILD/bin/llama-server" "$BUNDLE/bin/llama-server"
           install -m 0755 "$LLAMA_BUILD/bin/llama-quantize" "$BUNDLE/bin/llama-quantize"
           shopt -s nullglob
-          # Bundle llama.cpp shared libraries; ldd below checks runtime linkage.
           LLAMA_LIBS=("$LLAMA_BUILD"/bin/*.so*)
           if (("${#LLAMA_LIBS[@]}" > 0)); then cp -a "${LLAMA_LIBS[@]}" "$BUNDLE/lib/"; fi
           sqlite3 "$SIFO_MODEL_DB" 'PRAGMA wal_checkpoint(TRUNCATE);'
@@ -165,7 +164,6 @@ jobs:
           test -s "$SIFO_MODEL_DB"
           : > "$BUNDLE/ldd-report.txt"
 
-          # Resolve every bundled llama.cpp dependency before creating the archive.
           for binary in "$BUNDLE/bin/llama-server" "$BUNDLE/bin/llama-quantize"; do
             LD_LIBRARY_PATH="$BUNDLE/lib" ldd "$binary" | tee -a "$BUNDLE/ldd-report.txt"
           done
@@ -176,8 +174,6 @@ jobs:
           LD_LIBRARY_PATH="$BUNDLE/lib" "$BUNDLE/bin/llama-server" --help >/dev/null
           "$BUNDLE/bin/llama-quantize" --help >/dev/null 2>&1 || true
 
-          # Build the pure-Python SIFO wheel once on GitHub; ship binary runtime wheels
-          # for Debian Testing/Ubuntu Python versions so the target PC never compiles packages.
           python -m pip wheel --no-deps --no-build-isolation --wheel-dir "$BUNDLE/wheels" .
           for PY_MINOR in 3.11 3.12 3.13 3.14; do
             PY_ABI="${PY_MINOR/./}"
@@ -189,9 +185,7 @@ jobs:
               "numpy>=1.26" "tokenizers>=0.19" "zstandard>=0.22" "fusepy>=3.0.1"
           done
 
-          # Prove the target install can be completed offline with the bundled CPython 3.11 wheels.
           python -m venv "$RUNNER_TEMP/offline-install-smoke"
-          shopt -s nullglob
           SIFO_WHEEL=("$BUNDLE"/wheels/sifo_ai_model-*.whl)
           (("${#SIFO_WHEEL[@]}" == 1)) || { echo "SIFO wheel missing or duplicated" >&2; exit 1; }
           "$RUNNER_TEMP/offline-install-smoke/bin/python" -m pip install --no-index \
