@@ -226,6 +226,10 @@ jobs:
           # Publish plain, individually downloadable files (no tar/zip).
           ONLINE="$RUNNER_TEMP/online-assets"
           mkdir -p "$ONLINE"
+          # Publish the bootstrap and full online installer as direct Release downloads.
+          install -m 0755 install-online.sh "$ONLINE/install-online.sh"
+          install -m 0755 packaging/online-install.sh "$ONLINE/online-install.sh"
+          install -m 0755 packaging/uninstall.sh "$ONLINE/uninstall.sh"
           install -m 0755 "$BUNDLE/bin/llama-server" "$ONLINE/llama-server"
           install -m 0755 "$BUNDLE/bin/llama-quantize" "$ONLINE/llama-quantize"
           cp -a "$BUNDLE/lib/." "$ONLINE/"
