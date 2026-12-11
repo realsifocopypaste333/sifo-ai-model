@@ -375,6 +375,28 @@ class SQLiteModelStore:
             raise ModelStoreError(f"tensor integrity failure: {tensor_name}")
         return True
 
+    def verify_database_integrity(self) -> dict[str, Any]:
+        """Run SQLite page and foreign-key checks without loading model blobs into RAM."""
+        with self._connect() as conn:
+            integrity_rows = [str(row[0]) for row in conn.execute("PRAGMA integrity_check")]
+            foreign_key_violations = [
+                tuple(row) for row in conn.execute("PRAGMA foreign_key_check")
+            ]
+        if integrity_rows != ["ok"]:
+            raise ModelStoreError(
+                "SQLite database integrity_check failed: " + "; ".join(integrity_rows[:10])
+            )
+        if foreign_key_violations:
+            raise ModelStoreError(
+                "SQLite database foreign_key_check failed: "
+                + repr(foreign_key_violations[:10])
+            )
+        return {
+            "ok": True,
+            "integrity_check": integrity_rows,
+            "foreign_key_violations": 0,
+        }
+
     def model_info(self, model_id: str) -> dict[str, Any]:
         """Return immutable model provenance and its parsed manifest."""
         with self._connect() as conn:
