@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-SIFO_HOME="${SIFO_HOME:-$HOME/.local/share/sifo}"
+SCRIPT_REAL="$(readlink -f -- "${BASH_SOURCE[0]}")"
+SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_REAL")" && pwd -P)"
+DEFAULT_SIFO_HOME="$HOME/.local/share/sifo"
+if [[ -d "$SCRIPT_DIR/models" && ( -d "$SCRIPT_DIR/venv" || -f "$SCRIPT_DIR/start-sifo-ollama.sh" ) ]]; then
+  DEFAULT_SIFO_HOME="$SCRIPT_DIR"
+fi
+SIFO_HOME="${SIFO_HOME:-$DEFAULT_SIFO_HOME}"
 PURGE=0
 if [[ "${1:-}" == "--purge" ]]; then PURGE=1; fi
 
