@@ -1,13 +1,13 @@
 # SIFO AI Model — Native SQLite-Git Inference
 
-**SIFO SQLite-Git is intended to be the AI inference engine itself.** SQLite stores the model tensors and runtime state; Git versions code, schemas, manifests and orchestration policies; SIFO's own native CPU/Vulkan runtime executes OLMo 3 directly from SQLite.
+**SIFO is a universal pretrained-model conversion and native inference platform.** SQLite stores model tensors and runtime state; Git versions code, schemas, manifests and orchestration policies; SIFO's own CPU/Vulkan runtimes execute each supported model directly from SIFO storage. OLMo 3 Stage 4 is the first reference adapter, not the only supported model family.
 
 > **Current status: native inference is under active implementation and is not yet chat-ready.**
 > The previous release and llama.cpp-backed scripts are legacy. They are no longer the target architecture and must not be installed as the final SIFO runtime.
 
 ## Fixed project target
 
-- Model: **OLMo 3 1B Baseline — Stage 4 Instruct SFT** from `ArchSpace-Collection/OLMo3-1B-stage4-instruct`.
+- First reference model: **OLMo 3 1B Baseline — Stage 4 Instruct SFT** from `ArchSpace-Collection/OLMo3-1B-stage4-instruct`. The platform must support additional pretrained model families through explicit SIFO architecture adapters; there is no mandatory default model.
 - Architecture: `Olmo3ForCausalLM`, not legacy `hf_olmo`.
 - Source checkpoint: BF16 Safetensors, pinned immutable Hugging Face revision, stored losslessly in SQLite.
 - Attention: 3 sliding-window layers followed by 1 full-attention layer; 4,096-token SWA; original RoPE on SWA layers and YaRN only on full-attention layers.
@@ -25,7 +25,7 @@
 6. **SIFO API:** SIFO-owned OpenAI-compatible and Ollama-compatible HTTP endpoints. Ollama compatibility is a required drop-in client interface: the normal Ollama CLI can target SIFO through `OLLAMA_HOST`, while SIFO executes inference itself and never proxies to Ollama. See [Ollama compatibility contract](docs/OLLAMA-COMPATIBILITY.md).
 7. **Agent orchestration:** persistent SQLite sessions, memory, task plans, permissioned tools, Git workflows, audit trail and approval gates.
 
-The authoritative product and engineering plan is in [ROADMAP.md](ROADMAP.md). The federated multi-SQLite/multi-Git architecture and Python auxiliary pretrained Model Council are specified in [docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md](docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md). The extensible, sandboxed skill/plugin contract is specified in [docs/SKILL-PLUGIN-SYSTEM.md](docs/SKILL-PLUGIN-SYSTEM.md).
+The universal import/Model IR/architecture-adapter contract is in [docs/UNIVERSAL-MODEL-FACTORY.md](docs/UNIVERSAL-MODEL-FACTORY.md). OLMo 3 is the first adapter implementation target, not a hard-coded platform boundary. The authoritative product and engineering plan is in [ROADMAP.md](ROADMAP.md). The federated multi-SQLite/multi-Git architecture and Python auxiliary pretrained Model Council are specified in [docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md](docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md). The extensible, sandboxed skill/plugin contract is specified in [docs/SKILL-PLUGIN-SYSTEM.md](docs/SKILL-PLUGIN-SYSTEM.md).
 
 ## Development setup
 
@@ -56,7 +56,7 @@ python -m pip install -e '.[vulkan]'
 
 - SQLite model storage and streaming Safetensors import primitives exist.
 - Tiered-storage policy is specified: 7-Zip for cold archives only, independently addressable compressed tensor chunks for live reads, and SQLite-managed bounded RAM/VRAM cache policy. The complete archive pipeline and adaptive cache manager are not yet implemented.
-- Federated multi-database/multi-repository coordination and an optional Python auxiliary pretrained-model council are specified, but their complete coordinators/adapters are not yet implemented.
+- Federated multi-database/multi-repository coordination and the universal model factory are specified; the initial fail-closed adapter registry is implemented, but family-specific importers and native execution adapters remain incomplete.
 - OLMo 3 checkpoint importer and strict model profile exist; the real pinned checkpoint still needs full source-to-SQLite validation.
 - A native OLMo 3 parameter-name contract and byte-bounded SQLite tensor staging layer have been added.
 - The old `OLMoEngine` supports the different original OLMo architecture and is **not** an OLMo 3 inference engine.
