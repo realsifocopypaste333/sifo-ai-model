@@ -74,17 +74,32 @@ Use --replace only when intentionally replacing an existing model ID. Package ch
 
 The native Ollama protocol adapter is present as an injected-executor boundary. It does not proxy to Ollama or llama.cpp. It is not yet wired to a complete OLMo 3 graph, so it must not be advertised as a working chat server yet.
 
+## Experimental native CPU path
+
+A first OLMo 3 CPU reference graph is now implemented for the selected decoder block: Q/K RMSNorm, default and YaRN RoPE, GQA causal attention, sliding-window KV ring buffers, post-attention/post-MLP RMSNorm residuals, SiLU-gated MLP, tiled output projection, and autoregressive sampling. Embedding rows and output-vocabulary tiles are read from SQLite on demand rather than loading the full embedding matrix.
+
+The experimental command is:
+
+```bash
+sifo model-generate-olmo3 --db ~/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3 \\
+  --model-id olmo3-1b-stage4-instruct --prompt "Explain SQLite-Git orchestration" \\
+  --max-tokens 128 --context-tokens 2048
+```
+
+This is an initial CPU reference implementation only. Synthetic graph fixtures pass CI, but the real pinned OLMo 3 checkpoint has not yet completed prompt-output parity against the official Transformers model. Vulkan graph execution, performance qualification, and Ollama bridge wiring remain unfinished. Do not treat this command as a production-qualified model yet.
+
 ## Current implementation status
 
 - SQLite model storage, streaming Safetensors import primitives, and first .sifomodel package import/export implementation exist.
 - Tiered-storage policy is specified: 7-Zip for cold archives only, independently addressable compressed tensor chunks for live reads, and SQLite-managed bounded RAM/VRAM cache policy. The complete archive pipeline and adaptive cache manager are not yet implemented.
 - Federated multi-database/multi-repository coordination and the universal model factory are specified; the initial fail-closed adapter registry is implemented, but family-specific importers and native execution adapters remain incomplete.
 - OLMo 3 checkpoint importer and strict model profile exist; the real pinned checkpoint still needs full source-to-SQLite validation.
-- A native OLMo 3 parameter-name contract and byte-bounded SQLite tensor staging layer have been added.
+- A native OLMo 3 parameter-name contract, byte-bounded tensor staging, and on-demand SQLite embedding/output row reads have been added.
+- The first OLMo 3 CPU reference graph and experimental autoregressive generation command exist; they have not yet been parity-qualified on the real checkpoint.
 - The old `OLMoEngine` supports the different original OLMo architecture and is **not** an OLMo 3 inference engine.
 - Existing Vulkan code only demonstrates tiled matrix multiplication; it is **not** a complete OLMo 3 Vulkan backend.
 - The Ollama protocol adapter has no upstream inference proxy and requires an injected SIFO-native executor; it is not yet connected to OLMo 3 generation.
-- Complete native OLMo 3 operators, CPU logits parity, Vulkan operator parity, real prompt-to-text generation, constrained-device memory measurements and production packaging remain unfinished.
+- Real-checkpoint CPU logits parity, Vulkan graph kernels/operator parity, constrained-device memory measurements and production packaging remain unfinished.
 
 Do not describe this repository as inference-ready until a real prompt produces verified output through SIFO's own native SQLite-backed graph and the full acceptance gates pass.
 
