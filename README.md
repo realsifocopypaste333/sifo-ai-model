@@ -25,7 +25,7 @@
 6. **SIFO API:** SIFO-owned OpenAI-compatible and Ollama-compatible HTTP endpoints. Ollama compatibility is a required drop-in client interface: the normal Ollama CLI can target SIFO through `OLLAMA_HOST`, while SIFO executes inference itself and never proxies to Ollama. See [Ollama compatibility contract](docs/OLLAMA-COMPATIBILITY.md).
 7. **Agent orchestration:** persistent SQLite sessions, memory, task plans, permissioned tools, Git workflows, audit trail and approval gates.
 
-The authoritative product and engineering plan is in [ROADMAP.md](ROADMAP.md). The extensible, sandboxed skill/plugin contract is specified in [docs/SKILL-PLUGIN-SYSTEM.md](docs/SKILL-PLUGIN-SYSTEM.md).
+The authoritative product and engineering plan is in [ROADMAP.md](ROADMAP.md). The federated multi-SQLite/multi-Git architecture and Python auxiliary pretrained Model Council are specified in [docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md](docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md). The extensible, sandboxed skill/plugin contract is specified in [docs/SKILL-PLUGIN-SYSTEM.md](docs/SKILL-PLUGIN-SYSTEM.md).
 
 ## Development setup
 
@@ -56,6 +56,7 @@ python -m pip install -e '.[vulkan]'
 
 - SQLite model storage and streaming Safetensors import primitives exist.
 - Tiered-storage policy is specified: 7-Zip for cold archives only, independently addressable compressed tensor chunks for live reads, and SQLite-managed bounded RAM/VRAM cache policy. The complete archive pipeline and adaptive cache manager are not yet implemented.
+- Federated multi-database/multi-repository coordination and an optional Python auxiliary pretrained-model council are specified, but their complete coordinators/adapters are not yet implemented.
 - OLMo 3 checkpoint importer and strict model profile exist; the real pinned checkpoint still needs full source-to-SQLite validation.
 - A native OLMo 3 parameter-name contract and byte-bounded SQLite tensor staging layer have been added.
 - The old `OLMoEngine` supports the different original OLMo architecture and is **not** an OLMo 3 inference engine.
