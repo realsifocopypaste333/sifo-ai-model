@@ -204,6 +204,15 @@ class SQLiteNativeOLMo3Model:
             output_dtype="float32",
         )[0]
 
+    @property
+    def output_vocab_size(self) -> int:
+        name = (
+            "model.embed_tokens.weight"
+            if self.checkpoint.config.get("tie_word_embeddings", False)
+            else "lm_head.weight"
+        )
+        return int(self.checkpoint.store.tensor_info(self.checkpoint.model_id, name)["shape"][0])
+
     def output_rows(self, start: int, stop: int) -> np.ndarray:
         """Fetch a bounded vocabulary tile from the tied or untied output matrix."""
         name = (
