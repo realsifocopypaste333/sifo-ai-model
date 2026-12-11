@@ -289,7 +289,7 @@ class OLMo3CPUReferenceGraph:
         if vocab_tile < 1:
             raise ValueError("vocab_tile must be positive")
         config = self.model.checkpoint.config
-        if config.get("tie_word_embeddings", True):
+        if config.get("tie_word_embeddings", False):
             output_weight = self.model.embedding()
         else:
             output_weight = self.model.stager.get("lm_head.weight")
