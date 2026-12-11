@@ -24,14 +24,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
-      - name: Free runner disk space
-        run: |
-          set -Eeuo pipefail
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/hostedtoolcache/CodeQL
-          sudo rm -rf /opt/ghc /usr/local/.ghcup
-          sudo apt-get clean
-          df -h /
-
       - name: Check out OLMo branch
         uses: actions/checkout@v4
         with:
