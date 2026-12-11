@@ -213,6 +213,22 @@ def main() -> None:
     model_setup_virtual_gguf.add_argument("--quantize", choices=["q4_K_M", "q8_0"], default="q4_K_M")
     model_setup_virtual_gguf.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
     model_setup_virtual_gguf.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
+    package_export = sub.add_parser(
+        "model-export-sifo", help="export a registered SQLite model as a portable .sifomodel package"
+    )
+    package_export.add_argument("--db", required=True)
+    package_export.add_argument("--model-id", required=True)
+    package_export.add_argument("--output", required=True)
+    package_export.add_argument("--overwrite", action="store_true")
+
+    package_import = sub.add_parser(
+        "model-import-sifo", help="verify and import a .sifomodel package into SQLite"
+    )
+    package_import.add_argument("--db", required=True)
+    package_import.add_argument("--package", required=True)
+    package_import.add_argument("--model-id")
+    package_import.add_argument("--replace", action="store_true")
+
     orch = sub.add_parser("orch", help="SQLite-backed, approval-gated Git orchestration")
     orch.add_argument("--db", default=str(DEFAULT_HOME / "orchestration.sqlite3"))
     orch_sub = orch.add_subparsers(dest="orch_command", required=True)
@@ -236,7 +252,24 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    if args.command == "orch":
+    if args.command == "model-export-sifo":
+        from sifo.model_package import export_sifomodel
+        from sifo.storage.model_store import SQLiteModelStore
+
+        result = export_sifomodel(
+            SQLiteModelStore(args.db), args.model_id, args.output, overwrite=args.overwrite
+        )
+        print(json.dumps(result, indent=2))
+    elif args.command == "model-import-sifo":
+        from sifo.model_package import import_sifomodel
+        from sifo.storage.model_store import SQLiteModelStore
+
+        result = import_sifomodel(
+            SQLiteModelStore(args.db), args.package,
+            model_id=args.model_id, replace=args.replace,
+        )
+        print(json.dumps(result, indent=2))
+    elif args.command == "orch":
         from sifo.orchestration import SQLiteGitOrchestrator
         orchestrator = SQLiteGitOrchestrator(args.db)
         if args.orch_command == "repo" and args.repo_action == "add":
