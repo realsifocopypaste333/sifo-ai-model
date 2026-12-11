@@ -193,11 +193,11 @@ def create_native_ollama_server(
                         else:
                             item = {"model": public["name"], "created_at": public["modified_at"],
                                     "message": {"role": "assistant", "content": chunk}, "done": False}
-                        self._write_chunk(_json_bytes(item) + b"\\n")
+                        self._write_chunk(_json_bytes(item) + b"\n")
                     final = {"model": public["name"], "created_at": public["modified_at"],
                              "done": True, "total_duration": int((time.monotonic()-started)*1e9)}
-                    self._write_chunk(_json_bytes(final) + b"\\n")
-                    self.wfile.write(b"0\\r\\n\\r\\n")
+                    self._write_chunk(_json_bytes(final) + b"\n")
+                    self.wfile.write(b"0\r\n\r\n")
                     self.wfile.flush()
                 else:
                     text = "".join(chunks)
@@ -219,8 +219,8 @@ def create_native_ollama_server(
                     pass
 
         def _write_chunk(self, payload: bytes) -> None:
-            self.wfile.write(f"{len(payload):X}\\r\\n".encode("ascii"))
-            self.wfile.write(payload + b"\\r\\n")
+            self.wfile.write(f"{len(payload):X}\r\n".encode("ascii"))
+            self.wfile.write(payload + b"\r\n")
             self.wfile.flush()
 
     server = ThreadingHTTPServer((host, port), Handler)
