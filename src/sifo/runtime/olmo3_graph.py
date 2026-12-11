@@ -328,12 +328,20 @@ class OLMo3CPUReferenceGraph:
         top_k: int,
         top_p: float,
         rng: np.random.Generator,
+        repeat_token_ids: list[int] | None = None,
+        repeat_penalty: float = 1.0,
     ) -> int:
         values = np.asarray(logits, dtype=np.float32).copy()
         if values.ndim != 1 or values.size == 0:
             raise OLMo3OperatorError("sampling requires a non-empty one-dimensional logits array")
-        if temperature < 0 or top_k < 0 or not 0 < top_p <= 1:
-            raise ValueError("temperature/top_k/top_p sampling parameters are invalid")
+        if temperature < 0 or top_k < 0 or not 0 < top_p <= 1 or repeat_penalty <= 0:
+            raise ValueError("temperature/top_k/top_p/repeat_penalty sampling parameters are invalid")
+        for token_id in set(repeat_token_ids or []):
+            if 0 <= token_id < values.size:
+                if values[token_id] < 0:
+                    values[token_id] *= repeat_penalty
+                else:
+                    values[token_id] /= repeat_penalty
         if temperature == 0:
             return int(np.argmax(values))
         values /= temperature
@@ -362,12 +370,18 @@ class OLMo3CPUReferenceGraph:
         top_k: int = 50,
         top_p: float = 0.95,
         seed: int | None = None,
+        repeat_penalty: float = 1.0,
+        repeat_last_n: int = 64,
+        stop: list[str] | None = None,
     ) -> str:
         """Generate text through this SIFO CPU graph; no external runtime is used."""
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("prompt must be a non-empty string")
         if max_new_tokens < 0:
             raise ValueError("max_new_tokens cannot be negative")
+        if repeat_penalty <= 0 or repeat_last_n < -1:
+            raise ValueError("repeat_penalty must be positive and repeat_last_n must be -1 or non-negative")
+        stop_sequences = [item for item in (stop or []) if isinstance(item, str) and item]
         if max_new_tokens == 0:
             return ""
         prompt_ids = self.model.checkpoint.encode(prompt)
@@ -389,17 +403,25 @@ class OLMo3CPUReferenceGraph:
         generated: list[int] = []
         for index in range(max_new_tokens):
             assert logits is not None
+            history = prompt_ids + generated
+            repeated = history if repeat_last_n == -1 else history[-repeat_last_n:] if repeat_last_n else []
             token_id = self._sample(
-                logits, temperature=temperature, top_k=top_k, top_p=top_p, rng=rng
+                logits, temperature=temperature, top_k=top_k, top_p=top_p, rng=rng,
+                repeat_token_ids=repeated, repeat_penalty=repeat_penalty,
             )
             generated.append(token_id)
-            if token_id in eos_ids:
+            decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
+            if token_id in eos_ids or any(marker in decoded for marker in stop_sequences):
                 break
             if index + 1 < max_new_tokens:
                 position = len(prompt_ids) + index
                 hidden = self.forward_token(token_id, position)
                 logits = self.logits(hidden)
-        return self.model.checkpoint.decode(generated, skip_special_tokens=True)
+        decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
+        stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
+        if stop_positions:
+            decoded = decoded[:min(stop_positions)]
+        return decoded
 
     def reset(self):
         self.kv = OLMo3KVCache(self.profile, context_tokens=self.context_tokens)
