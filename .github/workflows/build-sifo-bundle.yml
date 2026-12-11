@@ -147,9 +147,12 @@ jobs:
 
           install -m 0755 "$LLAMA_BUILD/bin/llama-server" "$BUNDLE/bin/llama-server"
           install -m 0755 "$LLAMA_BUILD/bin/llama-quantize" "$BUNDLE/bin/llama-quantize"
-          shopt -s nullglob
-          LLAMA_LIBS=("$LLAMA_BUILD"/bin/*.so*)
-          if (("${#LLAMA_LIBS[@]}" > 0)); then cp -a "${LLAMA_LIBS[@]}" "$BUNDLE/lib/"; fi
+          # Collect shared libraries from the entire CMake build tree, not only bin/.
+          # Copy symlink entries by dereferencing them so SONAME aliases remain usable
+          # after flattening the build tree into the portable lib/ directory.
+          while IFS= read -r -d '' library; do
+            install -m 0644 "$library" "$BUNDLE/lib/$(basename "$library")"
+          done < <(find -L "$LLAMA_BUILD" -type f -name 'lib*.so*' -print0 | sort -zu)
           # Bundle non-system runtime dependencies discovered by ldd.
           for binary in "$BUNDLE/bin/llama-server" "$BUNDLE/bin/llama-quantize"; do
             while IFS= read -r library; do
