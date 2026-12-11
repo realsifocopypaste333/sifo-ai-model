@@ -229,6 +229,7 @@ def main() -> None:
     generate_olmo3.add_argument("--seed", type=int)
     generate_olmo3.add_argument("--context-tokens", type=int, default=2048)
     generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=192)
+    generate_olmo3.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
 
     ollama_native_serve = sub.add_parser(
         "ollama-native-serve",
@@ -243,6 +244,7 @@ def main() -> None:
     ollama_native_serve.add_argument("--port", type=int, default=11435)
     ollama_native_serve.add_argument("--context-tokens", type=int, default=2048)
     ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=192)
+    ollama_native_serve.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
 
     package_export = sub.add_parser(
         "model-export-sifo", help="export a registered SQLite model as a portable .sifomodel package"
@@ -300,7 +302,21 @@ def main() -> None:
             checkpoint, tensor_cache_bytes=args.tensor_cache_mib * 1024 * 1024
         )
         try:
-            graph = OLMo3CPUReferenceGraph(model, context_tokens=args.context_tokens)
+            backend = None
+            if args.backend != "cpu":
+                try:
+                    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+                    backend = VulkanComputeBackend()
+                    print(f"Using Vulkan adapter: {backend.adapter_info}", flush=True)
+                except Exception as exc:
+                    if args.backend == "vulkan":
+                        raise SystemExit(f"Vulkan backend requested but unavailable: {exc}") from exc
+                    print(f"Vulkan unavailable; using CPU reference backend: {exc}", flush=True)
+            else:
+                print("Using CPU reference backend.", flush=True)
+            graph = OLMo3CPUReferenceGraph(
+                model, context_tokens=args.context_tokens, backend=backend
+            )
             manifest_bytes = json.dumps(
                 checkpoint.provenance["manifest"], sort_keys=True
             ).encode("utf-8")
@@ -344,7 +360,21 @@ def main() -> None:
             checkpoint, tensor_cache_bytes=args.tensor_cache_mib * 1024 * 1024
         )
         try:
-            graph = OLMo3CPUReferenceGraph(model, context_tokens=args.context_tokens)
+            backend = None
+            if args.backend != "cpu":
+                try:
+                    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+                    backend = VulkanComputeBackend()
+                    print(f"Using Vulkan adapter: {backend.adapter_info}", flush=True)
+                except Exception as exc:
+                    if args.backend == "vulkan":
+                        raise SystemExit(f"Vulkan backend requested but unavailable: {exc}") from exc
+                    print(f"Vulkan unavailable; using CPU reference backend: {exc}", flush=True)
+            else:
+                print("Using CPU reference backend.", flush=True)
+            graph = OLMo3CPUReferenceGraph(
+                model, context_tokens=args.context_tokens, backend=backend
+            )
             result = graph.generate(
                 args.prompt, max_new_tokens=args.max_tokens,
                 temperature=args.temperature, top_k=args.top_k,
