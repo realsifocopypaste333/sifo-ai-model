@@ -138,6 +138,12 @@ class _FakeModel:
     def embedding(self):
         return self.embedding_table
 
+    def embedding_row(self, token_id):
+        return self.embedding_table[token_id]
+
+    def output_rows(self, start, stop):
+        return self.embedding_table[start:stop]
+
     def final_norm(self):
         return self.final_norm_weight
 
