@@ -156,9 +156,9 @@ jobs:
           install -m 0755 "$LLAMA_BUILD/bin/llama-server" "$BUNDLE/bin/llama-server"
           install -m 0755 "$LLAMA_BUILD/bin/llama-quantize" "$BUNDLE/bin/llama-quantize"
           shopt -s nullglob
+          # Bundle llama.cpp shared libraries; ldd below checks runtime linkage.
           LLAMA_LIBS=("$LLAMA_BUILD"/bin/*.so*)
-          (("${#LLAMA_LIBS[@]}" > 0)) || { echo "llama.cpp shared libraries missing from build/bin" >&2; exit 1; }
-          cp -a "${LLAMA_LIBS[@]}" "$BUNDLE/lib/"
+          if (("${#LLAMA_LIBS[@]}" > 0)); then cp -a "${LLAMA_LIBS[@]}" "$BUNDLE/lib/"; fi
           sqlite3 "$SIFO_MODEL_DB" 'PRAGMA wal_checkpoint(TRUNCATE);'
           sqlite3 "$SIFO_MODEL_DB" 'PRAGMA journal_mode=DELETE;'
           sqlite3 "$SIFO_MODEL_DB" 'PRAGMA integrity_check;' | grep -qx ok
