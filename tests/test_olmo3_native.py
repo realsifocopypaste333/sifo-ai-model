@@ -81,3 +81,66 @@ def test_tensor_stager_does_not_cache_oversized_tensor():
     cache.get("large")
     assert cache.cached_bytes == 0
     assert checkpoint.calls == ["large", "large"]
+
+
+
+def test_native_projection_streams_bounded_sqlite_row_tiles_and_matches_numpy():
+    from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+
+    matrix = np.arange(36, dtype=np.float32).reshape(9, 4) / 10.0
+    calls = []
+
+    class Store:
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape": list(matrix.shape), "dtype": "F32"}
+
+    class Checkpoint:
+        model_id = "fixture"
+        store = Store()
+
+        def tensor_array_range(self, tensor_name, start, stop, *, output_dtype, max_bytes):
+            calls.append((start, stop, max_bytes))
+            return matrix[start:stop].astype(output_dtype, copy=False)
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint = Checkpoint()
+    model.projection_tile_bytes = 32
+    inputs = np.array([[1.0, -2.0, 0.5, 3.0]], dtype=np.float32)
+
+    actual = model.linear("model.layers.0.mlp.gate_proj.weight", inputs)
+    np.testing.assert_allclose(actual, inputs @ matrix.T, rtol=1e-6, atol=1e-6)
+    assert calls == [(0, 2, 32), (2, 4, 32), (4, 6, 32), (6, 8, 32), (8, 9, 32)]
+    assert all((stop - start) * matrix.shape[1] * 4 <= max_bytes
+               for start, stop, max_bytes in calls)
+
+
+def test_native_projection_dispatches_each_bounded_tile_to_backend():
+    from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+
+    matrix = np.arange(20, dtype=np.float32).reshape(5, 4)
+    calls = []
+
+    class Store:
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape": list(matrix.shape), "dtype": "F32"}
+
+    class Checkpoint:
+        model_id = "fixture"
+        store = Store()
+
+        def tensor_array_range(self, tensor_name, start, stop, *, output_dtype, max_bytes):
+            return matrix[start:stop].astype(output_dtype, copy=False)
+
+    class Backend:
+        def matmul(self, left, right):
+            calls.append((left.shape, right.shape))
+            return left @ right
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint = Checkpoint()
+    model.projection_tile_bytes = 32
+    inputs = np.ones((1, 4), dtype=np.float32)
+    actual = model.linear("model.layers.0.self_attn.q_proj.weight", inputs, backend=Backend())
+    np.testing.assert_allclose(actual, inputs @ matrix.T)
+    assert len(calls) == 3
+    assert all(right.shape[1] <= 2 for _, right in calls)

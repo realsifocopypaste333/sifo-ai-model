@@ -240,7 +240,11 @@ class OLMo3CPUReferenceGraph:
         self._position = 0
 
     def _project(self, x: np.ndarray, weights: Mapping[str, np.ndarray], name: str) -> np.ndarray:
-        result = _linear(x, weights[name], self.backend)
+        streamed_linear = getattr(self.model, "linear", None)
+        if callable(streamed_linear):
+            result = streamed_linear(name, x, backend=self.backend)
+        else:
+            result = _linear(x, weights[name], self.backend)
         if name.startswith("model.layers.") and ".self_attn." in name:
             if self.model.checkpoint.config.get("attention_bias", False):
                 bias_name = name.removesuffix(".weight") + ".bias"

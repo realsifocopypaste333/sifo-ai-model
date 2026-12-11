@@ -1,10 +1,8 @@
-"""OLMo 3 SQLite-native model contract and bounded tensor staging.
+"""OLMo 3 SQLite-native model contract and out-of-core tensor access.
 
-This module is the first native-runtime layer: it validates the exact OLMo 3
-checkpoint contract, maps the official Transformers parameter names, and
-stages only requested tensors through a byte-bounded LRU. It intentionally
-does not claim to perform inference; graph operators and Vulkan kernels are
-implemented and parity-tested in subsequent runtime layers.
+Small normalization vectors use a byte-bounded LRU. Large projection matrices
+are read from SQLite in bounded row tiles and never materialized as whole
+arrays during token execution.
 """
 from __future__ import annotations
 
@@ -115,7 +113,7 @@ class SQLiteTensorStager:
     """Byte-bounded LRU for decoded tensors; never eagerly loads the full model."""
 
     def __init__(self, checkpoint: Any, *, max_bytes: int = 128 * 1024 * 1024,
-                 output_dtype: str = "float16"):
+                 output_dtype: str = "float32"):
         if max_bytes < 0:
             raise ValueError("max_bytes cannot be negative")
         if output_dtype not in {"float16", "float32"}:
@@ -170,7 +168,12 @@ class SQLiteNativeOLMo3Model:
     def __init__(self, checkpoint: Any, *, tensor_cache_bytes: int = 128 * 1024 * 1024):
         self.checkpoint = checkpoint
         self.profile = OLMo3Profile.from_config(checkpoint.config)
-        self.stager = SQLiteTensorStager(checkpoint, max_bytes=tensor_cache_bytes)
+        self.stager = SQLiteTensorStager(
+            checkpoint, max_bytes=tensor_cache_bytes, output_dtype="float32"
+        )
+        # One tile is kept below 8 MiB when decoded as float32. This is a
+        # per-projection scratch bound, independent of model size.
+        self.projection_tile_bytes = 8 * 1024 * 1024
         self.tensor_names = {
             item["tensor_name"] for item in checkpoint.store.list_tensors(checkpoint.model_id)
             if not item["tensor_name"].startswith("__asset__/")
@@ -187,9 +190,86 @@ class SQLiteNativeOLMo3Model:
             )
 
     def layer(self, index: int) -> dict[str, np.ndarray]:
+        """Load only normalization vectors and optional attention biases.
+
+        Dense matrices are excluded: graph projections stream bounded row
+        ranges directly from SQLite.
+        """
         if not 0 <= index < self.profile.layers:
             raise IndexError("OLMo 3 layer index out of range")
-        return self.stager.get_layer(index)
+        prefix = f"model.layers.{index}."
+        selected_suffixes = (
+            "self_attn.q_norm.weight",
+            "self_attn.k_norm.weight",
+            "post_attention_layernorm.weight",
+            "post_feedforward_layernorm.weight",
+        )
+        names = [
+            item["tensor_name"]
+            for item in self.checkpoint.layer_tensors(index)
+            if item["tensor_name"].startswith(prefix)
+            and (
+                item["tensor_name"].removeprefix(prefix) in selected_suffixes
+                or (
+                    self.checkpoint.config.get("attention_bias", False)
+                    and item["tensor_name"].startswith(prefix + "self_attn.")
+                    and item["tensor_name"].endswith(".bias")
+                )
+            )
+        ]
+        result = {name: self.stager.get(name) for name in names}
+        missing = [prefix + suffix for suffix in selected_suffixes if prefix + suffix not in result]
+        if missing:
+            raise NativeRuntimeError(
+                "SQLite checkpoint is missing OLMo 3 normalization parameters: "
+                + ", ".join(missing)
+            )
+        return result
+
+    def linear(
+        self,
+        tensor_name: str,
+        inputs: np.ndarray,
+        *,
+        backend: Any | None = None,
+    ) -> np.ndarray:
+        """Compute inputs @ W.T by streaming bounded rows of W from SQLite."""
+        info = self.checkpoint.store.tensor_info(self.checkpoint.model_id, tensor_name)
+        shape = tuple(int(value) for value in info["shape"])
+        if len(shape) != 2:
+            raise NativeRuntimeError(f"projection weight must be a matrix: {tensor_name}")
+        output_rows, input_columns = shape
+        values = np.asarray(inputs, dtype=np.float32)
+        if values.ndim < 1 or values.shape[-1] != input_columns:
+            raise NativeRuntimeError(
+                f"projection input shape {values.shape} does not match {tensor_name} {shape}"
+            )
+        flattened = values.reshape(-1, input_columns)
+        output = np.empty((flattened.shape[0], output_rows), dtype=np.float32)
+        bytes_per_row = input_columns * 4
+        tile_rows = min(64, self.projection_tile_bytes // max(1, bytes_per_row))
+        if tile_rows < 1:
+            raise NativeRuntimeError(
+                f"one decoded row of {tensor_name} exceeds the projection tile memory budget"
+            )
+        max_read_bytes = tile_rows * bytes_per_row
+        for start in range(0, output_rows, tile_rows):
+            stop = min(output_rows, start + tile_rows)
+            tile = self.checkpoint.tensor_array_range(
+                tensor_name, start, stop, output_dtype="float32",
+                max_bytes=max_read_bytes,
+            )
+            if tile.shape != (stop - start, input_columns):
+                raise NativeRuntimeError(
+                    f"SQLite returned an invalid projection tile for {tensor_name}: {tile.shape}"
+                )
+            product = (
+                backend.matmul(flattened, tile.T)
+                if backend is not None
+                else np.matmul(flattened, tile.T)
+            )
+            output[:, start:stop] = product
+        return output.reshape(*values.shape[:-1], output_rows)
 
     def embedding(self) -> np.ndarray:
         return self.stager.get("model.embed_tokens.weight")
