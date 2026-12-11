@@ -35,7 +35,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             build-essential cmake git pkg-config libvulkan-dev glslc spirv-tools \
             libvulkan1 libstdc++6 libgomp1 libcurl4-openssl-dev python3-venv \
-            fuse3 libfuse2t64 zstd
+            fuse3 libfuse2t64 zstd sqlite3
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -126,7 +126,7 @@ jobs:
           cp -a "$ROOT/source/." "$SIFO_HOME/source/"
           "$PYTHON" -m venv "$SIFO_HOME/venv"
           "$SIFO_HOME/venv/bin/python" -m pip install --upgrade pip
-          "$SIFO_HOME/venv/bin/python" -m pip install "$SIFO_HOME/source[virtual-gguf]"
+          "$SIFO_HOME/venv/bin/python" -m pip install "$SIFO_HOME/source[inference,virtual-gguf]"
           cat > "$SIFO_HOME/start-sifo-ollama.sh" <<'START'
           #!/usr/bin/env bash
           set -Eeuo pipefail
