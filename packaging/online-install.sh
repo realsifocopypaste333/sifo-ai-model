@@ -108,23 +108,26 @@ done < "$MANIFEST"
 echo "[3/7] Verifikasi checksum setiap file"
 (cd "$FILES" && sha256sum --check --strict "$MANIFEST")
 
-echo "[4/7] Ambil source langsung dari Git (bukan archive)"
-SOURCE="$SIFO_HOME/source"
-if [[ -d "$SOURCE/.git" ]]; then
-  git -C "$SOURCE" fetch --depth=1 origin "$BRANCH"
-  git -C "$SOURCE" checkout -f FETCH_HEAD
-else
-  mkdir -p "$(dirname "$SOURCE")"
-  git clone --depth 1 --branch "$BRANCH" "https://github.com/$OWNER/$REPO.git" "$SOURCE"
-fi
-"$PYTHON" -c 'import sys; assert sys.version_info >= (3,11)'
+echo "[4/7] Siapkan Python runtime dari wheel siap pakai (tanpa build/compile)"
+PY_MINOR="$("$PYTHON" -c 'import sys; print(f"{sys.version_info.major}{sys.version_info.minor}")')"
+case "$PY_MINOR" in 311|312|313|314) ;; *) echo "Python $PY_MINOR belum ada wheel prebuilt; gunakan Python 3.11-3.14." >&2; exit 1 ;; esac
 
 echo "[5/7] Install runtime Python dan raw model"
 mkdir -p "$SIFO_HOME"/{bin,lib,models,mnt,logs}
 VENV="$SIFO_HOME/venv"
 if [[ ! -x "$VENV/bin/python" ]]; then "$PYTHON" -m venv "$VENV"; fi
 "$VENV/bin/python" -m pip install --upgrade pip
-"$VENV/bin/python" -m pip install "$SOURCE[inference,virtual-gguf]"
+WHEEL_DIR="$WORK/wheels-$TAG"
+mkdir -p "$WHEEL_DIR"
+while IFS= read -r name; do
+  [[ -n "$name" ]] || continue
+  download "$BASE/$name" "$WHEEL_DIR/$name"
+done < <(jq -r --arg prefix "cp$PY_MINOR-" '.[] | .name | select(startswith($prefix))' "$ASSETS")
+SIFO_WHEEL="$(jq -r '.[] | .name | select(startswith("sifo_ai_model-") and endswith(".whl"))' "$ASSETS" | head -n1)"
+[[ -n "$SIFO_WHEEL" ]] || { echo "Prebuilt SIFO Python wheel tidak ditemukan." >&2; exit 1; }
+download "$BASE/$SIFO_WHEEL" "$WHEEL_DIR/$SIFO_WHEEL"
+(cd "$WHEEL_DIR" && sha256sum --check --strict "$MANIFEST" --ignore-missing)
+"$VENV/bin/python" -m pip install --no-index --find-links "$WHEEL_DIR" "$WHEEL_DIR/$SIFO_WHEEL"
 install -m 0755 "$FILES/llama-server" "$SIFO_HOME/bin/llama-server"
 install -m 0755 "$FILES/llama-quantize" "$SIFO_HOME/bin/llama-quantize"
 find "$FILES" -maxdepth 1 -type f -name 'lib*.so*' -exec cp -a -t "$SIFO_HOME/lib" {} +
@@ -133,7 +136,8 @@ DB_TMP="$SIFO_HOME/models/olmo3-1b-stage4-instruct.sqlite3.partial"
 while IFS= read -r part; do cat "$FILES/$part" >> "$DB_TMP"; done < <(find "$FILES" -maxdepth 1 -type f -name 'olmo3-1b-stage4-instruct.sqlite3.part-*' -printf '%f\n' | sort)
 sqlite3 "$DB_TMP" 'PRAGMA integrity_check;' | grep -qx ok
 mv -f "$DB_TMP" "$SIFO_HOME/models/olmo3-1b-stage4-instruct.sqlite3"
-install -m 0644 "$SOURCE/packaging/uninstall.sh" "$SIFO_HOME/uninstall.sh"
+download "$RAW/packaging/uninstall.sh" "$SIFO_HOME/uninstall.sh"
+chmod 0755 "$SIFO_HOME/uninstall.sh"
 
 echo "[6/7] Verifikasi model, shared libraries e binario"
 "$VENV/bin/sifo" model-verify-gguf --db "$SIFO_HOME/models/olmo3-1b-stage4-instruct.sqlite3"
