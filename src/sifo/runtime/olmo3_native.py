@@ -85,7 +85,7 @@ class OLMo3Profile:
 
 
 def expected_tensor_names(profile: OLMo3Profile, *, attention_bias: bool = False,
-                          tie_word_embeddings: bool = True) -> set[str]:
+                          tie_word_embeddings: bool = False) -> set[str]:
     """Return parameter names defined by the official OLMo3 Transformers graph."""
     names = {"model.embed_tokens.weight", "model.norm.weight"}
     if not tie_word_embeddings:
@@ -178,7 +178,7 @@ class SQLiteNativeOLMo3Model:
         required = expected_tensor_names(
             self.profile,
             attention_bias=bool(checkpoint.config.get("attention_bias", False)),
-            tie_word_embeddings=bool(checkpoint.config.get("tie_word_embeddings", True)),
+            tie_word_embeddings=bool(checkpoint.config.get("tie_word_embeddings", False)),
         )
         missing = sorted(required - self.tensor_names)
         if missing:
