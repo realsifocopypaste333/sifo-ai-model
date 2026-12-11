@@ -332,7 +332,7 @@ def import_sifomodel(
             raise ModelPackageError(f"invalid tensor digest: {name}")
         tensor_records[name] = item
 
-    staging_id = f"{target_id}.__package_staging__"
+    staging_id = f"sifo-package-staging-{uuid.uuid4().hex}"
     store.delete_model(staging_id)
     store.register_model(
         staging_id,
