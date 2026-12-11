@@ -213,6 +213,23 @@ def main() -> None:
     model_setup_virtual_gguf.add_argument("--quantize", choices=["q4_K_M", "q8_0"], default="q4_K_M")
     model_setup_virtual_gguf.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
     model_setup_virtual_gguf.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
+    generate_olmo3 = sub.add_parser(
+        "model-generate-olmo3",
+        help="experimental native CPU generation from the SQLite OLMo 3 checkpoint (no Ollama)",
+    )
+    generate_olmo3.add_argument(
+        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
+    )
+    generate_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    generate_olmo3.add_argument("--prompt", required=True)
+    generate_olmo3.add_argument("--max-tokens", type=int, default=128)
+    generate_olmo3.add_argument("--temperature", type=float, default=0.7)
+    generate_olmo3.add_argument("--top-k", type=int, default=50)
+    generate_olmo3.add_argument("--top-p", type=float, default=0.95)
+    generate_olmo3.add_argument("--seed", type=int)
+    generate_olmo3.add_argument("--context-tokens", type=int, default=2048)
+    generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=192)
+
     package_export = sub.add_parser(
         "model-export-sifo", help="export a registered SQLite model as a portable .sifomodel package"
     )
@@ -252,7 +269,29 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    if args.command == "model-export-sifo":
+    if args.command == "model-generate-olmo3":
+        from sifo.runtime.olmo3_graph import OLMo3CPUReferenceGraph
+        from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+        from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
+        from sifo.storage.model_store import SQLiteModelStore
+
+        if args.tensor_cache_mib < 1:
+            raise SystemExit("--tensor-cache-mib must be positive")
+        checkpoint = SQLiteOLMo3Checkpoint(SQLiteModelStore(args.db), args.model_id)
+        model = SQLiteNativeOLMo3Model(
+            checkpoint, tensor_cache_bytes=args.tensor_cache_mib * 1024 * 1024
+        )
+        try:
+            graph = OLMo3CPUReferenceGraph(model, context_tokens=args.context_tokens)
+            result = graph.generate(
+                args.prompt, max_new_tokens=args.max_tokens,
+                temperature=args.temperature, top_k=args.top_k,
+                top_p=args.top_p, seed=args.seed,
+            )
+            print(result)
+        finally:
+            model.close()
+    elif args.command == "model-export-sifo":
         from sifo.model_package import export_sifomodel
         from sifo.storage.model_store import SQLiteModelStore
 
