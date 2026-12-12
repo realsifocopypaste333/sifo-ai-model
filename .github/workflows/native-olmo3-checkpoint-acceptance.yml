@@ -6,6 +6,10 @@ on:
       - olmo3-1b-stage4-sft
     paths:
       - .github/workflows/native-olmo3-checkpoint-acceptance.yml
+      - pyproject.toml
+      - src/sifo/**
+      - scripts/acceptance/**
+      - tests/**
   workflow_dispatch: {}
 
 permissions:
