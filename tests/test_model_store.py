@@ -1,6 +1,104 @@
+import sqlite3
+
 import pytest
 
 from sifo.storage.model_store import ModelStoreError, SQLiteModelStore
+
+
+def _snapshot_database_files(path):
+    """Capture database and SQLite sidecar bytes to detect accidental writes."""
+    return {
+        item.name: item.read_bytes()
+        for item in path.parent.glob(path.name + "*")
+        if item.is_file()
+    }
+
+
+def test_new_database_initializes_supported_schema_version(tmp_path):
+    db_path = tmp_path / "new-model-store.sqlite3"
+
+    SQLiteModelStore(db_path)
+
+    with sqlite3.connect(db_path) as conn:
+        version = conn.execute(
+            "SELECT value FROM model_store_meta WHERE key='schema_version'"
+        ).fetchone()
+        assert version == ("1",)
+        tables = {
+            row[0] for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            )
+        }
+    assert {"model_store_meta", "models", "tensors", "tensor_chunks"} <= tables
+
+
+def test_supported_schema_version_is_accepted(tmp_path):
+    db_path = tmp_path / "schema-v1.sqlite3"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "CREATE TABLE model_store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO model_store_meta(key, value) VALUES('schema_version', '1')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    SQLiteModelStore(db_path)
+
+    with sqlite3.connect(db_path) as conn:
+        assert conn.execute(
+            "SELECT value FROM model_store_meta WHERE key='schema_version'"
+        ).fetchone() == ("1",)
+        assert conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='tensor_chunks'"
+        ).fetchone() == (1,)
+
+
+def test_unknown_schema_version_is_rejected_without_modifying_database(tmp_path):
+    db_path = tmp_path / "unknown-schema.sqlite3"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute(
+            "CREATE TABLE model_store_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)"
+        )
+        conn.execute(
+            "INSERT INTO model_store_meta(key, value) VALUES('schema_version', '999')"
+        )
+        conn.execute("CREATE TABLE preserved_payload(data BLOB)")
+        conn.execute(
+            "INSERT INTO preserved_payload(data) VALUES(?)", (b"must remain intact",)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    before = _snapshot_database_files(db_path)
+    with pytest.raises(ModelStoreError, match="unsupported SQLite model-store schema version"):
+        SQLiteModelStore(db_path)
+    assert _snapshot_database_files(db_path) == before
+
+
+def test_unversioned_application_database_is_rejected_without_modifying_database(tmp_path):
+    db_path = tmp_path / "unversioned.sqlite3"
+    conn = sqlite3.connect(db_path)
+    try:
+        conn.execute("CREATE TABLE application_data(data BLOB)")
+        conn.execute(
+            "INSERT INTO application_data(data) VALUES(?)", (b"must remain intact",)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    before = _snapshot_database_files(db_path)
+    with pytest.raises(ModelStoreError, match="no schema version metadata"):
+        SQLiteModelStore(db_path)
+    assert _snapshot_database_files(db_path) == before
+
+
 
 
 def test_chunked_round_trip_and_integrity(tmp_path):

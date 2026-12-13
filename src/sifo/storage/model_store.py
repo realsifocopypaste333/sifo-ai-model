@@ -36,8 +36,86 @@ class SQLiteModelStore:
         conn.execute("PRAGMA busy_timeout=30000")
         return conn
 
+    @staticmethod
+    def _validate_schema(conn: sqlite3.Connection) -> bool:
+        """Validate existing model-store metadata without changing the database.
+
+        A database with no application objects is eligible for first-time
+        initialization. Once application objects exist, an exact schema
+        version marker is mandatory; this store never migrates unknown schemas.
+        """
+        try:
+            app_objects = conn.execute(
+                "SELECT type, name FROM sqlite_master "
+                "WHERE name NOT LIKE 'sqlite_%' "
+                "AND type IN ('table', 'view', 'trigger')"
+            ).fetchall()
+            if not app_objects:
+                return False
+
+            tables = {name for kind, name in app_objects if kind == "table"}
+            if "model_store_meta" not in tables:
+                raise ModelStoreError(
+                    "existing SQLite database has application objects "
+                    "but no schema version metadata"
+                )
+
+            metadata_columns = {
+                row[1] for row in conn.execute(
+                    "PRAGMA table_info(model_store_meta)"
+                )
+            }
+            if not {"key", "value"}.issubset(metadata_columns):
+                raise ModelStoreError(
+                    "existing SQLite model-store metadata table is incompatible"
+                )
+
+            versions = conn.execute(
+                "SELECT value FROM model_store_meta WHERE key='schema_version'"
+            ).fetchall()
+            if len(versions) != 1:
+                raise ModelStoreError(
+                    "existing SQLite model-store database has missing or "
+                    "ambiguous schema version metadata"
+                )
+
+            version = str(versions[0][0])
+            if version != str(SCHEMA_VERSION):
+                raise ModelStoreError(
+                    f"unsupported SQLite model-store schema version {version!r}; "
+                    f"supported version is {SCHEMA_VERSION}"
+                )
+            return True
+        except sqlite3.DatabaseError as exc:
+            raise ModelStoreError(
+                f"cannot inspect SQLite model-store schema: {exc}"
+            ) from exc
+
+    def _preflight_existing_database(self) -> None:
+        """Inspect a non-empty existing database through a read-only connection.
+
+        This runs before a writable connection, WAL mode, or DDL so an
+        incompatible database is rejected without modifying its contents.
+        """
+        if not self.path.exists() or self.path.stat().st_size == 0:
+            return
+
+        uri = f"{self.path.resolve().as_uri()}?mode=ro"
+        try:
+            conn = sqlite3.connect(uri, uri=True, timeout=30)
+            try:
+                self._validate_schema(conn)
+            finally:
+                conn.close()
+        except sqlite3.DatabaseError as exc:
+            raise ModelStoreError(
+                f"cannot open existing SQLite model-store database read-only: {exc}"
+            ) from exc
+
     def _initialize(self) -> None:
+        self._preflight_existing_database()
         with self._connect() as conn:
+            self._validate_schema(conn)
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(
                 """
