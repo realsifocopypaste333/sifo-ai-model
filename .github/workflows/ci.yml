@@ -5,10 +5,12 @@ on:
     branches:
       - master
       - olmo3-1b-stage4-sft
+      - idtech4-sifo-adaptation
   pull_request:
     branches:
       - master
       - olmo3-1b-stage4-sft
+      - idtech4-sifo-adaptation
 
 jobs:
   python:
@@ -17,9 +19,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
       - name: Set up Python
-        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+        uses: actions/setup-python@v5
       - name: Install project and test dependencies
         run: |
           python -m pip install --upgrade pip
@@ -37,9 +39,9 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
       - name: Set up Python
-        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+        uses: actions/setup-python@v5
       - name: Install CPU reference dependencies
         run: |
           python -m pip install --upgrade pip
