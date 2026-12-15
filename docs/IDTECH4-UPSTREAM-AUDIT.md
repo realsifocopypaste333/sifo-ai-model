@@ -72,15 +72,23 @@ Decision: preserve the provider/handle abstraction concept, but implement a nati
 
 ## Licensing gate
 
-Upstream `README.txt` states that the source is GPL-3.0-or-later, subject to additional id Software terms, and lists excluded third-party code. It instructs recipients to request the additional terms from id Software if they were not supplied with the source. The GitHub repository's `COPYING.txt` contains the GPL text, but the additional id Software terms were not found in the inspected repository files.
+The pinned upstream `README.txt` identifies the GPL-3.0-or-later source, points to `COPYING.txt` for the license, describes the additional id Software terms, and enumerates excluded third-party components. A direct inspection of `COPYING.txt` at the exact pinned commit confirms that the additional-terms section is appended after the GPL text. The earlier statement that these terms were absent from the repository was incorrect and is superseded by this review.
+
+The appended additional terms:
+- Replace GPL sections 15 and 16 with id Software's warranty disclaimer and limitation-of-liability language.
+- Require faithful preservation of trademark, copyright, proprietary and legal notices; provide no trademark license; prohibit endorsement/promotion using names without written permission; prohibit misrepresenting origin; and require altered source to be marked as modified.
+- Add an indemnification clause when a distributor contractually assumes liability to a recipient.
+
+The README's excluded-code list includes, among others, Curl, JPEG, OggVorbis, PropTree, OpenAL, Base64, MD4, OSS headers and other separately noticed files. The selected Heap and POSIX thread files are not themselves named in that exclusion list, but their complete transitive dependencies still require review before copying or linking. The source headers also point to the additional terms.
 
 Therefore:
-- Keep the upstream repository pinned as a submodule reference.
-- Do not copy/vendor selected upstream source files into SIFO or distribute derived binaries until the additional terms and per-file exclusions are reviewed.
-- Audit any future source file's copyright header and dependency closure.
-- Do not assume all files under `neo/` are covered by the same license; README lists excluded code with separate notices.
+- Keep the official upstream revision pinned as a submodule and retain the complete upstream notices.
+- The additional terms are present in the pinned `COPYING.txt`; there is no need to treat them as missing or request a duplicate copy before technical work can continue.
+- Do not import any README-excluded third-party component without separately satisfying its license.
+- Before distributing a combined SIFO binary or source adaptation, complete a file-by-file notice/dependency check and verify the combined AGPL-3.0-or-later/GPLv3-plus-additional-terms obligations. This report is not a legal opinion.
+- Keep the actual source attribution and clearly mark modified id Tech 4-derived files; do not imply id Software endorsement.
 
-This is an engineering audit, not legal advice.
+This is an engineering compliance inventory, not legal advice.
 
 ## SIFO compatibility findings
 
@@ -103,7 +111,8 @@ These components must be extended and integrated, not replaced or duplicated. Cu
 - [x] Pin official Doom 3 id Tech 4-family source as submodule.
 - [x] Inspect Heap, POSIX thread, filesystem, and core dependency headers.
 - [x] Identify major coupling and porting risks.
-- [x] Identify missing id Software additional-terms document as a legal blocker for source vendoring/distribution.
+- [x] Locate and inspect the additional id Software terms appended to `COPYING.txt` at the pinned upstream commit; correct the earlier audit misstatement.
+- [ ] Complete the file-by-file dependency and combined-license compliance review before public distribution.
 - [x] Enable existing Python CI on the integration branch.
 - [ ] Confirm CI result for commit that enabled branch checks.
 - [ ] Obtain/review additional id Software terms and file exclusions before copying source.
