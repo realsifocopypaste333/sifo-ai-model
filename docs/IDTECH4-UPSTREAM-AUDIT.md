@@ -114,8 +114,8 @@ These components must be extended and integrated, not replaced or duplicated. Cu
 - [x] Locate and inspect the additional id Software terms appended to `COPYING.txt` at the pinned upstream commit; correct the earlier audit misstatement.
 - [ ] Complete the file-by-file dependency and combined-license compliance review before public distribution.
 - [x] Enable existing Python CI on the integration branch.
-- [ ] Confirm CI result for commit that enabled branch checks.
-- [ ] Obtain/review additional id Software terms and file exclusions before copying source.
+- [x] Confirm CI result for commit that enabled branch checks (both Python and OLMo3 reference-parity jobs passed).
+- [ ] Finish selected-file dependency closure and combined-license review before incorporating id Tech 4-derived code.
 - [ ] Add isolated native C++ build target.
 - [ ] Implement and test bounded allocator adaptation.
 - [ ] Implement and test bounded POSIX worker adaptation.
