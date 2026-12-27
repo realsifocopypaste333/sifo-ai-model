@@ -1783,16 +1783,71 @@ def _detect_direct_search_request(message: str) -> dict[str, str] | None:
     return {"kind": kind, "query": subject[:600]}
 
 
+def _search_direct_web_research(query: str) -> dict[str, Any]:
+    """Search the subject from five independent angles, without involving the model."""
+    subject = re.sub(r"\\s+", " ", str(query or "")).strip()
+    if not subject:
+        raise ValueError("Search query is required.")
+    # Explicit site filters are respected as a focused lookup. General web
+    # research fans out like SIFO Super Chat: exact, Wikipedia, Fandom, Grokipedia,
+    # and official sources. Every angle uses the same resilient DDGS adapter.
+    if re.search(r"\\bsite:[\\w.-]+", subject, re.IGNORECASE):
+        return {
+            "query": query, "type": "web", "provider": "DuckDuckGo · multi-backend",
+            "results": _search_duckduckgo(subject, "web"),
+        }
+    search_jobs = [
+        ("Exact subject", subject),
+        ("English Wikipedia", f"site:en.wikipedia.org {subject}"),
+        ("Fandom / Wikia", f"(site:fandom.com OR site:wikia.com) {subject}"),
+        ("Grokipedia", f"site:grokipedia.com {subject}"),
+        ("Official sources", f'{subject} ("official website" OR "official source")'),
+    ]
+    errors: list[str] = []
+    grouped: list[tuple[str, list[dict[str, str]]]] = []
+    with ThreadPoolExecutor(max_workers=5, thread_name_prefix="sifo-web-research") as pool:
+        futures = [(label, pool.submit(_search_duckduckgo, search_query, "web"))
+                   for label, search_query in search_jobs]
+        for label, future in futures:
+            try:
+                grouped.append((label, future.result()))
+            except Exception as exc:
+                errors.append(f"{label}: {exc.__class__.__name__}")
+    terms = [token.casefold() for token in re.findall(r"[\\w'-]{2,}", subject)]
+    combined: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for angle, records in grouped:
+        for record in records:
+            url = str(record.get("url") or "").strip()
+            parsed = urlsplit(url)
+            key = (parsed.scheme.casefold(), (parsed.hostname or "").casefold(),
+                   parsed.path.rstrip("/"), parsed.query)
+            if not url or key in seen:
+                continue
+            seen.add(key)
+            title = str(record.get("title") or "")
+            snippet = str(record.get("snippet") or "")
+            title_lower, searchable = title.casefold(), (title + " " + snippet + " " + url).casefold()
+            score = sum(3 if token in title_lower else 1 for token in terms if token in searchable)
+            combined.append({**record, "research_angle": angle, "_relevance": str(score)})
+    combined.sort(key=lambda item: int(item.get("_relevance") or 0), reverse=True)
+    results = [{key: value for key, value in item.items() if key != "_relevance"}
+               for item in combined[:12]]
+    if not results and errors:
+        raise RuntimeError("All direct web-research providers failed: " + "; ".join(errors))
+    return {
+        "query": query, "type": "web",
+        "provider": "DuckDuckGo · five-angle research (auto + Bing/Brave/Google fallback)",
+        "results": results,
+    }
+
+
 def _execute_direct_search(query: str, search_kind: str) -> dict[str, Any]:
     """Run an external search provider directly. This function never calls an LLM."""
-    if search_kind in {"web", "news"}:
-        wiki_request = _wikipedia_search_request(query) if search_kind == "web" else None
+    if search_kind == "web":
+        wiki_request = _wikipedia_search_request(query)
         if wiki_request is None:
-            return {
-                "query": query, "type": search_kind,
-                "provider": "DuckDuckGo · multi-backend",
-                "results": _search_duckduckgo(query, search_kind),
-            }
+            return _search_direct_web_research(query)
         language, _subject = wiki_request
         wiki_results: list[dict[str, str]] = []
         web_results: list[dict[str, str]] = []
@@ -1832,6 +1887,11 @@ def _execute_direct_search(query: str, search_kind: str) -> dict[str, Any]:
             else "Wikipedia MediaWiki API + DuckDuckGo"
         )
         return {"query": query, "type": search_kind, "provider": provider, "results": results}
+    if search_kind == "news":
+        return {
+            "query": query, "type": "news", "provider": "DuckDuckGo · multi-backend",
+            "results": _search_duckduckgo(query, "news"),
+        }
     if search_kind in {"image", "video", "audio"}:
         return _search_media_results(query, search_kind, page=1)
     raise ValueError("Unsupported direct search type.")
