@@ -374,7 +374,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <div class="attach-toolbar">
     <button class="attach-button" id="attachButton" type="button">＋　Attach files</button>
     <input id="fileInput" type="file" multiple hidden accept=".pdf,.docx,.odt,.rtf,.txt,.md,.markdown,.csv,.tsv,.xlsx,.pptx,.json,.jsonl,.xml,.yaml,.yml,.toml,.ini,.cfg,.log,.py,.pyw,.js,.jsx,.ts,.tsx,.html,.htm,.css,.sql,.sh,.bash,.c,.h,.cpp,.hpp,.rs,.go,.java,.kt,.swift,.rb,.php,.png,.jpg,.jpeg,.webp,.gif,.mp3,.wav,.flac,.m4a,.ogg,.mp4,.mkv,.webm,.mov">
-    <span class="attach-hint" id="attachHint">PDF, documents, images, audio and video · 32 MiB per file</span>
+    <span class="attach-hint" id="attachHint">PDF, documents, images, audio and video · no fixed file-size cap</span>
    </div>
    <div class="attachment-tray" id="pendingFiles" hidden></div>
    <textarea id="prompt" rows="1" placeholder="Message SIFO or search the web, images, and videos..." aria-label="Message SIFO"></textarea>
@@ -1017,11 +1017,9 @@ function safeExternalUrl(value){
   for(const file of incoming){
    const ext=(file.name.split(".").pop()||"").toLowerCase();
    if(!allowed.has(ext)){notify("Unsupported file type: "+file.name);continue}
-   if(!file.size||file.size>32*1024*1024){notify("Each attachment must be 32 MiB or smaller: "+file.name);continue}
+   if(!file.size){notify("Empty files cannot be attached: "+file.name);continue}
    if(pendingFiles.length>=8){notify("Attach up to 8 files per message.");break}
    if(pendingFiles.some(x=>x.name===file.name&&x.size===file.size&&x.lastModified===file.lastModified))continue;
-   const total=[...pendingFiles,file].reduce((sum,item)=>sum+item.size,0);
-   if(total>60*1024*1024){notify("The total upload batch must be 60 MiB or smaller.");break}
    pendingFiles.push(file);
   }
   renderPendingFiles();
