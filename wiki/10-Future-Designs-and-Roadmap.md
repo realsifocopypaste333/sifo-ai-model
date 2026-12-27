@@ -47,6 +47,23 @@ Potential adapter families include:
 
 These are development directions, not a list of models currently supported. Each concrete model/configuration must pass its own import, storage, execution, parity and hardware tests. Safetensors, PyTorch state dictionaries, GGUF, ONNX and other source formats are candidates for dedicated import adapters; their appearance in design documents does not mean all are currently accepted by the active importer.
 
+## Chat attachments and multimodal input
+
+A first-class SIFO chat should let users attach files directly to their conversations. Target categories include PDFs and office documents, spreadsheets, presentations, images, source code, audio and video.
+
+The intended feature includes multi-file selection, drag-and-drop, progress and cancellation, previews, file-type validation, local extraction, conversation-scoped context and user-controlled deletion.
+
+The processing path should be modality-aware:
+- document parsers extract text, page structure and tables;
+- spreadsheet processors expose bounded sheet/table context;
+- image processing uses local OCR and, when available, a compatible vision model;
+- audio processing uses local speech recognition or a compatible audio model;
+- video processing extracts selected keyframes and its audio track, with timestamp-aware results.
+
+Original files and derived artifacts should be tracked by hashes and provenance in a SQLite-managed attachment subsystem. Large media should use bounded chunk storage and strict quotas; uploaded content must remain separate from model tensor records. Parsing should run in restricted workers and must never execute an attachment's code or macros.
+
+The implementation sequence is defined in [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md). General upload and multimodal analysis are not implemented in the current chat. This roadmap must not be interpreted as current feature availability.
+
 ## Completing the native runtime
 
 The current Vulkan implementation accelerates dense matrix multiplication only. The longer-term runtime needs complete, correct and tested operator coverage, including attention, positional encoding, normalization, MLP operations, KV-cache management and the other operations required by each selected architecture.
