@@ -105,7 +105,10 @@ jobs:
           test -s doom-mon.x86
           test -s doom-demo.x86
           test -s gamex86-demo.so
-          file doom.x86 doomded.x86 gamex86-base.so gamex86-d3xp.so doom-mon.x86 doom-demo.x86 gamex86-demo.so
+          for target in doom.x86 doomded.x86 gamex86-base.so gamex86-d3xp.so doom-mon.x86 doom-demo.x86 gamex86-demo.so; do
+            file "$target"
+            file "$target" | grep -q 'ELF 32-bit'
+          done
           sha256sum doom.x86 doomded.x86 gamex86-base.so gamex86-d3xp.so doom-mon.x86 doom-demo.x86 gamex86-demo.so | tee idtech4-build-sha256.txt
 
       - name: Upload complete native build outputs and checksums
