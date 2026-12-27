@@ -26,6 +26,16 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,import,inference]"
+      - name: Install RISC-V cross compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-riscv64-linux-gnu binutils-riscv64-linux-gnu
+      - name: Validate RISC-V 64-bit Linux toolchain
+        run: |
+          printf "%s\\n" "#include <stdint.h>" "int main(void) { return sizeof(void *) == 8 ? 0 : 1; }" > /tmp/sifo-rv64-probe.c
+          riscv64-linux-gnu-gcc -std=c11 -Wall -Wextra -Werror -march=rv64gc -mabi=lp64d -c /tmp/sifo-rv64-probe.c -o /tmp/sifo-rv64-probe.o
+          file /tmp/sifo-rv64-probe.o
+          riscv64-linux-gnu-readelf -h /tmp/sifo-rv64-probe.o | grep -E "RISC-V|riscv"
       - name: Validate shell scripts
         run: bash -n scripts/*.sh packaging/*.sh install-online.sh
       - name: Compile source and training scripts
