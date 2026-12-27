@@ -29,3 +29,13 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
     assert "function stopGeneration()" in WEB_CHAT_HTML
     assert "@keyframes equalize" in WEB_CHAT_HTML
     assert "@keyframes spin" in WEB_CHAT_HTML
+
+
+
+def test_chat_ui_is_english():
+    assert '<html lang="en">' in WEB_CHAT_HTML
+    assert "New chat" in WEB_CHAT_HTML
+    assert "CONVERSATIONS" in WEB_CHAT_HTML
+    assert "Settings" in WEB_CHAT_HTML
+    assert "Menyiapkan" not in WEB_CHAT_HTML
+    assert "Percakapan" not in WEB_CHAT_HTML
