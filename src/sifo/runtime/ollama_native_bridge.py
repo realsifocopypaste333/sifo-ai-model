@@ -2557,16 +2557,75 @@ def create_native_ollama_server(
                 if metadata is None:
                     self._send(404, {"error": "Attachment not found in this conversation."})
                     return
-                self.send_response(200)
+
+                size = int(metadata["size_bytes"])
+                start, end = 0, size - 1
+                partial = False
+                range_header = self.headers.get("Range", "").strip()
+                if range_header:
+                    try:
+                        unit, spec = range_header.split("=", 1)
+                        if unit.lower() != "bytes" or "," in spec:
+                            raise ValueError("unsupported byte range")
+                        first, last = spec.split("-", 1)
+                        if not first:
+                            suffix_length = int(last)
+                            if suffix_length <= 0:
+                                raise ValueError("invalid suffix range")
+                            start = max(0, size - suffix_length)
+                        else:
+                            start = int(first)
+                            if start >= size:
+                                raise ValueError("range starts beyond end of file")
+                            end = int(last) if last else size - 1
+                            if end < start:
+                                raise ValueError("range end precedes start")
+                            end = min(end, size - 1)
+                        partial = True
+                    except ValueError:
+                        body = _json_bytes({"error": "The requested byte range is not satisfiable."})
+                        self.send_response(416)
+                        self.send_header("Content-Type", "application/json; charset=utf-8")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.send_header("Content-Range", f"bytes */{size}")
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        self.wfile.write(body)
+                        return
+
+                response_length = end - start + 1
+                self.send_response(206 if partial else 200)
                 self.send_header("Content-Type", metadata["media_type"])
-                self.send_header("Content-Length", str(metadata["size_bytes"]))
+                self.send_header("Content-Length", str(response_length))
+                self.send_header("Accept-Ranges", "bytes")
+                if partial:
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Cache-Control", "private, no-store")
-                disposition = "inline" if (parse_qs(urlsplit(self.path).query).get("view") or [""])[0] == "1" and metadata["category"] in {"image", "audio", "video"} else "attachment"
-                self.send_header("Content-Disposition", disposition + "; filename*=UTF-8''" + quote(metadata["filename"]))
+                disposition = "inline" if (
+                    (params.get("view") or [""])[0] == "1"
+                    and metadata["category"] in {"image", "audio", "video"}
+                ) else "attachment"
+                self.send_header(
+                    "Content-Disposition",
+                    disposition + "; filename*=UTF-8''" + quote(metadata["filename"]),
+                )
                 self.end_headers()
+
+                position = 0
+                remaining = response_length
                 for chunk in store.iter_chunks(attachment_id, conversation_id):
-                    self.wfile.write(chunk)
+                    chunk_end = position + len(chunk)
+                    if chunk_end > start and position <= end:
+                        left = max(0, start - position)
+                        right = min(len(chunk), end - position + 1)
+                        selected = chunk[left:right]
+                        if selected:
+                            self.wfile.write(selected)
+                            remaining -= len(selected)
+                    position = chunk_end
+                    if remaining <= 0:
+                        break
             except (ValueError, TypeError) as exc:
                 self._send(400, {"error": str(exc)[:300]})
 
