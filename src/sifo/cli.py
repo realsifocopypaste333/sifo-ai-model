@@ -912,9 +912,12 @@ def main() -> None:
         print(json.dumps({"ollama_model": exported}, indent=2))
     elif args.command == "doctor":
         import platform
+        from sifo.platform import detect_runtime_platform
+
         print(json.dumps({
             "python": platform.python_version(),
             "platform": platform.platform(),
+            "runtime": detect_runtime_platform(),
             "home": str(DEFAULT_HOME),
             "ollama": ollama_status(os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")),
             "ollama_mutated": False,
