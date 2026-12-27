@@ -1,5 +1,19 @@
 ## 2026-12-28 — Expanded direct search and Wikipedia source fallback
 
+
+### CI attempt 1 — commit 1630f964eec8bc001243ee9c0b90b17a8bae592a
+
+- Shell syntax, Python \`compileall\`, Ruff: **PASS**.
+- Pytest: **FAILED** — 177 passed, 1 failed, 1 skipped. The one failure was
+  the existing regression case \`find anime videos on YouTube\`: the direct
+  media query cleaner removed the platform name but left the preposition
+  \`on\`, producing \`anime on\` instead of \`anime\`.
+- Corrective action: remove \`on\` and \`in\` together with other instruction
+  words during direct media-query normalization. The regression test already
+  covers the exact example and remains in the suite.
+- OLMo3 reference parity for this attempt: pending when this record was written.
+
+
 ### Reproduced failures
 
 - The English Wikipedia suffix form worked, but "find Ayumi Hamasaki from Wikipedia" and "cari Ayumi Hamasaki di Wikipedia" did not route directly.

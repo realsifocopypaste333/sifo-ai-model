@@ -494,7 +494,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      .replace(/\b(?:from\s+all\s+(?:sources|sites)|dari\s+semua\s+sumber|show\s+(?:me\s+)?(?:only\s+)?(?:the\s+)?(?:photos?|pictures?|images?|videos?|audio)|tampilkan\s+(?:hanya\s+)?(?:semua\s+)?(?:foto|gambar|video|audio)(?:nya)?\s*(?:saja|only)?)\b/gi," ")
      .replace(/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|gambara|gambarr|potret|videos?|clips?|klip|audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara|rekaman suara)\b/gi," ")
      .replace(/\b(?:youtube|you\s*tube|youtu\.be|odysee|peer\s*tube|peertube|bilibili|bili\s*bili|b23\.tv|vimeo|daily\s*motion|dailymotion)\b/gi," ")
-     .replace(/\b(?:please|tolong|can|could|you|a|an|the|some|all|of|for|from|to|by|me|about|tentang|mengenai|untuk|dari|di|ke|dan|and|with|saja|only|just|online|internet|web)\b/gi," ")
+     .replace(/\b(?:please|tolong|can|could|you|a|an|the|some|all|of|for|from|to|by|on|in|me|about|tentang|mengenai|untuk|dari|di|ke|dan|and|with|saja|only|just|online|internet|web)\b/gi," ")
      .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
     if(query)return {kind,query:query.slice(0,400)};
    }
