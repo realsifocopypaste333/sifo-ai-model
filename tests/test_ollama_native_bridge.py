@@ -281,14 +281,16 @@ def test_native_web_search_validates_query_and_type():
     thread.start()
     try:
         host, port = server.server_address
-        status, _, raw = _request(f"http://{host}:{port}/api/web-search?type=web")
-        assert status == 400
-        assert "query is required" in json.loads(raw)["error"].lower()
-        status, _, raw = _request(
-            f"http://{host}:{port}/api/web-search?q=hello&type=images"
-        )
-        assert status == 400
-        assert "search type" in json.loads(raw)["error"].lower()
+        for path, expected in (
+            ("/api/web-search?type=web", "query is required"),
+            ("/api/web-search?q=hello&type=images", "search type"),
+        ):
+            try:
+                _request(f"http://{host}:{port}{path}")
+                raise AssertionError("invalid search request unexpectedly succeeded")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 400
+                assert expected in exc.read().decode().lower()
     finally:
         server.shutdown()
         server.server_close()
