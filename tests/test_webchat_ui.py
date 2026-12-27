@@ -66,3 +66,13 @@ def test_web_search_results_are_saved_as_independent_chat_entries():
 def test_web_search_entries_never_enter_the_native_ai_prompt():
     assert 'messages:c.messages.filter(m=>m.role==="user"||m.role==="assistant").map' in WEB_CHAT_HTML
     assert 'if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}' in WEB_CHAT_HTML
+
+
+
+def test_web_search_can_add_readable_source_pages_to_chat():
+    assert 'fetch("/api/web-page?"' in WEB_CHAT_HTML
+    assert 'role:"web_page"' in WEB_CHAT_HTML
+    assert "function renderWebPageMessage(item)" in WEB_CHAT_HTML
+    assert "SOURCE PAGE · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
+    assert 'if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}' in WEB_CHAT_HTML
+    assert 'messages:c.messages.filter(m=>m.role==="user"||m.role==="assistant").map' in WEB_CHAT_HTML
