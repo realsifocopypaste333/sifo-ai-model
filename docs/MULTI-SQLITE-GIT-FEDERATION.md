@@ -53,7 +53,9 @@ The initial `SQLiteGitFederation` API provides:
   initialize namespaced federation metadata.
 - `list_databases()`: inspect registered aliases and owners.
 - `connect(alias, owner=..., readonly=True)`: open a registered database;
-  owner checks are enforced and read-only is the default.
+  owner checks are enforced and read-only is the default. Owner metadata is a
+  logical integrity boundary inside a trusted SIFO process, not a substitute
+  for operating-system permissions or remote authentication.
 - `transaction(alias, owner=...)`: open a short owner-checked unit of work
   with automatic commit/rollback.
 - `append_event(conn, ...)`: append an outbox event using the caller's existing
