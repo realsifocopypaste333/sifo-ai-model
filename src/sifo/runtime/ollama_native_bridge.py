@@ -1635,19 +1635,25 @@ def create_native_ollama_server(
                 self._send(404, {"error": "The requested media-search file does not exist or has expired."})
                 return
             path, content_type = resolved
-            size = path.stat().st_size
-            self.send_response(200)
-            self.send_header("Content-Type", content_type)
-            self.send_header("Content-Length", str(size))
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Cache-Control", "private, max-age=3600" if asset_kind == "image" else "no-store")
-            if asset_kind == "archive":
-                self.send_header(
-                    "Content-Disposition",
-                    f'attachment; filename="SIFO-photos-{asset_id[:8]}.7z"',
-                )
-            self.end_headers()
-            with path.open("rb") as handle:
+            try:
+                descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+                handle = os.fdopen(descriptor, "rb")
+                size = os.fstat(handle.fileno()).st_size
+            except OSError:
+                self._send(404, {"error": "The requested media-search file has expired or is unavailable."})
+                return
+            with handle:
+                self.send_response(200)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(size))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "private, max-age=3600" if asset_kind == "image" else "no-store")
+                if asset_kind == "archive":
+                    self.send_header(
+                        "Content-Disposition",
+                        f'attachment; filename="SIFO-photos-{asset_id[:8]}.7z"',
+                    )
+                self.end_headers()
                 while True:
                     chunk = handle.read(1024 * 1024)
                     if not chunk:
