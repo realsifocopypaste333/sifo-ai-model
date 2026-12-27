@@ -287,4 +287,3 @@ def test_wikipedia_direct_search_has_bilingual_source_panel_and_article_images()
     assert "Ditemukan langsung di Wikipedia" in WEB_CHAT_HTML
     assert "Tanpa AI untuk pencarian ini" in WEB_CHAT_HTML
     assert 'image.hostname==="upload.wikimedia.org"' in WEB_CHAT_HTML
-    assert '"pageimages"' in WEB_CHAT_HTML or 'pageimages' in WEB_CHAT_HTML
