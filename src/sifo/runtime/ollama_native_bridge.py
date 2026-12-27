@@ -1768,7 +1768,7 @@ def _detect_direct_search_request(message: str) -> dict[str, str] | None:
     lower = text.casefold()
     requested_sources = sum(bool(re.search(pattern, lower)) for pattern in (
         r"\b(?:wikipedia|wiki)\b", r"\b(?:fandom|wikia)\b",
-        r"\bgrokipedia\b", r"\b(?:official website|official site|official source|situs resmi|sumber resmi)\b",
+        r"\bgrokipedia\b", r"\b(?:official website|official site|official sources?|situs resmi|sumber resmi)\b",
     ))
     # A request naming multiple source families should fan out to all five
     # research angles; focused single-source requests retain their site/API route.
