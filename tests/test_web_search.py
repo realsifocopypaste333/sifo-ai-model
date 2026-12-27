@@ -625,3 +625,52 @@ def test_wikipedia_search_returns_only_trusted_article_thumbnails(monkeypatch):
     assert results[0]["source"] == "English Wikipedia"
     assert results[0]["image_url"] == "https://upload.wikimedia.org/wikipedia/en/a/a4/Ayumi.jpg"
     assert "image_url" not in results[1]
+
+
+
+def test_public_page_reader_returns_raw_html_only_when_explicitly_requested(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    source_html = (
+        "<!doctype html><html><head><title>Public article</title></head>"
+        "<body><main><h1>Readable headline</h1><p>Safe article text.</p>"
+        "<script>window.shouldNeverRun=true</script></main></body></html>"
+    ).encode("utf-8")
+
+    class FakeHeaders:
+        def get_content_type(self):
+            return "text/html"
+
+        def get_content_charset(self):
+            return "utf-8"
+
+    class FakeResponse:
+        headers = FakeHeaders()
+
+        def read(self, limit):
+            assert limit == 2_000_001
+            return source_html
+
+        def close(self):
+            pass
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            assert request.full_url == "https://example.org/article"
+            assert timeout == 12
+            return FakeResponse()
+
+    monkeypatch.setattr(bridge, "_validate_public_web_url", lambda value: value)
+    monkeypatch.setattr(bridge, "build_opener", lambda *args: FakeOpener())
+
+    preview = bridge._fetch_public_web_page("https://example.org/article")
+    assert "html" not in preview
+    assert preview["title"] == "Public article"
+    assert "Safe article text." in preview["content"]
+    assert "shouldNeverRun" not in preview["content"]
+
+    original = bridge._fetch_public_web_page(
+        "https://example.org/article", include_html=True
+    )
+    assert original["content_type"] == "text/html"
+    assert original["html"] == source_html.decode("utf-8")
