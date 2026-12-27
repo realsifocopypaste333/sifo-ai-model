@@ -1,6 +1,7 @@
 # Engineering Reference Index
 
-For the platform's architectural rationale and orchestration model, start with:
+For the platform's architectural rationale, orchestration model and attachment pipeline, start with:
+- [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md)
 - [Why SIFO Is Different](14-Why-SIFO-Is-Different.md)
 - [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md)
 
