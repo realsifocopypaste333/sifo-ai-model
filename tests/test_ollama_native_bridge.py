@@ -150,3 +150,77 @@ def test_native_bridge_serves_sifo_web_chat_at_root():
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_native_bridge_reports_status_and_accepts_stop_request():
+    started = threading.Event()
+    captured = {}
+
+    def controlled_executor(model, messages, options):
+        captured.update(options)
+        options["_sifo_progress_callback"]({
+            "phase": "generating",
+            "detail": "Menghasilkan token jawaban",
+            "prompt_tokens": 5,
+            "processed_prompt_tokens": 5,
+            "generated_tokens": 2,
+        })
+        started.set()
+        options["_sifo_cancel_event"].wait(timeout=3)
+        return ""
+
+    controlled_executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=controlled_executor,
+        runtime_info={"backend": "Vulkan", "device": "Test Vulkan adapter", "model": "SIFO test"},
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    request_result = []
+    try:
+        host, port = server.server_address
+        request_id = "cancel-test-001"
+
+        def run_chat():
+            try:
+                request_result.append(_request(f"http://{host}:{port}/api/chat", {
+                    "request_id": request_id,
+                    "model": "sifo/fixture",
+                    "messages": [{"role": "user", "content": "hello"}],
+                    "stream": False,
+                }))
+            except Exception as exc:
+                request_result.append(exc)
+
+        request_thread = threading.Thread(target=run_chat, daemon=True)
+        request_thread.start()
+        assert started.wait(timeout=2)
+
+        status, _, raw = _request(f"http://{host}:{port}/api/status?request_id={request_id}")
+        snapshot = json.loads(raw)
+        assert status == 200
+        assert snapshot["known"] is True
+        assert snapshot["active"] is True
+        assert snapshot["phase"] == "generating"
+        assert snapshot["generated_tokens"] == 2
+        assert snapshot["backend"] == "Vulkan"
+
+        status, _, raw = _request(f"http://{host}:{port}/api/cancel", {"request_id": request_id})
+        assert status == 200
+        assert json.loads(raw)["cancelled"] is True
+        request_thread.join(timeout=2)
+        assert not request_thread.is_alive()
+        assert captured["_sifo_cancel_event"].is_set()
+
+        status, _, raw = _request(f"http://{host}:{port}/api/status?request_id={request_id}")
+        final = json.loads(raw)
+        assert status == 200
+        assert final["active"] is False
+        assert final["cancelled"] is True
+        assert final["phase"] == "cancelled"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
