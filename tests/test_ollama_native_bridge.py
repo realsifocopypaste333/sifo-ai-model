@@ -907,3 +907,55 @@ def test_backend_direct_search_classifier_accepts_source_suffix_and_prefix_witho
         "kind": "web", "query": "Ayumi Hamasaki (site:fandom.com OR site:wikia.com)"
     }
     assert _detect_direct_search_request("I like Ayumi Hamasaki on Wikipedia") is None
+
+
+
+def test_native_bilingual_wikipedia_lookup_queries_both_languages_without_ai(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    api_calls = []
+    executor_calls = []
+
+    def fake_wikipedia(query, language):
+        api_calls.append((query, language))
+        return [{
+            "title": "Ayumi Hamasaki",
+            "url": f"https://{language}.wikipedia.org/wiki/Ayumi_Hamasaki",
+            "domain": f"{language}.wikipedia.org",
+            "source": "English Wikipedia" if language == "en" else "Wikipedia bahasa Indonesia",
+            "snippet": f"Article from {language} Wikipedia.",
+            "date": "",
+            "image_url": "https://upload.wikimedia.org/wikipedia/en/a/a4/Ayumi.jpg",
+        }]
+
+    monkeypatch.setattr(bridge, "_search_wikipedia_api", fake_wikipedia)
+    monkeypatch.setattr(bridge, "_search_duckduckgo", lambda query, search_type: [])
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-search?q=Ayumi+Hamasaki&type=web&source=wikipedia"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert set(api_calls) == {
+            ("Ayumi Hamasaki site:en.wikipedia.org", "en"),
+            ("Ayumi Hamasaki site:id.wikipedia.org", "id"),
+        }
+        assert {result["domain"] for result in payload["results"]} == {
+            "en.wikipedia.org", "id.wikipedia.org",
+        }
+        assert all(result["image_url"].startswith("https://upload.wikimedia.org/") for result in payload["results"])
+        assert payload["source"] == "wikipedia"
+        assert "English + Indonesian" in payload["provider"]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
