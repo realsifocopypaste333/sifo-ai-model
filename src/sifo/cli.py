@@ -354,6 +354,8 @@ def main() -> None:
                 int(item["byte_length"]) for item in store.list_tensors(args.model_id)
             )
             executor = create_olmo3_native_executor(model, graph, args.model_id)
+            runtime_backend = "Vulkan" if backend is not None else "CPU"
+            runtime_device = str(backend.adapter_info) if backend is not None else "CPU reference device"
             server = create_native_ollama_server(
                 args.host, args.port,
                 models={args.model_id: {
@@ -363,11 +365,12 @@ def main() -> None:
                     "digest": hashlib.sha256(manifest_bytes).hexdigest(),
                 }},
                 executor=executor,
+                runtime_info={"backend": runtime_backend, "device": runtime_device, "model": args.name},
             )
             print(f"SIFO native Ollama-compatible API listening at http://{args.host}:{args.port}")
             print(f"Use: OLLAMA_HOST=http://{args.host}:{args.port} ollama list")
             print(f"Run: OLLAMA_HOST=http://{args.host}:{args.port} ollama run {args.name}")
-            print("Inference is executed by SIFO CPU graph; Ollama daemon is not started or modified.", flush=True)
+            print(f"Inference is executed by the SIFO native graph ({runtime_backend}); Ollama daemon is not started or modified.", flush=True)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
