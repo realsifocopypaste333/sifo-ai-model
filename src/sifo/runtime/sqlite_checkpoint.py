@@ -56,11 +56,28 @@ class SQLiteOLMoCheckpoint:
             raise CheckpointError(
                 "tokenizer support requires the optional 'tokenizers' package"
             ) from exc
+        cached = getattr(self, "_tokenizer_cache", None)
+        if cached is not None:
+            return cached
         try:
             raw = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
-            return Tokenizer.from_str(raw.decode("utf-8"))
-        except (KeyError, UnicodeDecodeError, ValueError) as exc:
-            raise CheckpointError(f"cannot load tokenizer.json from SQLite: {exc}") from exc
+            editable = Tokenizer.from_str(raw.decode("utf-8"))
+            # tokenizers 1.x separates the editable Tokenizer configuration
+            # from the immutable CompiledTokenizer that performs encode/decode.
+            # Older 0.x releases perform both jobs on the Tokenizer itself.
+            compile_tokenizer = getattr(editable, "compile", None)
+            tokenizer = compile_tokenizer() if callable(compile_tokenizer) else editable
+            if not callable(getattr(tokenizer, "encode", None)) or not callable(
+                getattr(tokenizer, "decode", None)
+            ):
+                raise TypeError(
+                    "tokenizers object does not expose encode/decode; "
+                    "compile() is required by this tokenizers version"
+                )
+            self._tokenizer_cache = tokenizer
+            return tokenizer
+        except (KeyError, UnicodeDecodeError, ValueError, TypeError) as exc:
+            raise CheckpointError(f"cannot load executable tokenizer.json from SQLite: {exc}") from exc
 
     def tensor_array(self, tensor_name: str, *, output_dtype="float32"):
         """Decode one tensor incrementally, avoiding a second full-size raw-byte copy."""
@@ -271,12 +288,14 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         if require_all_layers and missing_layers:
             raise CheckpointError(f"checkpoint is missing transformer layers: {missing_layers}")
         try:
-            # Validate the tokenizer JSON inventory without depending on a
-            # particular tokenizers wheel/API version. The model vocabulary
-            # may be a token->id object (BPE/WordLevel) or a scored list
-            # (Unigram); added tokens have their own IDs.
-            tokenizer_bytes = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
-            tokenizer_data = json.loads(tokenizer_bytes.decode("utf-8"))
+            # Validate the JSON inventory as well as the executable tokenizer
+            # API. BPE/WordLevel vocabularies are objects; Unigram vocabularies
+            # are scored lists. Added tokens have separate IDs.
+            from tokenizers import Tokenizer
+            tokenizer_text = self.store.get_asset_bytes(
+                self.model_id, "tokenizer.json"
+            ).decode("utf-8")
+            tokenizer_data = json.loads(tokenizer_text)
             if not isinstance(tokenizer_data, dict) or not isinstance(tokenizer_data.get("model"), dict):
                 raise ValueError("tokenizer JSON must contain a model object")
             vocabulary = tokenizer_data["model"].get("vocab")
@@ -292,6 +311,15 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             vocab_size = base_vocab_size + len(added_tokens)
             if vocab_size <= 0:
                 raise ValueError("tokenizer vocabulary is empty")
+            editable = Tokenizer.from_str(tokenizer_text)
+            compile_tokenizer = getattr(editable, "compile", None)
+            runtime_tokenizer = compile_tokenizer() if callable(compile_tokenizer) else editable
+            if not callable(getattr(runtime_tokenizer, "encode", None)) or not callable(
+                getattr(runtime_tokenizer, "decode", None)
+            ):
+                raise ValueError("tokenizer does not provide an executable encode/decode API")
+        except ImportError as exc:
+            raise CheckpointError("full checkpoint verification requires tokenizers") from exc
         except Exception as exc:
             raise CheckpointError(f"tokenizer asset is invalid: {exc}") from exc
         return {

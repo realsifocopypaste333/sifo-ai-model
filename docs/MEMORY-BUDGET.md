@@ -10,4 +10,4 @@ This is the design and implementation boundary for constrained inference.
 - Vulkan allocation still validates alignment, memoryTypeBits, allocation requirements and dispatch limits. Passing admission is not a guarantee that the driver allocates successfully.
 - CPU fallback is allowed only when host RAM independently fits the active CPU layer, activations, KV cache, and runtime reserve.
 
-Primary qualification target: 4 GB system RAM + 4 GB discrete VRAM. Also benchmark 2 GB RAM + 2 GB discrete VRAM as a constrained stretch profile and UMA separately. These are test profiles, not claims that the current runtime already passes them. Record RSS, page-cache effects, device heap budget/usage, SQLite I/O, context, prefill/decode latency and tokens/second. Record RSS, page-cache effects, device heap budget/usage, SQLite I/O, context, prefill/decode latency and tokens/second.
+Benchmark separately: 4 GB RAM + 2 GB discrete VRAM (primary), 2 GB RAM + 2 GB discrete VRAM (stretch), and UMA. Record RSS, page-cache effects, device heap budget/usage, SQLite I/O, context, prefill/decode latency and tokens/second.
