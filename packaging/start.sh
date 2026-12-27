@@ -16,7 +16,7 @@ if [[ -s "$PIDFILE" ]]; then
  fi
  rm -f "$PIDFILE"
 fi
-if command -v curl >/dev/null 2>&1 && curl -fsS --max-time 1 "http://$HOST:$PORT/" >/dev/null 2>&1; then echo "$Y Port $PORT sudah digunakan. Pilih port lain: SIFO_PORT=11436 sifo-start$N"; exit 1; fi
+if command -v curl >/dev/null 2>&1 && curl -fsS --max-time 1 "http://$HOST:$PORT/" >/dev/null 2>&1; then echo "$Y Port $PORT is already in use. Choose another port: SIFO_PORT=11436 sifo-start$N"; exit 1; fi
 printf '  Host     : %s\n  Port     : %s\n  Backend  : %s\n  Database : %s\n  Log      : %s\n' "$HOST" "$PORT" "$BACKEND" "$DB" "$LOG"
 printf '\n%sStarting native inference process...%s\n' "$C" "$N"
 nohup env SIFO_HOME="$HOME_SIFO" "$BIN" ollama-native-serve --db "$DB" --host "$HOST" --port "$PORT" --backend "$BACKEND" >>"$LOG" 2>&1 </dev/null &
