@@ -273,8 +273,22 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         try:
             from tokenizers import Tokenizer
             tokenizer_bytes = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
-            tokenizer = Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
-            if not tokenizer.get_vocab():
+            tokenizer_text = tokenizer_bytes.decode("utf-8")
+            Tokenizer.from_str(tokenizer_text)
+            tokenizer_document = json.loads(tokenizer_text)
+            tokenizer_model = tokenizer_document.get("model")
+            vocabulary = tokenizer_model.get("vocab") if isinstance(tokenizer_model, dict) else None
+            if isinstance(vocabulary, dict):
+                vocabulary_ids = {int(token_id) for token_id in vocabulary.values()}
+            elif isinstance(vocabulary, list):
+                vocabulary_ids = set(range(len(vocabulary)))
+            else:
+                raise ValueError("tokenizer model has no supported vocabulary mapping")
+            for added_token in tokenizer_document.get("added_tokens", []):
+                if isinstance(added_token, dict) and isinstance(added_token.get("id"), int):
+                    vocabulary_ids.add(added_token["id"])
+            tokenizer_vocab_size = len(vocabulary_ids)
+            if tokenizer_vocab_size == 0:
                 raise ValueError("tokenizer vocabulary is empty")
         except ImportError as exc:
             raise CheckpointError("full checkpoint verification requires tokenizers") from exc
@@ -294,7 +308,7 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             ),
             "verified_bytes": total_bytes,
             "layer_tensor_counts": layer_counts,
-            "tokenizer_vocab_size": tokenizer.get_vocab_size(),
+            "tokenizer_vocab_size": tokenizer_vocab_size,
             "verified_asset_count": len(asset_manifest),
             "source_file_count": int(manifest.get("source_file_count", 0)),
             "source_bytes": int(manifest.get("source_bytes", 0)),
