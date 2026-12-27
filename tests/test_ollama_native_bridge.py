@@ -959,3 +959,51 @@ def test_native_bilingual_wikipedia_lookup_queries_both_languages_without_ai(mon
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_native_web_reader_serves_original_html_without_invoking_ai(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+    fetch_calls = []
+
+    def fake_fetch(url, *, max_bytes, include_html):
+        fetch_calls.append((url, max_bytes, include_html))
+        return {
+            "title": "Original article",
+            "url": url,
+            "content_type": "text/html",
+            "html": (
+                "<!doctype html><html><body><main><h1>Original heading</h1>"
+                "<script>window.mustNotExecute=true</script></main></body></html>"
+            ),
+        }
+
+    monkeypatch.setattr(bridge, "_fetch_public_web_page", fake_fetch)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        with urllib.request.urlopen(
+            f"http://{host}:{port}/api/web-reader?url=https%3A%2F%2Fexample.org%2Farticle",
+            timeout=3,
+        ) as response:
+            raw = response.read().decode("utf-8")
+            assert response.status == 200
+            assert response.headers.get_content_type() == "text/html"
+            assert response.headers.get("Content-Security-Policy")
+            assert response.headers.get("X-Content-Type-Options") == "nosniff"
+        assert "Original heading" in raw
+        assert "mustNotExecute" in raw
+        assert fetch_calls == [("https://example.org/article", 8_000_000, True)]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
