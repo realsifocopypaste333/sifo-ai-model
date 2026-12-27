@@ -1242,8 +1242,8 @@ def _cleanup_media_search_cache() -> None:
         total = sum(item[2] for item in entries)
         while entries and (
             time.time() - entries[0][0] > MEDIA_SEARCH_CACHE_TTL_SECONDS
-            or len(entries) > MEDIA_SEARCH_MAX_CACHE_ITEMS
-            or total > MEDIA_SEARCH_MAX_CACHE_BYTES
+            or len(entries) >= MEDIA_SEARCH_MAX_CACHE_ITEMS
+            or total + MEDIA_SEARCH_MAX_TOTAL_BYTES > MEDIA_SEARCH_MAX_CACHE_BYTES
         ):
             _, folder, size = entries.pop(0)
             shutil.rmtree(folder, ignore_errors=True)
