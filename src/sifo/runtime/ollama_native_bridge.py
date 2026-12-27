@@ -496,7 +496,7 @@ def _media_candidate_result(item: Mapping[str, Any], *, youtube_only: bool = Fal
     source_url = ""
     resolved = None
     for key in ("href", "url", "watch_url", "watchUrl", "webpage_url", "original_url",
-                "embed_url", "embedUrl", "content_url", "contentUrl", "iframe_src", "player_url"):
+                "embed_url", "embedUrl", "content_url", "contentUrl", "iframe_src", "player_url", "content"):
         candidate = item.get(key)
         if not isinstance(candidate, str) or not candidate.strip():
             continue
