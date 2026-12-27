@@ -196,7 +196,7 @@ def test_direct_search_classifier_routes_indonesian_and_english_commands(tmp_pat
 
 def test_ai_stop_waits_for_server_cancellation_ack_instead_of_aborting_chat_fetch():
     start = WEB_CHAT_HTML.index("async function stopGeneration(){")
-    end = WEB_CHAT_HTML.index("\n  function toggleSidebar()", start)
+    end = WEB_CHAT_HTML.index("function toggleSidebar()", start)
     stop_handler = WEB_CHAT_HTML[start:end]
     assert 'if(busyLabel==="SEARCH"){stopAccepted=true;if(requestController)requestController.abort();return}' in stop_handler
     assert 'data.accepted===true||data.cancelled===true' in stop_handler

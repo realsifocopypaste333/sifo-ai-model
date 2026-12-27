@@ -49,6 +49,23 @@ GitHub Actions run is the authoritative CI record for each commit.
 | Full CI and OLMo3 reference parity | Pending commit-specific GitHub Actions |
 | Runtime verification on the target Debian/Vulkan host | Not run in this GitHub-only environment |
 
+
+### CI attempt 1 — commit 261715251b243b1a349687fec98f3d38c4bae526
+
+- Shell syntax validation: **PASS**.
+- Python `compileall`: **PASS**.
+- Ruff checks: **PASS**.
+- Pytest: **FAILED** — 170 passed, 1 failed, 1 skipped. The one failure was
+  in the newly added Stop UI test: its source-boundary lookup expected a
+  newline/indentation substring that did not match the embedded script. The
+  failure was in the test harness, not the Stop implementation or Wikipedia
+  classifier.
+- Corrective action: locate the next function by its stable function name
+  instead of matching surrounding whitespace. This test-only correction is
+  committed separately so the failed CI run remains preserved in Actions.
+- OLMo3 reference parity for this attempt: still in progress at the time of
+  this audit update.
+
 ### Git and privacy policy
 
 - Source changes, tests, this audit trail, and all CI outcomes are tied to
