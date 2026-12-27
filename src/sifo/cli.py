@@ -81,7 +81,7 @@ def main() -> None:
     generate.add_argument("--top-k", type=int, default=50)
     generate.add_argument("--top-p", type=float, default=0.95)
     generate.add_argument("--seed", type=int)
-    generate.add_argument("--backend", choices=["auto", "cpu", "vulkan"], default="auto")
+    generate.add_argument("--backend", choices=["auto", "cpu", "vulkan"], default="vulkan")
 
     model_info = sub.add_parser("model-info", help="inspect a legacy imported OLMo checkpoint")
     model_info.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo-1b.sqlite3"))
@@ -185,7 +185,7 @@ def main() -> None:
     model_serve_gguf.add_argument("--host", default="127.0.0.1")
     model_serve_gguf.add_argument("--port", type=int, default=11435)
     model_serve_gguf.add_argument("--ctx-size", type=int, default=2048)
-    model_serve_gguf.add_argument("--gpu-layers", default="auto")
+    model_serve_gguf.add_argument("--gpu-layers", default="vulkan")
     model_serve_gguf.add_argument("--threads", type=int, default=2)
     model_serve_gguf.add_argument("--batch-size", type=int, default=128)
     model_serve_gguf.add_argument("--ubatch-size", type=int, default=32)
@@ -253,7 +253,7 @@ def main() -> None:
     generate_olmo3.add_argument("--seed", type=int)
     generate_olmo3.add_argument("--context-tokens", type=int, default=2048)
     generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=192)
-    generate_olmo3.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
+    generate_olmo3.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="vulkan")
 
     ollama_native_serve = sub.add_parser(
         "ollama-native-serve",
@@ -266,7 +266,7 @@ def main() -> None:
     ollama_native_serve.add_argument("--port", type=int, default=11435)
     ollama_native_serve.add_argument("--context-tokens", type=int, default=2048)
     ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=192)
-    ollama_native_serve.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
+    ollama_native_serve.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="vulkan")
 
     package_export = sub.add_parser(
         "model-export-sifo", help="export a registered SQLite model as a portable .sifomodel package"
@@ -354,7 +354,7 @@ def main() -> None:
                 int(item["byte_length"]) for item in store.list_tensors(args.model_id)
             )
             executor = create_olmo3_native_executor(model, graph, args.model_id)
-            runtime_backend = "Vulkan" if backend is not None else "CPU"
+            runtime_backend = "Vulkan + CPU ops" if backend is not None else "CPU"
             runtime_device = str(backend.adapter_info) if backend is not None else "CPU reference device"
             server = create_native_ollama_server(
                 args.host, args.port,
@@ -370,7 +370,7 @@ def main() -> None:
             print(f"SIFO native Ollama-compatible API listening at http://{args.host}:{args.port}")
             print(f"Use: OLLAMA_HOST=http://{args.host}:{args.port} ollama list")
             print(f"Run: OLLAMA_HOST=http://{args.host}:{args.port} ollama run {args.name}")
-            print(f"Inference is executed by the SIFO native graph ({runtime_backend}); Ollama daemon is not started or modified.", flush=True)
+            print(f"Inference uses the SIFO native graph ({runtime_backend}). Vulkan currently accelerates dense matrix multiplication; remaining operators run on CPU. The Ollama daemon is not started or modified.", flush=True)
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
