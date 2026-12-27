@@ -76,7 +76,7 @@ class SQLiteGitOrchestrator:
     def inspect_repo(self, path: str | Path) -> dict[str,str]:
         root = _root(path); self.register_repo(root)
         return {"path":str(root),"branch":_git(root,"branch","--show-current"),
-          "head":_git(root,"rev-parse","HEAD"),"status":_git(root,"status","--short --branch"),
+          "head":_git(root,"rev-parse","HEAD"),"status":_git(root,"status","--short","--branch"),
           "diff_stat":_git(root,"diff","--stat"),"recent_commits":_git(root,"log","-5","--oneline"),
           "branches":_git(root,"branch","--list")}
 
