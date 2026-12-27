@@ -203,54 +203,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .app.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}
 .app.sidebar-collapsed .side{padding-left:0;padding-right:0;border-right:0;opacity:0;transform:translateX(-100%);pointer-events:none}
 #menu{flex:0 0 auto}
-.web-launch{display:flex;align-items:center;justify-content:center;gap:7px;padding:0 11px;width:auto;font-size:12px;font-weight:750}
-.web-launch.active{background:color-mix(in srgb,var(--accent) 13%,var(--panel));border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent)}
 .mobile-overlay{display:none}
-.web-search-view{flex:1 1 auto;min-height:0;overflow:hidden;display:flex;flex-direction:column;padding:clamp(22px,4vw,44px) clamp(18px,5vw,68px) 24px;gap:20px;animation:appear .22s ease-out}
-.web-search-view[hidden]{display:none}
-.app.web-mode #content,.app.web-mode .composer-wrap,.app.web-mode #aiStatus{display:none}
-.web-search-head{width:min(850px,100%);margin:0 auto}
-.web-search-kicker{display:flex;align-items:center;gap:9px;color:var(--accent);font-size:10px;font-weight:900;letter-spacing:.14em}
-.web-search-kicker span{color:var(--muted);border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:5px 9px;letter-spacing:.06em}
-.web-search-head h1{font-size:clamp(27px,4vw,39px);letter-spacing:-.04em;margin:13px 0 7px}
-.web-search-head p{font-size:13px;line-height:1.65;color:var(--muted);margin:0;max-width:690px}
-.web-search-form{width:min(850px,100%);margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 115px auto;gap:9px;align-items:center;padding:9px;background:var(--panel);border:1px solid var(--line);border-radius:17px;box-shadow:0 12px 34px #00000014}
-.web-search-input{display:flex;align-items:center;gap:10px;min-width:0;padding:0 10px}
-.web-search-input span{font-size:21px;color:var(--accent)}
-.web-search-input input{width:100%;min-width:0;height:42px;background:transparent;border:0;outline:0;color:var(--text);font-size:14px}
-.web-search-input input::placeholder{color:var(--subtle)}
-.web-search-form select{height:42px;border:1px solid var(--line);border-radius:10px;background:var(--input);color:var(--text);padding:0 10px;font-size:11px}
-.web-search-submit{height:42px;border:0;border-radius:11px;padding:0 17px;background:var(--accent);color:var(--accentText);font-size:12px;font-weight:900;transition:filter .15s,transform .15s}
-.web-search-submit:hover{filter:brightness(1.06);transform:translateY(-1px)}
-.web-search-submit:disabled{opacity:.6;cursor:wait}
-.web-search-meta{width:min(850px,100%);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--subtle);font-size:10px}
-.web-search-meta span{white-space:nowrap}
-.web-results{width:min(850px,100%);margin:0 auto;min-height:0;overflow:auto;display:grid;align-content:start;gap:11px;padding:1px 4px 20px 1px;scrollbar-gutter:stable}
-.web-result{padding:17px 19px;background:var(--panel);border:1px solid var(--line);border-radius:14px;transition:transform .16s,border-color .16s,background .16s}
-.web-result:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--accent) 50%,var(--line));background:var(--panel2)}
-.web-result-source{font-size:10px;color:var(--accent);margin-bottom:7px;overflow-wrap:anywhere}
-.web-result-title{display:block;width:fit-content;color:var(--text);font-size:15px;line-height:1.4;font-weight:800;text-decoration:none}
-.web-result-title:hover{text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
-.web-result-snippet{font-size:12px;line-height:1.7;color:var(--muted);margin:8px 0 0;overflow-wrap:anywhere}
-.web-result-open{display:inline-block;margin-top:10px;color:var(--subtle);font-size:10px;text-decoration:none}
-.web-result-open:hover{color:var(--accent)}
-.web-search-empty{padding:34px 18px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);font-size:12px;line-height:1.7;text-align:center;background:color-mix(in srgb,var(--panel) 65%,transparent)}
-.web-search-footer{width:min(850px,100%);margin:auto auto 0;color:var(--subtle);font-size:10px;line-height:1.5}
 @media(max-width:820px){
  .app,.app.sidebar-collapsed{grid-template-columns:1fr}
  .side.open{opacity:1;transform:translateX(0);pointer-events:auto}
  .mobile-overlay.open{display:block;position:fixed;inset:0;background:#03071199;backdrop-filter:blur(3px);z-index:7}
- .web-search-view{padding:24px 13px 16px;gap:15px}
- .web-search-form{grid-template-columns:minmax(0,1fr) 98px;gap:7px;padding:7px}
- .web-search-input{grid-column:1/-1;border-bottom:1px solid var(--line);padding:0 8px}
- .web-search-form select{grid-column:1;grid-row:2}
- .web-search-submit{grid-column:2;grid-row:2;padding:0 10px}
- .web-search-meta{font-size:9px}
- .web-result{padding:14px}
- .web-launch{width:37px;padding:0}
- .web-launch span:last-child{display:none}
 }
-@media(prefers-reduced-motion:reduce){.app,.side,.web-result,.web-search-view,.accent-choice{transition:none!important;animation:none!important}}
+@media(prefers-reduced-motion:reduce){.app,.side,.accent-choice{transition:none!important;animation:none!important}}
 
 
 /* Search results rendered as first-class, independent chat timeline entries */
@@ -286,6 +245,23 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .web-page-link{color:var(--accent);font-size:10px;text-decoration:none;overflow-wrap:anywhere}
 .web-page-link:hover{text-decoration:underline}
 
+/* Search media is rendered inline in the native chat timeline. */
+.media-grid{display:grid;gap:10px;min-width:0}
+.media-grid.image{grid-template-columns:repeat(auto-fill,minmax(145px,1fr))}
+.media-grid.video,.media-grid.audio{grid-template-columns:repeat(auto-fill,minmax(min(100%,265px),1fr))}
+.media-card{min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:13px;background:var(--panel)}
+.media-thumb-link{display:block;overflow:hidden;background:var(--panel2);aspect-ratio:4/3}
+.media-thumb{display:block;width:100%;height:100%;object-fit:cover}
+.media-player{display:block;width:100%;aspect-ratio:16/9;border:0;background:#080b10}
+.media-info{padding:10px 11px}
+.media-title{display:block;color:var(--text);font-size:11px;line-height:1.5;font-weight:800;text-decoration:none;overflow-wrap:anywhere}
+.media-title:hover{color:var(--accent)}
+.media-source{margin-top:5px;color:var(--subtle);font-size:9px;overflow-wrap:anywhere}
+.media-snippet{margin:6px 0 0;color:var(--muted);font-size:10px;line-height:1.55}
+.media-next{margin-top:12px;border:1px solid var(--line);border-radius:9px;padding:8px 12px;background:var(--panel);color:var(--text);font-size:10px;font-weight:800}
+.media-next:hover{border-color:var(--accent)}
+.media-next:disabled{opacity:.55;cursor:wait}
+
 </style>
 </head>
 <body>
@@ -310,7 +286,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <div style="min-width:0"><div class="top-title" id="topTitle">SIFO Assistant</div><span class="top-sub">OLMo 3 · Stage 4 Instruct · Vulkan-accelerated hybrid runtime · No Ollama daemon</span></div>
     <span class="status-pill">LOCAL AI</span>
    </div>
-   <div class="top-tools"><button class="icon web-launch" id="webSearchBtn" type="button" title="Open independent web search" aria-label="Open independent web search" aria-pressed="false"><span>⌕</span><span id="webSearchBtnLabel">Web search</span></button><button class="icon" id="settingsBtn" type="button" title="Display and model settings" aria-label="Settings">⚙</button></div>
+   <div class="top-tools"><button class="icon" id="settingsBtn" type="button" title="Display and model settings" aria-label="Settings">⚙</button></div>
   </header>
   <div class="ai-status" id="aiStatus" hidden aria-live="polite" aria-atomic="true">
    <div class="status-orb" aria-hidden="true"></div>
@@ -340,23 +316,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     </div>
    </div>
    <div class="messages" id="messages" hidden></div>
-  </section>
-  <section class="web-search-view" id="webSearchView" hidden aria-label="Independent web search">
-   <div class="web-search-head">
-    <div class="web-search-kicker">INDEPENDENT SEARCH <span>NOT CONNECTED TO AI</span></div>
-    <h1>Search the web</h1>
-    <p>Browse public web results in a separate workspace. Search queries and results are not added to your chat, prompt, or AI context.</p>
-   </div>
-   <form class="web-search-form" id="webSearchForm">
-    <label class="web-search-input"><span aria-hidden="true">⌕</span><input id="webSearchQuery" type="search" placeholder="Search websites, topics, or questions..." autocomplete="off" aria-label="Search the web"></label>
-    <select id="webSearchType" aria-label="Search category"><option value="web">Web</option><option value="news">News</option></select>
-    <button class="web-search-submit" id="webSearchSubmit" type="submit">Search web</button>
-   </form>
-   <div class="web-search-meta"><span id="webSearchStatus" role="status" aria-live="polite">Ready when you are. Search independently of SIFO chat.</span><span>Search provider: DuckDuckGo</span></div>
-   <div class="web-results" id="webResults" aria-live="polite">
-    <div class="web-search-empty">Enter a query to browse public web results. Nothing here is sent to the AI model.</div>
-   </div>
-   <div class="web-search-footer">Search runs only when you submit a query. Results open directly at their source in a new tab and are saved as independent cards in the current chat. They are never included in prompts sent to SIFO AI.</div>
   </section>
   <div class="composer-wrap">
    <form class="composer" id="form">
@@ -392,7 +351,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const MODEL="sifo/olmo3:stage4",CHAT_KEY="sifo-webchat-v1",PREF_KEY="sifo-webchat-prefs-v1";
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null;
- let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,webSearchController=null;
+ let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,busyLabel="SIFO";
  const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -428,98 +387,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   $("mobileOverlay").classList.remove("open");
   $("menu").setAttribute("aria-expanded","false");
  }
- function openWebSearch(){
-  closeSettings();
-  $("app").classList.add("web-mode");
-  $("topTitle").textContent="Web Search";
-  $("webSearchBtn").classList.add("active");
-  $("webSearchBtn").setAttribute("aria-pressed","true");
-  $("webSearchBtnLabel").textContent="Back to chat";
-  closeMobileSidebar();
-  setTimeout(()=>$("webSearchQuery").focus(),40);
- }
- function closeWebSearch(){
-  $("app").classList.remove("web-mode");
-  const c=current();
-  $("topTitle").textContent=c?title(c):"SIFO Assistant";
-  $("webSearchBtn").classList.remove("active");
-  $("webSearchBtn").setAttribute("aria-pressed","false");
-  $("webSearchBtnLabel").textContent="Web search";
- }
- function toggleWebSearch(){
-  if($("app").classList.contains("web-mode"))closeWebSearch();
-  else openWebSearch();
- }
- function showWebSearchEmpty(message){
-  const empty=document.createElement("div");
-  empty.className="web-search-empty";
-  empty.textContent=message;
-  $("webResults").replaceChildren(empty);
- }
- function renderWebResults(items){
-  const target=$("webResults");
-  target.replaceChildren();
-  if(!Array.isArray(items)||!items.length){
-   showWebSearchEmpty("No results were returned. Try a shorter or different query.");
-   return;
-  }
-  items.forEach(item=>{
-   if(!item||typeof item.url!=="string")return;let parsed;try{parsed=new URL(item.url)}catch{return}if(!["http:","https:"].includes(parsed.protocol))return;
-   const card=document.createElement("article");card.className="web-result";
-   const source=document.createElement("div");source.className="web-result-source";source.textContent=item.domain||"Web result";
-   const titleLink=document.createElement("a");titleLink.className="web-result-title";titleLink.href=item.url;titleLink.target="_blank";titleLink.rel="noopener noreferrer";titleLink.textContent=item.title||item.url;
-   const snippet=document.createElement("p");snippet.className="web-result-snippet";snippet.textContent=item.snippet||"No description is available for this result.";
-   const open=document.createElement("a");open.className="web-result-open";open.href=item.url;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Open source in a new tab ↗";
-   card.append(source,titleLink,snippet,open);target.append(card);
-  });
-  if(!target.children.length)showWebSearchEmpty("The provider returned no usable web links. Try another query.");
- }
- async function searchWeb(value){
-  const query=String(value||"").trim();
-  if(!query){$("webSearchQuery").focus();notify("Enter a search query first.");return}
-  if(webSearchController)webSearchController.abort();
-  const controller=new AbortController();webSearchController=controller;
-  const kind=$("webSearchType").value;
-  $("webSearchSubmit").disabled=true;
-  $("webSearchSubmit").textContent="Searching…";
-  $("webSearchStatus").textContent="Searching "+(kind==="news"?"news":"the web")+" for “"+query+"”…";
-  showWebSearchEmpty("Searching independently across available web indexes…");
-  try{
-   const params=new URLSearchParams({q:query,type:kind});
-   const response=await fetch("/api/web-search?"+params.toString(),{signal:controller.signal,cache:"no-store"});
-   const data=await response.json();
-   if(!response.ok)throw new Error(data.error||("Search failed with HTTP "+response.status));
-   const results=Array.isArray(data.results)?data.results:[];
-   if(!active){
-    const freshChat={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};
-    chats.unshift(freshChat);active=freshChat.id;showHidden=false;
-   }
-   const conversation=current();
-   if(!conversation)throw new Error("The active conversation could not be created.");
-   if(conversation.hidden){conversation.hidden=false;delete conversation.hiddenAt}
-   conversation.messages.push({
-    role:"web_search",
-    search:{
-     query:query,type:kind,provider:data.provider||"DuckDuckGo",
-     results:results,searchedAt:new Date().toISOString()
-    }
-   });
-   save();
-   $("webSearchStatus").textContent=results.length+" results for “"+query+"” · "+(data.provider||"DuckDuckGo");
-   closeWebSearch();
-   render();
-   notify(results.length+" web results added to chat. They were not sent to SIFO AI.");
-  }catch(error){
-   if(error.name!=="AbortError"){
-    showWebSearchEmpty(String(error.message||error));
-    $("webSearchStatus").textContent="Search could not be completed.";
-   }
-  }finally{
-   if(webSearchController===controller)webSearchController=null;
-   $("webSearchSubmit").disabled=false;
-   $("webSearchSubmit").textContent="Search web";
-  }
- }
  async function readWebPage(sourceUrl,button){
   if(button){button.disabled=true;button.textContent="Reading…"}
   try{
@@ -534,7 +401,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    const conversation=current();
    if(!conversation)throw new Error("The active conversation could not be found.");
    conversation.messages.push({role:"web_page",page});
-   save();closeWebSearch();render();
+   save();render();
    notify("Source page added to chat independently of SIFO AI.");
   }catch(error){
    notify("Could not read source page: "+String(error.message||error));
@@ -588,16 +455,135 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   });
   if(!list.children.length){const empty=document.createElement("div");empty.className="web-search-empty";empty.textContent="No usable results were returned for this search.";list.append(empty)}
   const footer=document.createElement("div");footer.className="web-chat-footer";
-  const note=document.createElement("span");note.textContent="These search results are saved with this conversation but are excluded from AI prompts.";
-  const again=document.createElement("button");again.type="button";again.className="web-chat-again";again.textContent="Search again";again.onclick=()=>{$("webSearchType").value=search.type==="news"?"news":"web";$("webSearchQuery").value=String(search.query||"");openWebSearch()};
-  footer.append(note,again);
+  footer.textContent="Search results are saved with this conversation and excluded from AI prompts.";
   body.append(top,query,meta,list,footer);row.append(avatar,body);return row;
  }
+
+ function detectDirectSearch(value){
+  const text=String(value||"").replace(/\s+/g," ").trim();
+  if(!text||text.length>20000)return null;
+  const action=/^(?:please\s+|tolong\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|find|search|show|display|look\s+for|get|collect|fetch|play|putar|dengarkan|dengerin)\b/i;
+  const startsAction=action.test(text);
+  const mediaPatterns=[
+   ["video",/\b(?:videos?|clips?|klip(?:-klip)?|rekaman video)\b/i],
+   ["image",/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|potret)\b/i],
+   ["audio",/\b(?:audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara|rekaman suara)\b/i]
+  ];
+  const found=mediaPatterns.map(([kind,pattern])=>({kind,match:pattern.exec(text)})).filter(item=>item.match);
+  const leadingMedia=/^(?:(?:all|some|the|beberapa|semua|kumpulan)\s+)?(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto|gambar|potret|videos?|clips?|klip|audio|lagu|musik|music|songs?|podcasts?)\b/i.test(text);
+  if(found.length&&(startsAction||leadingMedia)){
+   found.sort((a,b)=>a.match.index-b.match.index);
+   const kind=found[0].kind;
+   let query=text
+    .replace(/^(?:please\s+|tolong\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|find|search|show|display|look\s+for|get|collect|fetch|play|putar|dengarkan|dengerin)\s*/i,"")
+    .replace(/^(?:all|some|the|beberapa|semua|kumpulan)\s+/i,"")
+    .replace(/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|potret|videos?|clips?|klip(?:-klip)?|audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara|rekaman suara|youtube|you\s*tube|youtu\.be|please|tolong|di web|di internet|from the web|from internet|on youtube|dari web|di youtube|on the internet|only|saja)\b/gi," ")
+    .replace(/^\s*(?:of|about|tentang|for|mengenai|untuk|di|dari)\s+/i,"")
+    .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
+   if(query)return {kind,query:query.slice(0,400)};
+  }
+  const newsIntent=/\b(?:news|berita)\b/i.test(text);
+  const webIntent=/\b(?:web search|search (?:the )?web|search online|look up online|di internet|di web|from the web|from web|on the internet|search internet|cari online|telusuri web|telusuri internet|riset web|research online)\b/i.test(text);
+  if(startsAction&&(webIntent||newsIntent)||/^(?:web search|search (?:the )?web|search online)\b/i.test(text)){
+   let query=text
+    .replace(/^(?:please\s+|tolong\s+)?(?:cari(?:kan)?|temukan|tampilkan|periksa|telusuri|riset|research|find|search|look\s+up|show|check)\s*/i,"")
+    .replace(/\b(?:web search|search (?:the )?web|search online|di internet|di web|from the web|from web|on the internet|cari online|telusuri web|telusuri internet|riset web|research online|berita|news|informasi terbaru|latest news|latest|terbaru|please|tolong|tentang|about|for|mengenai)\b/gi," ")
+    .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
+   if(query)return {kind:newsIntent?"news":"web",query:query.slice(0,600)};
+  }
+  return null;
+ }
+ function safeExternalUrl(value){
+  if(typeof value!=="string"||!value.trim())return null;
+  try{const parsed=new URL(value);return parsed.protocol==="https:"?parsed:null}catch{return null}
+ }
+ async function performDirectSearch(direct,signal){
+  const params=new URLSearchParams({q:direct.query,type:direct.kind});
+  if(direct.kind==="web"||direct.kind==="news"){
+   const response=await fetch("/api/web-search?"+params.toString(),{signal,cache:"no-store"});
+   const data=await response.json();
+   if(!response.ok)throw new Error(data.error||("Search failed with HTTP "+response.status));
+   return {role:"web_search",search:{query:direct.query,type:direct.kind,provider:data.provider||"DuckDuckGo",results:Array.isArray(data.results)?data.results:[],searchedAt:new Date().toISOString()}};
+  }
+  params.set("page","1");
+  const response=await fetch("/api/media-search?"+params.toString(),{signal,cache:"no-store"});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||("Media search failed with HTTP "+response.status));
+  return {role:"media_search",media:{kind:direct.kind,query:direct.query,provider:data.provider||"SIFO media search",results:Array.isArray(data.results)?data.results:[],page:Number(data.page)||1,has_more:Boolean(data.has_more),searchedAt:data.searched_at||new Date().toISOString()}};
+ }
+ async function loadMoreMediaSearch(conversationId,query,kind,page,button){
+  if(button){button.disabled=true;button.textContent="Loading…"}
+  try{
+   const params=new URLSearchParams({q:query,type:kind,page:String(page)});
+   const response=await fetch("/api/media-search?"+params.toString(),{cache:"no-store"});
+   const data=await response.json();
+   if(!response.ok)throw new Error(data.error||("Media search failed with HTTP "+response.status));
+   const conversation=chats.find(item=>item.id===conversationId);
+   if(!conversation)throw new Error("The source conversation no longer exists.");
+   conversation.messages.push({role:"media_search",media:{kind,query,provider:data.provider||"SIFO media search",results:Array.isArray(data.results)?data.results:[],page:Number(data.page)||page,has_more:Boolean(data.has_more),searchedAt:data.searched_at||new Date().toISOString()}});
+   save();
+   if(active===conversationId)render();
+   notify("More media results added to the conversation.");
+  }catch(error){notify("Could not load more results: "+String(error.message||error))}
+  finally{if(button){button.disabled=false;button.textContent="Load next 50 videos"}}
+ }
+ function renderMediaSearchMessage(item){
+  const media=item.media||{},kind=["image","video","audio"].includes(media.kind)?media.kind:"image";
+  const results=Array.isArray(media.results)?media.results:[];
+  const row=document.createElement("article");row.className="msg web-chat-msg media-search-msg";
+  const avatar=document.createElement("div");avatar.className="avatar";avatar.textContent=kind==="image"?"▧":kind==="video"?"▶":"♫";
+  const body=document.createElement("div");body.className="web-chat-body";
+  const top=document.createElement("div");top.className="web-chat-topline";
+  const label=document.createElement("span");label.className="web-chat-label";label.textContent=kind.toUpperCase()+" SEARCH · INDEPENDENT · NOT SENT TO AI";
+  const count=document.createElement("span");count.className="web-chat-count";count.textContent=results.length+" results";
+  top.append(label,count);
+  const query=document.createElement("h3");query.className="web-chat-query";query.textContent=String(media.query||"Media search");
+  const stamp=media.searchedAt?new Date(media.searchedAt):null;
+  const meta=document.createElement("p");meta.className="web-chat-meta";meta.textContent=String(media.provider||"SIFO media search")+(stamp&&!Number.isNaN(stamp.getTime())?" · "+stamp.toLocaleString():"")+(kind==="video"?" · Page "+(Number(media.page)||1):"");
+  const grid=document.createElement("div");grid.className="media-grid "+kind;
+  results.forEach(result=>{
+   if(!result||typeof result!=="object")return;
+   const card=document.createElement("article");card.className="media-card";
+   if(kind==="image"){
+    const imageUrl=safeExternalUrl(result.image_url||result.thumbnail);
+    const pageUrl=safeExternalUrl(result.url||result.image_url);
+    if(!imageUrl||!pageUrl)return;
+    const link=document.createElement("a");link.className="media-thumb-link";link.href=pageUrl.href;link.target="_blank";link.rel="noopener noreferrer";
+    const image=document.createElement("img");image.className="media-thumb";image.src=imageUrl.href;image.alt=String(result.title||"Web image");image.loading="lazy";image.referrerPolicy="no-referrer";link.append(image);
+    const info=document.createElement("div");info.className="media-info";
+    const title=document.createElement("a");title.className="media-title";title.href=pageUrl.href;title.target="_blank";title.rel="noopener noreferrer";title.textContent=String(result.title||"Open image source");
+    const source=document.createElement("div");source.className="media-source";source.textContent=String(result.source||result.domain||pageUrl.hostname);
+    info.append(title,source);card.append(link,info);
+   }else{
+    const embed=safeExternalUrl(result.embed_url);
+    const pageUrl=safeExternalUrl(result.url);
+    if(!embed||!pageUrl||!/^\/embed\/[A-Za-z0-9_-]{11}$/.test(embed.pathname)||!(embed.hostname==="www.youtube-nocookie.com"||embed.hostname==="www.youtube.com"))return;
+    const frame=document.createElement("iframe");frame.className="media-player";frame.src=embed.href;frame.title=String(result.title||"YouTube media player");frame.loading="lazy";frame.referrerPolicy="strict-origin-when-cross-origin";frame.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";frame.allowFullscreen=true;frame.setAttribute("sandbox","allow-scripts allow-same-origin allow-presentation");
+    const info=document.createElement("div");info.className="media-info";
+    const title=document.createElement("a");title.className="media-title";title.href=pageUrl.href;title.target="_blank";title.rel="noopener noreferrer";title.textContent=String(result.title||"Open on YouTube");
+    const source=document.createElement("div");source.className="media-source";source.textContent="YouTube"+(result.duration?" · "+String(result.duration):"");
+    info.append(title,source);
+    if(result.snippet){const snippet=document.createElement("p");snippet.className="media-snippet";snippet.textContent=String(result.snippet);info.append(snippet)}
+    card.append(frame,info);
+   }
+   grid.append(card);
+  });
+  if(!grid.children.length){const empty=document.createElement("div");empty.className="web-chat-result";empty.textContent="No usable media results were returned. Try a more specific search.";grid.append(empty)}
+  body.append(top,query,meta,grid);
+  if(kind==="video"&&media.has_more){
+   const next=document.createElement("button");next.type="button";next.className="media-next";next.textContent="Load next 50 videos";
+   next.onclick=()=>loadMoreMediaSearch(item.conversationId||active,media.query,kind,(Number(media.page)||1)+1,next);
+   body.append(next);
+  }
+  const note=document.createElement("div");note.className="web-chat-footer";note.textContent="Media results are saved in this chat and are excluded from AI prompts.";
+  body.append(note);row.append(avatar,body);return row;
+ }
+
  function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;return}w.hidden=true;m.hidden=false;m.innerHTML="";
-  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";txt.innerHTML=md(x.content);body.append(who,txt);
+  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";txt.innerHTML=md(x.content);body.append(who,txt);
    const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Copy";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row)
   });
-  if(busy){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">SIFO</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
+  if(busy){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
  }
  function fresh(){if(busy)return;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;save();render();$("prompt").focus()}
  function hideChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=true;c.hiddenAt=new Date().toISOString();if(active===chatId)active=null;save();render();notify("Chat hidden. Its messages are still saved.")}
@@ -607,13 +593,37 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function exportChats(){const payload={format:"sifo-chat-backup-v1",exportedAt:new Date().toISOString(),conversations:chats};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sifo-chat-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);notify("All conversations exported successfully.")}
  function openSettings(){ $("settings").classList.add("open");$("settingsBackdrop").classList.add("open")}
  function closeSettings(){ $("settings").classList.remove("open");$("settingsBackdrop").classList.remove("open")}
- async function send(value){value=value.trim();if(!value||busy)return;if(!active)fresh();let c=current();if(!c)return;if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}c.messages.push({role:"user",content:value});save();$("prompt").value="";resize();busy=true;stopRequested=false;activeRequestId=id();requestController=new AbortController();setBusyUI(true);startActivity();render();
-  try{const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,model:MODEL,messages:c.messages.filter(m=>m.role==="user"||m.role==="assistant").map(m=>({role:m.role,content:m.content})),stream:false,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");if(answer)c.messages.push({role:"assistant",content:answer});if(data.cancelled)c.messages.push({role:"assistant",content:"Generation stopped."})}
-  catch(e){if(stopRequested||e.name==="AbortError"){c.messages.push({role:"assistant",content:"Generation stopped at your request."})}else{c.messages.push({role:"assistant",content:"Request failed: "+String(e.message||e)+". Check that the SIFO server is running and the model database is available."})}}
-  save();busy=false;setBusyUI(false);finishActivity();render()
+ async function send(value){
+  value=String(value||"").trim();if(!value||busy)return;
+  if(!active)fresh();let c=current();if(!c)return;
+  if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}
+  const direct=detectDirectSearch(value);
+  c.messages.push({role:"user",content:value,...(direct?{directSearch:true}:{})});
+  save();$("prompt").value="";resize();busy=true;stopRequested=false;busyLabel=direct?"SEARCH":"SIFO";
+  activeRequestId=id();requestController=new AbortController();setBusyUI(true);if(!direct)startActivity();else{
+   $("aiStatus").hidden=false;
+   updateActivity({phase:"searching",detail:"Searching public sources directly. The native AI model is not being called.",backend:"Direct web/media",model:"Search provider"});
+  }
+  render();
+  try{
+   if(direct){
+    const result=await performDirectSearch(direct,requestController.signal);
+    c.messages.push(result);
+   }else{
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content})),stream:false,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
+    const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);
+    const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");
+    if(answer)c.messages.push({role:"assistant",content:answer});
+    if(data.cancelled)c.messages.push({role:"assistant",content:"Generation stopped."});
+   }
+  }catch(e){
+   if(stopRequested||e.name==="AbortError")c.messages.push({role:"assistant",content:direct?"Search stopped at your request.":"Generation stopped at your request."});
+   else c.messages.push({role:"assistant",content:(direct?"Search failed: ":"Request failed: ")+String(e.message||e)+(direct?"":" Check that the SIFO server is running and the model database is available.")});
+  }
+  save();busy=false;busyLabel="SIFO";setBusyUI(false);finishActivity();render();
  }
  $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
- $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=toggleSidebar;$("mobileOverlay").onclick=closeMobileSidebar;$("webSearchBtn").onclick=toggleWebSearch;$("webSearchForm").onsubmit=e=>{e.preventDefault();searchWeb($("webSearchQuery").value)};$("export").onclick=exportChats;$("search").oninput=renderHistory;
+ $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=toggleSidebar;$("mobileOverlay").onclick=closeMobileSidebar;$("export").onclick=exportChats;$("search").oninput=renderHistory;
  $("activeTab").onclick=()=>{showHidden=false;if(current()&&current().hidden)active=null;render()};$("hiddenTab").onclick=()=>{showHidden=true;if(current()&&!current().hidden)active=null;render()};
  document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus();resize()});
  $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value;applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Number($("fontSize").value);applyPrefs();savePrefs()};
