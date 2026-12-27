@@ -20,7 +20,7 @@ def test_native_auto_backend_falls_back_to_cpu_only_when_requested():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     assert 'if args.backend == "vulkan":' in cli
     assert "Vulkan backend requested but unavailable" in cli
-    assert 'if args.backend == "auto":' in cli
+    assert 'if args.backend != "cpu":' in cli
     assert "Vulkan unavailable; using CPU reference backend" in cli
 
 
