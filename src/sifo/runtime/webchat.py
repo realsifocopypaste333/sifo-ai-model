@@ -172,10 +172,89 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 @media(prefers-reduced-motion:reduce){.status-orb:before,.status-live,.status-bars i,.status-track span.indeterminate{animation:none!important}}
 @media(max-width:820px){.app{grid-template-columns:1fr}.side{position:fixed;inset:0 auto 0 0;width:min(300px,88vw);transform:translateX(-105%);transition:transform .22s;box-shadow:15px 0 50px #0008}.side.open{transform:translateX(0)}.mobile{display:grid}.top{height:60px;flex-basis:60px;padding:0 13px}.top-left{gap:8px}.top-tools{gap:6px}.status-pill{display:none}.messages{width:100%;padding:24px 14px 38px;gap:21px}.composer-wrap{padding:9px 11px max(12px,env(safe-area-inset-bottom))}.welcome{padding:34px 17px 50px}.suggestions{grid-template-columns:1fr;max-width:480px}.settings{right:10px;top:68px;bottom:10px}.msg-tools{opacity:1}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+
+/* Expanded visual themes and accent palette */
+:root[data-theme="midnight"]{color-scheme:dark;--bg:#090e1b;--side:#10182a;--panel:#151f34;--panel2:#1b2942;--line:#2a3b59;--text:#edf3ff;--muted:#a2b1ca;--subtle:#7485a3;--bubble:#162238;--input:#111b2e;--shadow:0 24px 70px #02061399}
+:root[data-theme="graphite"]{color-scheme:dark;--bg:#17191d;--side:#1d2025;--panel:#252a31;--panel2:#2c323b;--line:#3d4652;--text:#f2f4f7;--muted:#b0bac7;--subtle:#818d9b;--bubble:#252a31;--input:#20252c}
+:root[data-theme="ocean"]{color-scheme:dark;--bg:#071923;--side:#0b2230;--panel:#103040;--panel2:#163b4d;--line:#285366;--text:#e8f8ff;--muted:#a4c2d0;--subtle:#7698a8;--bubble:#113144;--input:#0c2635}
+:root[data-theme="forest"]{color-scheme:dark;--bg:#101b17;--side:#17251e;--panel:#1e3027;--panel2:#263b30;--line:#3b5647;--text:#eef8f0;--muted:#b0c8b6;--subtle:#809d88;--bubble:#203329;--input:#182820}
+:root[data-theme="sakura"]{color-scheme:dark;--bg:#21151f;--side:#2b1c2a;--panel:#382536;--panel2:#452d43;--line:#61415d;--text:#fff0f7;--muted:#d8b8ca;--subtle:#aa879e;--bubble:#392637;--input:#2e202d}
+:root[data-accent="sky"]{--accent:#7dd3fc;--accentText:#08202b}
+:root[data-accent="rose"]{--accent:#fb7185;--accentText:#300a12}
+:root[data-accent="teal"]{--accent:#2dd4bf;--accentText:#06231f}
+:root[data-accent="cyan"]{--accent:#22d3ee;--accentText:#06242a}
+:root[data-accent="pink"]{--accent:#f472b6;--accentText:#300a22}
+:root[data-accent="red"]{--accent:#f87171;--accentText:#300b0b}
+:root[data-accent="amber"]{--accent:#fbbf24;--accentText:#2b1b03}
+:root[data-accent="emerald"]{--accent:#34d399;--accentText:#06271c}
+:root[data-accent="indigo"]{--accent:#818cf8;--accentText:#151638}
+.accent-options{display:grid;grid-template-columns:repeat(6,29px);gap:12px 10px;align-items:center}
+.accent-choice{width:27px;height:27px;box-shadow:0 2px 8px #0002;transition:transform .16s,border-color .16s}
+.accent-choice:hover{transform:scale(1.14)}
+.accent-choice[data-value="sky"]{background:#7dd3fc}.accent-choice[data-value="rose"]{background:#fb7185}
+.accent-choice[data-value="teal"]{background:#2dd4bf}.accent-choice[data-value="cyan"]{background:#22d3ee}
+.accent-choice[data-value="pink"]{background:#f472b6}.accent-choice[data-value="red"]{background:#f87171}
+.accent-choice[data-value="amber"]{background:#fbbf24}.accent-choice[data-value="emerald"]{background:#34d399}
+.accent-choice[data-value="indigo"]{background:#818cf8}
+.theme-options select{min-width:125px}
+.app{transition:grid-template-columns .3s cubic-bezier(.2,.8,.2,1)}
+.side{min-width:0;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.8,.2,1),padding .3s ease,border-color .2s ease}
+.app.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}
+.app.sidebar-collapsed .side{padding-left:0;padding-right:0;border-right:0;opacity:0;transform:translateX(-100%);pointer-events:none}
+#menu{flex:0 0 auto}
+.web-launch{display:flex;align-items:center;justify-content:center;gap:7px;padding:0 11px;width:auto;font-size:12px;font-weight:750}
+.web-launch.active{background:color-mix(in srgb,var(--accent) 13%,var(--panel));border-color:color-mix(in srgb,var(--accent) 45%,var(--line));color:var(--accent)}
+.mobile-overlay{display:none}
+.web-search-view{flex:1 1 auto;min-height:0;overflow:hidden;display:flex;flex-direction:column;padding:clamp(22px,4vw,44px) clamp(18px,5vw,68px) 24px;gap:20px;animation:appear .22s ease-out}
+.web-search-view[hidden]{display:none}
+.app.web-mode #content,.app.web-mode .composer-wrap,.app.web-mode #aiStatus{display:none}
+.web-search-head{width:min(850px,100%);margin:0 auto}
+.web-search-kicker{display:flex;align-items:center;gap:9px;color:var(--accent);font-size:10px;font-weight:900;letter-spacing:.14em}
+.web-search-kicker span{color:var(--muted);border:1px solid var(--line);background:var(--panel);border-radius:20px;padding:5px 9px;letter-spacing:.06em}
+.web-search-head h1{font-size:clamp(27px,4vw,39px);letter-spacing:-.04em;margin:13px 0 7px}
+.web-search-head p{font-size:13px;line-height:1.65;color:var(--muted);margin:0;max-width:690px}
+.web-search-form{width:min(850px,100%);margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr) 115px auto;gap:9px;align-items:center;padding:9px;background:var(--panel);border:1px solid var(--line);border-radius:17px;box-shadow:0 12px 34px #00000014}
+.web-search-input{display:flex;align-items:center;gap:10px;min-width:0;padding:0 10px}
+.web-search-input span{font-size:21px;color:var(--accent)}
+.web-search-input input{width:100%;min-width:0;height:42px;background:transparent;border:0;outline:0;color:var(--text);font-size:14px}
+.web-search-input input::placeholder{color:var(--subtle)}
+.web-search-form select{height:42px;border:1px solid var(--line);border-radius:10px;background:var(--input);color:var(--text);padding:0 10px;font-size:11px}
+.web-search-submit{height:42px;border:0;border-radius:11px;padding:0 17px;background:var(--accent);color:var(--accentText);font-size:12px;font-weight:900;transition:filter .15s,transform .15s}
+.web-search-submit:hover{filter:brightness(1.06);transform:translateY(-1px)}
+.web-search-submit:disabled{opacity:.6;cursor:wait}
+.web-search-meta{width:min(850px,100%);margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--subtle);font-size:10px}
+.web-search-meta span{white-space:nowrap}
+.web-results{width:min(850px,100%);margin:0 auto;min-height:0;overflow:auto;display:grid;align-content:start;gap:11px;padding:1px 4px 20px 1px;scrollbar-gutter:stable}
+.web-result{padding:17px 19px;background:var(--panel);border:1px solid var(--line);border-radius:14px;transition:transform .16s,border-color .16s,background .16s}
+.web-result:hover{transform:translateY(-1px);border-color:color-mix(in srgb,var(--accent) 50%,var(--line));background:var(--panel2)}
+.web-result-source{font-size:10px;color:var(--accent);margin-bottom:7px;overflow-wrap:anywhere}
+.web-result-title{display:block;width:fit-content;color:var(--text);font-size:15px;line-height:1.4;font-weight:800;text-decoration:none}
+.web-result-title:hover{text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
+.web-result-snippet{font-size:12px;line-height:1.7;color:var(--muted);margin:8px 0 0;overflow-wrap:anywhere}
+.web-result-open{display:inline-block;margin-top:10px;color:var(--subtle);font-size:10px;text-decoration:none}
+.web-result-open:hover{color:var(--accent)}
+.web-search-empty{padding:34px 18px;border:1px dashed var(--line);border-radius:14px;color:var(--muted);font-size:12px;line-height:1.7;text-align:center;background:color-mix(in srgb,var(--panel) 65%,transparent)}
+.web-search-footer{width:min(850px,100%);margin:auto auto 0;color:var(--subtle);font-size:10px;line-height:1.5}
+@media(max-width:820px){
+ .app,.app.sidebar-collapsed{grid-template-columns:1fr}
+ .side.open{opacity:1;transform:translateX(0);pointer-events:auto}
+ .mobile-overlay.open{display:block;position:fixed;inset:0;background:#03071199;backdrop-filter:blur(3px);z-index:7}
+ .web-search-view{padding:24px 13px 16px;gap:15px}
+ .web-search-form{grid-template-columns:minmax(0,1fr) 98px;gap:7px;padding:7px}
+ .web-search-input{grid-column:1/-1;border-bottom:1px solid var(--line);padding:0 8px}
+ .web-search-form select{grid-column:1;grid-row:2}
+ .web-search-submit{grid-column:2;grid-row:2;padding:0 10px}
+ .web-search-meta{font-size:9px}
+ .web-result{padding:14px}
+ .web-launch{width:37px;padding:0}
+ .web-launch span:last-child{display:none}
+}
+@media(prefers-reduced-motion:reduce){.app,.side,.web-result,.web-search-view,.accent-choice{transition:none!important;animation:none!important}}
+
 </style>
 </head>
 <body>
-<div class="app">
+<div class="app" id="app">
  <aside class="side" id="side">
   <div class="brand"><div class="logo">S</div><div><div class="brand-name">SIFO AI</div><span class="brand-sub">Native Intelligence</span></div></div>
   <button class="new" id="new"><span class="new-icon">＋</span><span>New chat</span></button>
@@ -188,14 +267,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    <button class="backup" id="export">⇩　Export chat backup</button>
   </div>
  </aside>
+ <div class="mobile-overlay" id="mobileOverlay" aria-hidden="true"></div>
  <main class="main">
   <header class="top">
    <div class="top-left">
-    <button class="icon mobile" id="menu" type="button" aria-label="Buka menu">☰</button>
+    <button class="icon" id="menu" type="button" title="Toggle sidebar" aria-label="Toggle sidebar" aria-expanded="true">☰</button>
     <div style="min-width:0"><div class="top-title" id="topTitle">SIFO Assistant</div><span class="top-sub">OLMo 3 · Stage 4 Instruct · Vulkan-accelerated hybrid runtime · No Ollama daemon</span></div>
     <span class="status-pill">LOCAL AI</span>
    </div>
-   <div class="top-tools"><button class="icon" id="settingsBtn" type="button" title="Display and model settings" aria-label="Settings">⚙</button></div>
+   <div class="top-tools"><button class="icon web-launch" id="webSearchBtn" type="button" title="Open independent web search" aria-label="Open independent web search" aria-pressed="false"><span>⌕</span><span id="webSearchBtnLabel">Web search</span></button><button class="icon" id="settingsBtn" type="button" title="Display and model settings" aria-label="Settings">⚙</button></div>
   </header>
   <div class="ai-status" id="aiStatus" hidden aria-live="polite" aria-atomic="true">
    <div class="status-orb" aria-hidden="true"></div>
@@ -203,7 +283,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     <div class="status-head"><span class="status-live" id="statusLive"></span><strong id="activityTitle">Starting AI</strong><span class="status-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
     <div class="status-detail" id="activityDetail">Connecting to the local runtime…</div>
     <div class="status-metrics">
-     <span class="status-metric">Waktu<b id="metricElapsed">0.0 s</b></span>
+     <span class="status-metric">Elapsed<b id="metricElapsed">0.0 s</b></span>
      <span class="status-metric">Prompt<b id="metricPrompt">0 / 0</b></span>
      <span class="status-metric">Generated tokens<b id="metricGenerated">0</b></span>
      <span class="status-metric">Model<b id="metricModel">OLMo 3 1B</b></span>
@@ -226,6 +306,23 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    </div>
    <div class="messages" id="messages" hidden></div>
   </section>
+  <section class="web-search-view" id="webSearchView" hidden aria-label="Independent web search">
+   <div class="web-search-head">
+    <div class="web-search-kicker">INDEPENDENT SEARCH <span>NOT CONNECTED TO AI</span></div>
+    <h1>Search the web</h1>
+    <p>Browse public web results in a separate workspace. Search queries and results are not added to your chat, prompt, or AI context.</p>
+   </div>
+   <form class="web-search-form" id="webSearchForm">
+    <label class="web-search-input"><span aria-hidden="true">⌕</span><input id="webSearchQuery" type="search" placeholder="Search websites, topics, or questions..." autocomplete="off" aria-label="Search the web"></label>
+    <select id="webSearchType" aria-label="Search category"><option value="web">Web</option><option value="news">News</option></select>
+    <button class="web-search-submit" id="webSearchSubmit" type="submit">Search web</button>
+   </form>
+   <div class="web-search-meta"><span id="webSearchStatus" role="status" aria-live="polite">Ready when you are. Search independently of SIFO chat.</span><span>Search provider: DuckDuckGo</span></div>
+   <div class="web-results" id="webResults" aria-live="polite">
+    <div class="web-search-empty">Enter a query to browse public web results. Nothing here is sent to the AI model.</div>
+   </div>
+   <div class="web-search-footer">Search runs only when you submit a query. Results open directly at their source in a new tab. Search history is not stored by this interface.</div>
+  </section>
   <div class="composer-wrap">
    <form class="composer" id="form">
     <textarea id="prompt" rows="1" placeholder="Message SIFO..." aria-label="Message SIFO"></textarea>
@@ -241,8 +338,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  <p class="settings-intro">Customize the chat appearance and generation parameters. These preferences are saved in this browser.</p>
  <div class="setting-group">
   <div class="group-title">APPEARANCE</div>
-  <label class="setting"><span>Theme<small>Choose light, dark, or follow your system</small></span><select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></label>
-  <div class="setting"><span>Accent color</span><div class="accent-options"><button class="accent-choice" type="button" data-value="lime" aria-label="Green" aria-pressed="true"></button><button class="accent-choice" type="button" data-value="blue" aria-label="Blue" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="violet" aria-label="Purple" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="orange" aria-label="Orange" aria-pressed="false"></button></div></div>
+  <label class="setting"><span>Theme<small>Choose light, dark, or follow your system</small></span><select id="theme"><option value="midnight">Midnight</option><option value="dark">Classic dark</option><option value="graphite">Graphite</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sakura">Sakura</option><option value="light">Light</option><option value="system">System</option></select></label>
+  <div class="setting"><span>Accent color<small>Choose from twelve UI highlight colors</small></span><div class="accent-options"><button class="accent-choice" type="button" data-value="lime" title="Lime" aria-label="Lime" aria-pressed="true"></button><button class="accent-choice" type="button" data-value="blue" title="Blue" aria-label="Blue" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="violet" title="Violet" aria-label="Violet" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="orange" title="Orange" aria-label="Orange" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="sky" title="Sky" aria-label="Sky" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="rose" title="Rose" aria-label="Rose" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="teal" title="Teal" aria-label="Teal" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="cyan" title="Cyan" aria-label="Cyan" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="pink" title="Pink" aria-label="Pink" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="red" title="Red" aria-label="Red" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="amber" title="Amber" aria-label="Amber" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="emerald" title="Emerald" aria-label="Emerald" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="indigo" title="Indigo" aria-label="Indigo" aria-pressed="false"></button></div></div>
   <label class="setting"><span>Font family</span><select id="font"><option value="system">System UI</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label>
   <label class="setting"><span>Font size <small id="fontValue">15 px</small></span><input id="fontSize" type="range" min="13" max="21" step="1" value="15"></label>
  </div>
@@ -260,8 +357,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const MODEL="sifo/olmo3:stage4",CHAT_KEY="sifo-webchat-v1",PREF_KEY="sifo-webchat-prefs-v1";
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null;
- let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false;
- const defaults={theme:"dark",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256};
+ let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,webSearchController=null;
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
@@ -278,14 +375,107 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function startActivity(){const panel=$("aiStatus");panel.hidden=false;requestStartedAt=Date.now();updateActivity({phase:"starting",backend:"Vulkan + CPU ops",model:"OLMo 3 1B",elapsed_seconds:0});clearInterval(statusPoller);pollActivity();statusPoller=setInterval(()=>{if(!busy)return;pollActivity();$("metricElapsed").textContent=((Date.now()-requestStartedAt)/1000).toFixed(1)+" s"},500)}
  function finishActivity(){clearInterval(statusPoller);statusPoller=null;$("aiStatus").hidden=true;activeRequestId=null;requestController=null;stopRequested=false}
  async function stopGeneration(){if(!busy||!activeRequestId)return;stopRequested=true;$("stop").disabled=true;$("stop").textContent="Stopping…";updateActivity({phase:"cancelling",detail:"Stop request sent to the SIFO runtime",backend:$("backendLabel").textContent.split(" · ")[0]});try{await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request_id:activeRequestId})})}catch{}if(requestController)requestController.abort()}
- function applyPrefs(){const root=document.documentElement;root.dataset.theme=prefs.theme;root.dataset.accent=prefs.accent;root.dataset.font=prefs.font;root.style.setProperty("--font-size",prefs.fontSize+"px");$("theme").value=prefs.theme;$("font").value=prefs.font;$("fontSize").value=prefs.fontSize;$("fontValue").textContent=prefs.fontSize+" px";document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));$("temp").value=prefs.temperature;$("topP").value=prefs.topP;$("tokens").value=prefs.tokens}
+
+ function toggleSidebar(){
+  if(window.matchMedia("(max-width:820px)").matches){
+   const opened=$("side").classList.toggle("open");
+   $("mobileOverlay").classList.toggle("open",opened);
+   $("menu").setAttribute("aria-expanded",String(opened));
+  }else{
+   prefs.sidebarCollapsed=!Boolean(prefs.sidebarCollapsed);
+   $("app").classList.toggle("sidebar-collapsed",prefs.sidebarCollapsed);
+   $("menu").setAttribute("aria-expanded",String(!prefs.sidebarCollapsed));
+   savePrefs();
+  }
+ }
+ function closeMobileSidebar(){
+  $("side").classList.remove("open");
+  $("mobileOverlay").classList.remove("open");
+  $("menu").setAttribute("aria-expanded","false");
+ }
+ function openWebSearch(){
+  closeSettings();
+  $("app").classList.add("web-mode");
+  $("topTitle").textContent="Web Search";
+  $("webSearchBtn").classList.add("active");
+  $("webSearchBtn").setAttribute("aria-pressed","true");
+  $("webSearchBtnLabel").textContent="Back to chat";
+  closeMobileSidebar();
+  setTimeout(()=>$("webSearchQuery").focus(),40);
+ }
+ function closeWebSearch(){
+  $("app").classList.remove("web-mode");
+  const c=current();
+  $("topTitle").textContent=c?title(c):"SIFO Assistant";
+  $("webSearchBtn").classList.remove("active");
+  $("webSearchBtn").setAttribute("aria-pressed","false");
+  $("webSearchBtnLabel").textContent="Web search";
+ }
+ function toggleWebSearch(){
+  if($("app").classList.contains("web-mode"))closeWebSearch();
+  else openWebSearch();
+ }
+ function showWebSearchEmpty(message){
+  const empty=document.createElement("div");
+  empty.className="web-search-empty";
+  empty.textContent=message;
+  $("webResults").replaceChildren(empty);
+ }
+ function renderWebResults(items){
+  const target=$("webResults");
+  target.replaceChildren();
+  if(!Array.isArray(items)||!items.length){
+   showWebSearchEmpty("No results were returned. Try a shorter or different query.");
+   return;
+  }
+  items.forEach(item=>{
+   if(!item||typeof item.url!=="string"||!/^https?:\\/\\//i.test(item.url))return;
+   const card=document.createElement("article");card.className="web-result";
+   const source=document.createElement("div");source.className="web-result-source";source.textContent=item.domain||"Web result";
+   const titleLink=document.createElement("a");titleLink.className="web-result-title";titleLink.href=item.url;titleLink.target="_blank";titleLink.rel="noopener noreferrer";titleLink.textContent=item.title||item.url;
+   const snippet=document.createElement("p");snippet.className="web-result-snippet";snippet.textContent=item.snippet||"No description is available for this result.";
+   const open=document.createElement("a");open.className="web-result-open";open.href=item.url;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Open source in a new tab ↗";
+   card.append(source,titleLink,snippet,open);target.append(card);
+  });
+  if(!target.children.length)showWebSearchEmpty("The provider returned no usable web links. Try another query.");
+ }
+ async function searchWeb(value){
+  const query=String(value||"").trim();
+  if(!query){$("webSearchQuery").focus();notify("Enter a search query first.");return}
+  if(webSearchController)webSearchController.abort();
+  const controller=new AbortController();webSearchController=controller;
+  const kind=$("webSearchType").value;
+  $("webSearchSubmit").disabled=true;
+  $("webSearchSubmit").textContent="Searching…";
+  $("webSearchStatus").textContent="Searching "+(kind==="news"?"news":"the web")+" for “"+query+"”…";
+  showWebSearchEmpty("Contacting DuckDuckGo…");
+  try{
+   const params=new URLSearchParams({q:query,type:kind});
+   const response=await fetch("/api/web-search?"+params.toString(),{signal:controller.signal,cache:"no-store"});
+   const data=await response.json();
+   if(!response.ok)throw new Error(data.error||("Search failed with HTTP "+response.status));
+   const results=Array.isArray(data.results)?data.results:[];
+   renderWebResults(results);
+   $("webSearchStatus").textContent=results.length+" results for “"+query+"” · "+(data.provider||"DuckDuckGo");
+  }catch(error){
+   if(error.name!=="AbortError"){
+    showWebSearchEmpty(String(error.message||error));
+    $("webSearchStatus").textContent="Search could not be completed.";
+   }
+  }finally{
+   if(webSearchController===controller)webSearchController=null;
+   $("webSearchSubmit").disabled=false;
+   $("webSearchSubmit").textContent="Search web";
+  }
+ }
+ function applyPrefs(){const root=document.documentElement;root.dataset.theme=prefs.theme;root.dataset.accent=prefs.accent;root.dataset.font=prefs.font;root.style.setProperty("--font-size",prefs.fontSize+"px");$("app").classList.toggle("sidebar-collapsed",Boolean(prefs.sidebarCollapsed));$("theme").value=prefs.theme;$("font").value=prefs.font;$("fontSize").value=prefs.fontSize;$("fontValue").textContent=prefs.fontSize+" px";document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));$("temp").value=prefs.temperature;$("topP").value=prefs.topP;$("tokens").value=prefs.tokens}
  function renderHistory(){const h=$("history");h.innerHTML="";const term=$("search").value.trim().toLowerCase();const visible=chats.filter(c=>Boolean(c.hidden)===showHidden).filter(c=>!term||title(c).toLowerCase().includes(term));$("chatCount").textContent=String(visible.length);$("activeTab").classList.toggle("active",!showHidden);$("hiddenTab").classList.toggle("active",showHidden);
   if(!visible.length){const empty=document.createElement("div");empty.className="empty-history";empty.textContent=term?"No matching conversations found.":(showHidden?"There are no hidden conversations yet.":"No conversations yet. Start a new chat.");h.append(empty);return}
-  visible.forEach(c=>{const row=document.createElement("div");row.className="chat-item"+(c.id===active?" active":"");const open=document.createElement("button");open.type="button";open.className="chat-open";open.textContent=title(c);open.title=title(c);open.onclick=()=>{active=c.id;render();$("side").classList.remove("open")};const action=document.createElement("button");action.type="button";action.className="chat-action";action.textContent=showHidden?"↶":"×";action.title=showHidden?"Restore conversation":"Hide from active list (messages are preserved)";action.setAttribute("aria-label",action.title);action.onclick=()=>{if(showHidden)restoreChat(c.id);else hideChat(c.id)};row.append(open,action);h.append(row)})
+  visible.forEach(c=>{const row=document.createElement("div");row.className="chat-item"+(c.id===active?" active":"");const open=document.createElement("button");open.type="button";open.className="chat-open";open.textContent=title(c);open.title=title(c);open.onclick=()=>{active=c.id;render();closeMobileSidebar()};const action=document.createElement("button");action.type="button";action.className="chat-action";action.textContent=showHidden?"↶":"×";action.title=showHidden?"Restore conversation":"Hide from active list (messages are preserved)";action.setAttribute("aria-label",action.title);action.onclick=()=>{if(showHidden)restoreChat(c.id);else hideChat(c.id)};row.append(open,action);h.append(row)})
  }
  function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;return}w.hidden=true;m.hidden=false;m.innerHTML="";
   c.messages.forEach((x,index)=>{const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";txt.innerHTML=md(x.content);body.append(who,txt);
-   const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Salin";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row)
+   const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Copy";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row)
   });
   if(busy){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">SIFO</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
  }
@@ -303,7 +493,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   save();busy=false;setBusyUI(false);finishActivity();render()
  }
  $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
- $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=()=>$("side").classList.toggle("open");$("export").onclick=exportChats;$("search").oninput=renderHistory;
+ $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=toggleSidebar;$("mobileOverlay").onclick=closeMobileSidebar;$("webSearchBtn").onclick=toggleWebSearch;$("webSearchForm").onsubmit=e=>{e.preventDefault();searchWeb($("webSearchQuery").value)};$("export").onclick=exportChats;$("search").oninput=renderHistory;
  $("activeTab").onclick=()=>{showHidden=false;if(current()&&current().hidden)active=null;render()};$("hiddenTab").onclick=()=>{showHidden=true;if(current()&&!current().hidden)active=null;render()};
  document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus();resize()});
  $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value;applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Number($("fontSize").value);applyPrefs();savePrefs()};
