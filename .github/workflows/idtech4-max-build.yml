@@ -76,11 +76,11 @@ jobs:
           set -euxo pipefail
           test -s doom.cpu
           test -s doomded.cpu
-          test -s game-base.so
-          test -s game-d3xp.so
+          test -s gamecpu-base.so
+          test -s gamecpu-d3xp.so
           test -s doom-mon.cpu
-          file doom.cpu doomded.cpu game-base.so game-d3xp.so doom-mon.cpu
-          sha256sum doom.cpu doomded.cpu game-base.so game-d3xp.so doom-mon.cpu | tee idtech4-build-sha256.txt
+          file doom.cpu doomded.cpu gamecpu-base.so gamecpu-d3xp.so doom-mon.cpu
+          sha256sum doom.cpu doomded.cpu gamecpu-base.so gamecpu-d3xp.so doom-mon.cpu | tee idtech4-build-sha256.txt
 
       - name: Upload complete native build outputs and checksums
         uses: actions/upload-artifact@v4
@@ -89,8 +89,8 @@ jobs:
           path: |
             third_party/idtech4/neo/doom.cpu
             third_party/idtech4/neo/doomded.cpu
-            third_party/idtech4/neo/game-base.so
-            third_party/idtech4/neo/game-d3xp.so
+            third_party/idtech4/neo/gamecpu-base.so
+            third_party/idtech4/neo/gamecpu-d3xp.so
             third_party/idtech4/neo/doom-mon.cpu
             third_party/idtech4/neo/idtech4-build-sha256.txt
           if-no-files-found: error
