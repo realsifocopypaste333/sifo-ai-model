@@ -444,7 +444,7 @@ python -m pip install -e '.[dev,reference]'
 pytest -q
 ```
 
-Vulkan tests require a working Vulkan-capable system and the optional `vulkan` extra.
+Vulkan tests require a working Vulkan-capable system and the installed `vulkan` extra.
 
 ## Portable .sifomodel packages
 
