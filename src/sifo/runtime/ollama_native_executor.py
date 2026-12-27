@@ -22,7 +22,11 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
         if not messages:
             raise NativeBridgeError("request has no messages")
         mode = options.get("_sifo_api_mode", "chat")
-        unsupported = set(options) - _SUPPORTED_OPTIONS - {"_sifo_api_mode"}
+        cancel_event = options.get("_sifo_cancel_event")
+        progress_callback = options.get("_sifo_progress_callback")
+        unsupported = set(options) - _SUPPORTED_OPTIONS - {
+            "_sifo_api_mode", "_sifo_cancel_event", "_sifo_progress_callback"
+        }
         if unsupported:
             raise NativeBridgeError(
                 "unsupported Ollama generation options: " + ", ".join(sorted(unsupported))
@@ -44,6 +48,9 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
         stop = [stop_value] if isinstance(stop_value, str) else stop_value
         if not isinstance(stop, list) or any(not isinstance(item, str) for item in stop):
             raise NativeBridgeError("stop must be a string or an array of strings")
+        if callable(progress_callback):
+            progress_callback({"phase": "preparing", "detail": "Menyiapkan template percakapan",
+                               "prompt_tokens": 0, "processed_prompt_tokens": 0, "generated_tokens": 0})
         if mode == "chat":
             try:
                 prompt = render_model_chat_template(
@@ -69,6 +76,10 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
             max_new_tokens = remaining
         else:
             max_new_tokens = min(max_new_tokens, remaining)
+        if callable(progress_callback):
+            progress_callback({"phase": "tokenizing", "detail": "Menghitung ukuran prompt",
+                               "prompt_tokens": prompt_tokens, "processed_prompt_tokens": 0,
+                               "generated_tokens": 0})
         with lock:
             try:
                 return graph.generate(
@@ -81,8 +92,14 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                     repeat_penalty=repeat_penalty,
                     repeat_last_n=repeat_last_n,
                     stop=stop,
+                    cancel_event=cancel_event,
+                    progress_callback=progress_callback,
                 )
             except Exception as exc:
+                from sifo.runtime.olmo3_graph import GenerationCancelledError
+                if isinstance(exc, GenerationCancelledError):
+                    return ""
                 raise NativeBridgeError(f"SIFO native OLMo 3 generation failed: {exc}") from exc
 
+    execute.supports_sifo_control = True
     return execute
