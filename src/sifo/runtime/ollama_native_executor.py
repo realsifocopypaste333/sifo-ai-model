@@ -49,7 +49,7 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
         if not isinstance(stop, list) or any(not isinstance(item, str) for item in stop):
             raise NativeBridgeError("stop must be a string or an array of strings")
         if callable(progress_callback):
-            progress_callback({"phase": "preparing", "detail": "Menyiapkan template percakapan",
+            progress_callback({"phase": "preparing", "detail": "Preparing the conversation template",
                                "prompt_tokens": 0, "processed_prompt_tokens": 0, "generated_tokens": 0})
         if mode == "chat":
             try:
