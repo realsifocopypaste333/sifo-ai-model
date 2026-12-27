@@ -59,8 +59,9 @@ tensor operations and would increase the build and memory footprint.
    binding while preserving the CPU reference.
 9. Add per-layer numerical parity, tokenizer/generation regression, allocator,
    concurrency, storage-integrity, and Vulkan failure tests.
-10. Benchmark real 2 GiB RAM, 2 GiB discrete VRAM, and 2 GiB UMA profiles
-    separately. Report RSS, page cache, device heap, I/O, latency, and tokens/s.
+10. Qualify the requested 4 GiB RAM + 4 GiB discrete VRAM profile first, then
+    test a 2 GiB RAM + 2 GiB VRAM constrained profile and UMA separately.
+    Report RSS, page cache, device heap, I/O, latency, and tokens/s.
 
 ## Licensing and distribution gate
 
