@@ -89,7 +89,7 @@ The technical documentation is organised as a browsable project wiki in this bra
 - [Security and privacy](wiki/08-Security-and-Privacy.md)
 - [Developer guide](wiki/09-Developer-Guide.md)
 - [Troubleshooting](wiki/11-Troubleshooting.md)
-- [Glossary](wiki/12-Glossary.md)
+- [Glossary](wiki/12-Glossary.md)\n- [Engineering Reference Index](wiki/13-Engineering-Reference-Index.md)
 
 > **About the Wiki:** GitHub's separate Wiki feature is enabled for this repository, but its standalone Wiki repository has not yet been initialised. The pages above are therefore maintained as a version-controlled wiki in the `wiki/` directory on this branch. This keeps the documentation browsable and reviewable without pretending that the separate GitHub Wiki has already been published.
 
