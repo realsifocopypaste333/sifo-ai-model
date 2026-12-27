@@ -554,3 +554,28 @@ def test_wikipedia_and_official_sources_request_uses_multi_angle_research():
     assert routed is not None
     assert routed["kind"] == "web"
     assert "site:" not in routed["query"]
+
+
+
+def test_combined_multi_source_filter_runs_all_research_angles(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    captured = []
+
+    def fake_research(subject):
+        captured.append(subject)
+        return {"query": subject, "type": "web", "provider": "five-angle", "results": []}
+
+    monkeypatch.setattr(bridge, "_search_direct_web_research", fake_research)
+    monkeypatch.setattr(
+        bridge, "_search_wikipedia_api",
+        lambda *args: (_ for _ in ()).throw(AssertionError("must not collapse to Wikipedia only")),
+    )
+    result = bridge._execute_direct_search(
+        'Ayumi Hamasaki (site:en.wikipedia.org OR (site:fandom.com OR site:wikia.com) '
+        'OR site:grokipedia.com OR ("official website" OR "official source"))',
+        "web",
+    )
+
+    assert result["provider"] == "five-angle"
+    assert captured == ["Ayumi Hamasaki"]
