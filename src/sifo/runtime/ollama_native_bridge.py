@@ -240,7 +240,7 @@ def _fetch_public_web_page(
     return result
 
 
-def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, str]]:
+def _search_duckduckgo(query: str, search_type: str = "web", page: int = 1) -> list[dict[str, str]]:
     """Use SIFO Super Chat's multi-backend DDGS search path.
 
     This is an independent HTTP search operation. It does not call, inspect,
@@ -255,6 +255,7 @@ def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, s
 
     if search_type not in {"web", "news"}:
         raise ValueError("Search type must be 'web' or 'news'.")
+    page = max(1, min(int(page), 40))
 
     method_name = "news" if search_type == "news" else "text"
     last_errors: list[str] = []
@@ -262,7 +263,10 @@ def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, s
         try:
             client = DDGS()
             method = getattr(client, method_name)
-            raw_results = method(query, max_results=12, backend=backend) or []
+            search_args: dict[str, Any] = {"max_results": 12, "backend": backend}
+            if page > 1:
+                search_args["page"] = page
+            raw_results = method(query, **search_args) or []
         except Exception as exc:
             last_errors.append(exc.__class__.__name__)
             continue
@@ -343,7 +347,7 @@ def _wikipedia_search_request(query: str) -> tuple[str, str] | None:
     return language, subject[:500]
 
 
-def _search_wikipedia_api(query: str, language: str) -> list[dict[str, str]]:
+def _search_wikipedia_api(query: str, language: str, page: int = 1) -> list[dict[str, str]]:
     """Search the official English or Indonesian MediaWiki API without using an AI model."""
     if language not in {"en", "id"}:
         raise ValueError("Wikipedia language must be en or id.")
@@ -361,6 +365,9 @@ def _search_wikipedia_api(query: str, language: str) -> list[dict[str, str]]:
         "piprop": "thumbnail", "pithumbsize": 640,
         "format": "json", "formatversion": 2,
     }
+    page = max(1, min(int(page), 40))
+    if page > 1:
+        params["gsroffset"] = (page - 1) * 12
     request = Request(
         endpoint + "?" + urlencode(params),
         headers={
@@ -504,6 +511,9 @@ MEDIA_SEARCH_MAX_CACHE_ITEMS = 12
 VIDEO_SEARCH_BATCH_SIZE = 50
 VIDEO_SEARCH_MAX_RESULTS = 2000
 VIDEO_SEARCH_MAX_PAGES = VIDEO_SEARCH_MAX_RESULTS // VIDEO_SEARCH_BATCH_SIZE
+AUDIO_SEARCH_BATCH_SIZE = 12
+AUDIO_SEARCH_MAX_RESULTS = 120
+AUDIO_SEARCH_MAX_PAGES = AUDIO_SEARCH_MAX_RESULTS // AUDIO_SEARCH_BATCH_SIZE
 _MEDIA_IMAGE_EXTENSIONS = {".jpg", ".png", ".gif", ".webp", ".avif", ".bmp", ".tif"}
 _MEDIA_SEARCH_ROOT = (
     Path(os.environ.get("SIFO_HOME", str(Path.home() / ".local" / "share" / "sifo")))
@@ -1218,15 +1228,17 @@ def _search_peertube_candidates(query: str, limit: int) -> list[dict[str, Any]]:
         return []
 
 
-def _search_audio_candidates(query: str) -> list[dict[str, Any]]:
-    """Search public audio/music on YouTube, Odysee, Bilibili, PeerTube, Vimeo and Dailymotion."""
+def _search_audio_candidates(query: str, limit: int = 12) -> list[dict[str, Any]]:
+    """Search public audio/music across providers, returning a bounded candidate window."""
+    limit = max(1, min(int(limit), AUDIO_SEARCH_MAX_RESULTS))
+    provider_limit = max(30, limit)
     candidates: list[Mapping[str, Any]] = []
     tasks = []
     with ThreadPoolExecutor(max_workers=8, thread_name_prefix="sifo-audio-search") as pool:
-        tasks.append(pool.submit(_search_youtube_candidates, query, 24))
-        tasks.append(pool.submit(_search_odysee_candidates, query, "audio", 40))
-        tasks.append(pool.submit(_search_bilibili_candidates, query, 40))
-        tasks.append(pool.submit(_search_peertube_candidates, query, 30))
+        tasks.append(pool.submit(_search_youtube_candidates, query, provider_limit))
+        tasks.append(pool.submit(_search_odysee_candidates, query, "audio", provider_limit))
+        tasks.append(pool.submit(_search_bilibili_candidates, query, provider_limit))
+        tasks.append(pool.submit(_search_peertube_candidates, query, provider_limit))
         for future in tasks:
             try:
                 candidates.extend(future.result() or [])
@@ -1249,7 +1261,7 @@ def _search_audio_candidates(query: str) -> list[dict[str, Any]]:
             f"site:youtube.com {query}",
         ):
             try:
-                candidates.extend(web_search.text(platform_query, max_results=30) or [])
+                candidates.extend(web_search.text(platform_query, max_results=provider_limit) or [])
             except Exception:
                 continue
 
@@ -1272,7 +1284,7 @@ def _search_audio_candidates(query: str) -> list[dict[str, Any]]:
         output.append(result)
     platform_order = {"YouTube": 0, "Odysee": 1, "Bilibili": 2, "PeerTube": 3, "Vimeo": 4, "Dailymotion": 5}
     output.sort(key=lambda item: (platform_order.get(item["source"], 9), -float(item["relevance"])))
-    return output[:12]
+    return output[:limit]
 
 
 def _search_youtube_media(query: str, *, page: int, kind: str) -> tuple[list[dict[str, str]], bool, str]:
@@ -1678,12 +1690,17 @@ def _search_media_results(query: str, media_type: str, page: int = 1) -> dict[st
         raise ValueError("Media type must be image, video, or audio.")
     if media_type == "image":
         return _search_image_archive(query)
-    page = max(1, min(int(page), VIDEO_SEARCH_MAX_PAGES if media_type == "video" else 1))
+    max_pages = VIDEO_SEARCH_MAX_PAGES if media_type == "video" else AUDIO_SEARCH_MAX_PAGES
+    page = max(1, min(int(page), max_pages))
     if media_type == "video":
         results, has_more, provider = _search_youtube_media(query, page=page, kind="video")
     else:
-        results = _search_audio_candidates(query)
-        has_more = False
+        offset = (page - 1) * AUDIO_SEARCH_BATCH_SIZE
+        candidates = _search_audio_candidates(
+            query, limit=min(AUDIO_SEARCH_MAX_RESULTS, offset + AUDIO_SEARCH_BATCH_SIZE + 1)
+        )
+        results = candidates[offset:offset + AUDIO_SEARCH_BATCH_SIZE]
+        has_more = len(candidates) > offset + AUDIO_SEARCH_BATCH_SIZE
         provider = "YouTube · Odysee · Bilibili · PeerTube · Vimeo · Dailymotion"
     return {
         "query": query,
