@@ -251,23 +251,28 @@ class SQLiteGitFederation:
     def connect(
         self, alias: str, *, owner: str, readonly: bool = True
     ) -> sqlite3.Connection:
-        """Open a registered database only for its declared logical owner."""
+        """Open a registered database; caller is responsible for closing it."""
         path = self._resolve(alias, owner)
         if not path.is_file():
             raise FederationError(f"registered database is missing: {path}")
         return self._connect_path(path, readonly=readonly)
 
-    def publish_event(
+    @contextmanager
+    def transaction(self, alias: str, *, owner: str, readonly: bool = False):
+        """Open a short owner-checked unit of work with automatic commit/rollback."""
+        with self._session(alias, owner=owner, readonly=readonly) as conn:
+            yield conn
+
+    def append_event(
         self,
-        source_alias: str,
+        conn: sqlite3.Connection,
         *,
-        owner: str,
         event_type: str,
         aggregate_id: str,
         payload: dict[str, Any],
         event_id: str | None = None,
     ) -> str:
-        """Append an event to the source DB's durable outbox."""
+        """Append to an existing owner transaction for a true transactional outbox."""
         if not isinstance(event_type, str) or not _EVENT_RE.fullmatch(event_type):
             raise ValueError("invalid event_type")
         if not isinstance(aggregate_id, str) or not aggregate_id or len(aggregate_id) > 256:
@@ -280,22 +285,40 @@ class SQLiteGitFederation:
         identifier = event_id or str(uuid.uuid4())
         if not isinstance(identifier, str) or not identifier or len(identifier) > 128:
             raise ValueError("event_id must contain 1..128 characters")
-        with self._session(source_alias, owner=owner, readonly=False) as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            conn.execute(
-                """INSERT INTO _sifo_outbox
-                   (event_id,event_type,aggregate_id,payload_json)
-                   VALUES(?,?,?,?)
-                   ON CONFLICT(event_id) DO NOTHING""",
-                (identifier, event_type, aggregate_id, encoded),
-            )
-            existing = conn.execute(
-                "SELECT event_type,aggregate_id,payload_json FROM _sifo_outbox WHERE event_id=?",
-                (identifier,),
-            ).fetchone()
-            if tuple(existing) != (event_type, aggregate_id, encoded):
-                raise FederationError("event_id already exists with different content")
+        conn.execute(
+            """INSERT INTO _sifo_outbox
+               (event_id,event_type,aggregate_id,payload_json)
+               VALUES(?,?,?,?)
+               ON CONFLICT(event_id) DO NOTHING""",
+            (identifier, event_type, aggregate_id, encoded),
+        )
+        existing = conn.execute(
+            "SELECT event_type,aggregate_id,payload_json FROM _sifo_outbox WHERE event_id=?",
+            (identifier,),
+        ).fetchone()
+        if tuple(existing) != (event_type, aggregate_id, encoded):
+            raise FederationError("event_id already exists with different content")
         return identifier
+
+    def publish_event(
+        self,
+        source_alias: str,
+        *,
+        owner: str,
+        event_type: str,
+        aggregate_id: str,
+        payload: dict[str, Any],
+        event_id: str | None = None,
+    ) -> str:
+        """Append a standalone event; use append_event inside domain transactions."""
+        with self.transaction(source_alias, owner=owner) as conn:
+            return self.append_event(
+                conn,
+                event_type=event_type,
+                aggregate_id=aggregate_id,
+                payload=payload,
+                event_id=event_id,
+            )
 
     def relay_events(
         self,
