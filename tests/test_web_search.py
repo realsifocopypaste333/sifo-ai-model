@@ -338,6 +338,8 @@ def test_web_search_requests_the_selected_result_page(monkeypatch):
     class FakeDDGS:
         def text(self, query, *, max_results, backend, page):
             calls.append((query, max_results, backend, page))
+            if backend == "auto":
+                return []
             return [{
                 "title": f"Result page {page}",
                 "href": f"https://example.org/page-{page}",
