@@ -72,6 +72,7 @@ This separation is intentional: model weights do not belong in Git, and the nati
 ## What you can try today
 
 - **Local AI chat** through SIFO's browser interface.
+- **Configurable generation controls** for temperature, top-p and response length, with up to 1,024 new tokens per response.
 - **SQLite-backed OLMo 3 inference** through SIFO's native CPU execution path.
 - **Limited Vulkan acceleration** for dense matrix multiplication on supported systems.
 - **Direct web, news and Wikipedia search** from the chat interface.
