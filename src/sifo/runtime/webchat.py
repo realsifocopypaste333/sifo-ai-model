@@ -490,7 +490,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   if(tag==="IFRAME"){
    const href=safeOriginalResourceUrl(node.getAttribute("src"),baseUrl,"resource");
    if(!href)return null;
-   const link=document.createElement("a");link.href=href;link.target="_blank";link.rel="noopener noreferrer";
+   const link=document.createElement("a");link.href=href;link.rel="noopener noreferrer";
    link.textContent=node.getAttribute("title")||"Embedded content — open source";return link;
   }
   if(tag==="FORM"){
