@@ -72,6 +72,8 @@ def test_media_search_results_render_inline_with_images_and_video_players():
     assert "function renderMediaSearchMessage(item)" in WEB_CHAT_HTML
     assert "Load next 50 videos" in WEB_CHAT_HTML
     assert "youtube-nocookie.com" in WEB_CHAT_HTML
+    assert "media-video-preview" in WEB_CHAT_HTML
+    assert "media-play" in WEB_CHAT_HTML
     assert 'if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}' in WEB_CHAT_HTML
 
 
