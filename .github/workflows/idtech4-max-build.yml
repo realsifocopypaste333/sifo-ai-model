@@ -77,7 +77,7 @@ jobs:
           MAKEFLAGS: -j2
         run: |
           set -euxo pipefail
-          python2.7 /opt/scons/bin/scons \
+          PYTHONPATH=/opt/scons/lib/python2.7/site-packages python2.7 /opt/scons/bin/scons \
             BUILD=release \
             JOBS=2 \
             DEDICATED=2 \
