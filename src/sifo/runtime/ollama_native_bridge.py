@@ -11,6 +11,8 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterable, Mapping
 
+from sifo.runtime.webchat import WEB_CHAT_HTML
+
 
 class NativeBridgeError(RuntimeError):
     """The native SIFO bridge cannot safely serve the requested model."""
@@ -111,10 +113,12 @@ def create_native_ollama_server(
 
         def do_GET(self) -> None:
             if self.path == "/":
-                body = b"SIFO native inference server (Ollama-compatible API)"
+                body = WEB_CHAT_HTML.encode("utf-8")
                 self.send_response(200)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(body)))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
             elif self.path == "/api/version":
