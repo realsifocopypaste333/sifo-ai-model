@@ -1,0 +1,261 @@
+{
+  "schema_version": 1,
+  "description": "Pasangan terjemahan dan Git blob SHA dari dokumen sumber Inggris pada saat terjemahan terakhir ditinjau. Perubahan pada sumber akan membuat pemeriksaan CI gagal sampai terjemahan ditinjau dan fingerprint diperbarui.",
+  "pairs": [
+    {
+      "source": "README.md",
+      "translation": "README.id.md",
+      "source_blob_sha": "886b7804eaeebe8d192134166f9bf41148064091"
+    },
+    {
+      "source": "ROADMAP.md",
+      "translation": "ROADMAP.id.md",
+      "source_blob_sha": "8b699b3c45ef091433b221dbf1579f8070ccbc08"
+    },
+    {
+      "source": "AUDIT-FIXES.md",
+      "translation": "AUDIT-FIXES.id.md",
+      "source_blob_sha": "a3e25c87055cd0661fc05e00f1cfd267fa14c1eb"
+    },
+    {
+      "source": "SECURITY.md",
+      "translation": "SECURITY.id.md",
+      "source_blob_sha": "5d6872a833a2820eed41f3a1013e585d2cdbe1d6"
+    },
+    {
+      "source": "wiki/Home.md",
+      "translation": "wiki/id/Home.md",
+      "source_blob_sha": "030daf128bf5c61e5c6829b86538c0464e0f33db"
+    },
+    {
+      "source": "wiki/_Sidebar.md",
+      "translation": "wiki/id/_Sidebar.md",
+      "source_blob_sha": "5c22118b47c8c6fbf7d28ae19763800d30aaa182"
+    },
+    {
+      "source": "wiki/01-Project-Overview.md",
+      "translation": "wiki/id/01-Gambaran-Umum-Proyek.md",
+      "source_blob_sha": "70c7ccac4d0629c6fa2e613ace1d87b4e483dca2"
+    },
+    {
+      "source": "wiki/02-Getting-Started.md",
+      "translation": "wiki/id/02-Mulai-Menggunakan-SIFO.md",
+      "source_blob_sha": "8413bbf8ce913c0684b04fb4d0d375bbd672295b"
+    },
+    {
+      "source": "wiki/03-Installation-and-Operations.md",
+      "translation": "wiki/id/03-Instalasi-dan-Operasional.md",
+      "source_blob_sha": "530c6781a934aea82e1133e4d245629d21470432"
+    },
+    {
+      "source": "wiki/04-Model-Storage-and-Packages.md",
+      "translation": "wiki/id/04-Penyimpanan-Model-dan-Paket.md",
+      "source_blob_sha": "361af42180a6564e97be95a47fde8f8ec5b5119a"
+    },
+    {
+      "source": "wiki/05-Inference-and-Architecture.md",
+      "translation": "wiki/id/05-Inferensi-dan-Arsitektur.md",
+      "source_blob_sha": "28e686ddd1ec92b4c3687f500483d33552377b23"
+    },
+    {
+      "source": "wiki/06-Web-and-Media-Search.md",
+      "translation": "wiki/id/06-Pencarian-Web-dan-Media.md",
+      "source_blob_sha": "3e09b1b29bc41a24c1fc50e0d9a4562f2414e5b3"
+    },
+    {
+      "source": "wiki/07-HTTP-API-and-Client-Compatibility.md",
+      "translation": "wiki/id/07-API-HTTP-dan-Kompatibilitas-Klien.md",
+      "source_blob_sha": "6ef85b886fb484521606e35c394f8836e44b6330"
+    },
+    {
+      "source": "wiki/08-Security-and-Privacy.md",
+      "translation": "wiki/id/08-Keamanan-dan-Privasi.md",
+      "source_blob_sha": "f91a33216ebac6587040905cf48c1728d0728221"
+    },
+    {
+      "source": "wiki/09-Developer-Guide.md",
+      "translation": "wiki/id/09-Panduan-Pengembang.md",
+      "source_blob_sha": "ba605b5c41da32ab7de9dfe02e8aad22481e414b"
+    },
+    {
+      "source": "wiki/10-Future-Designs-and-Roadmap.md",
+      "translation": "wiki/id/10-Rancangan-Masa-Depan-dan-Peta-Jalan.md",
+      "source_blob_sha": "21c35a6f0c9b52eb2699edd8e819526abf533ac8"
+    },
+    {
+      "source": "wiki/11-Troubleshooting.md",
+      "translation": "wiki/id/11-Pemecahan-Masalah.md",
+      "source_blob_sha": "81e4827c17cbc034cfca198ae4e9a89a48b6cfac"
+    },
+    {
+      "source": "wiki/12-Glossary.md",
+      "translation": "wiki/id/12-Glosarium.md",
+      "source_blob_sha": "e760848b86e87a852fba50fd26672783f054d511"
+    },
+    {
+      "source": "wiki/13-Engineering-Reference-Index.md",
+      "translation": "wiki/id/13-Indeks-Referensi-Rekayasa.md",
+      "source_blob_sha": "d091228a9eb0fc4022ac26a7a40f2d5a1597403b"
+    },
+    {
+      "source": "wiki/14-Why-SIFO-Is-Different.md",
+      "translation": "wiki/id/14-Mengapa-SIFO-Berbeda.md",
+      "source_blob_sha": "83bbb4348f67518ebf4bafdac47a0ad1fe308526"
+    },
+    {
+      "source": "wiki/15-SQLite-Git-Orchestration.md",
+      "translation": "wiki/id/15-Orkestrasi-SQLite-Git.md",
+      "source_blob_sha": "a95b3a02c8357f947959cdfac4363ac4677d3172"
+    },
+    {
+      "source": "wiki/16-Chat-Attachments-and-Multimodal-Input.md",
+      "translation": "wiki/id/16-Lampiran-Chat-dan-Input-Multimodal.md",
+      "source_blob_sha": "35aaa6084eb638e6efd609bfe521538b3e17db00"
+    },
+    {
+      "source": "wiki/17-Building-SIFO-from-Scratch.md",
+      "translation": "wiki/id/17-Membangun-SIFO-dari-Nol.md",
+      "source_blob_sha": "d975bef4f01898884ca8f7903a88acfc28f37b1a"
+    },
+    {
+      "source": "docs/ADAPTIVE-RUNTIME.md",
+      "translation": "docs/id/ADAPTIVE-RUNTIME.md",
+      "source_blob_sha": "22e61ae0b5d7c83bc44ca24a7d8fc5f3048f29d4"
+    },
+    {
+      "source": "docs/ARCHITECTURE.md",
+      "translation": "docs/id/ARCHITECTURE.md",
+      "source_blob_sha": "e8e067a07918b2568af522a166056a3fe9b4456b"
+    },
+    {
+      "source": "docs/DATA-MODEL.md",
+      "translation": "docs/id/DATA-MODEL.md",
+      "source_blob_sha": "eb6a5e7601172291ed9053d3d407c826b9437a34"
+    },
+    {
+      "source": "docs/DIRECT-SEARCH.md",
+      "translation": "docs/id/DIRECT-SEARCH.md",
+      "source_blob_sha": "986fca8aa1302c55499a0cd86f7d69cbfc334677"
+    },
+    {
+      "source": "docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md",
+      "translation": "docs/id/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md",
+      "source_blob_sha": "c796d7aba0c061c2a2789a1d72d8715568468a52"
+    },
+    {
+      "source": "docs/IMPORT-OLMO-1B.md",
+      "translation": "docs/id/IMPORT-OLMO-1B.md",
+      "source_blob_sha": "af7debac6bd6a988b7520c97bcf22a3db94d690a"
+    },
+    {
+      "source": "docs/INFERENCE-PIPELINE.md",
+      "translation": "docs/id/INFERENCE-PIPELINE.md",
+      "source_blob_sha": "f7398c5e03944345b3a5220380319684cdbf1d7f"
+    },
+    {
+      "source": "docs/LITESQL-AI-INTEGRATION.md",
+      "translation": "docs/id/LITESQL-AI-INTEGRATION.md",
+      "source_blob_sha": "052970b9bfe75b26fee487f85d2336ed2945c282"
+    },
+    {
+      "source": "docs/MEMORY-BUDGET.md",
+      "translation": "docs/id/MEMORY-BUDGET.md",
+      "source_blob_sha": "38e8ec4d407598661d41140657516419f78a7a30"
+    },
+    {
+      "source": "docs/OLLAMA-COMPATIBILITY.md",
+      "translation": "docs/id/OLLAMA-COMPATIBILITY.md",
+      "source_blob_sha": "fac92a94f79025e140d4920b6e9c1f58438dd15f"
+    },
+    {
+      "source": "docs/OLLAMA-INTEGRATION.md",
+      "translation": "docs/id/OLLAMA-INTEGRATION.md",
+      "source_blob_sha": "251911d3ac3f1f8edae7d6889b74b6c429070770"
+    },
+    {
+      "source": "docs/OLMO-1B-SQLITE-PIPELINE.md",
+      "translation": "docs/id/OLMO-1B-SQLITE-PIPELINE.md",
+      "source_blob_sha": "20986eee1e81526553f20f55a72955854e3b9019"
+    },
+    {
+      "source": "docs/OLMO-INFERENCE.md",
+      "translation": "docs/id/OLMO-INFERENCE.md",
+      "source_blob_sha": "ce52eafb1dc592a035adfa9b0aed19cc39714758"
+    },
+    {
+      "source": "docs/OPERATIONS.md",
+      "translation": "docs/id/OPERATIONS.md",
+      "source_blob_sha": "c5794baffbb4e73a7bc5b49d9b26ff6d1c280e82"
+    },
+    {
+      "source": "docs/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md",
+      "translation": "docs/id/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md",
+      "source_blob_sha": "ab805145cb67a36343be7e4f1e4bac198d559b6e"
+    },
+    {
+      "source": "docs/SKILL-PLUGIN-SYSTEM.md",
+      "translation": "docs/id/SKILL-PLUGIN-SYSTEM.md",
+      "source_blob_sha": "9988cd5e5bfa9a39cf209b36ad8341c0b3ccbdda"
+    },
+    {
+      "source": "docs/SQLITE-GIT-ORCHESTRATION.md",
+      "translation": "docs/id/SQLITE-GIT-ORCHESTRATION.md",
+      "source_blob_sha": "cf1e624cb06e42ccc870a44326c166ffc43ee75c"
+    },
+    {
+      "source": "docs/SQLITE-OLMO-CHECKPOINT.md",
+      "translation": "docs/id/SQLITE-OLMO-CHECKPOINT.md",
+      "source_blob_sha": "59a70bab2c1080a599b68636583f95bf8f1616ba"
+    },
+    {
+      "source": "docs/SQLITE-SCHEMA.md",
+      "translation": "docs/id/SQLITE-SCHEMA.md",
+      "source_blob_sha": "4c76a66f442111e7621307be93cdd38c4ed4165b"
+    },
+    {
+      "source": "docs/TIERED-STORAGE-AND-MEMORY.md",
+      "translation": "docs/id/TIERED-STORAGE-AND-MEMORY.md",
+      "source_blob_sha": "622bdde7601229642cbf3d841b7be11f8fc9c142"
+    },
+    {
+      "source": "docs/UNIVERSAL-MODEL-FACTORY.md",
+      "translation": "docs/id/UNIVERSAL-MODEL-FACTORY.md",
+      "source_blob_sha": "c1dd361fe391697bdf024599ebe5e865453bd2ce"
+    },
+    {
+      "source": "docs/VULKAN-SHADER-SPEC.md",
+      "translation": "docs/id/VULKAN-SHADER-SPEC.md",
+      "source_blob_sha": "ace1e56ceb1439ad7ff1ce6ab2b94da3abdf35bf"
+    },
+    {
+      "source": "docs/VULKAN-SQLITE-RUNTIME.md",
+      "translation": "docs/id/VULKAN-SQLITE-RUNTIME.md",
+      "source_blob_sha": "f05bb85f0af2d427c9e777d0450e086d32f27e24"
+    },
+    {
+      "source": "docs/models/OLMO3-1B-OLLAMA.md",
+      "translation": "docs/id/models/OLMO3-1B-OLLAMA.md",
+      "source_blob_sha": "b1aacae32cc475f88027067fae7e8d8de64db872"
+    },
+    {
+      "source": "policies/README.md",
+      "translation": "policies/README.id.md",
+      "source_blob_sha": "4ecb654a5c7c5a6a36d1df25c0dd02a3e21d2566"
+    },
+    {
+      "source": "skills/README.md",
+      "translation": "skills/README.id.md",
+      "source_blob_sha": "97c6e7ecb5b64756028a46f092cc8670baa268be"
+    },
+    {
+      "source": "training/README.md",
+      "translation": "training/README.id.md",
+      "source_blob_sha": "36a239c3c8b0c714135caee2b39c637ed87e999b"
+    },
+    {
+      "source": "workflows/README.md",
+      "translation": "workflows/README.id.md",
+      "source_blob_sha": "f5d2aac72c7d6d97f7d9d04db96e9e186ffd94e6"
+    }
+  ]
+}
