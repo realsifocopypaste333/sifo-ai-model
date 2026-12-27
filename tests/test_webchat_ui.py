@@ -398,3 +398,18 @@ def test_chat_attachments_can_be_previewed_and_deleted():
     assert '["image","audio","video"].includes(file.category)' in WEB_CHAT_HTML
     assert 'method:"DELETE"' in WEB_CHAT_HTML
     assert "Attachment and its stored content were deleted." in WEB_CHAT_HTML
+
+
+def test_embedded_chat_javascript_has_valid_syntax(tmp_path):
+    import shutil
+    import subprocess
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is unavailable; browser JavaScript syntax check skipped.")
+    script = WEB_CHAT_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
+    path = tmp_path / "sifo-webchat.js"
+    path.write_text(script, encoding="utf-8")
+    result = subprocess.run([node, "--check", str(path)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
