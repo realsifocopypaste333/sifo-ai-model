@@ -998,6 +998,7 @@ def test_native_web_reader_serves_original_html_without_invoking_ai(monkeypatch)
             assert response.status == 200
             assert response.headers.get_content_type() == "text/html"
             assert response.headers.get("Content-Security-Policy")
+            assert response.headers.get("X-SIFO-Source-URL") == "https://example.org/article"
             assert response.headers.get("X-Content-Type-Options") == "nosniff"
         assert "Original heading" in raw
         assert "mustNotExecute" in raw
