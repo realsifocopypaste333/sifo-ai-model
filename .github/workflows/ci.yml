@@ -5,10 +5,12 @@ on:
     branches:
       - master
       - olmo3-1b-stage4-sft
+      - multi-sqlite-git-orchrestation
   pull_request:
     branches:
       - master
       - olmo3-1b-stage4-sft
+      - multi-sqlite-git-orchrestation
 
 jobs:
   python:
