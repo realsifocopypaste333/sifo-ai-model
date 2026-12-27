@@ -1291,14 +1291,14 @@ def test_attachment_upload_streams_requests_larger_than_64_mib(tmp_path, monkeyp
         boundary = "SIFO-Large-Streaming-Upload"
         file_size = 64 * 1024 * 1024 + 1
         prefix = (
-            f"--{boundary}\\r\\n"
-            'Content-Disposition: form-data; name="conversation_id"\\r\\n\\r\\n'
-            "conversation_large\\r\\n"
-            f"--{boundary}\\r\\n"
-            'Content-Disposition: form-data; name="files"; filename="large.mp4"\\r\\n'
-            "Content-Type: video/mp4\\r\\n\\r\\n"
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="conversation_id"\r\n\r\n'
+            "conversation_large\r\n"
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="files"; filename="large.mp4"\r\n'
+            "Content-Type: video/mp4\r\n\r\n"
         ).encode()
-        suffix = f"\\r\\n--{boundary}--\\r\\n".encode()
+        suffix = f"\r\n--{boundary}--\r\n".encode()
         content_length = len(prefix) + file_size + len(suffix)
 
         connection = http.client.HTTPConnection(host, port, timeout=60)
@@ -1307,7 +1307,7 @@ def test_attachment_upload_streams_requests_larger_than_64_mib(tmp_path, monkeyp
         connection.putheader("Content-Length", str(content_length))
         connection.endheaders()
         connection.send(prefix)
-        connection.send(b"\\x00\\x00\\x00\\x18ftypisom")
+        connection.send(b"\x00\x00\x00\x18ftypisom")
         remaining = file_size - 12
         block = b"x" * (256 * 1024)
         while remaining:
