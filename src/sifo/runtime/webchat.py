@@ -161,7 +161,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   <header class="top">
    <div class="top-left">
     <button class="icon mobile" id="menu" type="button" aria-label="Buka menu">☰</button>
-    <div style="min-width:0"><div class="top-title" id="topTitle">SIFO Assistant</div><span class="top-sub">OLMo 3 · Stage 4 Instruct · Local runtime</span></div>
+    <div style="min-width:0"><div class="top-title" id="topTitle">SIFO Assistant</div><span class="top-sub">OLMo 3 · Stage 4 Instruct · Local runtime · No Ollama daemon</span></div>
     <span class="status-pill">LOCAL AI</span>
    </div>
    <div class="top-tools"><button class="icon" id="settingsBtn" type="button" title="Pengaturan tampilan dan model" aria-label="Pengaturan">⚙</button></div>
