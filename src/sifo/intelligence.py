@@ -7,6 +7,7 @@ parsing so higher-level AI agents can ground decisions in repository evidence.
 from __future__ import annotations
 
 import fnmatch
+import os
 import re
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -104,7 +105,7 @@ def _safe_file(root: Path, relative: str) -> tuple[Path, str]:
 def _iter_files(root: Path):
     scanned = 0
     scanned_bytes = 0
-    for current, directories, filenames in __import__("os").walk(root, topdown=True, followlinks=False):
+    for current, directories, filenames in os.walk(root, topdown=True, followlinks=False):
         base = Path(current)
         directories[:] = [
             name for name in sorted(directories, key=str.casefold)
@@ -221,10 +222,10 @@ def interpret_command(command: str) -> dict[str, str]:
         raise IntelligenceError(f"Perintah wajib diisi dan maksimal {MAX_COMMAND_CHARS} karakter.")
     value = command.strip()
     match = re.fullmatch(
-        r"(?:buat|bikin|create|generate|build)\\s+(?:proyek|project|aplikasi|app)\\s+"
-        r"(?:(python|c\\+\\+|cpp|c|rust)\\s+)?(?:bernama|nama|name)?\\s*"
+        r"(?:buat|bikin|create|generate|build)\s+(?:proyek|project|aplikasi|app)\s+"
+        r"(?:(python|c\+\+|cpp|c|rust)\s+)?(?:bernama|nama|name)?\s*"
         r"([A-Za-z][A-Za-z0-9_-]{0,47})"
-        r"(?:\\s+(?:dengan\\s+(?:bahasa\\s+)?|using\\s+)(python|c\\+\\+|cpp|c|rust))?",
+        r"(?:\s+(?:dengan\s+(?:bahasa\s+)?|using\s+)(python|c\+\+|cpp|c|rust))?",
         value, re.I,
     )
     if not match:
