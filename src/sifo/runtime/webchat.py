@@ -109,6 +109,28 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .composer{width:min(var(--content-width),100%);margin:auto;background:var(--input);border:1px solid var(--line);border-radius:17px;padding:10px 12px 9px;box-shadow:0 8px 28px #00000012}
 .composer:focus-within{border-color:color-mix(in srgb,var(--accent) 65%,var(--line));box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 11%,transparent)}
 .composer textarea{width:100%;min-height:31px;max-height:170px;resize:none;background:transparent;border:0;outline:0;color:var(--text);padding:6px 5px;font-size:14px;line-height:1.55}
+.attach-toolbar{display:flex;align-items:center;gap:10px;padding:1px 2px 8px;flex-wrap:wrap}
+.attach-button{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:9px;padding:7px 10px;font-size:10px;font-weight:800}
+.attach-button:hover{color:var(--accent);border-color:var(--accent)}
+.attach-hint{font-size:9px;color:var(--subtle)}
+.attachment-tray{display:flex;gap:7px;flex-wrap:wrap;padding:0 2px 8px}
+.attachment-tray[hidden]{display:none}
+.file-chip{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:10px;color:var(--text)}
+.file-chip-name{min-width:0;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:750}
+.file-chip-meta{font-size:9px;color:var(--subtle)}
+.file-chip-remove{border:0;background:transparent;color:var(--muted);padding:2px 4px;font-size:14px}
+.file-chip-remove:hover{color:#ff7b86}
+.message-attachments{display:grid;gap:8px;margin-top:10px;max-width:min(560px,100%)}
+.message-attachment{border:1px solid var(--line);background:var(--panel);border-radius:11px;padding:10px;min-width:0}
+.message-attachment-head{display:flex;align-items:center;gap:8px;min-width:0}
+.message-attachment-link{color:var(--text);font-size:11px;font-weight:800;overflow-wrap:anywhere;text-decoration:none}
+.message-attachment-link:hover{color:var(--accent)}
+.message-attachment-note{font-size:9px;line-height:1.5;color:var(--subtle);margin-top:5px}
+.message-attachment-preview{display:block;max-width:100%;max-height:300px;margin-top:8px;border-radius:8px;background:var(--panel2)}
+.message-attachment-preview audio{width:100%}
+.message-attachment-preview video{max-width:100%;max-height:300px}
+.message-attachment-delete{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:7px;padding:4px 7px;font-size:9px;margin-left:auto;flex:0 0 auto}
+.message-attachment-delete:hover{border-color:#ff7b86;color:#ff7b86}
 .composer textarea::placeholder{color:var(--subtle)}
 .compose-foot{display:flex;align-items:center;justify-content:space-between;padding:3px 2px 0}
 .hint{font-size:10px;color:var(--subtle)}
@@ -349,7 +371,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   </section>
   <div class="composer-wrap">
    <form class="composer" id="form">
-    <textarea id="prompt" rows="1" placeholder="Message SIFO or search the web, images, and videos..." aria-label="Message SIFO"></textarea>
+    <div class="attach-toolbar">
+    <button class="attach-button" id="attachButton" type="button">＋　Attach files</button>
+    <input id="fileInput" type="file" multiple hidden accept=".pdf,.docx,.odt,.rtf,.txt,.md,.markdown,.csv,.tsv,.xlsx,.pptx,.json,.jsonl,.xml,.yaml,.yml,.toml,.ini,.cfg,.log,.py,.pyw,.js,.jsx,.ts,.tsx,.html,.htm,.css,.sql,.sh,.bash,.c,.h,.cpp,.hpp,.rs,.go,.java,.kt,.swift,.rb,.php,.png,.jpg,.jpeg,.webp,.gif,.mp3,.wav,.flac,.m4a,.ogg,.mp4,.mkv,.webm,.mov">
+    <span class="attach-hint" id="attachHint">PDF, documents, images, audio and video · 32 MiB per file</span>
+   </div>
+   <div class="attachment-tray" id="pendingFiles" hidden></div>
+   <textarea id="prompt" rows="1" placeholder="Message SIFO or search the web, images, and videos..." aria-label="Message SIFO"></textarea>
     <div class="compose-foot"><span class="hint" id="composerHint">Enter to send · Shift + Enter for a new line</span><button class="stop" id="stop" type="button" hidden>■　Stop</button><button class="send" id="send" type="submit" aria-label="Send message">↑</button></div>
    </form>
    <div class="fine">SIFO can make mistakes. Verify important information.</div>
@@ -380,7 +408,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 (()=> {
  const MODEL="sifo/olmo3:stage4",CHAT_KEY="sifo-webchat-v1",PREF_KEY="sifo-webchat-prefs-v1";
  const $=id=>document.getElementById(id);
- let chats=[],active=null,busy=false,showHidden=false,toastTimer=null;
+ let chats=[],active=null,busy=false,showHidden=false,toastTimer=null,pendingFiles=[];
  let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO";
  const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false};
  let prefs={...defaults};
@@ -982,8 +1010,82 @@ function safeExternalUrl(value){
   body.append(note);row.append(avatar,body);return row;
  }
 
+ function fileSize(bytes){if(bytes<1024)return bytes+" B";if(bytes<1024*1024)return (bytes/1024).toFixed(1)+" KB";return (bytes/1024/1024).toFixed(1)+" MB"}
+ function queueFiles(fileList){
+  const incoming=Array.from(fileList||[]);
+  const allowed=new Set("pdf docx odt rtf txt md markdown csv tsv xlsx pptx json jsonl xml yaml yml toml ini cfg log py pyw js jsx ts tsx html htm css sql sh bash c h cpp hpp rs go java kt swift rb php png jpg jpeg webp gif mp3 wav flac m4a ogg mp4 mkv webm mov".split(" "));
+  for(const file of incoming){
+   const ext=(file.name.split(".").pop()||"").toLowerCase();
+   if(!allowed.has(ext)){notify("Unsupported file type: "+file.name);continue}
+   if(!file.size||file.size>32*1024*1024){notify("Each attachment must be 32 MiB or smaller: "+file.name);continue}
+   if(pendingFiles.length>=8){notify("Attach up to 8 files per message.");break}
+   if(pendingFiles.some(x=>x.name===file.name&&x.size===file.size&&x.lastModified===file.lastModified))continue;
+   const total=[...pendingFiles,file].reduce((sum,item)=>sum+item.size,0);
+   if(total>60*1024*1024){notify("The total upload batch must be 60 MiB or smaller.");break}
+   pendingFiles.push(file);
+  }
+  renderPendingFiles();
+ }
+ function renderPendingFiles(){
+  const tray=$("pendingFiles");tray.innerHTML="";tray.hidden=!pendingFiles.length;
+  pendingFiles.forEach((file,index)=>{
+   const chip=document.createElement("div");chip.className="file-chip";
+   const icon=document.createElement("span");icon.textContent="📎";
+   const name=document.createElement("span");name.className="file-chip-name";name.textContent=file.name;name.title=file.name;
+   const size=document.createElement("span");size.className="file-chip-meta";size.textContent=fileSize(file.size);
+   const remove=document.createElement("button");remove.type="button";remove.className="file-chip-remove";remove.textContent="×";remove.setAttribute("aria-label","Remove "+file.name);
+   remove.onclick=()=>{pendingFiles.splice(index,1);renderPendingFiles()};
+   chip.append(icon,name,size,remove);tray.append(chip);
+  });
+  $("attachHint").textContent=pendingFiles.length?pendingFiles.length+" file(s) ready to upload · Stored locally in SIFO":"PDF, documents, images, audio and video · 32 MiB per file";
+ }
+ async function uploadPendingFiles(conversationId,files){
+  const form=new FormData();form.append("conversation_id",conversationId);
+  files.forEach(file=>form.append("files",file,file.name));
+  const response=await fetch("/api/attachments",{method:"POST",body:form});
+  const data=await response.json();
+  if(!response.ok)throw new Error(data.error||("Upload failed with HTTP "+response.status));
+  if(!Array.isArray(data.attachments)||data.attachments.length!==files.length)throw new Error("SIFO returned an incomplete upload result.");
+  return data.attachments;
+ }
+ function renderAttachmentCards(attachments,conversationId){
+  const wrap=document.createElement("div");wrap.className="message-attachments";
+  (attachments||[]).forEach(file=>{
+   const card=document.createElement("div");card.className="message-attachment";
+   const head=document.createElement("div");head.className="message-attachment-head";
+   const icon=document.createElement("span");icon.textContent=({document:"📄",spreadsheet:"▦",presentation:"▤",image:"▧",audio:"♫",video:"▶",text:"</>"}[file.category]||"📎");
+   const link=document.createElement("a");link.className="message-attachment-link";link.textContent=file.filename||"Attached file";link.href="/api/attachments/"+encodeURIComponent(file.id)+"?conversation_id="+encodeURIComponent(conversationId);link.download=file.filename||"attachment";
+   const meta=document.createElement("span");meta.className="file-chip-meta";meta.textContent=fileSize(Number(file.size_bytes)||0);
+   const remove=document.createElement("button");remove.type="button";remove.className="message-attachment-delete";remove.textContent="Delete";
+   remove.onclick=async()=>{
+    remove.disabled=true;
+    try{
+     const url="/api/attachments/"+encodeURIComponent(file.id)+"?conversation_id="+encodeURIComponent(conversationId);
+     const response=await fetch(url,{method:"DELETE"});const result=await response.json();
+     if(!response.ok)throw new Error(result.error||"Could not delete attachment.");
+     const conversation=chats.find(x=>x.id===conversationId);
+     if(conversation)conversation.messages.forEach(message=>{if(Array.isArray(message.attachments))message.attachments=message.attachments.filter(item=>item.id!==file.id)});
+     save();render();notify("Attachment and its stored content were deleted.");
+    }catch(error){notify(String(error.message||error));remove.disabled=false}
+   };
+   head.append(icon,link,meta,remove);card.append(head);
+   const note=document.createElement("div");note.className="message-attachment-note";note.textContent=file.extraction_status==="ready"?"Text extracted locally · "+(Number(file.extracted_characters)||0).toLocaleString()+" characters":String(file.extraction_note||"Stored locally; processing depends on file type.");
+   card.append(note);
+   if(["image","audio","video"].includes(file.category)){
+    const preview=document.createElement(file.category==="image"?"img":file.category);
+    preview.className="message-attachment-preview";
+    const base="/api/attachments/"+encodeURIComponent(file.id)+"?conversation_id="+encodeURIComponent(conversationId)+"&view=1";
+    preview.src=base;
+    if(file.category==="image"){preview.alt=file.filename||"Uploaded image";preview.loading="lazy"}
+    else{preview.controls=true;preview.preload="metadata"}
+    card.append(preview);
+   }
+   wrap.append(card);
+  });
+  return wrap;
+ }
  function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;return}w.hidden=true;m.hidden=false;m.innerHTML="";
-  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";txt.innerHTML=md(x.content);body.append(who,txt);
+  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";txt.innerHTML=md(x.content);body.append(who,txt);if(Array.isArray(x.attachments)&&x.attachments.length)body.append(renderAttachmentCards(x.attachments,c.id));
    const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Copy";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row)
   });
   if(busy){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
@@ -997,15 +1099,15 @@ function safeExternalUrl(value){
  function openSettings(){ $("settings").classList.add("open");$("settingsBackdrop").classList.add("open")}
  function closeSettings(){ $("settings").classList.remove("open");$("settingsBackdrop").classList.remove("open")}
  async function send(value){
-  value=String(value||"").trim();if(!value||busy)return;
+  value=String(value||"").trim();const filesToUpload=pendingFiles.slice();if((!value&&!filesToUpload.length)||busy)return;if(!value)value="Please review the attached file(s) and help me understand them.";
   if(!active)fresh();let c=current();if(!c)return;
   if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}
-  const direct=detectDirectSearch(value);
+  const direct=filesToUpload.length?null:detectDirectSearch(value);
   if(direct?.kind==="video"&&countConversationVideos(c)>=VIDEO_SEARCH_MAX_PER_CHAT){
    notify("This conversation reached its 2,000-video limit. Start a new conversation to search for more.");
    return;
   }
-  c.messages.push({role:"user",content:value,...(direct?{directSearch:true}:{})});
+  const userMessage={role:"user",content:value,...(direct?{directSearch:true}:{})};c.messages.push(userMessage);
   save();$("prompt").value="";resize();busy=true;stopRequested=false;stopAccepted=false;busyLabel=direct?"SEARCH":"SIFO";
   activeRequestId=id();requestController=new AbortController();setBusyUI(true);if(!direct)startActivity();else{
    $("aiStatus").hidden=false;
@@ -1013,6 +1115,13 @@ function safeExternalUrl(value){
   }
   render();
   try{
+   if(filesToUpload.length){
+    updateActivity({phase:"preparing",detail:"Uploading and extracting attachments locally in SIFO",backend:"Local SQLite storage",model:"Attachment processing"});
+    const uploaded=await uploadPendingFiles(c.id,filesToUpload);
+    userMessage.attachments=uploaded;
+    pendingFiles=pendingFiles.filter(file=>!filesToUpload.includes(file));
+    renderPendingFiles();save();render();
+   }
    if(direct){
     const result=await performDirectSearch(direct,requestController.signal);
     if(result.role==="media_search"&&result.media?.kind==="video"){
@@ -1022,7 +1131,7 @@ function safeExternalUrl(value){
     }
     c.messages.push(result);
    }else{
-    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content})),stream:false,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),stream:false,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
     const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);
     const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");
     if(answer)c.messages.push({role:"assistant",content:answer});
@@ -1034,7 +1143,7 @@ function safeExternalUrl(value){
   }
   save();busy=false;busyLabel="SIFO";setBusyUI(false);finishActivity();render();
  }
- $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
+ $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("attachButton").onclick=()=>$("fileInput").click();$("fileInput").onchange=e=>{queueFiles(e.target.files);e.target.value=""};$("form").addEventListener("dragover",e=>{e.preventDefault()});$("form").addEventListener("drop",e=>{if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length){e.preventDefault();queueFiles(e.dataTransfer.files)}});$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
  $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=toggleSidebar;$("mobileOverlay").onclick=closeMobileSidebar;$("export").onclick=exportChats;$("search").oninput=renderHistory;
  $("activeTab").onclick=()=>{showHidden=false;if(current()&&current().hidden)active=null;render()};$("hiddenTab").onclick=()=>{showHidden=true;if(current()&&!current().hidden)active=null;render()};
  document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus();resize()});
