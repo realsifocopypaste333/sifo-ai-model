@@ -336,9 +336,11 @@ Included features:
 - Export a JSON backup containing both active and hidden conversations.
 - Dark, light and system themes; selectable accent color, font family and font size.
 - Temperature, top-p and maximum-new-token settings.
-- Markdown-style response rendering, copy-message controls and a loading indicator.
+- Markdown-style response rendering, copy-message controls and an animated inference dashboard.
+- Live inference status with model name, CPU/Vulkan backend and device, elapsed time, prompt-token progress and generated-token count.
+- A Stop control backed by a native cancellation endpoint; the runtime cooperatively stops at safe token-processing boundaries.
 
-Conversation data and display preferences are stored in that browser's local storage. Hiding a conversation only sets a hidden flag; it does not remove the messages from local storage or from JSON backups. The data is still browser-local, is not synchronized to the SQLite model database or shared between browsers, and can be lost if the browser's site data is cleared. The server does not yet use stored conversations as cross-chat AI memory. The current native executor completes a response before returning it, so the web interface shows a loading indicator rather than true token-by-token streaming. Web search is not yet integrated into the native chat.
+Conversation data and display preferences are stored in that browser's local storage. Hiding a conversation only sets a hidden flag; it does not remove the messages from local storage or from JSON backups. The data is still browser-local, is not synchronized to the SQLite model database or shared between browsers, and can be lost if the browser's site data is cleared. The server does not yet use stored conversations as cross-chat AI memory. The response body is still returned after generation completes, so the status dashboard updates live but assistant text is not yet streamed token by token. A stop request is handled at a safe boundary between model operations; a matrix operation already executing on the CPU/GPU is allowed to finish first. Web search is not yet integrated into the native chat.
 
 **Security:** the server currently has no user authentication. Keep the default `127.0.0.1` binding. Do not expose port 11435 directly to the public internet. Remote/LAN access should only be configured behind an authenticated, appropriately secured reverse proxy.
 
