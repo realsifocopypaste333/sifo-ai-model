@@ -81,6 +81,14 @@ This separation is intentional: model weights do not belong in Git, and the nati
 
 SIFO's local inference path is designed to run on your machine. Web and media search, source previews, installation downloads and model acquisition require internet access.
 
+## File uploads and multimodal chat
+
+SIFO chat is intended to become a workspace for **your files as well as your questions**. The product requirement includes attaching documents, PDFs, spreadsheets, presentations, images, source code, audio and video directly to a conversation.
+
+The planned experience includes drag-and-drop and multi-file selection, upload progress, previews, safe extraction, document-aware answers, image understanding, audio transcription and timestamp-aware video analysis. Attachments should be managed locally through a SQLite-governed storage and metadata layer, with clear retention and deletion controls.
+
+**This is not available in the current build yet.** The chat does not currently have a general file-upload interface or attachment-processing API. The current OLMo 3 reference model is text-focused; images, audio and video require appropriate local preprocessing or future SIFO-native multimodal model adapters. See the [Chat Attachments and Multimodal Input specification](wiki/16-Chat-Attachments-and-Multimodal-Input.md) for the full plan.
+
 ## Try SIFO on Linux
 
 The current installer targets 64-bit Debian-based Linux systems and requires Python 3.11 or newer. It checks required disk space before installing dependencies or downloading the model database.
@@ -131,7 +139,7 @@ SIFO's long-term goal is to make model conversion and execution more systematic.
 4. **A shared SQLite-Git foundation** for integrity, versioning, orchestration and lifecycle management.
 5. **Native execution backends** that are validated against trusted reference outputs and measured on real hardware.
 
-This could eventually cover far more than text chat: embeddings, reranking, vision, speech, audio and multimodal workloads are all potential adapter families. SIFO will only call a model supported when its importer, execution path and tests prove that it works.
+This could eventually cover far more than text chat: embeddings, reranking, vision, speech, audio and multimodal workloads are all potential adapter families. The chat is also intended to accept user documents and media as first-class attachments, processed locally and routed only to compatible models. SIFO will only call a model supported when its importer, execution path and tests prove that it works.
 
 Read the [Future Designs and Roadmap](wiki/10-Future-Designs-and-Roadmap.md) and the [Universal Model Factory reference](docs/UNIVERSAL-MODEL-FACTORY.md).
 
@@ -141,6 +149,7 @@ The [SIFO Wiki](wiki/Home.md) contains beginner guides and detailed engineering 
 
 - [Why SIFO Is Different](wiki/14-Why-SIFO-Is-Different.md)
 - [SQLite-Git Orchestration](wiki/15-SQLite-Git-Orchestration.md)
+- [Chat Attachments and Multimodal Input](wiki/16-Chat-Attachments-and-Multimodal-Input.md)
 - [Project Overview](wiki/01-Project-Overview.md)
 - [Getting Started](wiki/02-Getting-Started.md)
 - [Installation and Operations](wiki/03-Installation-and-Operations.md)
