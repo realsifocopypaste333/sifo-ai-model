@@ -267,7 +267,8 @@ def test_direct_search_classifier_routes_web_wikipedia_audio_images_video_and_ga
     assert parsed[10] == {"kind": "web", "query": "Ayumi Hamasaki (site:fandom.com OR site:wikia.com)"}
     assert parsed[11] == {
         "kind": "web",
-        "query": 'Ayumi Hamasaki (site:en.wikipedia.org OR ("official website" OR "official source"))',
+        "query": 'Ayumi Hamasaki ("official website" OR "official source")',
+        "source": "wikipedia",
     }
     assert parsed[12] == {"kind": "video", "query": "Ayumi Hamasaki"}
     assert all(parsed[index] is None for index in (13, 14, 15, 16))
@@ -286,4 +287,4 @@ def test_wikipedia_direct_search_has_bilingual_source_panel_and_article_images()
     assert 'search.source==="wikipedia"' in WEB_CHAT_HTML
     assert "Ditemukan langsung di Wikipedia" in WEB_CHAT_HTML
     assert "Tanpa AI untuk pencarian ini" in WEB_CHAT_HTML
-    assert 'image.hostname==="upload.wikimedia.org"' in WEB_CHAT_HTML
+    assert 'imageUrl.hostname==="upload.wikimedia.org"' in WEB_CHAT_HTML
