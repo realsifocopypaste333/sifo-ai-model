@@ -104,7 +104,6 @@ jobs:
           MODEL_DB: ${{ runner.temp }}/sifo-native-acceptance/models/olmo3.sqlite3
         run: |
           set -euo pipefail
-          set -euo pipefail
           sifo model-generate-olmo3 \
             --db "$MODEL_DB" \
             --model-id olmo3-1b-stage4-instruct \
