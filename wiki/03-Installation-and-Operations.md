@@ -58,6 +58,12 @@ The default model database is:
 
 `~/.local/share/sifo/models/olmo3-native.sqlite3`
 
+The chat attachment database is created when the first file is uploaded:
+
+`~/.local/share/sifo/attachments.sqlite3`
+
+It is separate from the model tensor database and contains uploaded originals, metadata and extracted text.
+
 The installer creates user-level command shortcuts under:
 
 `~/.local/bin`
@@ -101,13 +107,13 @@ The installer starts SIFO once after a successful installation. It does not crea
 ./uninstall.sh
 ~~~
 
-Default uninstall removes the virtual environment, command shortcuts, logs and runtime state while preserving the model database.
+Default uninstall removes the virtual environment, command shortcuts, logs and runtime state while preserving both the SQLite model database and uploaded chat attachments. The attachment database remains at `~/.local/share/sifo/attachments.sqlite3` (or the configured `$SIFO_HOME/attachments.sqlite3`).
 
 ~~~bash
 ./uninstall.sh --purge
 ~~~
 
-The `--purge` option is destructive: it also removes the SIFO model database and SIFO data. It requires explicit confirmation. It does not uninstall Ollama, modify system Vulkan drivers or remove unrelated files.
+The `--purge` option is destructive: it removes the SIFO model database, attachment database, uploaded files and all other SIFO data. It requires explicit confirmation. It does not uninstall Ollama, modify system Vulkan drivers or remove unrelated files.
 
 ## Storage relocation
 
