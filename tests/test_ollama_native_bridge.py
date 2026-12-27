@@ -417,3 +417,51 @@ def test_native_media_search_rejects_missing_query_and_unknown_type():
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_native_media_gallery_serves_validated_local_images_and_7z_downloads(monkeypatch, tmp_path):
+    import uuid
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    asset_id = str(uuid.uuid4())
+    folder = tmp_path / "media-search" / asset_id
+    images = folder / "images"
+    images.mkdir(parents=True)
+    image_bytes = b"GIF89aSIFO-test-image"
+    archive_bytes = b"7z-SIFO-test-archive"
+    (images / "photo-00001.gif").write_bytes(image_bytes)
+    (folder / "photos.7z").write_bytes(archive_bytes)
+    monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", tmp_path / "media-search")
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "must not be called",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/media-search/{asset_id}/images/photo-00001.gif"
+        )
+        assert status == 200
+        assert content_type.startswith("image/gif")
+        assert raw == image_bytes
+
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/media-search/{asset_id}/archive"
+        )
+        assert status == 200
+        assert content_type == "application/x-7z-compressed"
+        assert raw == archive_bytes
+
+        try:
+            _request(f"http://{host}:{port}/api/media-search/{asset_id}/images/../../pyproject.toml")
+            raise AssertionError("path traversal unexpectedly returned a file")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 404
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
