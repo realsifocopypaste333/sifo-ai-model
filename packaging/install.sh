@@ -100,7 +100,7 @@ export TMPDIR="$SIFO_HOME/tmp"
 export PIP_CACHE_DIR="$SIFO_HOME/pip-cache"
 python3 -m venv "$SIFO_HOME/venv"
 "$SIFO_HOME/venv/bin/python" -m pip install --upgrade pip
-"$SIFO_HOME/venv/bin/python" -m pip install --no-cache-dir "$ROOT[import,inference]"
+"$SIFO_HOME/venv/bin/python" -m pip install --no-cache-dir "$ROOT[import,inference,vulkan]"
 # Reinstall the local project even when its version is unchanged, so rerunning
 # this installer after a git pull actually refreshes the installed SIFO code.
 "$SIFO_HOME/venv/bin/python" -m pip install --no-cache-dir --no-deps --force-reinstall "$ROOT"
