@@ -205,8 +205,69 @@ def test_ai_stop_waits_for_server_cancellation_ack_instead_of_aborting_chat_fetc
 
 
 def test_wikipedia_queries_are_direct_searches_and_excluded_from_ai_prompts():
-    assert 'return {kind:"web",query:wikipediaQuery+" site:en.wikipedia.org"}' in WEB_CHAT_HTML
+    assert 'const wikiSuffix=' in WEB_CHAT_HTML
     assert 'if(direct){' in WEB_CHAT_HTML
     assert 'fetch("/api/web-search?"' in WEB_CHAT_HTML
     assert 'fetch("/api/chat"' in WEB_CHAT_HTML
     assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+
+
+def test_direct_search_classifier_routes_web_wikipedia_audio_images_video_and_games_without_ai(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is unavailable; embedded JavaScript syntax is tested separately.")
+    script = WEB_CHAT_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
+    start = script.index("function detectDirectSearch(value){")
+    end = script.index("function safeExternalUrl(value){", start)
+    classifier = script[start:end]
+    samples = [
+        "find ayumi hamasaki on wikipedia",
+        "find Ayumi Hamasaki from Wikipedia",
+        "cari Ayumi Hamasaki di Wikipedia",
+        "in ayumi hamasaki in wikipedia",
+        "find songs by Ayumi Hamasaki",
+        "search Ayumi Hamasaki music",
+        "find images of Ayumi Hamasaki",
+        "find videos of Ayumi Hamasaki",
+        "find Ayumi Hamasaki",
+        "find games about Ayumi Hamasaki",
+        "search Ayumi Hamasaki Fandom wiki",
+        "find Ayumi Hamasaki on Wikipedia and official sources",
+        "search Ayumi Hamasaki on YouTube",
+        "I love Ayumi Hamasaki music",
+        "Explain music search",
+        "Can you explain videos?",
+        "tolong jelaskan foto Sakura",
+    ]
+    program = (
+        classifier
+        + chr(10) + "const samples = " + json.dumps(samples)
+        + "; console.log(JSON.stringify(samples.map(detectDirectSearch)));"
+    )
+    path = tmp_path / "expanded-direct-search-classifier.js"
+    path.write_text(program, encoding="utf-8")
+    result = subprocess.run([node, str(path)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    parsed = json.loads(result.stdout)
+    assert parsed[0] == {"kind": "web", "query": "ayumi hamasaki site:en.wikipedia.org"}
+    assert parsed[1] == {"kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"}
+    assert parsed[2] == {"kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"}
+    assert parsed[3] == {"kind": "web", "query": "ayumi hamasaki site:en.wikipedia.org"}
+    assert parsed[4] == {"kind": "audio", "query": "Ayumi Hamasaki"}
+    assert parsed[5] == {"kind": "audio", "query": "Ayumi Hamasaki"}
+    assert parsed[6] == {"kind": "image", "query": "Ayumi Hamasaki"}
+    assert parsed[7] == {"kind": "video", "query": "Ayumi Hamasaki"}
+    assert parsed[8] == {"kind": "web", "query": "Ayumi Hamasaki"}
+    assert parsed[9] == {"kind": "web", "query": "games Ayumi Hamasaki"}
+    assert parsed[10] == {"kind": "web", "query": "Ayumi Hamasaki (site:fandom.com OR site:wikia.com)"}
+    assert parsed[11] == {
+        "kind": "web",
+        "query": 'Ayumi Hamasaki (site:en.wikipedia.org OR ("official website" OR "official source"))',
+    }
+    assert parsed[12] == {"kind": "video", "query": "Ayumi Hamasaki"}
+    assert all(parsed[index] is None for index in (13, 14, 15, 16))

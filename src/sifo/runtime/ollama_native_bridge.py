@@ -266,6 +266,166 @@ def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, s
     return []
 
 
+def _wikipedia_search_request(query: str) -> tuple[str, str] | None:
+    """Return a fixed Wikipedia language and a clean API query for explicit site searches."""
+    match = re.search(r"\bsite:(en|id)\.wikipedia\.org\b", str(query or ""), re.IGNORECASE)
+    if not match:
+        return None
+    language = match.group(1).lower()
+    raw_query = str(query)
+    site_match = re.search(r"\bsite:(?:en|id)\.wikipedia\.org\b", raw_query, re.IGNORECASE)
+    subject = raw_query[:site_match.start()] if site_match else raw_query
+    if site_match:
+        opening_filter = subject.rfind("(")
+        if opening_filter >= 0:
+            subject = subject[:opening_filter]
+    subject = re.sub(
+        r"""(?:"official website"|"official source"|official website|official source|sources?|references?|citations?)""",
+        " ",
+        subject,
+        flags=re.IGNORECASE,
+    )
+    subject = re.sub(r"\b(?:OR|AND)\b", " ", subject, flags=re.IGNORECASE)
+    subject = re.sub(r"[\s()\"']+", " ", subject).strip(" ,.;:-")
+    if not subject:
+        return None
+    return language, subject[:500]
+
+
+def _search_wikipedia_api(query: str, language: str) -> list[dict[str, str]]:
+    """Search the official English or Indonesian MediaWiki API without using an AI model."""
+    if language not in {"en", "id"}:
+        raise ValueError("Wikipedia language must be en or id.")
+    request_info = _wikipedia_search_request(f"{query} site:{language}.wikipedia.org")
+    if request_info is None:
+        return []
+    _language, subject = request_info
+    endpoint = f"https://{language}.wikipedia.org/w/api.php"
+    _validate_public_web_url(endpoint)
+    params = {
+        "action": "query", "generator": "search", "gsrsearch": subject,
+        "gsrnamespace": 0, "gsrlimit": 12,
+        "prop": "extracts|info|revisions", "explaintext": 1, "exsentences": 6,
+        "inprop": "url", "rvprop": "timestamp", "rvlimit": 1, "redirects": 1,
+        "format": "json", "formatversion": 2,
+    }
+    request = Request(
+        endpoint + "?" + urlencode(params),
+        headers={
+            "User-Agent": "SIFO-Native-WebResearch/1.0 (MediaWiki API; direct user search)",
+            "Accept": "application/json",
+        },
+    )
+    response = None
+    try:
+        response = build_opener(_RejectRedirects()).open(request, timeout=12)
+        raw = response.read(2_000_001)
+        if len(raw) > 2_000_000:
+            raise RuntimeError("Wikipedia API response exceeds the 2 MB search limit.")
+        payload = json.loads(raw.decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"The official {language}-Wikipedia API search failed: {exc.__class__.__name__}.") from exc
+    finally:
+        if response is not None:
+            response.close()
+
+    page_container = (payload.get("query") or {}).get("pages") or []
+    pages = list(page_container.values()) if isinstance(page_container, dict) else page_container
+    results: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for page in pages:
+        if not isinstance(page, Mapping):
+            continue
+        title = str(page.get("title") or "").strip()
+        url = str(page.get("fullurl") or page.get("canonicalurl") or "").strip()
+        parsed = urlsplit(url)
+        if (
+            not title or parsed.scheme != "https"
+            or parsed.hostname != f"{language}.wikipedia.org"
+            or not parsed.path.startswith("/wiki/") or url in seen
+        ):
+            continue
+        seen.add(url)
+        revisions = page.get("revisions") or []
+        timestamp = ""
+        if isinstance(revisions, list) and revisions and isinstance(revisions[0], Mapping):
+            timestamp = str(revisions[0].get("timestamp") or "")
+        results.append({
+            "title": title[:400], "url": url[:2048],
+            "domain": f"{language}.wikipedia.org",
+            "source": "English Wikipedia" if language == "en" else "Wikipedia bahasa Indonesia",
+            "snippet": str(page.get("extract") or "").strip()[:1600],
+            "date": timestamp[:100],
+        })
+        if len(results) >= 12:
+            break
+    return results
+
+
+def _fetch_wikipedia_article(raw_url: str) -> dict[str, str] | None:
+    """Retrieve rendered article text from the official MediaWiki API as a page-preview fallback."""
+    parsed = urlsplit(str(raw_url or "").strip())
+    host = (parsed.hostname or "").casefold()
+    try:
+        port = parsed.port
+    except ValueError:
+        return None
+    if (
+        parsed.scheme != "https" or host not in {"en.wikipedia.org", "id.wikipedia.org"}
+        or port not in {None, 443} or parsed.username or parsed.password
+        or not parsed.path.startswith("/wiki/")
+    ):
+        return None
+    _validate_public_web_url(parsed.geturl())
+    from urllib.parse import unquote
+    page_title = unquote(parsed.path.split("/wiki/", 1)[1]).replace("_", " ").strip()
+    if not page_title or len(page_title) > 500:
+        return None
+    endpoint = f"https://{host}/w/api.php"
+    _validate_public_web_url(endpoint)
+    params = {
+        "action": "parse", "page": page_title, "prop": "text|displaytitle",
+        "disableeditsection": 1, "redirects": 1, "format": "json", "formatversion": 2,
+    }
+    request = Request(
+        endpoint + "?" + urlencode(params),
+        headers={
+            "User-Agent": "SIFO-Native-WebResearch/1.0 (MediaWiki API; readable article fallback)",
+            "Accept": "application/json",
+        },
+    )
+    response = None
+    try:
+        response = build_opener(_RejectRedirects()).open(request, timeout=15)
+        raw = response.read(3_000_001)
+        if len(raw) > 3_000_000:
+            raise RuntimeError("The rendered Wikipedia article exceeds the 3 MB preview limit.")
+        payload = json.loads(raw.decode("utf-8"))
+    except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"The Wikipedia article API fallback failed: {exc.__class__.__name__}.") from exc
+    finally:
+        if response is not None:
+            response.close()
+
+    parsed_page = payload.get("parse") or {}
+    html = parsed_page.get("text") or ""
+    if not isinstance(html, str) or not html:
+        raise RuntimeError("The Wikipedia API did not return rendered article content.")
+    parser = _ReadablePageParser()
+    parser.feed(html)
+    parser.close()
+    _parser_title, content = parser.result()
+    if not content:
+        raise RuntimeError("The Wikipedia API article did not contain readable text.")
+    title = str(parsed_page.get("displaytitle") or parsed_page.get("title") or page_title)
+    return {
+        "title": title[:400],
+        "url": f"https://{host}/wiki/{quote(page_title.replace(' ', '_'))}",
+        "domain": host, "content": content[:20000],
+        "provider": "MediaWiki Action API · rendered article fallback",
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+    }
+
 
 MEDIA_SEARCH_TARGET_IMAGES = 201
 MEDIA_SEARCH_MAX_IMAGES = 500
@@ -1594,7 +1754,51 @@ def create_native_ollama_server(
                 self._send(400, {"error": "Search type must be web or news."})
                 return
             try:
-                results = _search_duckduckgo(query, search_type)
+                wiki_request = _wikipedia_search_request(query) if search_type == "web" else None
+                if wiki_request is None:
+                    results = _search_duckduckgo(query, search_type)
+                    provider = "DuckDuckGo · multi-backend"
+                else:
+                    language, _subject = wiki_request
+                    wiki_results: list[dict[str, str]] = []
+                    web_results: list[dict[str, str]] = []
+                    failures: list[str] = []
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        wiki_future = pool.submit(_search_wikipedia_api, query, language)
+                        web_future = pool.submit(_search_duckduckgo, query, search_type)
+                        try:
+                            wiki_results = wiki_future.result()
+                        except Exception as exc:
+                            failures.append("Wikipedia API: " + exc.__class__.__name__)
+                        try:
+                            web_results = web_future.result()
+                        except Exception as exc:
+                            failures.append("web index: " + exc.__class__.__name__)
+                    results = []
+                    seen_urls: set[tuple[str, str, str, str]] = set()
+                    for item in wiki_results + web_results:
+                        url = str(item.get("url") or "").strip()
+                        parsed_url = urlsplit(url)
+                        key = (parsed_url.scheme.lower(), (parsed_url.hostname or "").lower(),
+                               parsed_url.path.rstrip("/"), parsed_url.query)
+                        if not url or key in seen_urls:
+                            continue
+                        seen_urls.add(key)
+                        results.append(item)
+                        if len(results) >= 12:
+                            break
+                    if not results and failures:
+                        raise RuntimeError(
+                            "Direct Wikipedia and web-index search both failed: " + "; ".join(failures)
+                        )
+                    if wiki_results and web_results:
+                        provider = "Wikipedia MediaWiki API + DuckDuckGo"
+                    elif wiki_results:
+                        provider = "Wikipedia MediaWiki API"
+                    elif web_results:
+                        provider = "DuckDuckGo · Wikipedia API fallback unavailable"
+                    else:
+                        provider = "Wikipedia MediaWiki API + DuckDuckGo"
             except Exception as exc:
                 self._send(502, {
                     "error": str(exc)[:500] or "The web-search provider could not complete the request."
@@ -1603,7 +1807,7 @@ def create_native_ollama_server(
             self._send(200, {
                 "query": query,
                 "type": search_type,
-                "provider": "DuckDuckGo · multi-backend",
+                "provider": provider,
                 "results": results,
             })
 
@@ -1678,14 +1882,19 @@ def create_native_ollama_server(
                 return
             try:
                 page = _fetch_public_web_page(source_url)
-            except ValueError as exc:
-                self._send(400, {"error": str(exc)})
-                return
-            except Exception as exc:
-                self._send(502, {
-                    "error": str(exc)[:500] or "The source page could not be read."
-                })
-                return
+            except Exception as primary_error:
+                try:
+                    page = _fetch_wikipedia_article(source_url)
+                except Exception:
+                    page = None
+                if page is None:
+                    if isinstance(primary_error, ValueError):
+                        self._send(400, {"error": str(primary_error)})
+                    else:
+                        self._send(502, {
+                            "error": str(primary_error)[:500] or "The source page could not be read."
+                        })
+                    return
             self._send(200, page)
 
         def do_GET(self) -> None:

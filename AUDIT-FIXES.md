@@ -1,3 +1,27 @@
+## 2026-12-28 — Expanded direct search and Wikipedia source fallback
+
+### Reproduced failures
+
+- The English Wikipedia suffix form worked, but "find Ayumi Hamasaki from Wikipedia" and "cari Ayumi Hamasaki di Wikipedia" did not route directly.
+- "find Ayumi Hamasaki" and "find games about Ayumi Hamasaki" fell through to model inference.
+- "find songs by Ayumi Hamasaki" left the preposition "by" in the provider query.
+- Wikipedia search depended on DDGS results and had no official MediaWiki API fallback. Wikipedia Read Page also lacked an API fallback when public HTML retrieval failed.
+
+### Fixes committed
+
+- Expanded deterministic direct routing for explicit find/search actions, Wikipedia (English and Indonesian phrasing), Fandom/Wikia, Grokipedia, official sources, web/news, game information, audio/music, images, and videos. Conversational statements and explanatory questions remain in the AI path.
+- Cleaned media query subjects, including prepositions such as "by", and preserved platform-specific media result handling.
+- Run the official MediaWiki search API alongside DDGS for Wikipedia-filtered requests; either source can produce usable results if the other fails.
+- Added an official MediaWiki article-parse fallback to direct Wikipedia source-page previews, clearly identified as API-rendered article text.
+- Added regression tests asserting that all direct paths avoid the native model executor.
+
+### Verification
+
+- JavaScript parsing and routing matrix: pending commit-specific CI.
+- Wikipedia API search and article-preview fallback tests: pending commit-specific CI.
+- Full SIFO test suite and OLMo3 parity: pending commit-specific CI.
+
+
 # SIFO Native AI — Reliability and Git Audit Log
 
 This file is the version-controlled audit trail for implementation changes,

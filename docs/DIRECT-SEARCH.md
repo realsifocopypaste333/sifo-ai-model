@@ -1,0 +1,55 @@
+# Direct web and media search — SIFO Native
+
+Explicit search commands are handled by SIFO's deterministic search router and
+the native HTTP search endpoints. These requests do not enter the OLMo model
+prompt or call the native inference executor. Normal conversation and
+explanation questions still use the AI chat path.
+
+## Supported direct search types
+
+| Request | Route | Providers / behavior |
+|---|---|---|
+| Web search | \`/api/web-search?type=web\` | DDGS automatic backend, then Bing/Brave/Google combined fallback |
+| News | \`/api/web-search?type=news\` | DDGS news index with published/source metadata when available |
+| Wikipedia (English/Indonesian) | \`/api/web-search\` with a fixed \`site:*.wikipedia.org\` query | Official MediaWiki search API plus DDGS in parallel; either can supply results |
+| Fandom/Wikia, Grokipedia, official references | \`/api/web-search\` with site/source filters | Independent web index results; a source may be unavailable or return no match |
+| Images | \`/api/media-search?type=image\` | Validated public image downloads; target 201 unique files; 7z archive is verified before publication |
+| Music/audio/podcasts | \`/api/media-search?type=audio\` | YouTube, Odysee, Bilibili, PeerTube, Vimeo and Dailymotion discovery with supported official players |
+| Video | \`/api/media-search?type=video\` | YouTube-only result cards; yt-dlp primary, DDGS/Invidious/Piped discovery fallback; official YouTube embed and watch links |
+| Game information | \`/api/web-search?type=web\` | General web research for game names, guides, release information, reviews and official pages; no special game database is claimed |
+
+## Wikipedia source retrieval
+
+Wikipedia search uses the fixed English or Indonesian MediaWiki Action API
+endpoint in parallel with the metasearch index. Returned article URLs are
+accepted only from the exact requested Wikipedia host and article namespace.
+The Read Page action first attempts to fetch the public page; if that fails,
+SIFO may request the rendered article fragment from MediaWiki's official
+\`action=parse\` API. API-rendered text is identified as such and is not claimed
+to be byte-for-byte original page HTML or the complete Wikipedia site chrome.
+
+## Media result behavior
+
+- Image search stores validated temporary copies under SIFO's media-search
+  cache. The current gallery target is 201 unique images, each with bounded
+  download size; the 7z archive must pass content verification. Collections
+  are temporary and expire under the existing cache policy (approximately
+  24 hours).
+- Video search intentionally displays YouTube-only cards. Discovery fallbacks
+  may find YouTube IDs but do not replace YouTube's official player. Pages hold
+  up to 50 results and the existing conversation cap is 2,000 cards.
+- Audio search is separate from video search and can display supported player
+  sources from the providers listed above. Platform availability and embed
+  restrictions remain controlled by those services.
+
+## Reliability and safety
+
+External search needs outbound network access. Providers may be unavailable,
+rate-limit requests, change their response shape, or return no relevant
+results. Direct search never silently falls back to model-generated search
+results. Search failures are surfaced as errors so that a provider failure is
+not misrepresented as a successful empty answer.
+
+Page previews and downloaded media are subject to URL validation, redirect
+checks, response-size limits, private-network blocking and cache limits.
+Search results are leads; check the linked source before relying on a claim.

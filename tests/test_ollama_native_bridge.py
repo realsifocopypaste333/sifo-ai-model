@@ -578,3 +578,143 @@ def test_native_bridge_accepts_stop_before_chat_request_is_registered():
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_native_wikipedia_web_search_uses_official_api_even_when_ddgs_fails(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+    api_calls = []
+
+    def fake_wiki(query, language):
+        api_calls.append((query, language))
+        return [{
+            "title": "Ayumi Hamasaki",
+            "url": "https://en.wikipedia.org/wiki/Ayumi_Hamasaki",
+            "domain": "en.wikipedia.org",
+            "source": "English Wikipedia",
+            "snippet": "Japanese singer and songwriter.",
+            "date": "",
+        }]
+
+    def failed_ddgs(query, search_type):
+        raise RuntimeError("simulated web-index outage")
+
+    monkeypatch.setattr(bridge, "_search_wikipedia_api", fake_wiki)
+    monkeypatch.setattr(bridge, "_search_duckduckgo", failed_ddgs)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-search?q=Ayumi+Hamasaki+site%3Aen.wikipedia.org&type=web"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert payload["provider"] == "Wikipedia MediaWiki API"
+        assert payload["results"][0]["url"] == "https://en.wikipedia.org/wiki/Ayumi_Hamasaki"
+        assert api_calls == [("Ayumi Hamasaki site:en.wikipedia.org", "en")]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_wikipedia_page_preview_uses_mediawiki_fallback_without_ai(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+    page_calls = []
+
+    def failed_public_fetch(url):
+        raise RuntimeError("Wikipedia HTML endpoint blocked")
+
+    def wiki_fallback(url):
+        page_calls.append(url)
+        return {
+            "title": "Ayumi Hamasaki",
+            "url": url,
+            "domain": "en.wikipedia.org",
+            "content": "Japanese singer and songwriter.",
+            "provider": "MediaWiki Action API · rendered article fallback",
+            "retrieved_at": "2026-12-27T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr(bridge, "_fetch_public_web_page", failed_public_fetch)
+    monkeypatch.setattr(bridge, "_fetch_wikipedia_article", wiki_fallback)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-page?url=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FAyumi_Hamasaki"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert payload["provider"].startswith("MediaWiki Action API")
+        assert "Japanese singer" in payload["content"]
+        assert page_calls == ["https://en.wikipedia.org/wiki/Ayumi_Hamasaki"]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_media_search_routes_image_audio_and_video_without_ai(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    media_calls = []
+    executor_calls = []
+
+    def fake_search(query, media_type, page=1):
+        media_calls.append((query, media_type, page))
+        return {
+            "query": query,
+            "type": media_type,
+            "provider": f"Independent {media_type} search",
+            "results": [{"title": f"{media_type} result", "url": "https://example.org/result"}],
+            "page": page,
+            "has_more": False,
+            "searched_at": "2026-12-28T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr(bridge, "_search_media_results", fake_search)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        for media_type in ("image", "audio", "video"):
+            status, _, raw = _request(
+                f"http://{host}:{port}/api/media-search?q=Ayumi+Hamasaki&type={media_type}&page=1"
+            )
+            payload = json.loads(raw)
+            assert status == 200
+            assert payload["type"] == media_type
+            assert payload["results"][0]["title"] == f"{media_type} result"
+        assert media_calls == [
+            ("Ayumi Hamasaki", "image", 1),
+            ("Ayumi Hamasaki", "audio", 1),
+            ("Ayumi Hamasaki", "video", 1),
+        ]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

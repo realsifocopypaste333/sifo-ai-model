@@ -468,17 +468,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  }
 
  function detectDirectSearch(value){
-  let text=String(value||"").replace(/\s+/g," ").trim();
+  let text=String(value||"").normalize("NFKC").replace(/\s+/g," ").trim();
   if(!text||text.length>20000)return null;
   const aliases={"arai":"cari","carii":"cari","carri":"cari","gambara":"gambar","gambarr":"gambar"};
   text=text.replace(/\b(arai|carii|carri|gambara|gambarr)\b/gi,match=>aliases[match.toLowerCase()]||match);
-  const wikipediaSuffix=text.match(/^\s*(?:in\s+)?(.+?)\s+(?:in|on)\s+wikipedia\s*[?.!,]*$/i);
-  const wikipediaPrefix=text.match(/^\s*wikipedia(?:\s+(?:for|search))?\s*[:\-]?\s+(.+?)\s*[?.!,]*$/i);
-  let wikipediaQuery=(wikipediaSuffix&&wikipediaSuffix[1])||(wikipediaPrefix&&wikipediaPrefix[1])||"";
-  wikipediaQuery=wikipediaQuery.replace(/^(?:(?:please|tolong|can you|could you)\s+)?(?:search(?:\s+for)?|find|look\s+up|open|read|show(?:\s+me)?)\s+/i,"").replace(/\s+/g," ").trim();
-  if(wikipediaQuery)return {kind:"web",query:wikipediaQuery+" site:en.wikipedia.org"};
+  const actionPattern=/^\s*(?:(?:please|tolong|can you|could you|bisakah kamu)\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|lihat|find|search(?:\s+for)?|look\s+(?:for|up)|get|collect|fetch|download|research|verify|check|periksa|telusuri|riset|baca|read|open|play|listen(?:\s+to)?|putar|dengarkan|dengerin)\b/i;
+  const hasAction=actionPattern.test(text);
+  const question=/^\s*(?:(?:please|tolong)\s+)?(?:how|why|what|where|when|who|explain|describe|tell me|jelaskan|terangkan|siapa(?:kah)?|apa(?:kah)?|bagaimana|mengapa|kenapa|kapan|di\s+mana|dimana)\b/i.test(text)
+   ||/^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:explain|describe|tell me about|clarify)\b/i.test(text);
+  const conversational=/^\s*(?:i|we|you|he|she|they|it|aku|saya|kami|kita|kamu|dia)\s+(?:love|like|enjoy|prefer|hate|remember|watch|watching|listen(?:ing)?\s+to|suka|gemar|menyukai|menonton|mendengarkan)\b/i.test(text);
   const mediaPatterns=[
-   ["video",/\b(?:videos?|clips?|klip(?:-klip)?|rekaman video)\b/i],
+   ["video",/\b(?:music\s+videos?|videos?|clips?|klip(?:-klip)?|rekaman video|gameplay videos?)\b/i],
    ["image",/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|potret)\b/i],
    ["audio",/\b(?:audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara|rekaman suara)\b/i]
   ];
@@ -487,35 +487,61 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    matches.sort((a,b)=>a.match.index-b.match.index);
    const startsMedia=/^\s*(?:(?:a|an|all|some|the|beberapa|semua|kumpulan)\s+)?(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto|gambar|potret|videos?|clips?|klip|audio|lagu|musik|music|songs?|tracks?|podcasts?|suara)\b/i.test(text);
    const endsMedia=/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|potret|videos?|clips?|klip(?:-klip)?|audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara)\s*[?.!,]*$/i.test(text);
-   const action=/^\s*(?:(?:please|tolong|can you|could you|bisakah kamu)\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|lihat|find|search|show|display|look\s+(?:for|up)|get|collect|fetch|download|play|listen(?:\s+to)?|putar|dengarkan|dengerin)\b/i.test(text);
-   const question=/^\s*(?:(?:please|tolong)\s+)?(?:how|why|what|where|when|who|explain|describe|jelaskan|terangkan|tell me|siapa(?:kah)?|apa(?:kah)?|bagaimana|mengapa|kenapa|kapan|di\s+mana|dimana)\b/i.test(text)
-    ||/^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:explain|describe|tell me about|clarify)\b/i.test(text);
-   const conversationalStatement=/^\s*(?:i|we|you|he|she|they|it|aku|saya|kami|kita|kamu|dia)\s+(?:love|like|enjoy|prefer|hate|remember|watch|watching|listen(?:ing)?\s+to|suka|gemar|menyukai|menonton|mendengarkan)\b/i.test(text);
-   if((action||startsMedia||endsMedia)&&!(question&&!startsMedia)&&!(conversationalStatement&&!action&&!startsMedia)){
+   if((hasAction||startsMedia||endsMedia)&&!conversational&&(!question||startsMedia)){
     const kind=matches[0].kind;
-    let query=text
-     .replace(/^\s*(?:(?:please|tolong|can you|could you|bisakah kamu)\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|lihat|find|search|show|display|look\s+(?:for|up)|get|collect|fetch|download|play|listen(?:\s+to)?|putar|dengarkan|dengerin)\s*/i,"")
-     .replace(/^\s*(?:a|an|all|some|the|beberapa|semua|kumpulan)\s+/i,"")
-     .replace(/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|gambara|gambarr|potret|videos?|clips?|klip(?:-klip)?|audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara|rekaman suara|youtube|you\s*tube|youtu\.be|odysee|peer\s*tube|peertube|bilibili|bili\s*bili|b23\.tv|vimeo|daily\s*motion|dailymotion|please|tolong|only|just|saja|a|an|some|all|online|internet|web|from\s+the\s+web|from\s+web|di\s+internet|di\s+web)\b/gi," ")
-     .replace(/^\s*(?:search\s+for|search|find|show\s+me|me|the)\s+/i,"")
-     .replace(/\b(?:of|for|about|from|to|on|in|a|an|some|and|tentang|mengenai|untuk|dari|di|ke|saja|only)\b/gi," ")
+    let query=text.replace(actionPattern,"");
+    query=query
+     .replace(/\b(?:from\s+all\s+(?:sources|sites)|dari\s+semua\s+sumber|show\s+(?:me\s+)?(?:only\s+)?(?:the\s+)?(?:photos?|pictures?|images?|videos?|audio)|tampilkan\s+(?:hanya\s+)?(?:semua\s+)?(?:foto|gambar|video|audio)(?:nya)?\s*(?:saja|only)?)\b/gi," ")
+     .replace(/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|gambara|gambarr|potret|videos?|clips?|klip|audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara|rekaman suara)\b/gi," ")
+     .replace(/\b(?:youtube|you\s*tube|youtu\.be|odysee|peer\s*tube|peertube|bilibili|bili\s*bili|b23\.tv|vimeo|daily\s*motion|dailymotion)\b/gi," ")
+     .replace(/\b(?:please|tolong|can|could|you|a|an|the|some|all|of|for|from|to|by|me|about|tentang|mengenai|untuk|dari|di|ke|dan|and|with|saja|only|just|online|internet|web)\b/gi," ")
      .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
     if(query)return {kind,query:query.slice(0,400)};
    }
   }
-  const newsIntent=/\b(?:news|berita|headline|headlines)\b/i.test(text);
-  const webIntent=/\b(?:web search|search (?:the )?(?:web|internet)|search online|look up online|di internet|di web|from the web|from web|from internet|on the web|on web|on the internet|search internet|cari online|cari web|cari dari internet|telusuri web|telusuri internet|riset web|research online)\b/i.test(text);
-  const action=/^\s*(?:(?:please|tolong|can you|could you)\s+)?(?:cari(?:kan)?|temukan|tampilkan|periksa|telusuri|riset|research|find|search|look\s+up|show|check)\b/i.test(text);
-  if((action&&(webIntent||newsIntent))||/^\s*(?:web search|search (?:the )?(?:web|internet)|search online)\b/i.test(text)){
-   let query=text
-    .replace(/^\s*(?:(?:please|tolong|can you|could you)\s+)?(?:search\s+(?:(?:for\s+)?(?:the\s+)?(?:web|internet)|for\s+)?|look\s+up\s+(?:online|on\s+the\s+web)|cari\s+(?:di\s+)?(?:internet|web)|cari(?:kan)?|temukan|tampilkan|periksa|telusuri|riset|research|find|search|look\s+up|show|check)\s*/i,"")
-    .replace(/\b(?:the web|web search|search (?:the )?(?:web|internet)|search online|look up online|online|di internet|di web|from the web|from web|from internet|on the web|on web|on the internet|cari online|cari web|cari dari internet|telusuri web|telusuri internet|riset web|research online|berita|news|headline|headlines|informasi terbaru|latest news|latest|terbaru|terkini|please|tolong|tentang|about|for|mengenai|on|in)\b/gi," ")
+  const videoPlatform=/\b(?:youtube|you\s*tube|youtu\.be|bilibili|bili\s*bili|odysee|peertube|peer\s*tube|vimeo|dailymotion)\b/i.test(text);
+  if(!matches.length&&hasAction&&videoPlatform&&!conversational&&!question){
+   const query=text.replace(actionPattern,"")
+    .replace(/\b(?:youtube|you\s*tube|youtu\.be|bilibili|bili\s*bili|odysee|peertube|peer\s*tube|vimeo|dailymotion|please|tolong|can|could|you|on|in|from|the|for|to|me|and|with)\b/gi," ")
     .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
-   if(query)return {kind:newsIntent?"news":"web",query:query.slice(0,600)};
+   if(query)return {kind:"video",query:query.slice(0,400)};
+  }
+  const fandomMarker=/\b(?:fandom|wikia)\b/i.test(text);
+  const wikiMarker=/\bwikipedia\b/i.test(text)||(/\bwiki\b/i.test(text)&&!fandomMarker);
+  const grokipediaMarker=/\bgrokipedia\b/i.test(text);
+  const officialMarker=/\b(?:official\s+(?:website|web\s*site|site|source|sources)|situs\s+resmi|laman\s+resmi|sumber\s+resmi)\b/i.test(text);
+  const webMarker=/\b(?:web|internet|online|web\s+research|riset\s+web|pencarian\s+web)\b/i.test(text);
+  const newsMarker=/\b(?:news|berita|headlines?)\b/i.test(text);
+  const sourcePrefix=text.match(/^\s*(wikipedia|wiki|fandom|wikia|grokipedia)\s*[:\-]\s*(.+)$/i);
+  const wikiSuffix=/\b(?:on|in|from|di|dari)\s+(?:the\s+)?(?:english\s+)?wikipedia\b/i.test(text);
+  const hasSource=wikiMarker||fandomMarker||grokipediaMarker||officialMarker||webMarker||newsMarker;
+  if((hasSource&&(hasAction||sourcePrefix||question||wikiSuffix))&&!conversational){
+   let subject=text.replace(actionPattern,"");
+   subject=subject.replace(/^\s*(?:wikipedia|wiki|fandom|wikia|grokipedia)\s*[:\-]\s*/i,"");
+   subject=subject
+    .replace(/\b(?:on|in|from|at|via|di|dalam|dari)\s+(?:the\s+)?(?:english\s+)?(?:wikipedia|wiki|fandom|wikia|grokipedia)\b/gi," ")
+    .replace(/\b(?:wikipedia|wiki|fandom|wikia|grokipedia|official\s+(?:website|web\s*site|site|source|sources)|situs\s+resmi|laman\s+resmi|sumber\s+resmi|web\s+research|riset\s+web|pencarian\s+web|internet|online|the\s+web|web|sources?|references?|citations?|sumber|referensi|bukti)\b/gi," ")
+    .replace(/\b(?:please|tolong|can|could|you|me|the|all|some|on|in|from|at|via|di|dalam|dari|dan|and|with|tentang|mengenai|about|untuk|ke)\b/gi," ")
+    .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
+   if(subject){
+    const filters=[];
+    if(wikiMarker)filters.push(/\b(?:bahasa\s+indonesia|indonesian\s+wikipedia|id\.wikipedia)\b/i.test(text)?"site:id.wikipedia.org":"site:en.wikipedia.org");
+    if(fandomMarker)filters.push("(site:fandom.com OR site:wikia.com)");
+    if(grokipediaMarker)filters.push("site:grokipedia.com");
+    if(officialMarker)filters.push('("official website" OR "official source")');
+    const filter=filters.length===1?filters[0]:filters.length>1?"("+filters.join(" OR ")+")":"";
+    return {kind:newsMarker?"news":"web",query:(subject+(filter?" "+filter:"")).slice(0,600)};
+   }
+  }
+  if(hasAction&&!conversational&&!question){
+   let query=text.replace(actionPattern,"")
+    .replace(/\b(?:on\s+the\s+web|from\s+the\s+web|from\s+web|search\s+online|search\s+the\s+web|search\s+the\s+internet|online|di\s+internet|di\s+web|latest|latest\s+news|terbaru|terkini|please|tolong|about|tentang|mengenai|for|of)\b/gi," ")
+    .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
+   if(query)return {kind:newsMarker?"news":"web",query:query.slice(0,600)};
   }
   return null;
  }
- function safeExternalUrl(value){
+function safeExternalUrl(value){
   if(typeof value!=="string"||!value.trim())return null;
   try{const parsed=new URL(value);return parsed.protocol==="https:"?parsed:null}catch{return null}
  }

@@ -425,3 +425,72 @@ def test_media_candidate_accepts_ddgs_content_url_field(monkeypatch):
     assert result["url"] == "https://www.youtube.com/watch?v=abcde123456"
     assert result["source"] == "YouTube"
     assert result["snippet"] == "Official soundtrack video."
+
+
+def test_wikipedia_api_search_normalizes_results_from_the_official_mediawiki_endpoint(monkeypatch):
+    import json
+    from urllib.parse import parse_qs, urlsplit
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    payload = {
+        "query": {
+            "pages": [{
+                "pageid": 123,
+                "title": "Ayumi Hamasaki",
+                "fullurl": "https://en.wikipedia.org/wiki/Ayumi_Hamasaki",
+                "extract": "Japanese singer and songwriter.",
+                "revisions": [{"timestamp": "2026-12-27T00:00:00Z"}],
+            }]
+        }
+    }
+    calls = []
+
+    class FakeResponse:
+        def read(self, limit):
+            assert limit == 2_000_001
+            return json.dumps(payload).encode("utf-8")
+
+        def close(self):
+            pass
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            calls.append((request.full_url, timeout, request.get_header("User-agent")))
+            return FakeResponse()
+
+    monkeypatch.setattr(bridge, "_validate_public_web_url", lambda value: value)
+    monkeypatch.setattr(bridge, "build_opener", lambda *args: FakeOpener())
+    results = bridge._search_wikipedia_api("Ayumi Hamasaki site:en.wikipedia.org", "en")
+
+    assert len(results) == 1
+    assert results[0]["title"] == "Ayumi Hamasaki"
+    assert results[0]["url"] == "https://en.wikipedia.org/wiki/Ayumi_Hamasaki"
+    assert results[0]["source"] == "English Wikipedia"
+    assert results[0]["snippet"] == "Japanese singer and songwriter."
+    query = parse_qs(urlsplit(calls[0][0]).query)
+    assert query["action"] == ["query"]
+    assert query["generator"] == ["search"]
+    assert query["gsrsearch"] == ["Ayumi Hamasaki"]
+    assert query["gsrnamespace"] == ["0"]
+    assert calls[0][1] == 12
+    assert "SIFO-Native-WebResearch" in calls[0][2]
+
+
+def test_wikipedia_query_filter_extracts_subject_from_multi_source_search():
+    from sifo.runtime.ollama_native_bridge import _wikipedia_search_request
+
+    assert _wikipedia_search_request(
+        "Ayumi Hamasaki (site:en.wikipedia.org OR (site:fandom.com OR site:wikia.com))"
+    ) == ("en", "Ayumi Hamasaki")
+    assert _wikipedia_search_request(
+        'Ayumi Hamasaki (site:en.wikipedia.org OR ("official website" OR "official source"))'
+    ) == ("en", "Ayumi Hamasaki")
+    assert _wikipedia_search_request("Ayumi Hamasaki site:id.wikipedia.org") == ("id", "Ayumi Hamasaki")
+
+
+def test_wikipedia_api_search_rejects_unknown_language():
+    import pytest
+    from sifo.runtime.ollama_native_bridge import _search_wikipedia_api
+
+    with pytest.raises(ValueError, match="language"):
+        _search_wikipedia_api("Ayumi", "fr")
