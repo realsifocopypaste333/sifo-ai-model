@@ -1,6 +1,6 @@
 # Dokumentasi Teknis SIFO — Bahasa Indonesia
 
-Dokumentasi teknis sumber dalam Bahasa Inggris berada di direktori [docs/](../README.md). Padanan Bahasa Indonesia ditempatkan di direktori ini agar file sumber tidak tertimpa dan tautan yang sudah ada tetap stabil.
+Dokumentasi teknis sumber dalam Bahasa Inggris berada di direktori [direktori docs sumber](../../docs). Padanan Bahasa Indonesia ditempatkan di direktori ini agar file sumber tidak tertimpa dan tautan yang sudah ada tetap stabil.
 
 **Pintu masuk:** [Wiki SIFO Bahasa Indonesia](../../wiki/id/Home.md) · [README Bahasa Indonesia](../../README.id.md) · [Wiki Inggris](../../wiki/Home.md) · [README Inggris](../../README.md)
 
@@ -35,7 +35,7 @@ Dokumentasi teknis sumber dalam Bahasa Inggris berada di direktori [docs/](../RE
 
 ## Aturan sinkronisasi
 
-- File Inggris dipertahankan sebagai sumber; terjemahan Indonesia selalu berada di file terpisah.
+- File Inggris dipertahankan sebagai sumber; terjemahan Indonesia selalu berada di file terpisah. Untuk halaman pengantar dan kebijakan, lihat [README Indonesia](../../README.id.md), [peta jalan](../../ROADMAP.id.md), [catatan audit](../../AUDIT-FIXES.id.md), dan [kebijakan keamanan](../../SECURITY.id.md).
 - Nama API, perintah, parameter, nama tabel, simbol kode, dan jalur file tidak diterjemahkan.
 - Perubahan perilaku, konfigurasi, batas, keamanan, dependensi, atau status implementasi harus dipantulkan pada kedua bahasa dalam perubahan yang sama.
 - Bedakan kemampuan yang sudah diterapkan, eksperimental, legacy, dan rencana masa depan.
