@@ -6,21 +6,29 @@
 
 The intended experience is a conversation where a user can attach one or more files, ask a question about them and keep the relevant file context associated with that conversation. The target includes documents, spreadsheets, images, audio, video, source code and other common data formats.
 
-This is a first-class product requirement for SIFO's future chat experience. It is **not implemented in the current branch yet**: the current browser chat has no file-attachment picker and the server does not currently expose a general upload-and-processing endpoint. Do not describe file uploads as an available feature until the complete workflow has been implemented and tested.
+This is a first-class part of SIFO's chat experience. **A first attachment implementation is now available in this branch**, including multi-file selection, drag-and-drop, a local upload API, SQLite-chunked storage, document extraction, media previews and deletion. The complete multimodal vision/audio/video experience is still under development.
 
-## Intended user experience
+## Current chat experience
 
-The chat should eventually provide:
+Implemented in this branch:
 
-- A visible **Attach files** control beside the message composer.
-- Drag-and-drop support on desktop, plus a normal file picker on desktop and mobile.
-- Multiple files attached to one message.
-- Clear file names, detected types, sizes and processing states before sending.
-- Upload progress, cancellation, retry and removal before submission.
-- A preview where safe and useful, such as document pages, image thumbnails, audio controls and video thumbnails.
-- A clear indication when a file is uploaded, still being processed, ready for AI analysis or rejected.
-- Follow-up questions about the same attachment without requiring the user to upload it again, subject to the user's conversation and retention settings.
-- User controls to remove an attachment and delete stored file data.
+- An **Attach files** control beside the message composer.
+- Drag-and-drop and a standard multi-file picker.
+- Up to 8 files per upload request, 32 MiB per file, 60 MiB total selected per batch, 12 files per conversation and 128 MiB stored per conversation.
+- File names, sizes and extraction status displayed in the conversation.
+- Local SQLite-backed storage in a separate `attachments.sqlite3` database, with original files stored in bounded chunks and SHA-256 hashes.
+- Text extraction for supported plain-text/code files, CSV/TSV, PDF, DOCX, ODT, RTF, XLSX and PPTX files.
+- Extracted document text included in the native chat request as explicitly labelled untrusted attachment content.
+- Image, audio and video previews using the browser's native media elements; users can download or delete stored attachments.
+
+Still to build:
+
+- Upload progress percentages and cancellation during an active upload.
+- Dedicated PDF page previews and OCR for scanned documents.
+- More advanced spreadsheet/presentation structure and source references.
+- Image OCR and SIFO-native vision model understanding.
+- Local audio transcription and native audio understanding.
+- Video keyframe extraction, audio-track transcription and timestamp-aware answers.
 
 The UI must not imply that an attachment was understood simply because the upload completed. Uploading, parsing and AI analysis are separate stages.
 
@@ -39,7 +47,7 @@ The formats below are targets for a staged implementation. Exact formats must be
 | Source code and structured data | Python, JavaScript, C/C++, Rust, JSON, XML, YAML, logs | Safe text extraction, syntax-aware previews and code/document context. Never execute an uploaded file merely because it was attached. |
 | Archives | ZIP and other explicitly approved archive formats | Optional future inspection with strict path, entry-count, expanded-size and compression-ratio limits. Never extract arbitrary archives without safeguards. |
 
-A file extension is not proof of file content. The upload service must inspect file signatures and validate formats rather than trusting the name supplied by the browser.
+A file extension is not proof of file content. The upload service inspects signatures for binary formats and validates the accepted extension list rather than trusting the name supplied by the browser. Current limits are enforced by the server, not only by the browser.
 
 ## Intended local processing pipeline
 
@@ -180,6 +188,10 @@ The feature is not complete until tests demonstrate:
 
 ## Current status
 
-**Planned — not yet implemented in the current branch.**
+**Partially implemented — available in `sifo-native-ai-002`.**
 
-The current chat does not yet include a general upload interface or attachment-processing API. The current OLMo 3 model is text-focused and does not directly understand raw image, audio or video input. This page defines the product requirement and staged engineering direction; it is not a feature-availability statement.
+The attachment picker, drag-and-drop, upload API, SQLite chunk storage, integrity hashes, file listing/download/deletion, local text extraction and text-context injection are implemented and covered by tests. PDF text, common office documents, spreadsheets, presentations and text/code files can be made available to the current text model through extraction.
+
+Images, audio and video can be uploaded and previewed, but the OLMo 3 reference model does not directly understand these raw modalities. OCR, vision reasoning, audio transcription, video keyframes and multimodal model adapters remain future implementation work. The current upload interface also does not yet provide an in-flight progress bar or cancellation control.
+
+The implementation deliberately reports these limits instead of claiming the model has analysed content it cannot yet interpret.
