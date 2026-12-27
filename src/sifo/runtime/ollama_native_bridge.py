@@ -1307,7 +1307,7 @@ def _create_verified_7z(folder: Path, filenames: list[str]) -> Path:
     return archive_path
 
 
-def _search_image_archive(query: str) -> dict[str, Any]:
+def _search_image_archive_locked(query: str) -> dict[str, Any]:
     """Collect 201 unique, validated images and publish a CRC-tested 7z archive."""
     try:
         from ddgs import DDGS
@@ -1431,6 +1431,15 @@ def _search_image_archive(query: str) -> dict[str, Any]:
     except Exception:
         shutil.rmtree(folder, ignore_errors=True)
         raise
+
+
+_MEDIA_IMAGE_SEARCH_LOCK = threading.Lock()
+
+
+def _search_image_archive(query: str) -> dict[str, Any]:
+    """Serialize gallery/cache reservations while keeping downloads within a gallery parallel."""
+    with _MEDIA_IMAGE_SEARCH_LOCK:
+        return _search_image_archive_locked(query)
 
 
 def _search_media_results(query: str, media_type: str, page: int = 1) -> dict[str, Any]:
