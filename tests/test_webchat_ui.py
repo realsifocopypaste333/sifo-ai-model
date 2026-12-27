@@ -394,7 +394,8 @@ def test_chat_composer_supports_file_attachments_and_drag_drop():
 
 def test_chat_attachments_can_be_previewed_and_deleted():
     assert "function renderAttachmentCards(attachments,conversationId)" in WEB_CHAT_HTML
-    assert 'document.createElement("audio")' in WEB_CHAT_HTML
-    assert 'document.createElement("video")' in WEB_CHAT_HTML
+    assert 'file.category==="image"?"img":file.category' in WEB_CHAT_HTML
+    assert 'file.category==="audio"' in WEB_CHAT_HTML
+    assert 'file.category==="video"' in WEB_CHAT_HTML
     assert 'method:"DELETE"' in WEB_CHAT_HTML
     assert "Attachment and its stored content were deleted." in WEB_CHAT_HTML
