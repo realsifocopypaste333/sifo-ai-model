@@ -54,17 +54,30 @@ def test_web_chat_has_extended_themes_accent_palette_and_collapsible_sidebar():
     assert "function toggleSidebar()" in WEB_CHAT_HTML
 
 
-def test_web_search_results_are_saved_as_independent_chat_entries():
-    assert 'id="webSearchBtn"' in WEB_CHAT_HTML
+def test_web_and_media_search_use_the_chat_composer_not_a_separate_workspace():
+    assert 'id="webSearchBtn"' not in WEB_CHAT_HTML
+    assert 'id="webSearchView"' not in WEB_CHAT_HTML
+    assert 'id="webSearchForm"' not in WEB_CHAT_HTML
+    assert "function detectDirectSearch(value)" in WEB_CHAT_HTML
+    assert "async function performDirectSearch(direct,signal)" in WEB_CHAT_HTML
     assert 'fetch("/api/web-search?"' in WEB_CHAT_HTML
+    assert 'fetch("/api/media-search?"' in WEB_CHAT_HTML
     assert 'role:"web_search"' in WEB_CHAT_HTML
     assert "function renderWebSearchMessage(item)" in WEB_CHAT_HTML
     assert "WEB SEARCH · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
-    assert 'function searchWeb(value)' in WEB_CHAT_HTML
 
 
-def test_web_search_entries_never_enter_the_native_ai_prompt():
-    assert 'messages:c.messages.filter(m=>m.role==="user"||m.role==="assistant").map' in WEB_CHAT_HTML
+def test_media_search_results_render_inline_with_images_and_video_players():
+    assert 'role:"media_search"' in WEB_CHAT_HTML
+    assert "function renderMediaSearchMessage(item)" in WEB_CHAT_HTML
+    assert "Load next 50 videos" in WEB_CHAT_HTML
+    assert "youtube-nocookie.com" in WEB_CHAT_HTML
+    assert 'if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}' in WEB_CHAT_HTML
+
+
+def test_direct_search_user_requests_and_results_never_enter_the_native_ai_prompt():
+    assert 'directSearch:true' in WEB_CHAT_HTML
+    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
     assert 'if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}' in WEB_CHAT_HTML
 
 
@@ -75,7 +88,7 @@ def test_web_search_can_add_readable_source_pages_to_chat():
     assert "function renderWebPageMessage(item)" in WEB_CHAT_HTML
     assert "SOURCE PAGE · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
     assert 'if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}' in WEB_CHAT_HTML
-    assert 'messages:c.messages.filter(m=>m.role==="user"||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
 
 
 
