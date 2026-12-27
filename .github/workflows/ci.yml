@@ -17,6 +17,46 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  debian-install-smoke:
+    name: Debian install and run (${{ matrix.image }})
+    runs-on: ubuntu-22.04
+    container: ${{ matrix.image }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image:
+          - debian:bookworm-slim
+          - debian:trixie-slim
+    steps:
+      - name: Bootstrap Git for checkout
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Install Debian dependencies
+        run: bash scripts/install-debian-deps.sh
+      - name: Install SIFO in an isolated Python environment
+        run: |
+          python3 -m venv .venv
+          . .venv/bin/activate
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,import,inference]"
+      - name: Build native primitives and run full tests
+        run: |
+          . .venv/bin/activate
+          bash scripts/build-native-debian.sh
+          bash scripts/test-debian.sh
+      - name: Smoke-test SIFO CLI and Git orchestration
+        run: |
+          . .venv/bin/activate
+          sifo init
+          sifo doctor
+          sifo db-check
+          sifo orch repo add "$PWD"
+          sifo orch repo inspect "$PWD"
+
   python:
     runs-on: ubuntu-latest
     steps:
