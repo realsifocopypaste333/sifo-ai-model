@@ -1226,16 +1226,17 @@ def test_attachment_media_endpoint_supports_byte_ranges(tmp_path, monkeypatch):
     try:
         host, port = server.server_address
         base_url = f"http://{host}:{port}"
-        audio_data = b"RIFF" + (24).to_bytes(4, "little") + b"WAVE" + b"0123456789abcdef"
+        audio_payload = b"WAVE" + b"0123456789abcdef"
+        audio_data = b"RIFF" + len(audio_payload).to_bytes(4, "little") + audio_payload
         boundary = "SIFO-Audio-Range-Test"
         body = (
-            f"--{boundary}\\r\\n"
-            'Content-Disposition: form-data; name="conversation_id"\\r\\n\\r\\n'
-            "conversation_media\\r\\n"
-            f"--{boundary}\\r\\n"
-            'Content-Disposition: form-data; name="files"; filename="voice.wav"\\r\\n'
-            "Content-Type: audio/wav\\r\\n\\r\\n"
-        ).encode() + audio_data + f"\\r\\n--{boundary}--\\r\\n".encode()
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="conversation_id"\r\n\r\n'
+            "conversation_media\r\n"
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="files"; filename="voice.wav"\r\n'
+            "Content-Type: audio/wav\r\n\r\n"
+        ).encode() + audio_data + f"\r\n--{boundary}--\r\n".encode()
         request = urllib.request.Request(
             base_url + "/api/attachments",
             data=body,
