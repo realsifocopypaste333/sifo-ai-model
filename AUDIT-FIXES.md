@@ -66,6 +66,23 @@ GitHub Actions run is the authoritative CI record for each commit.
 - OLMo3 reference parity for this attempt: still in progress at the time of
   this audit update.
 
+
+### Commit-specific CI history
+
+| Commit | GitHub Actions run | Python job | OLMo3 parity | Overall |
+|---|---|---|---|---|
+| `261715251b243b1a349687fec98f3d38c4bae526` | [Run #614](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52140977372) | **FAILED** — 170 passed, 1 failed, 1 skipped; Stop test harness delimiter | **PASS** — 1 passed | **FAILED** |
+| `0cab497c8b67601c6a59a427ae00e317dd1a27fe` | [Run #615](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52141281434) | **PASS** — 171 passed, 1 skipped | **PASS** — 1 passed | **SUCCESS** |
+
+Additional verified checks on the fixed commit:
+
+- Shell-script syntax validation: **PASS**.
+- Python `compileall`: **PASS**.
+- Ruff correctness checks: **PASS**.
+- Embedded chat JavaScript syntax: **PASS**.
+- Direct-search classifier smoke test for four Wikipedia phrasings: **PASS**.
+- No inference hardware/runtime test was performed on the user's Debian/Vulkan machine. CI success does not establish that a deployed service has been restarted or that the browser has loaded this commit yet.
+
 ### Git and privacy policy
 
 - Source changes, tests, this audit trail, and all CI outcomes are tied to
