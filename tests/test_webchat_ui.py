@@ -308,11 +308,16 @@ def test_web_reader_loads_original_html_only_on_demand_and_sanitizes_dom():
     assert 'node.getAttribute("src"),baseUrl,"resource"' in WEB_CHAT_HTML
     assert 'clone.href=href;clone.rel="noopener noreferrer"' in WEB_CHAT_HTML
     assert 'clone.target="_blank"' not in WEB_CHAT_HTML
+    sanitizer = WEB_CHAT_HTML.split("function sanitizeOriginalSourceNode(node,baseUrl){", 1)[1].split(
+        "function renderOriginalSourceMarkup", 1
+    )[0]
+    assert 'link.target="_blank"' not in sanitizer
     assert 'container.onclick=event=>' in WEB_CHAT_HTML
     assert 'readOriginalWebPage(href,null,container)' in WEB_CHAT_HTML
     assert 'container.replaceChildren(fragment)' in WEB_CHAT_HTML
     assert 'fullPage.textContent=page.reader_error?"Retry text extraction":"Read full page in chat"' in WEB_CHAT_HTML
     assert "function mountLiveWebsiteInline(container,sourceUrl,readerError=" in WEB_CHAT_HTML
+    assert WEB_CHAT_HTML.index("function mountLiveWebsiteInline(") < WEB_CHAT_HTML.index("async function readOriginalWebPage(")
     assert 'frame.setAttribute("sandbox","allow-scripts allow-same-origin allow-forms")' in WEB_CHAT_HTML
     assert 'livePage.textContent=page.reader_error?"Try live website inside chat":"View live website in chat"' in WEB_CHAT_HTML
     assert "web-live-frame" in WEB_CHAT_HTML
