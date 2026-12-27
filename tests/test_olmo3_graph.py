@@ -181,6 +181,21 @@ def test_olmo3_cpu_graph_generates_autoregressively_without_external_runtime():
     assert len(output.split()) <= 3
 
 
+def test_olmo3_generation_exposes_repeatable_token_ids():
+    first_graph = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    second_graph = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    first = first_graph.generate_token_ids(
+        "hello", max_new_tokens=3, temperature=0, top_k=1, top_p=1, seed=17,
+    )
+    second = second_graph.generate_token_ids(
+        "hello", max_new_tokens=3, temperature=0, top_k=1, top_p=1, seed=17,
+    )
+    assert isinstance(first, list) and first
+    assert first == second
+    decoded = first_graph.model.checkpoint.decode(first, skip_special_tokens=True)
+    assert decoded == " ".join(str(token_id) for token_id in first)
+
+
 def test_olmo3_graph_dispatches_dense_products_to_optional_backend():
     class RecordingBackend:
         def __init__(self):
