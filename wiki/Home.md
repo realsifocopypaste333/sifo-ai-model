@@ -18,6 +18,7 @@ The current implementation is an experimental OLMo 3 reference path. The long-te
 - [Model Storage and Packages](04-Model-Storage-and-Packages.md) — SQLite tensor storage, model integrity and .sifomodel packages.
 - [Inference and Architecture](05-Inference-and-Architecture.md) — the SIFO-native execution path, CPU/Vulkan boundaries and service routing.
 - [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md) — durable plans, task records, audit events and controlled Git actions.
+- [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md) — the planned file-upload experience for documents, images, audio and video.
 - [Web and Media Search](06-Web-and-Media-Search.md) — web, news, Wikipedia, images, video, music and audio.
 - [HTTP API and Client Compatibility](07-HTTP-API-and-Client-Compatibility.md) — local server and the experimental Ollama-compatible client interface.
 
@@ -34,6 +35,6 @@ The current implementation is an experimental OLMo 3 reference path. The long-te
 
 The current native reference is OLMo 3 1B Stage 4 Instruct, stored in SQLite and executed by SIFO's native runtime. The SQLite-Git orchestration engine has deterministic no-model actions and a separate optional Ollama-compatible planner connector. Native OLMo inference does not require the stock Ollama daemon or llama.cpp.
 
-The ambition to convert and run a broad range of language, vision, audio and multimodal models is a long-term architecture goal. Each model family requires its own importer, processor/tokenizer support, native operators and compatibility tests.
+The ambition to convert and run a broad range of language, vision, audio and multimodal models is a long-term architecture goal. Each model family requires its own importer, processor/tokenizer support, native operators and compatibility tests. Chat attachments for documents, spreadsheets, images, audio and video are also a first-class product requirement, but general file uploads are not implemented yet.
 
 Read [Why SIFO Is Different](14-Why-SIFO-Is-Different.md) for the full explanation. The wiki content lives in this repository's `wiki/` directory and is versioned alongside the code. GitHub's separate Wiki repository is enabled but has not yet been initialised; see the root [README](../README.md) for that publishing detail.
