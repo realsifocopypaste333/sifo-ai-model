@@ -44,6 +44,11 @@ def main() -> int:
     parser.add_argument("--model-id", default="olmo3-1b-stage4-instruct")
     parser.add_argument("--prompt", default="Hello.")
     parser.add_argument("--max-prompt-tokens", type=int, default=4)
+    parser.add_argument(
+        "--generation-prompt",
+        default="Briefly explain what SQLite is and give one practical use.",
+    )
+    parser.add_argument("--generation-max-new-tokens", type=int, default=8)
     parser.add_argument("--tensor-cache-mib", type=int, default=48)
     parser.add_argument("--threads", type=int, default=4)
     parser.add_argument("--rtol", type=float, default=5e-4)
@@ -61,6 +66,7 @@ def main() -> int:
 
     try:
         import torch
+        from transformers import AutoTokenizer
         from transformers.models.olmo3.modeling_olmo3 import Olmo3ForCausalLM
     except ImportError as exc:
         raise SystemExit(
@@ -86,6 +92,9 @@ def main() -> int:
 
     # The source weights are BF16, but converting them to FP32 in the reference
     # keeps operator arithmetic comparable to SIFO's FP32 CPU graph.
+    reference_tokenizer = AutoTokenizer.from_pretrained(
+        str(snapshot_dir), local_files_only=True, use_fast=True
+    )
     reference = Olmo3ForCausalLM.from_pretrained(
         str(snapshot_dir),
         torch_dtype=torch.float32,
@@ -100,7 +109,10 @@ def main() -> int:
     )
     graph = OLMo3CPUReferenceGraph(
         model,
-        context_tokens=max(len(prompt_ids) + 1, 8),
+        context_tokens=max(
+            len(prompt_ids) + 1,
+            args.generation_max_new_tokens + 8,
+        ),
         kv_dtype=np.float32,
     )
     try:
@@ -205,8 +217,74 @@ def main() -> int:
         logits_ok = bool(np.allclose(
             sifo_logits, reference_logits, rtol=args.rtol, atol=args.atol
         ))
+
+        # Exercise the actual instruct path, not a raw text continuation. Render
+        # the model-owned template through SIFO, then independently ask the
+        # official tokenizer to render the same messages. Token IDs must agree
+        # before either runtime is allowed to generate.
+        from sifo.runtime.chat_template import render_model_chat_template
+
+        generation_messages = [{
+            "role": "user",
+            "content": args.generation_prompt,
+        }]
+        rendered_prompt = render_model_chat_template(
+            checkpoint.store, args.model_id, generation_messages
+        )
+        sifo_prompt_ids = checkpoint.encode(rendered_prompt)
+        official_prompt_ids = reference_tokenizer.apply_chat_template(
+            generation_messages,
+            tokenize=True,
+            add_generation_prompt=True,
+        )
+        if hasattr(official_prompt_ids, "tolist"):
+            official_prompt_ids = official_prompt_ids.tolist()
+        official_prompt_ids = [int(token_id) for token_id in official_prompt_ids]
+        if sifo_prompt_ids != official_prompt_ids:
+            raise RuntimeError(
+                "SIFO and official tokenizer produced different chat-template input IDs: "
+                f"SIFO={sifo_prompt_ids}, Transformers={official_prompt_ids}"
+            )
+
+        sifo_generated_ids = graph.generate_token_ids(
+            rendered_prompt,
+            max_new_tokens=args.generation_max_new_tokens,
+            temperature=0.0,
+            top_k=1,
+            top_p=1.0,
+            seed=20261212,
+        )
+        reference_input_ids = torch.tensor(
+            [official_prompt_ids], dtype=torch.long, device="cpu"
+        )
+        with torch.inference_mode():
+            reference_sequences = reference.generate(
+                input_ids=reference_input_ids,
+                max_new_tokens=args.generation_max_new_tokens,
+                do_sample=False,
+                num_beams=1,
+                use_cache=False,
+                eos_token_id=checkpoint.config.get("eos_token_id"),
+                pad_token_id=reference_tokenizer.pad_token_id,
+            )
+        reference_generated_ids = (
+            reference_sequences[0, len(official_prompt_ids):].cpu().tolist()
+        )
+        generation_ok = sifo_generated_ids == reference_generated_ids
+        generation_report = {
+            "prompt": args.generation_prompt,
+            "prompt_token_count": len(official_prompt_ids),
+            "max_new_tokens": args.generation_max_new_tokens,
+            "sifo_token_ids": sifo_generated_ids,
+            "transformers_token_ids": reference_generated_ids,
+            "sifo_text": checkpoint.decode(sifo_generated_ids, skip_special_tokens=True),
+            "transformers_text": reference_tokenizer.decode(
+                reference_generated_ids, skip_special_tokens=True
+            ),
+            "token_ids_match": generation_ok,
+        }
         report = {
-            "ok": bool(all_stages_match and logits_ok),
+            "ok": bool(all_stages_match and logits_ok and generation_ok),
             "model_id": args.model_id,
             "upstream_revision": checkpoint.provenance["upstream_revision"],
             "prompt": args.prompt,
@@ -219,6 +297,7 @@ def main() -> int:
             "logits": logits_metrics,
             "all_activation_stages_match": all_stages_match,
             "logits_match": logits_ok,
+            "generation": generation_report,
             "torch_version": torch.__version__,
             "transformers_version": __import__("transformers").__version__,
             "elapsed_seconds": time.perf_counter() - started,
