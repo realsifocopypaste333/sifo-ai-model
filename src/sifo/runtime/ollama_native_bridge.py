@@ -2193,6 +2193,14 @@ class _MultipartStreamReader:
         for _ in self.iter_part_data():
             pass
 
+    def discard_remaining(self) -> None:
+        self.buffer.clear()
+        while self.remaining:
+            block = self.stream.read(min(self.READ_SIZE, self.remaining))
+            if not block:
+                raise ValueError("The multipart upload ended before Content-Length bytes were received.")
+            self.remaining -= len(block)
+
 def create_native_ollama_server(
     host: str,
     port: int,
@@ -2636,8 +2644,7 @@ def create_native_ollama_server(
                         trailer = reader.read(2)
                         if trailer not in {b"", b"\r\n"}:
                             raise AttachmentError("Unexpected data after the multipart closing boundary.")
-                        while reader.remaining:
-                            reader._fill()
+                        reader.discard_remaining()
                         break
                     if suffix != b"\r\n":
                         raise AttachmentError("The multipart part boundary is invalid.")
@@ -2666,7 +2673,10 @@ def create_native_ollama_server(
                 if store is not None and conversation_id:
                     for entry in saved:
                         store.delete(entry["id"], conversation_id)
-                self._send(500, {"error": f"Attachment upload failed: {exc.__class__.__name__}"})
+                if "disk is full" in str(exc).lower() or "no space left" in str(exc).lower():
+                    self._send(507, {"error": "Attachment storage is full. Free disk space and retry the upload."})
+                else:
+                    self._send(500, {"error": f"Attachment upload failed: {exc.__class__.__name__}"})
 
         def _serve_attachment_item(self, attachment_id: str) -> None:
             params = parse_qs(urlsplit(self.path).query)
