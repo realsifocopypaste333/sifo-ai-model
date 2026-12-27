@@ -100,11 +100,6 @@ def _check_signature(extension: str, data: bytes) -> None:
         raise AttachmentError("The file signature does not match its filename extension.")
     if extension in {".docx", ".xlsx", ".pptx", ".odt"} and not data.startswith(b"PK\x03\x04"):
         raise AttachmentError("The Office document signature is invalid.")
-    if extension in TEXT_EXTENSIONS:
-        try:
-            data[:min(len(data), 1024 * 1024)].decode("utf-8-sig")
-        except UnicodeDecodeError as exc:
-            raise AttachmentError("This text file is not valid UTF-8.") from exc
 
 
 def _zip_members(data: bytes) -> zipfile.ZipFile:
@@ -142,9 +137,16 @@ def _extract_text(filename: str, data: bytes) -> tuple[str, str, str]:
     category = EXTENSIONS[ext]
     if ext in TEXT_EXTENSIONS:
         try:
-            text = data.decode("utf-8-sig")
-        except UnicodeDecodeError:
-            text = data.decode("utf-16", errors="replace")
+            if data.startswith((b"\\xff\\xfe\\x00\\x00", b"\\x00\\x00\\xfe\\xff")):
+                text = data.decode("utf-32")
+            elif data.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):
+                text = data.decode("utf-16")
+            else:
+                text = data.decode("utf-8-sig")
+        except (UnicodeDecodeError, UnicodeError) as exc:
+            raise AttachmentError(
+                "This text file must use valid UTF-8, UTF-16 or UTF-32 encoding."
+            ) from exc
         if ext == ".json":
             try:
                 text = json.dumps(json.loads(text), ensure_ascii=False, indent=2)
