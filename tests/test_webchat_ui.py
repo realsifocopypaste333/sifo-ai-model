@@ -15,3 +15,17 @@ def test_chat_ui_exposes_personalization_and_backup():
     assert 'id="fontSize"' in WEB_CHAT_HTML
     assert 'id="font"' in WEB_CHAT_HTML
     assert "function exportChats()" in WEB_CHAT_HTML
+
+
+
+def test_chat_ui_exposes_stop_control_and_live_inference_details():
+    assert 'id="stop"' in WEB_CHAT_HTML
+    assert 'id="aiStatus"' in WEB_CHAT_HTML
+    assert 'id="metricElapsed"' in WEB_CHAT_HTML
+    assert 'id="metricPrompt"' in WEB_CHAT_HTML
+    assert 'id="metricGenerated"' in WEB_CHAT_HTML
+    assert 'fetch("/api/cancel"' in WEB_CHAT_HTML
+    assert 'fetch("/api/status?request_id="' in WEB_CHAT_HTML
+    assert "function stopGeneration()" in WEB_CHAT_HTML
+    assert "@keyframes equalize" in WEB_CHAT_HTML
+    assert "@keyframes spin" in WEB_CHAT_HTML
