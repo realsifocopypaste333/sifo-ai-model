@@ -484,13 +484,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    const href=safeOriginalResourceUrl(node.getAttribute("href"),baseUrl,"link");
    if(href){clone.href=href;clone.target="_blank";clone.rel="noopener noreferrer"}
   }
-  if(tag==="IMG"||tag==="SOURCE"){
+  if(tag==="IMG"||tag==="SOURCE"||tag==="VIDEO"||tag==="AUDIO"){
    const lazy=["data-original","data-src","data-lazy-src","data-original-src","data-image-url"].map(k=>node.getAttribute(k)).find(v=>String(v||"").trim());
    const src=lazy||node.getAttribute("src");
-   const imageUrl=safeOriginalResourceUrl(src,baseUrl,"image");
-   if(imageUrl)clone.src=imageUrl;
+   const resourceUrl=safeOriginalResourceUrl(src,baseUrl,tag==="VIDEO"||tag==="AUDIO"?"resource":"image");
+   if(resourceUrl)clone.src=resourceUrl;
    const srcset=node.getAttribute("srcset")||node.getAttribute("data-srcset");
-   if(srcset&&!/^data:image\//i.test(srcset)){
+   if((tag==="IMG"||tag==="SOURCE")&&srcset&&!/^data:image\//i.test(srcset)){
     const candidates=srcset.split(",").map(candidate=>{
      const match=candidate.trim().match(/^(\S+)(\s+.*)?$/);if(!match)return "";
      const resolved=safeOriginalResourceUrl(match[1],baseUrl,"image");
@@ -510,7 +510,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    const type=node.getAttribute("type");if(type&&/^[\w.+/-]+$/.test(type))clone.type=type;
   }
   const style=sanitizeOriginalInlineStyle(node.getAttribute("style"));if(style)clone.setAttribute("style",style);
-  if(tag==="IMG"||tag==="SOURCE"||tag==="VIDEO"||tag==="AUDIO")return clone;
+  if(tag==="IMG"||tag==="SOURCE")return clone;
   Array.from(node.childNodes).forEach(child=>{const safe=sanitizeOriginalSourceNode(child,baseUrl);if(safe)clone.appendChild(safe)});
   return clone;
  }
