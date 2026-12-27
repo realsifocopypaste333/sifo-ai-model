@@ -23,7 +23,7 @@ This wiki is written for both curious users and developers. Start with the overv
 - [Developer Guide](09-Developer-Guide.md) — environment setup, optional dependencies, checks and tests.
 - [Future Designs and Roadmap](10-Future-Designs-and-Roadmap.md) — proposed model factory, orchestration, skills and federation.
 - [Troubleshooting](11-Troubleshooting.md) — common setup, server, Vulkan and search problems.
-- [Glossary](12-Glossary.md) — key terms explained.
+- [Glossary](12-Glossary.md) — key terms explained.\n- [Engineering Reference Index](13-Engineering-Reference-Index.md) — deeper specifications and source engineering notes.
 
 ## Documentation principles
 
