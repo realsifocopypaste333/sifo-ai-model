@@ -92,6 +92,7 @@ jobs:
             --model-id olmo3-1b-stage4-instruct \
             --prompt "Hello. Briefly explain what SQLite is." \
             --max-prompt-tokens 4 \
+            --generation-max-new-tokens 128 \
             --tensor-cache-mib 48 \
             --threads 4 \
             --rtol 5e-4 \
@@ -108,12 +109,12 @@ jobs:
             --db "$MODEL_DB" \
             --model-id olmo3-1b-stage4-instruct \
             --prompt "Hello. Briefly explain what SQLite is." \
-            --max-tokens 8 \
+            --max-tokens 128 \
             --temperature 0 \
             --top-k 1 \
             --top-p 1 \
             --seed 7 \
-            --context-tokens 64 \
+            --context-tokens 256 \
             --tensor-cache-mib 48 \
             --backend cpu \
             | tee "$SIFO_HOME/logs/generation.txt"
