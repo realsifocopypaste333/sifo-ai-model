@@ -17,6 +17,20 @@ defaults:
     shell: bash
 
 jobs:
+  sifo-native-primitives:
+    name: SIFO bounded native runtime primitives
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Compile and test C++17 runtime primitives
+        run: |
+          set -euxo pipefail
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
+            -I native native/tests/runtime_primitives_test.cpp \
+            -o /tmp/sifo-runtime-primitives-test
+          /tmp/sifo-runtime-primitives-test
+
   doom3-linux-x86-all-targets:
     name: Full id Tech 4 runtime targets (Linux x86)
     runs-on: ubuntu-22.04
