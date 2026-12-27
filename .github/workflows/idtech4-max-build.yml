@@ -58,11 +58,10 @@ jobs:
           python2.7 -m pip install --no-deps --prefix=/opt/scons 'SCons==2.5.1'
           gcc -m32 -v
           g++ -m32 -v
-          SCONS_MODULE_DIR="$(find /opt/scons -type d -name SCons -print -quit)"
+          SCONS_SITE="$(find /opt/scons -type d \( -name site-packages -o -name dist-packages \) -print -quit)"
           SCONS_SCRIPT="$(find /opt/scons -type f -name scons -print -quit)"
-          test -n "$SCONS_MODULE_DIR"
+          test -n "$SCONS_SITE"
           test -n "$SCONS_SCRIPT"
-          SCONS_SITE="$(dirname "$SCONS_MODULE_DIR")"
           PYTHONPATH="$SCONS_SITE" python2.7 -c 'import SCons; import SCons.Script; print("SCons module loaded")'
 
       - name: Check out id Tech 4 source and pinned submodules
@@ -84,11 +83,10 @@ jobs:
           MAKEFLAGS: -j2
         run: |
           set -euxo pipefail
-          SCONS_MODULE_DIR="$(find /opt/scons -type d -name SCons -print -quit)"
+          SCONS_SITE="$(find /opt/scons -type d \( -name site-packages -o -name dist-packages \) -print -quit)"
           SCONS_SCRIPT="$(find /opt/scons -type f -name scons -print -quit)"
-          test -n "$SCONS_MODULE_DIR"
+          test -n "$SCONS_SITE"
           test -n "$SCONS_SCRIPT"
-          SCONS_SITE="$(dirname "$SCONS_MODULE_DIR")"
           PYTHONPATH="$SCONS_SITE" python2.7 "$SCONS_SCRIPT" \
             BUILD=release \
             JOBS=2 \
