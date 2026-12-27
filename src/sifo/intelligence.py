@@ -183,7 +183,7 @@ def workspace_search(
             if folded not in line.casefold():
                 continue
             start, end = max(0, index - context), min(len(lines), index + context + 1)
-            snippet = "\\n".join(
+            snippet = "\n".join(
                 f"{number + 1}: {lines[number][:800]}" for number in range(start, end)
             )
             item = {"path": relative, "line": index + 1, "context": snippet}
@@ -207,7 +207,7 @@ def workspace_read(
     end = min(max(start, int(end_line)), start + MAX_READ_LINES - 1)
     lines = path.read_text(encoding="utf-8").splitlines()
     selected = lines[start - 1:end]
-    content = "\\n".join(selected)
+    content = "\n".join(selected)
     if len(content) > MAX_READ_CHARS:
         content = content[:MAX_READ_CHARS]
     return {
