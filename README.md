@@ -85,9 +85,11 @@ SIFO's local inference path is designed to run on your machine. Web and media se
 
 SIFO chat is intended to become a workspace for **your files as well as your questions**. The product requirement includes attaching documents, PDFs, spreadsheets, presentations, images, source code, audio and video directly to a conversation.
 
-The planned experience includes drag-and-drop and multi-file selection, upload progress, previews, safe extraction, document-aware answers, image understanding, audio transcription and timestamp-aware video analysis. Attachments should be managed locally through a SQLite-governed storage and metadata layer, with clear retention and deletion controls.
+**File attachments are now available in the chat.** Use the Attach files button or drag files into the composer. You can add multiple files, see their status, preview supported media, download attachments and delete them from a conversation.
 
-**This is not available in the current build yet.** The chat does not currently have a general file-upload interface or attachment-processing API. The current OLMo 3 reference model is text-focused; images, audio and video require appropriate local preprocessing or future SIFO-native multimodal model adapters. See the [Chat Attachments and Multimodal Input specification](wiki/16-Chat-Attachments-and-Multimodal-Input.md) for the full plan.
+The current implementation accepts common PDFs, DOCX/ODT/RTF documents, TXT/Markdown, CSV/TSV, XLSX, PPTX, source code, images, audio and video. Originals are stored locally in a separate SQLite attachment database as bounded chunks, with file hashes and conversation-scoped references. Supported text and office documents are extracted locally and their text can be included in the SIFO chat context.
+
+**Important modality boundary:** the OLMo 3 reference model is text-focused. Images, audio and video can currently be uploaded and previewed, but raw visual/audio/video understanding, OCR, transcription and timestamp-aware video analysis are not yet implemented. Scanned PDFs also need OCR before their page images can be understood. Upload progress indicators and cancellation during an active upload remain future UI improvements. See the [Chat Attachments and Multimodal Input specification](wiki/16-Chat-Attachments-and-Multimodal-Input.md) for supported formats, limits and the next stages.
 
 ## Try SIFO on Linux
 
