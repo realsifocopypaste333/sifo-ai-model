@@ -479,19 +479,21 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    found.sort((a,b)=>a.match.index-b.match.index);
    const kind=found[0].kind;
    let query=text
-    .replace(/^(?:please\s+|tolong\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|find|search|show|display|look\s+for|get|collect|fetch|play|putar|dengarkan|dengerin)\s*/i,"")
+    .replace(/^(?:please\s+|tolong\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|find|search|show|display|look\s+(?:for|up)|get|collect|fetch|play|putar|dengarkan|dengerin)\s*/i,"")
     .replace(/^(?:all|some|the|beberapa|semua|kumpulan)\s+/i,"")
     .replace(/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|potret|videos?|clips?|klip(?:-klip)?|audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara|rekaman suara|youtube|you\s*tube|youtu\.be|please|tolong|di web|di internet|from the web|from internet|on youtube|dari web|di youtube|on the internet|only|saja)\b/gi," ")
+    .replace(/^\s*(?:search\s+for|search|find)\s+/i,"")
+    .replace(/^\s*(?:a|an|the)\s+/i,"")
     .replace(/^\s*(?:of|about|tentang|for|mengenai|untuk|di|dari)\s+/i,"")
     .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
    if(query)return {kind,query:query.slice(0,400)};
   }
   const newsIntent=/\b(?:news|berita)\b/i.test(text);
-  const webIntent=/\b(?:web search|search (?:the )?web|search online|look up online|di internet|di web|from the web|from web|on the internet|search internet|cari online|telusuri web|telusuri internet|riset web|research online)\b/i.test(text);
+  const webIntent=/\b(?:web search|search (?:the )?(?:web|internet)|search online|look up online|cari web|cari online|di internet|di web|from the web|from web|on the internet|telusuri web|telusuri internet|riset web|research online)\b/i.test(text);
   if(startsAction&&(webIntent||newsIntent)||/^(?:web search|search (?:the )?web|search online)\b/i.test(text)){
    let query=text
-    .replace(/^(?:please\s+|tolong\s+)?(?:search\s+(?:the\s+)?web|search online|look\s+up\s+online|cari(?:kan)?|temukan|tampilkan|periksa|telusuri|riset|research|find|search|look\s+up|show|check)\s*/i,"")
-    .replace(/\b(?:the web|web search|search (?:the )?web|search online|look up online|online|di internet|di web|from the web|from web|on the internet|cari online|telusuri web|telusuri internet|riset web|research online|berita|news|informasi terbaru|latest news|latest|terbaru|please|tolong|tentang|about|for|mengenai)\b/gi," ")
+    .replace(/^(?:please\s+|tolong\s+)?(?:search\s+(?:the\s+)?(?:web|internet)|search online|look\s+up\s+online|cari\s+web|cari(?:kan)?|temukan|tampilkan|periksa|telusuri|riset|research|find|search|look\s+up|show|check)\s*/i,"")
+    .replace(/\b(?:the web|web search|search (?:the )?(?:web|internet)|search online|look up online|cari web|online|di internet|di web|from the web|from web|on the internet|cari online|telusuri web|telusuri internet|riset web|research online|berita|news|informasi terbaru|latest news|latest|terbaru|please|tolong|tentang|about|for|mengenai)\b/gi," ")
     .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
    if(query)return {kind:newsIntent?"news":"web",query:query.slice(0,600)};
   }
