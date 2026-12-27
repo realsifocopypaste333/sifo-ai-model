@@ -378,3 +378,23 @@ def test_original_page_resource_urls_resolve_relatives_and_reject_local_hosts(tm
     assert parsed[0] == "https://example.org/images/portrait.jpg"
     assert parsed[1] == "https://upload.wikimedia.org/portrait.jpg"
     assert parsed[2:] == ["", "", "", ""]
+
+
+def test_chat_composer_supports_file_attachments_and_drag_drop():
+    assert 'id="attachButton"' in WEB_CHAT_HTML
+    assert 'id="fileInput"' in WEB_CHAT_HTML
+    assert 'id="pendingFiles"' in WEB_CHAT_HTML
+    assert 'multiple hidden accept=' in WEB_CHAT_HTML
+    assert "function queueFiles(fileList)" in WEB_CHAT_HTML
+    assert "addEventListener(\"drop\"" in WEB_CHAT_HTML
+    assert 'fetch("/api/attachments"' in WEB_CHAT_HTML
+    assert "uploadPendingFiles(c.id,filesToUpload)" in WEB_CHAT_HTML
+    assert "attachment_ids:m.attachments.map(a=>a.id)" in WEB_CHAT_HTML
+
+
+def test_chat_attachments_can_be_previewed_and_deleted():
+    assert "function renderAttachmentCards(attachments,conversationId)" in WEB_CHAT_HTML
+    assert 'document.createElement("audio")' in WEB_CHAT_HTML
+    assert 'document.createElement("video")' in WEB_CHAT_HTML
+    assert 'method:"DELETE"' in WEB_CHAT_HTML
+    assert "Attachment and its stored content were deleted." in WEB_CHAT_HTML
