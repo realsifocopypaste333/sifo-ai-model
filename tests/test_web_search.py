@@ -311,6 +311,7 @@ def test_audio_search_combines_supported_platforms(monkeypatch):
     monkeypatch.setattr(bridge, "_search_youtube_candidates", lambda query, limit: [youtube])
     monkeypatch.setattr(bridge, "_search_odysee_candidates", lambda query, media_kind, limit: [odysee])
     monkeypatch.setattr(bridge, "_search_peertube_candidates", lambda query, limit: [peertube])
+    monkeypatch.setattr(bridge, "_search_bilibili_candidates", lambda query, limit: [bilibili])
 
     class FakeDDGS:
         def text(self, query, *, max_results):
