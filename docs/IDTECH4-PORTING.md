@@ -9,7 +9,7 @@ SIFO's `idtech4-sifo-adaptation` branch now pins the official id Software Doom 3
 - Pinned upstream commit: `a9c49da5afb18201d31e3f0a429a037e56ce2b9a`
 - This is the official Doom 3 codebase in the id Tech 4 family; it is not claimed to be the exact Quake 4 source tree.
 
-The submodule acquisition is complete. The engine has **not yet been compiled, linked into SIFO, or used for inference**.
+The submodule acquisition is complete. The upstream engine build is tracked by the dedicated GitHub Actions workflow. A successful source checkout or workflow queue is not a build result; check the run and its artifact manifest before treating the upstream binaries as available. The engine is **not linked into SIFO and is not used for AI inference**.
 
 ## What to reuse and adapt
 
@@ -77,8 +77,8 @@ legal advice.
 - [x] Add official id Software Doom 3 source as a pinned submodule.
 - [x] Record subsystem mapping and integration constraints.
 - [ ] Audit exact upstream dependency closure and build requirements.
-- [ ] Compile selected native components independently.
-- [ ] Adapt allocator, worker, and storage-provider code.
+- [x] Add clean-room C++17 bounded memory-budget and task-scheduler primitives; their standalone CI compile and tests passed. These are SIFO-owned implementations, not copied id Tech 4 code.\n- [ ] Complete the legacy upstream Doom 3 runtime build and verify its binary artifacts.
+- [ ] Integrate bounded reservations with SQLite tensor chunk streaming.\n- [ ] Add cancellation/back-pressure around SQLite reads and compute.\n- [ ] Add Vulkan resource leases tied to actual completion fences.
 - [ ] Integrate and test native OLMo3 inference.
 - [ ] Prove target hardware memory and performance with real benchmarks.
 
