@@ -1647,6 +1647,283 @@ def _normalise_model_name(name: str) -> str:
     return name if ":" in name else f"{name}:latest"
 
 
+def _detect_direct_search_request(message: str) -> dict[str, str] | None:
+    """Classify an explicit lookup independently of the browser UI.
+
+    This server-side guard is intentionally authoritative: even a stale or
+    third-party Ollama-compatible client cannot send an obvious search command
+    into the native model executor through /api/chat or /api/generate.
+    """
+    text = re.sub(r"\s+", " ", str(message or "")).strip()
+    if not text or len(text) > 20_000:
+        return None
+    text = text.translate(str.maketrans({"“": '"', "”": '"', "’": "'", "–": "-", "—": "-"}))
+    aliases = {
+        "arai": "cari", "carii": "cari", "carri": "cari",
+        "gambara": "gambar", "gambarr": "gambar",
+    }
+    text = re.sub(
+        r"\b(arai|carii|carri|gambara|gambarr)\b",
+        lambda match: aliases[match.group(1).casefold()],
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    action = re.match(
+        r"^(?:(?:please|tolong|can you|could you|bisakah kamu)\s+)?"
+        r"(cari(?:kan)?|temukan|tampilkan|perlihatkan|lihat|find|search(?:\s+for)?|"
+        r"look\s+(?:for|up)|get|collect|fetch|download|research|verify|check|"
+        r"periksa|telusuri|riset|baca|read|open|browse|locate|cek|buka|show)\b",
+        text,
+        flags=re.IGNORECASE,
+    )
+    has_action = action is not None
+    question = bool(re.match(
+        r"^(?:(?:please|tolong)\s+)?(?:how|why|what|where|when|who|explain|describe|"
+        r"tell me|jelaskan|terangkan|siapa(?:kah)?|apa(?:kah)?|bagaimana|mengapa|"
+        r"kenapa|kapan|di\s+mana|dimana)\b",
+        text,
+        flags=re.IGNORECASE,
+    ))
+    conversation = bool(re.match(
+        r"^(?:i|we|you|he|she|they|it|aku|saya|kami|kita|kamu|dia)\s+"
+        r"(?:love|like|enjoy|prefer|hate|remember|watch|watching|listen(?:ing)?\s+to|"
+        r"suka|gemar|menyukai|menonton|mendengarkan)\b",
+        text,
+        flags=re.IGNORECASE,
+    ))
+    if not has_action or question or conversation:
+        return None
+
+    subject = text[action.end():].strip(" \t\r\n:,-")
+    if not subject:
+        return None
+
+    # Identify a particular direct provider type before falling back to ordinary web.
+    if re.search(r"\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto|gambar|potret)\b",
+                 subject, re.IGNORECASE):
+        kind = "image"
+        subject = re.sub(
+            r"\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|"
+            r"gambar(?:nya)?|potret)\b", " ", subject, flags=re.IGNORECASE
+        )
+    elif re.search(r"\b(?:videos?|clips?|klip|rekaman\s+video|gameplay\s+videos?)\b",
+                   subject, re.IGNORECASE):
+        kind = "video"
+        subject = re.sub(
+            r"\b(?:music\s+)?videos?|clips?|klip(?:-klip)?|rekaman\s+video|gameplay\s+videos?\b",
+            " ", subject, flags=re.IGNORECASE
+        )
+    elif re.search(r"\b(?:audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara)\b",
+                   subject, re.IGNORECASE):
+        kind = "audio"
+        subject = re.sub(
+            r"\b(?:audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|"
+            r"suara|rekaman\s+suara)\b", " ", subject, flags=re.IGNORECASE
+        )
+    elif re.search(r"\b(?:youtube|you\s*tube|youtu\.be|bilibili|odysee|peertube|peer\s*tube|"
+                   r"vimeo|dailymotion)\b", subject, re.IGNORECASE):
+        kind = "video"
+    else:
+        kind = "news" if re.search(r"\b(?:news|berita|headlines?|terbaru|terkini)\b",
+                                   subject, re.IGNORECASE) else "web"
+
+    # Strip command words and grammatical glue while preserving the actual search subject.
+    subject = re.sub(
+        r"\b(?:please|tolong|can|could|you|me|the|a|an|some|all|only|just|"
+        r"of|for|from|to|by|on|in|at|about|and|with|tentang|mengenai|untuk|"
+        r"dari|di|ke|dan|saja|online|internet|web|the\s+web|"
+        r"youtube|you\s*tube|youtu\.be|bilibili|odysee|peertube|peer\s*tube|"
+        r"vimeo|dailymotion)\b",
+        " ", subject, flags=re.IGNORECASE
+    )
+    subject = re.sub(
+        r"\b(?:news|berita|headlines?|latest|terbaru|terkini)\b",
+        " ", subject, flags=re.IGNORECASE
+    )
+    subject = re.sub(r"\s+", " ", subject).strip(" \t\r\n,.;:!?-")
+    if not subject:
+        return None
+
+    lower = text.casefold()
+    if kind == "web" and re.search(r"\b(?:wikipedia|wiki)\b", lower):
+        language = "id" if re.search(
+            r"\b(?:bahasa indonesia|indonesian wikipedia|id wikipedia)\b", lower
+        ) else "en"
+        subject += f" site:{language}.wikipedia.org"
+    elif kind == "web" and re.search(r"\b(?:fandom|wikia)\b", lower):
+        subject += " (site:fandom.com OR site:wikia.com)"
+    elif kind == "web" and "grokipedia" in lower:
+        subject += " site:grokipedia.com"
+    elif kind == "web" and re.search(
+        r"\b(?:official website|official site|official source|situs resmi|sumber resmi)\b",
+        lower,
+    ):
+        subject += ' ("official website" OR "official source")'
+    return {"kind": kind, "query": subject[:600]}
+
+
+def _execute_direct_search(query: str, search_kind: str) -> dict[str, Any]:
+    """Run an external search provider directly. This function never calls an LLM."""
+    if search_kind in {"web", "news"}:
+        wiki_request = _wikipedia_search_request(query) if search_kind == "web" else None
+        if wiki_request is None:
+            return {
+                "query": query, "type": search_kind,
+                "provider": "DuckDuckGo · multi-backend",
+                "results": _search_duckduckgo(query, search_kind),
+            }
+        language, _subject = wiki_request
+        wiki_results: list[dict[str, str]] = []
+        web_results: list[dict[str, str]] = []
+        errors: list[str] = []
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            wiki_future = pool.submit(_search_wikipedia_api, query, language)
+            web_future = pool.submit(_search_duckduckgo, query, "web")
+            try:
+                wiki_results = wiki_future.result()
+            except Exception as exc:
+                errors.append("Wikipedia API: " + exc.__class__.__name__)
+            try:
+                web_results = web_future.result()
+            except Exception as exc:
+                errors.append("web index: " + exc.__class__.__name__)
+        results: list[dict[str, str]] = []
+        seen: set[tuple[str, str, str, str]] = set()
+        for result in wiki_results + web_results:
+            url = str(result.get("url") or "").strip()
+            parsed = urlsplit(url)
+            key = (parsed.scheme.lower(), (parsed.hostname or "").lower(),
+                   parsed.path.rstrip("/"), parsed.query)
+            if not url or key in seen:
+                continue
+            seen.add(key)
+            results.append(result)
+            if len(results) >= 12:
+                break
+        if not results and errors:
+            raise RuntimeError(
+                "Direct Wikipedia and web-index search both failed: " + "; ".join(errors)
+            )
+        provider = (
+            "Wikipedia MediaWiki API + DuckDuckGo" if wiki_results and web_results
+            else "Wikipedia MediaWiki API" if wiki_results
+            else "DuckDuckGo · Wikipedia API fallback unavailable" if web_results
+            else "Wikipedia MediaWiki API + DuckDuckGo"
+        )
+        return {"query": query, "type": search_kind, "provider": provider, "results": results}
+    if search_kind in {"image", "video", "audio"}:
+        return _search_media_results(query, search_kind, page=1)
+    raise ValueError("Unsupported direct search type.")
+
+
+def _format_direct_search_reply(result: Mapping[str, Any]) -> str:
+    """Render deterministic provider results for clients that sent a search to /api/chat."""
+    kind = str(result.get("type") or "web").upper()
+    query = str(result.get("query") or "")
+    provider = str(result.get("provider") or "Direct search provider")
+    rows = result.get("results")
+    items = rows if isinstance(rows, list) else []
+    lines = [f"SIFO DIRECT {kind} SEARCH: {query}", f"Provider: {provider}",
+             f"Results: {len(items)}", ""]
+    if not items:
+        lines.append("No usable public results were returned for this query.")
+    for index, item in enumerate(items[:20], start=1):
+        if not isinstance(item, Mapping):
+            continue
+        title = str(item.get("title") or item.get("filename") or f"Result {index}")
+        url = str(item.get("url") or item.get("image_url") or "")
+        snippet = str(item.get("snippet") or item.get("description") or "").strip()
+        if url:
+            lines.append(f"{index}. [{title}]({url})")
+        else:
+            lines.append(f"{index}. {title}")
+        if snippet:
+            lines.append("   " + snippet[:500])
+        embed = str(item.get("embed_url") or "").strip()
+        if embed:
+            lines.append("   Player: " + embed)
+    archive_url = str(result.get("archive_url") or "").strip()
+    if archive_url:
+        lines.extend(["", f"Verified image archive: {archive_url}"])
+        lines.append(
+            "Unique images collected: " + str(result.get("image_count") or len(items))
+        )
+    if result.get("has_more"):
+        lines.append("")
+        lines.append("More results are available through the direct media-search endpoint.")
+    lines.extend(["", "This response was produced by external search providers. "
+                  "The SIFO AI inference executor was not called."])
+    return "\n".join(lines)
+
+
+def _direct_search_from_request(path: str, payload: Mapping[str, Any]) -> dict[str, str] | None:
+    """Inspect only the newest user turn; never reroute older chat history."""
+    if path == "/api/chat":
+        messages = payload.get("messages")
+        if not isinstance(messages, list) or not messages:
+            return None
+        latest = messages[-1]
+        if not isinstance(latest, Mapping) or latest.get("role") != "user":
+            return None
+        return _detect_direct_search_request(str(latest.get("content") or ""))
+    if path == "/api/generate":
+        prompt = payload.get("prompt")
+        if not isinstance(prompt, str):
+            return None
+        return _detect_direct_search_request(prompt)
+    return None
+
+
+def _send_direct_search_protocol_response(handler: Any, path: str, payload: Mapping[str, Any],
+                                          search: Mapping[str, Any]) -> None:
+    """Return an Ollama-compatible text result tagged as a non-inference operation."""
+    reply = _format_direct_search_reply(search)
+    model_name = str(payload.get("model") or "sifo/direct-search")
+    metadata = {
+        "route": "direct-search",
+        "model_invoked": False,
+        "search_type": search.get("type"),
+        "provider": search.get("provider"),
+    }
+    created_at = datetime.now(timezone.utc).isoformat()
+    if path == "/api/chat":
+        content = {
+            "model": model_name, "created_at": created_at,
+            "message": {"role": "assistant", "content": reply},
+            "done": True, "done_reason": "stop", "sifo": metadata,
+        }
+        if payload.get("stream", True):
+            first = {**content, "done": False}
+            terminal = {"model": model_name, "created_at": created_at, "done": True, "sifo": metadata}
+            body = b"".join(_json_bytes(item) + b"\n" for item in (first, terminal))
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/x-ndjson")
+            handler.send_header("Content-Length", str(len(body)))
+            handler.send_header("Connection", "close")
+            handler.end_headers()
+            handler.wfile.write(body)
+        else:
+            handler._send(200, content)
+        return
+    content = {
+        "model": model_name, "created_at": created_at,
+        "response": reply, "done": True, "done_reason": "stop", "sifo": metadata,
+    }
+    if payload.get("stream", True):
+        first = {**content, "done": False}
+        terminal = {"model": model_name, "created_at": created_at, "done": True, "sifo": metadata}
+        body = b"".join(_json_bytes(item) + b"\n" for item in (first, terminal))
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/x-ndjson")
+        handler.send_header("Content-Length", str(len(body)))
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+        handler.wfile.write(body)
+    else:
+        handler._send(200, content)
+
+
 def create_native_ollama_server(
     host: str,
     port: int,
@@ -1992,6 +2269,26 @@ def create_native_ollama_server(
                     return
                 if self.path not in {"/api/chat", "/api/generate"}:
                     self._send(404, {"error": "endpoint not found"})
+                    return
+                direct_request = _direct_search_from_request(self.path, payload)
+                if direct_request is not None:
+                    try:
+                        direct_result = _execute_direct_search(
+                            direct_request["query"], direct_request["kind"]
+                        )
+                        _send_direct_search_protocol_response(
+                            self, self.path, payload, direct_result
+                        )
+                    except Exception as exc:
+                        self._send(502, {
+                            "error": "Direct search failed: "
+                            + (str(exc)[:450] or exc.__class__.__name__),
+                            "sifo": {
+                                "route": "direct-search",
+                                "model_invoked": False,
+                                "search_type": direct_request["kind"],
+                            },
+                        })
                     return
                 resolved = self._resolve(payload.get("model"))
                 if resolved is None:

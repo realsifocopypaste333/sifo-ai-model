@@ -718,3 +718,174 @@ def test_native_media_search_routes_image_audio_and_video_without_ai(monkeypatch
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_api_chat_server_side_guard_routes_wikipedia_before_model_resolution(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+    provider_calls = []
+
+    def fake_search(query, search_type):
+        provider_calls.append((query, search_type))
+        return [{
+            "title": "Ayumi Hamasaki - Wikipedia",
+            "url": "https://en.wikipedia.org/wiki/Ayumi_Hamasaki",
+            "domain": "en.wikipedia.org",
+            "source": "Wikipedia",
+            "snippet": "Japanese singer and songwriter.",
+            "date": "",
+        }]
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", fake_search)
+    monkeypatch.setattr(bridge, "_wikipedia_search_request", lambda query: None)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "AI WAS CALLED",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/chat",
+            {
+                "model": "model-that-does-not-exist",
+                "stream": False,
+                "messages": [{"role": "user", "content": "find ayumi hamasaki on wikipedia"}],
+            },
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert content_type.startswith("application/json")
+        assert payload["sifo"]["route"] == "direct-search"
+        assert payload["sifo"]["model_invoked"] is False
+        assert "[Ayumi Hamasaki - Wikipedia]" in payload["message"]["content"]
+        assert provider_calls == [("ayumi hamasaki site:en.wikipedia.org", "web")]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_api_generate_server_side_guard_routes_media_before_model_resolution(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+    media_calls = []
+
+    def fake_media(query, media_type, page=1):
+        media_calls.append((query, media_type, page))
+        return {
+            "query": query,
+            "type": media_type,
+            "provider": "Test official media providers",
+            "results": [{
+                "title": "Ayumi Hamasaki official music",
+                "url": "https://www.youtube.com/watch?v=abcde123456",
+                "embed_url": "https://www.youtube-nocookie.com/embed/abcde123456",
+            }],
+            "page": page,
+            "has_more": False,
+        }
+
+    monkeypatch.setattr(bridge, "_search_media_results", fake_media)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "AI WAS CALLED",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/generate",
+            {
+                "model": "model-that-does-not-exist",
+                "stream": False,
+                "prompt": "find songs by Ayumi Hamasaki",
+            },
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert content_type.startswith("application/json")
+        assert payload["sifo"]["route"] == "direct-search"
+        assert payload["sifo"]["model_invoked"] is False
+        assert "[Ayumi Hamasaki official music]" in payload["response"]
+        assert media_calls == [("Ayumi Hamasaki", "audio", 1)]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_api_chat_direct_search_provider_failure_never_falls_back_to_model(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+
+    def failed_provider(query, search_type):
+        raise RuntimeError("provider is unavailable")
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", failed_provider)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "AI fallback forbidden",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        try:
+            _request(
+                f"http://{host}:{port}/api/chat",
+                {
+                    "model": "sifo/fixture",
+                    "stream": False,
+                    "messages": [{"role": "user", "content": "find Ayumi Hamasaki on the web"}],
+                },
+            )
+            raise AssertionError("provider failure should be surfaced, not answered by AI")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 502
+            payload = json.loads(exc.read())
+            assert payload["sifo"]["route"] == "direct-search"
+            assert payload["sifo"]["model_invoked"] is False
+            assert "Direct search failed" in payload["error"]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_backend_direct_search_classifier_does_not_capture_normal_conversation():
+    from sifo.runtime.ollama_native_bridge import _detect_direct_search_request
+
+    assert _detect_direct_search_request("find ayumi hamasaki on wikipedia") == {
+        "kind": "web", "query": "ayumi hamasaki site:en.wikipedia.org"
+    }
+    assert _detect_direct_search_request("cari Ayumi Hamasaki di Wikipedia") == {
+        "kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"
+    }
+    assert _detect_direct_search_request("find songs by Ayumi Hamasaki") == {
+        "kind": "audio", "query": "Ayumi Hamasaki"
+    }
+    assert _detect_direct_search_request("find anime videos on YouTube") == {
+        "kind": "video", "query": "anime"
+    }
+    assert _detect_direct_search_request("cari berita SQLite") == {
+        "kind": "news", "query": "SQLite"
+    }
+    assert _detect_direct_search_request("find games about Ayumi Hamasaki") == {
+        "kind": "web", "query": "games Ayumi Hamasaki"
+    }
+    assert _detect_direct_search_request("I love Ayumi Hamasaki music") is None
+    assert _detect_direct_search_request("Can you explain videos?") is None
+    assert _detect_direct_search_request("tolong jelaskan foto Sakura") is None

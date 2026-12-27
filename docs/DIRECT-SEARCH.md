@@ -53,3 +53,18 @@ not misrepresented as a successful empty answer.
 Page previews and downloaded media are subject to URL validation, redirect
 checks, response-size limits, private-network blocking and cache limits.
 Search results are leads; check the linked source before relying on a claim.
+
+
+## Server-side enforcement for stale and third-party clients
+
+The direct-search router is enforced twice. The browser routes searches to the
+dedicated web/media endpoints for rich cards. As a second, authoritative guard,
+the Ollama-compatible backend inspects only the newest user turn before model
+resolution. Explicit search commands are dispatched to external providers even
+when a client incorrectly posts them to \`/api/chat\` or \`/api/generate\`.
+Direct search responses carry \`sifo.route=direct-search\` and
+\`sifo.model_invoked=false\`. If a provider fails, the backend returns an
+explicit HTTP error; it never retries the request through the native model.
+This also protects stale browser bundles and third-party Ollama-compatible
+clients. Ordinary questions and conversational statements remain on the AI
+path.

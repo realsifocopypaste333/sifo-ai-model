@@ -1,3 +1,43 @@
+
+
+## 2026-12-28 — Server-side enforcement: search requests cannot fall through to AI
+
+### Reproduced architecture gap
+
+- The previous direct-search guarantee existed only in the browser. A stale
+  browser bundle, another client using the Ollama-compatible endpoint, or a
+  UI classifier mismatch could still POST an explicit search instruction to
+  \`/api/chat\` or \`/api/generate\`, which would then resolve a model and invoke
+  the native inference executor.
+- Existing tests proved that \`/api/web-search\` and \`/api/media-search\` were
+  separate from inference, but did not prove that a search command sent to the
+  chat endpoint was intercepted before model resolution.
+
+### Server-side fix
+
+- Added a second deterministic search-intent classifier inside the native
+  bridge. It inspects only the newest user turn, and recognizes explicit web,
+  Wikipedia, news, game-information, image, video, and audio/music lookups in
+  English and Indonesian.
+- Intercept \`/api/chat\` and \`/api/generate\` before model resolution. Direct
+  search is served from the existing web/media provider functions and
+  formatted into the appropriate Ollama-compatible response shape.
+- A direct result includes \`sifo.route=direct-search\` and
+  \`sifo.model_invoked=false\`, so clients can distinguish search from
+  inference. A provider failure returns HTTP 502 and never invokes the model.
+- Added endpoint-level regression tests using a deliberately invalid model
+  name. These tests can pass only when the server handles the search before
+  asking the SIFO model registry to resolve the model. They also assert the
+  inference executor was never called.
+- Normal explanatory and conversational requests are tested to stay out of
+  the direct-search route.
+
+### Verification
+
+- Server-side intent matrix and endpoint-isolation tests: pending CI.
+- Full Python suite, shell checks, lint, and OLMo3 reference parity: pending CI.
+
+
 ## 2026-12-28 — Expanded direct search and Wikipedia source fallback
 
 
