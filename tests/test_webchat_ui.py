@@ -271,3 +271,9 @@ def test_direct_search_classifier_routes_web_wikipedia_audio_images_video_and_ga
     }
     assert parsed[12] == {"kind": "video", "query": "Ayumi Hamasaki"}
     assert all(parsed[index] is None for index in (13, 14, 15, 16))
+
+
+
+def test_web_search_cards_show_which_independent_source_angle_found_each_result():
+    assert 'if(result.research_angle){const angle=document.createElement("span")' in WEB_CHAT_HTML
+    assert 'angle.textContent="Research angle: "+String(result.research_angle)' in WEB_CHAT_HTML
