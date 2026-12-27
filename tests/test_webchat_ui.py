@@ -67,11 +67,20 @@ def test_web_and_media_search_use_the_chat_composer_not_a_separate_workspace():
     assert "WEB SEARCH · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
 
 
-def test_media_search_results_render_inline_with_images_and_video_players():
+def test_media_search_renders_201_photo_gallery_and_verified_archive_download():
     assert 'role:"media_search"' in WEB_CHAT_HTML
     assert "function renderMediaSearchMessage(item)" in WEB_CHAT_HTML
+    assert "201 downloaded, deduplicated image files" in WEB_CHAT_HTML
+    assert "Download all " in WEB_CHAT_HTML
+    assert 'safeLocalMediaPath(media.archive_url,"archive")' in WEB_CHAT_HTML
+    assert "verified 7Z archive" in WEB_CHAT_HTML
+
+
+def test_media_search_renders_lazy_official_players_for_multiple_platforms():
     assert "Load next 50 videos" in WEB_CHAT_HTML
-    assert "youtube-nocookie.com" in WEB_CHAT_HTML
+    assert "function safeMediaEmbed(platform,value)" in WEB_CHAT_HTML
+    for provider in ("YouTube", "Bilibili", "Odysee", "PeerTube", "Vimeo", "Dailymotion"):
+        assert f'platform==="{provider}"' in WEB_CHAT_HTML
     assert "media-video-preview" in WEB_CHAT_HTML
     assert "media-play" in WEB_CHAT_HTML
     assert 'if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}' in WEB_CHAT_HTML
