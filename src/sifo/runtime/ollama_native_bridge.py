@@ -2204,6 +2204,11 @@ def create_native_ollama_server(
             query = (params.get("q") or [""])[0].strip()
             search_type = (params.get("type") or ["web"])[0].strip().lower()
             requested_source = (params.get("source") or [""])[0].strip().lower()
+            try:
+                page = max(1, min(int((params.get("page") or ["1"])[0]), 40))
+            except (TypeError, ValueError):
+                self._send(400, {"error": "Web search page must be a positive integer."})
+                return
             if requested_source not in {"", "wikipedia"}:
                 self._send(400, {"error": "Unsupported web-search source."})
                 return
@@ -2226,7 +2231,10 @@ def create_native_ollama_server(
                     else ([wiki_request[0]] if wiki_request is not None else [])
                 )
                 if not languages:
-                    results = _search_duckduckgo(query, search_type)
+                    results = (
+                        _search_duckduckgo(query, search_type) if page == 1
+                        else _search_duckduckgo(query, search_type, page=page)
+                    )
                     provider = "DuckDuckGo · multi-backend"
                 else:
                     wiki_results: list[dict[str, str]] = []
@@ -2234,10 +2242,18 @@ def create_native_ollama_server(
                     failures: list[str] = []
                     with ThreadPoolExecutor(max_workers=len(languages) + 1) as pool:
                         wiki_futures = [
-                            (language, pool.submit(_search_wikipedia_api, query, language))
+                            (
+                                language,
+                                pool.submit(_search_wikipedia_api, query, language)
+                                if page == 1 else
+                                pool.submit(_search_wikipedia_api, query, language, page)
+                            )
                             for language in languages
                         ]
-                        web_future = pool.submit(_search_duckduckgo, query, search_type)
+                        web_future = (
+                            pool.submit(_search_duckduckgo, query, search_type) if page == 1
+                            else pool.submit(_search_duckduckgo, query, search_type, page=page)
+                        )
                         for language, future in wiki_futures:
                             try:
                                 wiki_results.extend(future.result())
@@ -2300,6 +2316,8 @@ def create_native_ollama_server(
                 "provider": provider,
                 "source": requested_source,
                 "results": results,
+                "page": page,
+                "has_more": len(results) >= 12,
             })
 
         def _serve_media_search(self) -> None:
