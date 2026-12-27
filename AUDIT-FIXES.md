@@ -121,6 +121,20 @@ Additional verified checks on the fixed commit:
 - Direct-search classifier smoke test for four Wikipedia phrasings: **PASS**.
 - No inference hardware/runtime test was performed on the user's Debian/Vulkan machine. CI success does not establish that a deployed service has been restarted or that the browser has loaded this commit yet.
 
+
+### CI attempt 2 — commit eb5ca960da5800085ba986cf18525bdd77624c00
+
+- Shell syntax, Python \`compileall\`, Ruff: **PASS**.
+- Pytest: **FAILED** — 177 passed, 1 failed, 1 skipped. The first media
+  preposition correction passed, but the existing Indonesian news command
+  still retained the intent word \`berita\` in \`cari berita SQLite\`.
+- Root cause: news commands take the source/news subject-normalization branch,
+  not the generic web-search branch. The first follow-up targeted the wrong
+  branch; an additional smoke check found \`latest\` also remained there.
+- Corrective action: strip \`news\`, \`berita\`, \`headlines\`, \`latest\`,
+  \`terbaru\`, and \`terkini\` from the source/news subject before dispatch.
+- OLMo3 reference parity for this attempt: pending when this entry was created.
+
 ### Git and privacy policy
 
 - Source changes, tests, this audit trail, and all CI outcomes are tied to

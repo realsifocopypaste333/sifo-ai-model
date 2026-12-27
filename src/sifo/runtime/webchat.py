@@ -520,7 +520,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    subject=subject.replace(/^\s*(?:wikipedia|wiki|fandom|wikia|grokipedia)\s*[:\-]\s*/i,"");
    subject=subject
     .replace(/\b(?:on|in|from|at|via|di|dalam|dari)\s+(?:the\s+)?(?:english\s+)?(?:wikipedia|wiki|fandom|wikia|grokipedia)\b/gi," ")
-    .replace(/\b(?:wikipedia|wiki|fandom|wikia|grokipedia|official\s+(?:website|web\s*site|site|source|sources)|situs\s+resmi|laman\s+resmi|sumber\s+resmi|web\s+research|riset\s+web|pencarian\s+web|internet|online|the\s+web|web|sources?|references?|citations?|sumber|referensi|bukti)\b/gi," ")
+    .replace(/\b(?:wikipedia|wiki|fandom|wikia|grokipedia|news|berita|headlines?|latest|terbaru|terkini|official\s+(?:website|web\s*site|site|source|sources)|situs\s+resmi|laman\s+resmi|sumber\s+resmi|web\s+research|riset\s+web|pencarian\s+web|internet|online|the\s+web|web|sources?|references?|citations?|sumber|referensi|bukti)\b/gi," ")
     .replace(/\b(?:please|tolong|can|could|you|me|the|all|some|on|in|from|at|via|di|dalam|dari|dan|and|with|tentang|mengenai|about|untuk|ke)\b/gi," ")
     .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
    if(subject){
