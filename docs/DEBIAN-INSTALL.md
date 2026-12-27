@@ -29,7 +29,7 @@ reference/build target, not a dependency of the basic SIFO CLI.
 ## 2. Install Debian build and runtime dependencies
 
 ```bash
-./scripts/install-debian-deps.sh
+bash scripts/install-debian-deps.sh
 ```
 
 The helper installs a C++17 compiler, Python 3 virtual-environment support,
@@ -76,7 +76,7 @@ Do not use `sudo pip` and do not install into Debian's system Python.
 ## 4. Build and test the native C++ runtime primitives
 
 ```bash
-./scripts/build-native-debian.sh
+bash scripts/build-native-debian.sh
 ```
 
 This compiles the clean-room C++17 bounded memory-budget and task-scheduler
@@ -193,13 +193,13 @@ separate native code. See [IDTECH4-PORTING.md](IDTECH4-PORTING.md).
 
 ```bash
 . .venv/bin/activate
-./scripts/test-debian.sh
+bash scripts/test-debian.sh
 ```
 
 For the standalone C++ test without Python:
 
 ```bash
-./scripts/build-native-debian.sh
+bash scripts/build-native-debian.sh
 ```
 
 ## 9. Data locations and uninstall
