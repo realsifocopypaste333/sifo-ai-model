@@ -182,11 +182,7 @@ Check whether the system can see a Vulkan device:
 vulkaninfo --summary
 ```
 
-Then install SIFO's optional Python Vulkan backend inside the activated virtual environment:
-
-```bash
-python -m pip install -e '.[vulkan]'
-```
+The Python Vulkan backend was installed with the `vulkan` extra in step 3; this step verifies the system driver and adapter.
 
 SIFO now requires Vulkan by default for native serving. If `vulkaninfo --summary` cannot find a compatible adapter, fix the system driver/ICD first. For a deliberate CPU-only run, pass `--backend cpu` or start the service with `SIFO_BACKEND=cpu`. The explicit `auto` mode attempts Vulkan and falls back to CPU when initialization fails.
 
