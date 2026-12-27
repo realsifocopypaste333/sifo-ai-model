@@ -1,0 +1,47 @@
+# Status Runtime Inferensi
+
+## Target utama: OLMo 3 1B Stage 4 Instruct SFT
+
+Checkpoint utama adalah ArchSpace-Collection/OLMo3-1B-stage4-instruct. Arsitekturnya Olmo3ForCausalLM, bukan arsitektur legacy hf_olmo / OLMoForCausalLM yang dipakai engine inferensi SIFO awal.
+
+Semantik OLMo 3 yang harus dipertahankan runtime:
+- Jadwal attention [SWA, SWA, SWA, Full].
+- Sliding window 4.096 token untuk layer SWA.
+- RoPE asli pada layer SWA.
+- YaRN hanya pada layer Full-Attention.
+- Kapasitas konteks model 65.536.
+- Tokenizer dan template chat OLMo 3 yang tepat.
+
+Importer OLMo 3 khusus dapat menyimpan checkpoint yang dipatok ke SQLite. Hal tersebut dengan sendirinya tidak membuktikan bahwa checkpoint dapat menghasilkan teks. Runtime CPU native OLMo 3 dan alur penerimaan checkpoint penuh telah dikembangkan secara terpisah; periksa pengujian penerimaan pada branch aktif untuk status terkini.
+
+## Engine OLMo-1 lama — bukan untuk OLMo 3
+
+src/sifo/runtime/olmo_engine.py menerapkan blok OLMo sequential lama: proyeksi Q/K/V gabungan, penamaan tensor OLMo lama, asumsi normalisasi dan MLP, causal KV cache, dan output projection. Engine ini memvalidasi model_type=hf_olmo dan hanya untuk checkpoint OLMo-1 legacy.
+
+Jangan berikan checkpoint OLMo 3 kepada OLMoEngine. CLI mencegah ID model OLMo 3 terpilih masuk jalur generasi legacy ini.
+
+## Adapter Vulkan yang ada
+
+VulkanComputeBackend menggunakan wgpu-native dan kernel perkalian matriks WGSL bertile. Backend melakukan unggah buffer Vulkan nyata, dispatch, dan readback untuk perkalian matriks. Backend ini tidak menerapkan graf OLMo 3 lengkap. Attention mask, sliding-window attention, RoPE/YaRN, KV cache, normalisasi, orkestrasi MLP, sampling, dan tokenisasi tidak otomatis dipercepat GPU oleh backend ini.
+
+Target backend adalah Vulkan. Eksekusi yang secara eksplisit mewajibkan Vulkan harus gagal jelas jika adapter, perangkat, atau operator tidak tersedia; tidak boleh diam-diam fallback ke CPU.
+
+## Urutan penerimaan OLMo 3
+
+1. Kunci dan verifikasi revisi HF, config, tokenizer, template chat, bobot, dan metadata lisensi.
+2. Impor Safetensors ke SQLite dan verifikasi checksum setiap tensor/chunk.
+3. Terapkan checkpoint reader dan pemetaan nama tensor khusus OLMo 3.
+4. Terapkan semua operator OLMo 3 dan pola attention SWA/full berulang.
+5. Cocokkan logits dengan implementasi Transformers resmi yang dipatok pada prompt deterministik.
+6. Validasi tiap operator Vulkan terhadap referensi.
+7. Hasilkan teks nyata dari prompt melalui SQLite pada perangkat target Vulkan bila graf GPU lengkap telah tersedia.
+8. Ukur peak RSS, heap Vulkan, KV cache, latensi, dan token per detik.
+9. Validasi chat multi-giliran dan perilaku tool call melalui API SIFO/Hermes bridge bila fitur tersebut diaktifkan.
+
+## Batas sumber daya
+
+Benchmark desain utama adalah RAM sistem 4 GB + VRAM diskret 2 GB; RAM 2 GB + VRAM 2 GB hanya target peregangan. UMA adalah memori fisik bersama. Bobot BF16, aktivasi, KV cache, scratch attention, cache halaman SQLite, dan overhead driver harus dihitung. Tidak ada jaminan model muat atau performa sebelum pengukuran.
+
+## Generasi OLMo-1 legacy
+
+Jalur generasi CLI lama tetap tersedia hanya untuk checkpoint hf_olmo legacy yang diimpor sesuai format tersebut. Jalur ini bukan model terpilih dan bukan fallback untuk OLMo 3.
