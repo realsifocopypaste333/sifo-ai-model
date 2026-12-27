@@ -293,3 +293,45 @@ def test_native_web_search_validates_query_and_type():
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_native_source_page_preview_is_independent_from_ai_executor(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    calls = []
+    executor_calls = []
+
+    def fake_fetch(url):
+        calls.append(url)
+        return {
+            "title": "Public source page",
+            "url": "https://example.org/page",
+            "domain": "example.org",
+            "content": "Extracted public text.",
+            "retrieved_at": "2026-12-27T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr(bridge, "_fetch_public_web_page", fake_fetch)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-page?url=https%3A%2F%2Fexample.org%2Fpage"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert payload["title"] == "Public source page"
+        assert payload["content"] == "Extracted public text."
+        assert calls == ["https://example.org/page"]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
