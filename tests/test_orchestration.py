@@ -35,7 +35,7 @@ def test_repository_inspection_reports_git_metadata(tmp_path):
     assert report["path"] == str(repo.resolve())
     assert report["branch"] in {"master", "main"}
     assert len(report["head"]) == 40
-    assert "##" in report["status"] or "##" not in report["status"]
+    assert report["status"].startswith("##")
     assert "initial" in report["recent_commits"]
 
 
