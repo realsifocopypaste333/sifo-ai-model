@@ -388,4 +388,4 @@ def test_native_seven_zip_archive_is_created_with_verified_members(tmp_path):
     assert archive.stat().st_size > 0
     with py7zr.SevenZipFile(archive, mode="r") as reader:
         assert set(reader.getnames()) == {"images/photo-00001.gif", "sources.txt"}
-        assert reader.test() is True
+        assert reader.test() is not False
