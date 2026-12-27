@@ -188,10 +188,10 @@ def test_direct_search_classifier_routes_indonesian_and_english_commands(tmp_pat
     assert parsed[8] == {"kind": "web", "query": "Vulkan compute"}
     assert parsed[9] == {"kind": "news", "query": "SQLite"}
     assert all(parsed[index] is None for index in (10, 11, 12, 13, 14))
-    assert parsed[15] == {"kind": "web", "query": "ayumi hamasaki site:en.wikipedia.org"}
-    assert parsed[16] == {"kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"}
-    assert parsed[17] == {"kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"}
-    assert parsed[18] == {"kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"}
+    assert parsed[15] == {"kind": "web", "query": "ayumi hamasaki", "source": "wikipedia"}
+    assert parsed[16] == {"kind": "web", "query": "Ayumi Hamasaki", "source": "wikipedia"}
+    assert parsed[17] == {"kind": "web", "query": "Ayumi Hamasaki", "source": "wikipedia"}
+    assert parsed[18] == {"kind": "web", "query": "Ayumi Hamasaki", "source": "wikipedia"}
 
 
 def test_ai_stop_waits_for_server_cancellation_ack_instead_of_aborting_chat_fetch():
@@ -254,10 +254,10 @@ def test_direct_search_classifier_routes_web_wikipedia_audio_images_video_and_ga
     result = subprocess.run([node, str(path)], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
     parsed = json.loads(result.stdout)
-    assert parsed[0] == {"kind": "web", "query": "ayumi hamasaki site:en.wikipedia.org"}
-    assert parsed[1] == {"kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"}
-    assert parsed[2] == {"kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"}
-    assert parsed[3] == {"kind": "web", "query": "ayumi hamasaki site:en.wikipedia.org"}
+    assert parsed[0] == {"kind": "web", "query": "ayumi hamasaki", "source": "wikipedia"}
+    assert parsed[1] == {"kind": "web", "query": "Ayumi Hamasaki", "source": "wikipedia"}
+    assert parsed[2] == {"kind": "web", "query": "Ayumi Hamasaki", "source": "wikipedia"}
+    assert parsed[3] == {"kind": "web", "query": "ayumi hamasaki", "source": "wikipedia"}
     assert parsed[4] == {"kind": "audio", "query": "Ayumi Hamasaki"}
     assert parsed[5] == {"kind": "audio", "query": "Ayumi Hamasaki"}
     assert parsed[6] == {"kind": "image", "query": "Ayumi Hamasaki"}
@@ -277,3 +277,14 @@ def test_direct_search_classifier_routes_web_wikipedia_audio_images_video_and_ga
 def test_web_search_cards_show_which_independent_source_angle_found_each_result():
     assert 'if(result.research_angle){const angle=document.createElement("span")' in WEB_CHAT_HTML
     assert 'angle.textContent="Research angle: "+String(result.research_angle)' in WEB_CHAT_HTML
+
+
+
+def test_wikipedia_direct_search_has_bilingual_source_panel_and_article_images():
+    assert 'directSource="wikipedia"' in WEB_CHAT_HTML
+    assert 'params.set("source",direct.source)' in WEB_CHAT_HTML
+    assert 'search.source==="wikipedia"' in WEB_CHAT_HTML
+    assert "Ditemukan langsung di Wikipedia" in WEB_CHAT_HTML
+    assert "Tanpa AI untuk pencarian ini" in WEB_CHAT_HTML
+    assert 'image.hostname==="upload.wikimedia.org"' in WEB_CHAT_HTML
+    assert '"pageimages"' in WEB_CHAT_HTML or 'pageimages' in WEB_CHAT_HTML
