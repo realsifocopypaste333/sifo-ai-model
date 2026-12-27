@@ -298,6 +298,49 @@ def test_native_web_search_validates_query_and_type():
 
 
 
+def test_native_web_search_api_exposes_prev_and_next_page_metadata(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    calls = []
+
+    def fake_search(query, search_type, page=1):
+        calls.append((query, search_type, page))
+        return [{
+            "title": f"Result {page}-{index}",
+            "url": f"https://example.org/page-{page}-{index}",
+            "domain": "example.org",
+            "source": "Example",
+            "snippet": "Paged result",
+            "date": "",
+        } for index in range(12)]
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", fake_search)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "must not be called",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/web-search?q=SIFO&type=web&page=2"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert content_type.startswith("application/json")
+        assert payload["page"] == 2
+        assert payload["has_more"] is True
+        assert len(payload["results"]) == 12
+        assert payload["results"][0]["title"] == "Result 2-0"
+        assert calls == [("SIFO", "web", 2)]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_native_source_page_preview_is_independent_from_ai_executor(monkeypatch):
     import sifo.runtime.ollama_native_bridge as bridge
 
