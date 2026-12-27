@@ -10,6 +10,9 @@ import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterable, Mapping
+from urllib.parse import parse_qs, urlsplit
+import threading
+import uuid
 
 from sifo.runtime.webchat import WEB_CHAT_HTML
 
@@ -38,6 +41,7 @@ def create_native_ollama_server(
     *,
     models: Mapping[str, Mapping[str, Any]],
     executor: NativeExecutor,
+    runtime_info: Mapping[str, Any] | None = None,
 ) -> ThreadingHTTPServer:
     """Create an Ollama-compatible server backed only by an injected SIFO executor."""
     if not callable(executor):
@@ -69,6 +73,18 @@ def create_native_ollama_server(
         }
         registry[public_name] = (model_id, public)
         registry[model_id] = (model_id, public)
+
+    runtime = dict(runtime_info or {})
+    request_states: dict[str, dict[str, Any]] = {}
+    request_events: dict[str, threading.Event] = {}
+    request_lock = threading.Lock()
+
+    def _set_state(request_id: str, **updates: Any) -> None:
+        with request_lock:
+            state = request_states.get(request_id)
+            if state is not None:
+                state.update(updates)
+                state["elapsed_seconds"] = round(time.monotonic() - state["started_monotonic"], 1)
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -126,12 +142,40 @@ def create_native_ollama_server(
             elif self.path in {"/api/tags", "/api/ps"}:
                 unique = {entry[1]["name"]: entry[1] for entry in registry.values()}
                 self._send(200, {"models": list(unique.values())})
+            elif urlsplit(self.path).path == "/api/status":
+                query = parse_qs(urlsplit(self.path).query)
+                request_id = (query.get("request_id") or [None])[0]
+                if request_id:
+                    with request_lock:
+                        state = dict(request_states.get(request_id) or {})
+                    state.pop("started_monotonic", None)
+                    self._send(200, {"request_id": request_id, "known": bool(state), **state})
+                else:
+                    with request_lock:
+                        active = sum(1 for state in request_states.values() if state.get("active"))
+                    self._send(200, {"ready": True, "active_requests": active,
+                                     "backend": str(runtime.get("backend") or "Native"),
+                                     "device": str(runtime.get("device") or "Local device"),
+                                     "model": str(runtime.get("model") or "OLMo 3 1B")})
             else:
                 self._send(404, {"error": "endpoint not found"})
 
         def do_POST(self) -> None:
             try:
                 payload = self._read()
+                if self.path == "/api/cancel":
+                    request_id = payload.get("request_id")
+                    if not isinstance(request_id, str) or not request_id:
+                        raise ValueError("request_id is required")
+                    with request_lock:
+                        cancel_event = request_events.get(request_id)
+                        state = request_states.get(request_id)
+                        active = bool(state and state.get("active"))
+                    if cancel_event is not None and active:
+                        cancel_event.set()
+                        _set_state(request_id, phase="cancelling", detail="Stop diminta; menunggu titik aman berikutnya")
+                    self._send(200, {"request_id": request_id, "cancelled": bool(cancel_event is not None and active)})
+                    return
                 if self.path == "/api/show":
                     resolved = self._resolve(payload.get("model"))
                     if resolved is None:
@@ -182,43 +226,93 @@ def create_native_ollama_server(
                     raise ValueError("options must be an object")
                 options = dict(options)
                 options["_sifo_api_mode"] = "generate" if self.path == "/api/generate" else "chat"
+                request_id = payload.get("request_id") or uuid.uuid4().hex
+                if not isinstance(request_id, str) or not request_id or len(request_id) > 128:
+                    raise ValueError("request_id must be a non-empty string of at most 128 characters")
+                cancel_event = threading.Event()
                 started = time.monotonic()
-                result = executor(model_id, normalised, options)
-                chunks = (result,) if isinstance(result, str) else result
-                if payload.get("stream", True):
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/x-ndjson")
-                    self.send_header("Transfer-Encoding", "chunked")
-                    self.send_header("Connection", "close")
-                    self.end_headers()
-                    for chunk in chunks:
-                        if not isinstance(chunk, str):
-                            raise NativeBridgeError("native executor yielded a non-text chunk")
-                        if not chunk:
-                            continue
-                        if self.path == "/api/generate":
-                            item = {"model": public["name"], "created_at": public["modified_at"],
-                                    "response": chunk, "done": False}
-                        else:
-                            item = {"model": public["name"], "created_at": public["modified_at"],
-                                    "message": {"role": "assistant", "content": chunk}, "done": False}
-                        self._write_chunk(_json_bytes(item) + b"\n")
-                    final = {"model": public["name"], "created_at": public["modified_at"],
-                             "done": True, "total_duration": int((time.monotonic()-started)*1e9)}
-                    self._write_chunk(_json_bytes(final) + b"\n")
-                    self.wfile.write(b"0\r\n\r\n")
-                    self.wfile.flush()
-                else:
-                    text = "".join(chunks)
-                    if self.path == "/api/generate":
-                        output = {"model": public["name"], "created_at": public["modified_at"],
-                                  "response": text, "done": True,
-                                  "total_duration": int((time.monotonic()-started)*1e9)}
+                state = {
+                    "active": True, "phase": "starting", "detail": "Menyiapkan inferensi",
+                    "prompt_tokens": 0, "processed_prompt_tokens": 0, "generated_tokens": 0,
+                    "backend": str(runtime.get("backend") or "Native"),
+                    "device": str(runtime.get("device") or "Local device"),
+                    "model": str(runtime.get("model") or "OLMo 3 1B"),
+                    "started_monotonic": started, "elapsed_seconds": 0.0, "cancelled": False,
+                }
+                with request_lock:
+                    if request_id in request_states and request_states[request_id].get("active"):
+                        raise ValueError("request_id is already active")
+                    request_states[request_id] = state
+                    request_events[request_id] = cancel_event
+                    if len(request_states) > 64:
+                        for old_id, old_state in list(request_states.items()):
+                            if not old_state.get("active") and old_id != request_id:
+                                request_states.pop(old_id, None)
+                                request_events.pop(old_id, None)
+                                if len(request_states) <= 48:
+                                    break
+
+                def progress(update: Mapping[str, Any]) -> None:
+                    if not isinstance(update, Mapping):
+                        return
+                    safe = {key: update[key] for key in (
+                        "phase", "detail", "prompt_tokens", "processed_prompt_tokens", "generated_tokens"
+                    ) if key in update}
+                    _set_state(request_id, **safe)
+
+                if getattr(executor, "supports_sifo_control", False):
+                    options["_sifo_cancel_event"] = cancel_event
+                    options["_sifo_progress_callback"] = progress
+                try:
+                    result = executor(model_id, normalised, options)
+                    chunks = (result,) if isinstance(result, str) else result
+                    if payload.get("stream", True):
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/x-ndjson")
+                        self.send_header("Transfer-Encoding", "chunked")
+                        self.send_header("Connection", "close")
+                        self.end_headers()
+                        for chunk in chunks:
+                            if not isinstance(chunk, str):
+                                raise NativeBridgeError("native executor yielded a non-text chunk")
+                            if not chunk:
+                                continue
+                            if self.path == "/api/generate":
+                                item = {"model": public["name"], "created_at": public["modified_at"],
+                                        "response": chunk, "done": False}
+                            else:
+                                item = {"model": public["name"], "created_at": public["modified_at"],
+                                        "message": {"role": "assistant", "content": chunk}, "done": False}
+                            self._write_chunk(_json_bytes(item) + b"\n")
+                        _set_state(request_id, phase="cancelled" if cancel_event.is_set() else "complete",
+                                   detail="Generasi dihentikan" if cancel_event.is_set() else "Jawaban selesai",
+                                   cancelled=cancel_event.is_set())
+                        final = {"model": public["name"], "created_at": public["modified_at"],
+                                 "done": True, "cancelled": cancel_event.is_set(),
+                                 "total_duration": int((time.monotonic()-started)*1e9)}
+                        self._write_chunk(_json_bytes(final) + b"\n")
+                        self.wfile.write(b"0\r\n\r\n")
+                        self.wfile.flush()
                     else:
-                        output = {"model": public["name"], "created_at": public["modified_at"],
-                                  "message": {"role": "assistant", "content": text}, "done": True,
-                                  "total_duration": int((time.monotonic()-started)*1e9)}
-                    self._send(200, output)
+                        text = "".join(chunks)
+                        if self.path == "/api/generate":
+                            output = {"model": public["name"], "created_at": public["modified_at"],
+                                      "response": text, "done": True,
+                                      "cancelled": cancel_event.is_set(),
+                                      "total_duration": int((time.monotonic()-started)*1e9)}
+                        else:
+                            output = {"model": public["name"], "created_at": public["modified_at"],
+                                      "message": {"role": "assistant", "content": text}, "done": True,
+                                      "cancelled": cancel_event.is_set(),
+                                      "total_duration": int((time.monotonic()-started)*1e9)}
+                        self._send(200, output)
+                finally:
+                    _set_state(request_id, active=False,
+                               phase="cancelled" if cancel_event.is_set() else "complete",
+                               detail="Generasi dihentikan" if cancel_event.is_set() else "Siap",
+                               cancelled=cancel_event.is_set())
+                    with request_lock:
+                        request_events.pop(request_id, None)
             except (ValueError, TypeError, json.JSONDecodeError) as exc:
                 self._send(400, {"error": str(exc)})
             except Exception as exc:
