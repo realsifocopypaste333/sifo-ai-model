@@ -1213,3 +1213,62 @@ def test_attachment_upload_store_chat_context_download_and_delete(tmp_path, monk
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+def test_attachment_media_endpoint_supports_byte_ranges(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "native answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base_url = f"http://{host}:{port}"
+        audio_data = b"RIFF" + (24).to_bytes(4, "little") + b"WAVE" + b"0123456789abcdef"
+        boundary = "SIFO-Audio-Range-Test"
+        body = (
+            f"--{boundary}\\r\\n"
+            'Content-Disposition: form-data; name="conversation_id"\\r\\n\\r\\n'
+            "conversation_media\\r\\n"
+            f"--{boundary}\\r\\n"
+            'Content-Disposition: form-data; name="files"; filename="voice.wav"\\r\\n'
+            "Content-Type: audio/wav\\r\\n\\r\\n"
+        ).encode() + audio_data + f"\\r\\n--{boundary}--\\r\\n".encode()
+        request = urllib.request.Request(
+            base_url + "/api/attachments",
+            data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(request, timeout=3) as response:
+            uploaded = json.loads(response.read())
+        attachment = uploaded["attachments"][0]
+        url = (
+            base_url + "/api/attachments/" + attachment["id"]
+            + "?conversation_id=conversation_media&view=1"
+        )
+
+        ranged = urllib.request.Request(url, headers={"Range": "bytes=4-11"})
+        with urllib.request.urlopen(ranged, timeout=3) as response:
+            assert response.status == 206
+            assert response.headers["Accept-Ranges"] == "bytes"
+            assert response.headers["Content-Range"] == f"bytes 4-11/{len(audio_data)}"
+            assert response.read() == audio_data[4:12]
+
+        suffix = urllib.request.Request(url, headers={"Range": "bytes=-4"})
+        with urllib.request.urlopen(suffix, timeout=3) as response:
+            assert response.status == 206
+            assert response.read() == audio_data[-4:]
+
+        invalid = urllib.request.Request(url, headers={"Range": "bytes=999-"})
+        try:
+            urllib.request.urlopen(invalid, timeout=3)
+            raise AssertionError("an out-of-bounds byte range unexpectedly succeeded")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 416
+            assert exc.headers["Content-Range"] == f"bytes */{len(audio_data)}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
