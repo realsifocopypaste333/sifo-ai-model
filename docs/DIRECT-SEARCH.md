@@ -9,7 +9,7 @@ explanation questions still use the AI chat path.
 
 | Request | Route | Providers / behavior |
 |---|---|---|
-| Web search | \`/api/web-search?type=web\` | DDGS automatic backend, then Bing/Brave/Google combined fallback |
+| Web search | \`/api/web-search?type=web\` | Five parallel angles: exact subject, English Wikipedia, Fandom/Wikia, Grokipedia, and official sources; each uses DDGS automatic backend then Bing/Brave/Google combined fallback |
 | News | \`/api/web-search?type=news\` | DDGS news index with published/source metadata when available |
 | Wikipedia (English/Indonesian) | \`/api/web-search\` with a fixed \`site:*.wikipedia.org\` query | Official MediaWiki search API plus DDGS in parallel; either can supply results |
 | Fandom/Wikia, Grokipedia, official references | \`/api/web-search\` with site/source filters | Independent web index results; a source may be unavailable or return no match |
