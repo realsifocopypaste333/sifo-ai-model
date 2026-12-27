@@ -58,7 +58,7 @@ See [Why SIFO Is Different](14-Why-SIFO-Is-Different.md) for a detailed explanat
 | Music and audio search | Discovery across supported public media providers, subject to provider availability and embedding rules. |
 | API compatibility | Experimental SIFO-owned subset of the Ollama HTTP protocol for compatible clients. |
 | Portable model package | Import/export support for the SIFO `.sifomodel` package format. |
-| Chat file uploads | First-class product requirement; general attachment uploads and processing are not implemented yet. |
+| Chat file uploads | Multi-file upload, SQLite chunk storage, document extraction, media preview, download and deletion are implemented. Raw image/audio/video understanding remains future work. |
 
 External search requires internet access. Provider availability, rate limits, redirects and embedding permissions can affect results.
 
@@ -71,7 +71,7 @@ External search requires internet access. Provider availability, rate limits, re
 - Support for every model architecture or every model file available online.
 - A fully SIFO-native AI planner for every orchestration task. The current model-generated orchestration mode has a separate optional Ollama-compatible planner adapter.
 - A complete federated multi-database, multi-repository Model Council or universal model-conversion service.
-- General chat file uploads, document extraction, image understanding, audio transcription or video analysis.
+- OCR and image understanding, audio transcription, video keyframe analysis and full multimodal model support.
 
 Some of these items appear in design documents and the roadmap. They are not current working features merely because their architecture is described. The attachment specification defines the intended file-upload roadmap, not an available upload feature.
 
