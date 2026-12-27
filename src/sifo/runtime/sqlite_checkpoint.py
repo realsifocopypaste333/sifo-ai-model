@@ -271,14 +271,27 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         if require_all_layers and missing_layers:
             raise CheckpointError(f"checkpoint is missing transformer layers: {missing_layers}")
         try:
-            from tokenizers import Tokenizer
+            # Validate the tokenizer JSON inventory without depending on a
+            # particular tokenizers wheel/API version. The model vocabulary
+            # may be a token->id object (BPE/WordLevel) or a scored list
+            # (Unigram); added tokens have their own IDs.
             tokenizer_bytes = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
-            tokenizer = Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
-            vocab_size = len(tokenizer.get_vocab(with_added_tokens=True))
+            tokenizer_data = json.loads(tokenizer_bytes.decode("utf-8"))
+            if not isinstance(tokenizer_data, dict) or not isinstance(tokenizer_data.get("model"), dict):
+                raise ValueError("tokenizer JSON must contain a model object")
+            vocabulary = tokenizer_data["model"].get("vocab")
+            if isinstance(vocabulary, dict):
+                base_vocab_size = len(vocabulary)
+            elif isinstance(vocabulary, list):
+                base_vocab_size = len(vocabulary)
+            else:
+                raise ValueError("tokenizer model must contain a vocab object or list")
+            added_tokens = tokenizer_data.get("added_tokens", [])
+            if not isinstance(added_tokens, list):
+                raise ValueError("tokenizer added_tokens must be a list")
+            vocab_size = base_vocab_size + len(added_tokens)
             if vocab_size <= 0:
                 raise ValueError("tokenizer vocabulary is empty")
-        except ImportError as exc:
-            raise CheckpointError("full checkpoint verification requires tokenizers") from exc
         except Exception as exc:
             raise CheckpointError(f"tokenizer asset is invalid: {exc}") from exc
         return {
