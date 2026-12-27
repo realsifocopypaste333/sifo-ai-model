@@ -128,3 +128,25 @@ def test_native_bridge_streams_valid_ndjson_with_terminal_chunk():
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+def test_native_bridge_serves_sifo_web_chat_at_root():
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"olmo3-stage4": {"name": "sifo/olmo3:stage4"}},
+        executor=lambda model, messages, options: "native answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(f"http://{host}:{port}/")
+        page = raw.decode("utf-8")
+        assert status == 200
+        assert content_type.startswith("text/html")
+        assert "SIFO Assistant" in page
+        assert 'fetch("/api/chat"' in page
+        assert "No Ollama daemon" in page
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
