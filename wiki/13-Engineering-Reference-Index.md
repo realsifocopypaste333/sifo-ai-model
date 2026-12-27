@@ -1,5 +1,10 @@
 # Engineering Reference Index
 
+For the platform's architectural rationale and orchestration model, start with:
+- [Why SIFO Is Different](14-Why-SIFO-Is-Different.md)
+- [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md)
+
+
 The wiki pages explain SIFO's behaviour in a navigable, user-friendly order. This index links to the repository's deeper engineering contracts and implementation notes.
 
 The original `docs/` files are retained so existing source links and references remain stable. They are technical references, not beginner onboarding pages. Treat forward-looking documents as design contracts unless their implementation and tests confirm the feature.
