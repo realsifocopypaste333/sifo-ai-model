@@ -992,7 +992,7 @@ def _search_peertube_candidates(query: str, limit: int) -> list[dict[str, Any]]:
 
 
 def _search_audio_candidates(query: str) -> list[dict[str, Any]]:
-    """Search public audio/music on YouTube, Odysee, PeerTube, Bilibili and web indexes."""
+    """Search public audio/music on YouTube, Odysee, Bilibili, PeerTube, Vimeo and Dailymotion."""
     candidates: list[Mapping[str, Any]] = []
     tasks = []
     with ThreadPoolExecutor(max_workers=8, thread_name_prefix="sifo-audio-search") as pool:
@@ -1436,7 +1436,7 @@ def _search_media_results(query: str, media_type: str, page: int = 1) -> dict[st
     else:
         results = _search_audio_candidates(query)
         has_more = False
-        provider = "YouTube · Odysee · Bilibili · PeerTube · web indexes"
+        provider = "YouTube · Odysee · Bilibili · PeerTube · Vimeo · Dailymotion"
     return {
         "query": query,
         "type": media_type,
