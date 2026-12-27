@@ -23,6 +23,17 @@ authentication, database, provider, or frontend layers into this model runtime.
   Parsing produces an intent only; it does not write files or execute commands.
 
 The module has no Django, shell, network, model-provider, or write dependency.
+
+The same primitives are exposed through the `sifo workspace` CLI:
+
+```bash
+sifo workspace list /path/to/repository --glob "*.py"
+sifo workspace search /path/to/repository "SQLiteTensorStager" --glob "*.py"
+sifo workspace read /path/to/repository src/sifo/runtime/olmo3_native.py --start-line 1 --end-line 80
+```
+
+All three commands are read-only. They do not invoke a shell or modify the
+inspected repository.
 It can be called by a future SIFO agent/tool adapter while keeping repository
 inspection read-only and deterministic parsing separate from model inference.
 
