@@ -30,13 +30,16 @@ jobs:
           dpkg --add-architecture i386
           apt-get update
           apt-get install -y --no-install-recommends \
-            ca-certificates git build-essential gcc-multilib g++-multilib libc6-dev-i386 \
-            python2.7 python2.7-dev python-pip \
+            ca-certificates curl git build-essential gcc-multilib g++-multilib libc6-dev-i386 \
+            python2.7 python2.7-dev \
             libx11-dev:i386 libxext-dev:i386 libxxf86vm-dev:i386 \
             libxrandr-dev:i386 libxrender-dev:i386 libgl1-mesa-dev:i386 \
             libglu1-mesa-dev:i386 libasound2-dev:i386 libpulse-dev:i386 \
             zlib1g-dev:i386
-          python2.7 -m pip install --upgrade 'pip<21' 'setuptools<45'
+          curl --fail --location --retry 3 \
+            https://bootstrap.pypa.io/pip/2.7/get-pip.py \
+            --output /tmp/get-pip.py
+          python2.7 /tmp/get-pip.py 'pip<21' 'setuptools<45'
           python2.7 -m pip install 'SCons==2.5.1'
           gcc -m32 -v
           g++ -m32 -v
