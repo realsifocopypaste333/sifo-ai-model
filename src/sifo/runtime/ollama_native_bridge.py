@@ -8,13 +8,113 @@ from __future__ import annotations
 import json
 import time
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterable, Mapping
-from urllib.parse import parse_qs, urlsplit
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, unquote, urlencode, urlsplit
+from urllib.request import Request, urlopen
 import threading
 import uuid
 
 from sifo.runtime.webchat import WEB_CHAT_HTML
+
+
+class _DuckDuckGoResultsParser(HTMLParser):
+    """Extract ordinary result links from DuckDuckGo's HTML search page."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.results: list[dict[str, str]] = []
+        self._current: dict[str, str] | None = None
+        self._capture: str | None = None
+        self._capture_tag: str | None = None
+        self._capture_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        classes = set((attributes.get("class") or "").split())
+        if tag == "div" and "result" in classes:
+            self._finish_current()
+            self._current = {"title": "", "url": "", "snippet": ""}
+        if self._current is None:
+            return
+        if self._capture is not None:
+            self._capture_depth += 1
+        if tag == "a" and "result__a" in classes:
+            self._capture = "title"
+            self._capture_tag = "a"
+            self._capture_depth = 0
+            self._current["url"] = attributes.get("href") or ""
+        elif tag in {"a", "div"} and "result__snippet" in classes:
+            self._capture = "snippet"
+            self._capture_tag = tag
+            self._capture_depth = 0
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._capture is None:
+            return
+        if tag == self._capture_tag and self._capture_depth == 0:
+            self._capture = None
+            self._capture_tag = None
+            return
+        if self._capture_depth:
+            self._capture_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self._current is not None and self._capture is not None:
+            self._current[self._capture] += data
+
+    def _finish_current(self) -> None:
+        if self._current is None:
+            return
+        title = " ".join(self._current["title"].split())
+        snippet = " ".join(self._current["snippet"].split())
+        target = self._current["url"].strip()
+        parsed = urlsplit(target)
+        if parsed.hostname and parsed.hostname.lower().endswith("duckduckgo.com") and parsed.path.startswith("/l/"):
+            redirected = parse_qs(parsed.query).get("uddg")
+            if redirected:
+                target = unquote(redirected[0])
+                parsed = urlsplit(target)
+        if (
+            title
+            and parsed.scheme in {"http", "https"}
+            and parsed.hostname
+            and len(self.results) < 20
+        ):
+            self.results.append({
+                "title": title[:400],
+                "url": target[:2048],
+                "domain": parsed.hostname.lower(),
+                "snippet": snippet[:1200],
+            })
+        self._current = None
+
+    def close(self) -> None:
+        super().close()
+        self._finish_current()
+
+
+def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, str]]:
+    """Search DuckDuckGo directly; results never enter the model executor."""
+    params = {"q": query}
+    if search_type == "news":
+        params["ia"] = "news"
+    request = Request(
+        "https://html.duckduckgo.com/html/?" + urlencode(params),
+        headers={
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml",
+        },
+    )
+    with urlopen(request, timeout=12) as response:
+        page = response.read(2_000_000).decode("utf-8", errors="replace")
+    parser = _DuckDuckGoResultsParser()
+    parser.feed(page)
+    parser.close()
+    return parser.results
 
 
 class NativeBridgeError(RuntimeError):
@@ -127,6 +227,33 @@ def create_native_ollama_server(
                 self._send(404, {"error": f"model not found in SIFO registry: {requested}"})
             return resolved
 
+        def _serve_web_search(self) -> None:
+            params = parse_qs(urlsplit(self.path).query)
+            query = (params.get("q") or [""])[0].strip()
+            search_type = (params.get("type") or ["web"])[0].strip().lower()
+            if not query:
+                self._send(400, {"error": "A search query is required."})
+                return
+            if len(query) > 240:
+                self._send(400, {"error": "Search queries must be 240 characters or fewer."})
+                return
+            if search_type not in {"web", "news"}:
+                self._send(400, {"error": "Search type must be web or news."})
+                return
+            try:
+                results = _search_duckduckgo(query, search_type)
+            except (HTTPError, URLError, TimeoutError, OSError, UnicodeError):
+                self._send(502, {
+                    "error": "DuckDuckGo could not be reached. Check this machine’s internet connection and retry."
+                })
+                return
+            self._send(200, {
+                "query": query,
+                "type": search_type,
+                "provider": "DuckDuckGo",
+                "results": results,
+            })
+
         def do_GET(self) -> None:
             if self.path == "/":
                 body = WEB_CHAT_HTML.encode("utf-8")
@@ -142,6 +269,8 @@ def create_native_ollama_server(
             elif self.path in {"/api/tags", "/api/ps"}:
                 unique = {entry[1]["name"]: entry[1] for entry in registry.values()}
                 self._send(200, {"models": list(unique.values())})
+            elif urlsplit(self.path).path == "/api/web-search":
+                self._serve_web_search()
             elif urlsplit(self.path).path == "/api/status":
                 query = parse_qs(urlsplit(self.path).query)
                 request_id = (query.get("request_id") or [None])[0]
