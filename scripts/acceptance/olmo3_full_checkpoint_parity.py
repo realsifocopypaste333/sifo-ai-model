@@ -113,7 +113,10 @@ def main() -> int:
     # The source weights are BF16, but converting them to FP32 in the reference
     # keeps operator arithmetic comparable to SIFO's FP32 CPU graph.
     reference_tokenizer = AutoTokenizer.from_pretrained(
-        str(snapshot_dir), local_files_only=True, use_fast=True
+        str(snapshot_dir),
+        local_files_only=True,
+        use_fast=True,
+        fix_mistral_regex=True,
     )
     reference = Olmo3ForCausalLM.from_pretrained(
         str(snapshot_dir),
