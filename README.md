@@ -45,7 +45,7 @@ The native model target is the **SIFO Stage 4 OLMo 3 1B Instruct checkpoint** pu
 - 64-bit Linux.
 - Python 3.11 or newer.
 - Git and an internet connection for cloning the repository and downloading the model snapshot.
-- Several gigabytes of free disk space. The imported checkpoint contains approximately 2.97 GB of model weights, in addition to the downloaded snapshot, SQLite database, Python environment and temporary files.
+- Disk space is checked by `install.sh` on the filesystem that contains `~/.local/share/sifo` before Python dependencies or model parts are installed. The installer reads the published SIFO GitHub Release asset sizes and calculates the required free space for the remaining downloads, full SQLite assembly, a 2 GiB Python/temp reserve, and a 10% safety margin (minimum 512 MiB). Do not use the 2.97 GB source-weight figure as the SQLite database size; the installer measures the actual release artifact.
 
 The project has not yet published a verified minimum RAM/VRAM requirement for end-user hardware. Do not interpret the small-device engineering target as a guarantee that this full checkpoint will fit or run at a useful speed on every 2 GB or 4 GB device.
 
@@ -55,7 +55,7 @@ For Vulkan acceleration, install a working Vulkan loader and a driver for your G
 
 ## Quick install and terminal controls
 
-For a complete Debian/Linux user install, use the repository installer. It creates an isolated Python environment under `~/.local/share/sifo/venv`, downloads the latest SIFO SQLite model from this repository's GitHub Releases when the database is absent, verifies each release part using its published SHA-256 digest, assembles the database and runs SIFO's model integrity check.
+For a complete Debian/Linux user install, use the repository installer. Before installing Python packages or downloading model parts, it checks free space on the actual filesystem containing `~/.local/share/sifo`. It obtains the exact SQLite artifact size from the SIFO GitHub Release asset metadata, accounts for already-downloaded partial files, calculates peak working space, and stops early with the shortfall if the disk is insufficient. It then creates an isolated Python environment, resumes and verifies each part, assembles SQLite, runs SIFO's model integrity check, and removes the temporary part files after successful verification to reclaim disk space.
 
 ```bash
 git clone --branch olmo3-1b-stage4-sft --single-branch \
@@ -190,98 +190,65 @@ python -m pip install -e '.[vulkan]'
 
 If `vulkaninfo` is unavailable or no compatible adapter is found, use `--backend cpu`. Do not use `--backend vulkan` unless the Vulkan driver and adapter are working. The `auto` setting attempts Vulkan and falls back to CPU when Vulkan initialization fails.
 
-## Download the SIFO model from this GitHub repository
+## Model download size, disk-space preflight and SQLite parts
 
-The prebuilt SIFO SQLite model is published in this repository's **GitHub Releases** as numbered 64 MiB parts:
+The installer downloads the **prebuilt SIFO SQLite database from this repository's GitHub Releases**. It does not download the model from Hugging Face during this installation path. Release assets use 64 MiB numbered chunks named:
 
-`olmo3-1b-stage4-instruct.sqlite3.part-0000`, `part-0001`, ...
+`olmo3-1b-stage4-instruct.sqlite3.part-0000`, `part-0001`, and so on.
 
-These are the model database artifacts produced for SIFO. The Debian installer downloads them from **this GitHub repository**, not from Hugging Face. The download script always discovers the latest published GitHub Release, so a new release does not require editing a version or tag in the install commands.
+### Why there is no hard-coded total part count or GB number
 
-### 1. Install download tools
+The part count and final SQLite database byte size belong to a particular published SIFO release. They are produced when that release is packaged; they must not be guessed from the source checkpoint's 2.97 GB weight inventory or from the current part number seen in a download log. The installer reads the exact asset list and byte sizes from the selected GitHub Release and validates that part numbering is contiguous from `0000`.
 
-```bash
-sudo apt update
-sudo apt install -y curl wget python3
-```
+For a release:
+- **SQLite database bytes** = sum of the published part asset sizes.
+- **Part count** = number of matching numbered part assets.
+- **Download bytes remaining** = sum of each asset size minus the corresponding valid local partial file size.
+- **Assembly workspace** = one full SQLite database size. The parts remain present while the assembled database is written to a temporary file and atomically renamed.
+- **Python/temp reserve** = 2 GiB.
+- **Safety margin** = 10% of (remaining download bytes + full database bytes), with a minimum of 512 MiB.
 
-### 2. Download the latest SIFO SQLite model (resumable)
+Therefore, before a fresh download with no cached parts, the preflight minimum is:
 
-```bash
-set -euo pipefail
+`2 × SQLite database size + 2 GiB + max(10% × 2 × SQLite database size, 512 MiB)`
 
-REPO="realsifocopypaste333/sifo-ai-model"
-MODEL_DIR="$HOME/.local/share/sifo/models"
-WORK_DIR="$MODEL_DIR/download"
-mkdir -p "$WORK_DIR" "$MODEL_DIR"
+If some parts already exist from an interrupted download, their occupied bytes are already reflected in filesystem free space; the installer only counts their remaining bytes as new download demand. This avoids double-counting cached partial downloads.
 
-# Ask this GitHub repository for its latest published release.
-curl -fL --retry 5 --retry-delay 2 \
-  "https://api.github.com/repos/$REPO/releases/latest" \
-  -o "$WORK_DIR/latest-release.json"
+### What the installer checks
 
-# Download every numbered SQLite part from that release.
-python3 - "$WORK_DIR/latest-release.json" "$WORK_DIR" <<'PY'
-import hashlib, json, pathlib, subprocess, sys
+Before creating the virtual environment or downloading model data, `install.sh`:
 
-metadata = json.loads(pathlib.Path(sys.argv[1]).read_text())
-directory = pathlib.Path(sys.argv[2])
-assets = metadata.get("assets", [])
-parts = sorted(
-    (asset for asset in assets
-     if asset["name"].startswith("olmo3-1b-stage4-instruct.sqlite3.part-")),
-    key=lambda asset: asset["name"],
-)
-if not parts:
-    raise SystemExit(
-        f"Release {metadata.get('tag_name')} has no SIFO SQLite model parts."
-    )
+1. Reads the latest published SIFO release metadata and selects only the SIFO SQLite part assets.
+2. Checks part names are contiguous and zero-padded from `part-0000`, and reads every exact asset byte size.
+3. Measures free bytes using the filesystem that contains `~/.local/share/sifo` (not the current working directory and not an assumed drive).
+4. Accounts for missing download bytes, one full SQLite assembly workspace, 2 GiB for Python/pip temporary work, and the safety margin.
+5. Prints the release tag, part count, measured database size in GiB and bytes, cached bytes, remaining download size, assembly workspace, reserve, safety margin, total required free space, and actual free space.
+6. Exits before installing Python packages or downloading model parts if free space is insufficient, and reports exactly how many additional GiB are needed.
 
-print(f"Downloading SIFO model from GitHub release: {metadata['tag_name']}")
-for asset in parts:
-    target = directory / asset["name"]
-    # -c resumes an existing partial file when the connection was interrupted.
-    subprocess.run(
-        ["wget", "-c", "--tries=10", "--timeout=30",
-         asset["browser_download_url"]],
-        cwd=directory,
-        check=True,
-    )
-    expected = (asset.get("digest") or "").removeprefix("sha256:")
-    if expected:
-        actual = hashlib.sha256(target.read_bytes()).hexdigest()
-        if actual != expected:
-            raise SystemExit(f"SHA256 mismatch: {asset['name']}")
-    if target.stat().st_size != asset["size"]:
-        raise SystemExit(f"Incomplete asset: {asset['name']}")
-print(f"Verified {len(parts)} model parts.")
-PY
-```
+The check is performed against the install filesystem. If `~/.local/share/sifo` is on a different disk or mounted filesystem, that is the disk whose capacity is checked. The repository checkout's disk is not substituted for the install target.
 
-If the internet disconnects, run the same block again. `wget -c` continues each incomplete part; the script verifies every completed part against the SHA-256 digest and expected size published in the GitHub Release metadata. It stops if a part is incomplete or fails verification.
+### Peak and final disk usage
 
-### 3. Assemble the SQLite model
+During a fresh installation, downloaded parts and the assembled SQLite database coexist temporarily. That is why the preflight reserves approximately two database copies, plus the Python/temp reserve and safety margin. After the assembled database passes `sifo model-verify-olmo3` with `"ok": true`, the installer deletes that release's temporary part directory. The verified `~/.local/share/sifo/models/olmo3-native.sqlite3` remains. If download or verification fails, the parts are retained so the operation can be resumed or diagnosed.
 
-Only assemble after the download script reports that all parts are verified:
+An already-present SQLite database is never overwritten or downloaded again. In that case, the installer performs a smaller 2 GiB free-space check for the isolated Python environment and temporary installation work.
+
+### Download integrity
+
+Each part must have the exact published size and a published SHA-256 digest. The installer verifies the digest before assembly. It rejects missing digests, non-contiguous numbering, incomplete assets and hash mismatches. Downloads use `wget -c`, so an interrupted part can resume when the installer is run again. After assembly, the native SIFO model verifier must report `"ok": true` before temporary parts are removed.
+
+Run the normal installer; it prints the actual values for the release being installed:
 
 ```bash
-cat "$HOME/.local/share/sifo/models/download"/olmo3-1b-stage4-instruct.sqlite3.part-* \
-  > "$HOME/.local/share/sifo/models/olmo3-native.sqlite3"
+./install.sh
 ```
 
-The numbered part filenames are zero-padded, so shell sorting keeps the original byte order. Keep the part files until the assembled database has passed verification; they are also the resume cache if you need to download again.
-
-### 4. Verify the downloaded SIFO database
+To inspect available disk space manually:
 
 ```bash
-sifo model-info-olmo3 \
-  --db "$HOME/.local/share/sifo/models/olmo3-native.sqlite3"
-
-sifo model-verify-olmo3 \
-  --db "$HOME/.local/share/sifo/models/olmo3-native.sqlite3"
+df -h "$HOME/.local/share"
+df -B1 --output=avail "$HOME/.local/share" | tail -n 1
 ```
-
-Proceed only when model verification reports `"ok": true`. This workflow downloads the prebuilt SIFO SQLite model artifact from GitHub Releases; it does not fetch model weights from Hugging Face or re-import an upstream checkpoint.
 
 ## Verify the model in SQLite
 
