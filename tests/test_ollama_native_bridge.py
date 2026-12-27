@@ -487,3 +487,27 @@ def test_native_media_search_cache_expires_assets_at_read_time(monkeypatch, tmp_
         asset_id, "photo-00001.gif", archive=False
     ) is None
     assert not folder.exists()
+
+
+def test_native_media_search_resolver_rejects_symlinked_image_and_archive(tmp_path, monkeypatch):
+    import uuid
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    asset_id = str(uuid.uuid4())
+    root = tmp_path / "media-search"
+    folder = root / asset_id
+    folder.mkdir(parents=True)
+    external = tmp_path / "outside"
+    external.mkdir()
+    (external / "photo-00001.gif").write_bytes(b"GIF89aoutside")
+    (folder / "images").symlink_to(external, target_is_directory=True)
+    (external / "photos.7z").write_bytes(b"outside archive")
+    (folder / "photos.7z").symlink_to(external / "photos.7z")
+    monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", root)
+
+    assert bridge._resolve_media_search_file(
+        asset_id, "photo-00001.gif", archive=False
+    ) is None
+    assert bridge._resolve_media_search_file(
+        asset_id, "photos.7z", archive=True
+    ) is None
