@@ -116,3 +116,34 @@ def test_payload_size_is_bounded(tmp_path):
             "events", owner="events", event_type="payload.large",
             aggregate_id="large", payload={"data": "x" * 300},
         )
+
+
+
+def test_relay_rejects_conflicting_target_event_id_without_acknowledging_source(tmp_path):
+    federation = SQLiteGitFederation(tmp_path / "registry.sqlite3")
+    federation.register_database("source", tmp_path / "source.sqlite3", owner="source-owner")
+    federation.register_database("target", tmp_path / "target.sqlite3", owner="target-owner")
+    federation.publish_event(
+        "source", owner="source-owner", event_type="task.updated",
+        aggregate_id="task-9", payload={"state": "ready"}, event_id="shared-id",
+    )
+
+    with federation.transaction("target", owner="target-owner") as conn:
+        conn.execute(
+            """INSERT INTO _sifo_inbox
+               (event_id,source_alias,event_type,aggregate_id,payload_json)
+               VALUES(?,?,?,?,?)""",
+            ("shared-id", "other-source", "task.updated", "task-9", '{"state":"old"}'),
+        )
+
+    with pytest.raises(FederationError, match="target inbox with different content"):
+        federation.relay_events(
+            "source", "target",
+            source_owner="source-owner", target_owner="target-owner",
+        )
+
+    with federation.transaction("source", owner="source-owner", readonly=True) as conn:
+        delivered_at = conn.execute(
+            "SELECT delivered_at FROM _sifo_outbox WHERE event_id='shared-id'"
+        ).fetchone()[0]
+    assert delivered_at is None
