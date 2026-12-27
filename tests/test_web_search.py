@@ -390,3 +390,20 @@ def test_native_seven_zip_archive_is_created_with_verified_members(tmp_path):
     with py7zr.SevenZipFile(archive, mode="r") as reader:
         assert set(reader.getnames()) == {"images/photo-00001.gif", "sources.txt"}
         assert reader.test() is not False
+
+
+def test_media_candidate_uses_common_ddgs_body_field_for_relevance(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setattr(
+        bridge, "_safe_media_result_url",
+        lambda value, https_only=True: value if str(value).startswith("https://") else "",
+    )
+    result = bridge._media_candidate_result({
+        "title": "Live concert recording",
+        "href": "https://vimeo.com/12345678",
+        "body": "A live anime music performance.",
+    })
+    assert result is not None
+    assert result["source"] == "Vimeo"
+    assert result["snippet"] == "A live anime music performance."
