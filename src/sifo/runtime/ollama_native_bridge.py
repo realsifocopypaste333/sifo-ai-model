@@ -375,8 +375,8 @@ def create_native_ollama_server(
             if not query:
                 self._send(400, {"error": "A search query is required."})
                 return
-            if len(query) > 240:
-                self._send(400, {"error": "Search queries must be 240 characters or fewer."})
+            if len(query) > 600:
+                self._send(400, {"error": "Search queries must be 600 characters or fewer."})
                 return
             if search_type not in {"web", "news"}:
                 self._send(400, {"error": "Search type must be web or news."})
