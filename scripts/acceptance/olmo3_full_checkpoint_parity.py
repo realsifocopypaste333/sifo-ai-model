@@ -280,18 +280,23 @@ def main() -> int:
         reference_generated_ids = (
             reference_sequences[0, len(official_prompt_ids):].cpu().tolist()
         )
-        generation_ok = sifo_generated_ids == reference_generated_ids
+        sifo_text = checkpoint.decode(sifo_generated_ids, skip_special_tokens=True)
+        transformers_text = reference_tokenizer.decode(
+            reference_generated_ids, skip_special_tokens=True
+        )
+        token_ids_match = sifo_generated_ids == reference_generated_ids
+        visible_text_nonempty = bool(sifo_text.strip() and transformers_text.strip())
+        generation_ok = token_ids_match and visible_text_nonempty
         generation_report = {
             "prompt": args.generation_prompt,
             "prompt_token_count": len(official_prompt_ids),
             "max_new_tokens": args.generation_max_new_tokens,
             "sifo_token_ids": sifo_generated_ids,
             "transformers_token_ids": reference_generated_ids,
-            "sifo_text": checkpoint.decode(sifo_generated_ids, skip_special_tokens=True),
-            "transformers_text": reference_tokenizer.decode(
-                reference_generated_ids, skip_special_tokens=True
-            ),
-            "token_ids_match": generation_ok,
+            "sifo_text": sifo_text,
+            "transformers_text": transformers_text,
+            "token_ids_match": token_ids_match,
+            "visible_text_nonempty": visible_text_nonempty,
         }
         report = {
             "ok": bool(all_stages_match and logits_ok and generation_ok),
