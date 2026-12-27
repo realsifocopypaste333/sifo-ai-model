@@ -3,29 +3,53 @@ set -Eeuo pipefail
 REPO="realsifocopypaste333/sifo-ai-model"
 SIFO_HOME="$HOME/.local/share/sifo"
 BIN_DIR="$HOME/.local/bin"
+DB="$SIFO_HOME/models/olmo3-native.sqlite3"
+RELEASE_JSON="$SIFO_HOME/downloads/release.json"
+DOWNLOAD_ROOT="$SIFO_HOME/downloads"
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
-C=$'\033[1;36m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; R=$'\033[1;31m'; N=$'\033[0m'
-[[ -t 1 ]] || { C=""; G=""; Y=""; R=""; N=""; }
-say(){ printf '\n%s▶ %s%s\n' "$C" "$1" "$N"; }
+C=$'\033[1;96m'; G=$'\033[1;92m'; Y=$'\033[1;93m'; R=$'\033[1;91m'
+M=$'\033[1;95m'; B=$'\033[1;94m'; W=$'\033[1;97m'; D=$'\033[2m'; N=$'\033[0m'
+if [[ ! -t 1 || -n "${NO_COLOR:-}" ]]; then
+  C=""; G=""; Y=""; R=""; M=""; B=""; W=""; D=""; N=""
+fi
+say(){ printf '\n%s◆ %s%s\n' "$M" "$1" "$N"; }
 ok(){ printf '  %s✓%s %s\n' "$G" "$N" "$1"; }
-die(){ printf '\n%s✗ %s%s\n' "$R" "$1" "$N" >&2; exit 1; }
+die(){ printf '\n%s✕ %s%s\n' "$R" "$1" "$N" >&2; exit 1; }
+banner(){
+  printf '\n%s╭──────────────────────────────────────────────────────────────────────────╮%s\n' "$C" "$N"
+  printf '%s│%s  ✦  %sSIFO NATIVE INSTALLER%s                                               %s│%s\n' "$C" "$N" "$M" "$N" "$C" "$N"
+  printf '%s│%s     %sLOCAL-FIRST AI  ·  SQLITE MODEL  ·  WEB CHAT%s                       %s│%s\n' "$C" "$N" "$D" "$N" "$C" "$N"
+  printf '%s╰──────────────────────────────────────────────────────────────────────────╯%s\n' "$C" "$N"
+  printf '  %s╭──────────────────────────────────╮%s  %s╭──────────────────────────────────╮%s\n' "$B" "$N" "$M" "$N"
+  printf '  %s│%s %-32.32s %s│%s  %s│%s %-32.32s %s│%s\n' "$B" "$N" "INSTALL TARGET" "$B" "$N" "$M" "$N" "MODEL DATABASE" "$M" "$N"
+  printf '  %s│%s %-32.32s %s│%s  %s│%s %-32.32s %s│%s\n' "$B" "$N" "$SIFO_HOME" "$B" "$N" "$M" "$N" "$DB" "$M" "$N"
+  printf '  %s╰──────────────────────────────────╯%s  %s╰──────────────────────────────────╯%s\n' "$B" "$N" "$M" "$N"
+  printf '  %sMODE%s  Private Python environment     %sLAUNCH%s  Start service + open browser\n' "$D" "$N" "$D" "$N"
+}
+open_default_browser(){
+  local url="$1"
+  [[ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]] || return 1
+  if command -v xdg-open >/dev/null 2>&1; then
+    nohup xdg-open "$url" >/dev/null 2>&1 </dev/null &
+  elif command -v gio >/dev/null 2>&1; then
+    nohup gio open "$url" >/dev/null 2>&1 </dev/null &
+  elif command -v python3 >/dev/null 2>&1; then
+    nohup python3 -c 'import sys,webbrowser; webbrowser.open(sys.argv[1])' "$url" >/dev/null 2>&1 </dev/null &
+  else
+    return 1
+  fi
+  return 0
+}
 [[ "$EUID" -ne 0 ]] || die "Run as normal user; do not use sudo."
 [[ "$SIFO_HOME" != "/" && "$SIFO_HOME" != "$HOME" ]] || die "Unsafe SIFO_HOME."
 [[ -f "$ROOT/pyproject.toml" && -d "$ROOT/src/sifo" ]] || die "Run from the SIFO repository checkout."
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || die "Python 3.11+ required."
 for x in python3 curl wget; do command -v "$x" >/dev/null || die "$x missing. Install with: sudo apt install python3 python3-venv curl wget"; done
-printf '\n%s╔══════════════════════════════════════════════════════════╗%s\n' "$C" "$N"
-printf '%s║             S I F O   N A T I V E   I N S T A L L       ║%s\n' "$C" "$N"
-printf '%s╚══════════════════════════════════════════════════════════╝%s\n' "$C" "$N"
-printf '  Local install: %s\n  Model:         %s/models/olmo3-native.sqlite3\n' "$SIFO_HOME" "$SIFO_HOME"
-printf '  %sNo systemd · No daemon · No autorun · Manual start only%s\n' "$Y" "$N"
+banner
 mkdir -p "$SIFO_HOME"/{models,downloads,bin,logs,run,tmp,pip-cache} "$BIN_DIR"
-DB="$SIFO_HOME/models/olmo3-native.sqlite3"
-RELEASE_JSON="$SIFO_HOME/downloads/release.json"
-DOWNLOAD_ROOT="$SIFO_HOME/downloads"
 
-say "1/6 · Inspect target disk and model release"
+say "1/7 · Inspect target disk and model release"
 if [[ ! -s "$DB" ]]; then
   curl -fL --retry 5 --retry-delay 2 "https://api.github.com/repos/$REPO/releases/latest" -o "$RELEASE_JSON"
   python3 - "$RELEASE_JSON" "$DOWNLOAD_ROOT" "$SIFO_HOME" <<'PY'
@@ -95,18 +119,46 @@ print("Disk preflight: PASS (existing model)")
 PY
 fi
 
-say "2/6 · Create isolated Python environment"
+say "2/7 · Create isolated Python environment"
 export TMPDIR="$SIFO_HOME/tmp"
 export PIP_CACHE_DIR="$SIFO_HOME/pip-cache"
 python3 -m venv "$SIFO_HOME/venv"
 "$SIFO_HOME/venv/bin/python" -m pip install --upgrade pip
-"$SIFO_HOME/venv/bin/python" -m pip install --no-cache-dir "$ROOT[import,inference,vulkan]"
+"$SIFO_HOME/venv/bin/python" -m pip install --no-cache-dir "$ROOT[import,inference,vulkan,websearch,attachments]"
 # Reinstall the local project even when its version is unchanged, so rerunning
 # this installer after a git pull actually refreshes the installed SIFO code.
 "$SIFO_HOME/venv/bin/python" -m pip install --no-cache-dir --no-deps --force-reinstall "$ROOT"
-ok "SIFO package installed/refreshed in private virtualenv."
+# Fail early if any direct-search runtime component is missing. In particular,
+# yt-dlp's Deno extra supplies the JS runtime needed for current YouTube search.
+"$SIFO_HOME/venv/bin/python" - <<'PY'
+from importlib.metadata import PackageNotFoundError, version
+from ddgs import DDGS
+import py7zr
+import requests
+import yt_dlp
 
-say "3/6 · Download and assemble the SIFO SQLite release (resumable)"
+required = ("ddgs", "yt-dlp", "yt-dlp-ejs", "deno", "py7zr", "requests")
+missing = []
+for package in required:
+    try:
+        installed = version(package)
+    except PackageNotFoundError:
+        missing.append(package)
+    else:
+        print(f"  search dependency: {package} {installed}")
+if missing:
+    raise SystemExit("Missing direct-search dependencies: " + ", ".join(missing)
+                     + ". Re-run install.sh to repair the isolated environment.")
+# Import the provider and archive modules as an additional runtime smoke check.
+assert callable(DDGS)
+assert hasattr(yt_dlp, "YoutubeDL")
+assert hasattr(py7zr, "SevenZipFile")
+assert callable(requests.get)
+print("  direct web/media search dependency check: PASS")
+PY
+ok "SIFO package and all direct web/media search dependencies installed/refreshed in private virtualenv."
+
+say "3/7 · Download and assemble the SIFO SQLite release (resumable)"
 if [[ ! -s "$DB" ]]; then
   python3 - "$RELEASE_JSON" "$DOWNLOAD_ROOT" "$DB" <<'PY'
 import hashlib, json, pathlib, shutil, subprocess, sys, os
@@ -159,7 +211,7 @@ else
   ok "Existing model found; preserving it."
 fi
 
-say "4/6 · Verify native SQLite model"
+say "4/7 · Verify native SQLite model"
 VERIFY="$("$SIFO_HOME/venv/bin/sifo" model-verify-olmo3 --db "$DB")" || { printf '%s\n' "$VERIFY"; die "Model verification failed; downloaded parts are retained for diagnosis/retry."; }
 printf '%s\n' "$VERIFY"
 python3 -c 'import json,sys; raise SystemExit(0 if json.load(sys.stdin).get("ok") is True else 1)' <<<"$VERIFY" || die "Expected integrity result ok=true."
@@ -171,7 +223,7 @@ if [[ -s "$RELEASE_JSON" ]]; then
 fi
 rm -rf -- "$SIFO_HOME/tmp" "$SIFO_HOME/pip-cache"
 
-say "5/6 · Install native terminal controls"
+say "5/7 · Install native terminal controls"
 for name in start stop status logs; do install -m 0755 "$SCRIPT_DIR/$name.sh" "$SIFO_HOME/bin/$name.sh"; done
 make_shortcut(){ printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$2" > "$BIN_DIR/$1"; chmod 0755 "$BIN_DIR/$1"; }
 make_shortcut sifo-start "$SIFO_HOME/bin/start.sh"
@@ -181,7 +233,22 @@ make_shortcut sifo-logs "$SIFO_HOME/bin/logs.sh"
 make_shortcut sifo "$SIFO_HOME/venv/bin/sifo"
 ok "sifo · sifo-start · sifo-stop · sifo-status · sifo-logs"
 
-say "6/6 · Installation complete"
-printf '  %sSTART%s   sifo-start\n  %sWEB%s     http://127.0.0.1:11435/\n  %sSTOP%s    sifo-stop\n  STATUS   sifo-status\n  LOGS     sifo-logs\n' "$G" "$N" "$C" "$N" "$Y" "$N"
-printf '\n%sNo systemd unit, background autorun, login hook, or boot startup was created.%s\n' "$Y" "$N"
-[[ ":$PATH:" == *":$BIN_DIR:"* ]] || printf 'Add shortcut directory to PATH: export PATH="$HOME/.local/bin:$PATH"\n'
+say "6/7 · Installation complete"
+printf '  %sCOMMANDS%s  sifo-start · sifo-stop · sifo-status · sifo-logs\n' "$B" "$N"
+[[ ":$PATH:" == *":$BIN_DIR:"* ]] || printf '  Add shortcut directory to PATH: export PATH="$HOME/.local/bin:$PATH"\n'
+
+say "7/7 · Start SIFO and open your default browser"
+"$SIFO_HOME/bin/start.sh"
+WEB_HOST="${SIFO_HOST:-127.0.0.1}"
+WEB_PORT="${SIFO_PORT:-11435}"
+case "$WEB_HOST" in
+  0.0.0.0|'*') WEB_HOST="127.0.0.1" ;;
+  ::) WEB_HOST="[::1]" ;;
+esac
+WEB_URL="http://$WEB_HOST:$WEB_PORT/"
+if open_default_browser "$WEB_URL"; then
+  ok "Default browser launch requested: $WEB_URL"
+else
+  printf '  %sDesktop browser unavailable in this session.%s Open this address manually:\n  %s\n' "$Y" "$N" "$WEB_URL"
+fi
+printf '\n%sSIFO is now running. Use sifo-stop to stop it; no login or boot autorun was created.%s\n' "$G" "$N"

@@ -1,563 +1,178 @@
-# SIFO AI Model — Native SQLite-Git Inference
+# SIFO — A Native AI Platform Built Around SQLite
 
-SIFO is a local-first model storage, inference and orchestration platform. Model tensors and runtime state live in SQLite; Git versions source code, schemas, manifests, policies and orchestration history. Supported models execute through SIFO's own native CPU/Vulkan runtime.
+<p align="center">
+  <strong>One platform. One SQLite-first model store. SIFO's own inference runtime.</strong>
+</p>
 
-The native model target is the **SIFO Stage 4 OLMo 3 1B Instruct checkpoint** published at `ArchSpace-Collection/OLMo3-1B-stage4-instruct`. This is the checkpoint configured for this SIFO project, not the generic AllenAI OLMo upstream repository. SIFO imports its BF16 Safetensors weights and assets into SQLite and executes them through the native runtime. The native CPU generation path and full-checkpoint acceptance checks are implemented. Vulkan is now required by default for startup, but currently accelerates dense matrix multiplication only; attention, RoPE, normalization, KV-cache operations, sampling, and other graph work remain on the CPU. This is a Vulkan-accelerated hybrid runtime, not yet full-GPU inference.
+<p align="center">
+  <em>Bring AI models into a system you can inspect, manage and run yourself — without making Ollama or llama.cpp the engine underneath.</em>
+</p>
 
-> **Status:** Native SQLite-backed CPU text generation has passed the repository's full-checkpoint acceptance workflow. The runtime is still experimental, not a production-qualified chat product. See [Current status and limitations](#current-status-and-limitations).
+SIFO is an experimental, local-first AI platform built around a different idea: **the AI platform should own the model lifecycle, not just provide a chat window in front of someone else's runtime.**
 
-## Contents
+SIFO brings together SQLite-backed model storage, durable SQLite-Git orchestration, a SIFO-native inference path, and a local web interface with direct web and media search. Its long-term direction is a common way to import, validate, manage and execute many kinds of AI models through one coherent platform.
 
-- [What SIFO does](#what-sifo-does)
-- [Requirements](#requirements)
-- [Quick install and terminal controls](#quick-install-and-terminal-controls)
-- [Install on Debian](#install-on-debian)
-- [Import the OLMo 3 model](#import-the-olmo-3-model)
-- [Verify the model in SQLite](#verify-the-model-in-sqlite)
-- [Generate text with SIFO Native](#generate-text-with-sifo-native)
-- [Run the SIFO-native HTTP API](#run-the-sifo-native-http-api)
-- [Open SIFO Web Chat](#open-sifo-web-chat)
-- [Use the API with curl](#use-the-api-with-curl)
-- [Optional: use the Ollama CLI as a client](#optional-use-the-ollama-cli-as-a-client)
-- [Use a different database location](#use-a-different-database-location)
-- [Run tests](#run-tests)
-- [Portable .sifomodel packages](#portable-sifomodel-packages)
-- [Architecture](#architecture)
-- [Current status and limitations](#current-status-and-limitations)
-- [Legacy paths](#legacy-paths)
-- [Uninstall](#uninstall)
-- [License](#license)
+> **Current status:** experimental engineering preview. The current native reference model is OLMo 3 1B Stage 4 Instruct. Native CPU generation and the repository's full-checkpoint acceptance workflow are implemented; Vulkan currently accelerates dense matrix multiplication, not the entire model graph. Future multi-model support is a design goal, not a claim that every model already runs.
 
-## What SIFO does
-
-1. **SQLite tensor store** — stores checkpoint tensors, tokenizer/config assets, provenance and integrity metadata. Tensor reads are demand-driven and bounded.
-2. **Git orchestration** — versions code, model manifests, schemas, policies, tests and workflows. Large model weights and SQLite databases do not belong in Git.
-3. **Native inference** — SIFO's OLMo 3 graph performs tokenization, decoder forward passes, KV-cache updates, logits calculation, sampling and decoding.
-4. **CPU/Vulkan compute** — CPU is the reference backend. The optional Vulkan backend currently accelerates dense matrix products; attention, RoPE, normalization and KV-cache operations still execute on CPU.
-5. **HTTP compatibility** — SIFO can expose its own Ollama-compatible API. The SIFO server executes inference itself; it does not start, proxy to, or modify the stock Ollama daemon.
-6. **Orchestration** — SQLite-backed plans, approval gates, Git workflows and audit records.
-
-## Requirements
-
-### Supported development environment
-
-- Debian 12 (Bookworm), Debian 13 (Trixie), or Debian Testing.
-- 64-bit Linux.
-- Python 3.11 or newer.
-- Git and an internet connection for cloning the repository and downloading the model snapshot.
-- Disk space is checked by `install.sh` on the filesystem that contains `~/.local/share/sifo` before Python dependencies or model parts are installed. The installer reads the published SIFO GitHub Release asset sizes and calculates the required free space for the remaining downloads, full SQLite assembly, a 2 GiB Python/temp reserve, and a 10% safety margin (minimum 512 MiB). Do not use the 2.97 GB source-weight figure as the SQLite database size; the installer measures the actual release artifact.
-
-The project has not yet published a verified minimum RAM/VRAM requirement for end-user hardware. Do not interpret the small-device engineering target as a guarantee that this full checkpoint will fit or run at a useful speed on every 2 GB or 4 GB device.
-
-### Vulkan runtime requirements
-
-Vulkan is the required default backend for SIFO startup. The installer installs the Python `wgpu` package, but the operating system must still provide a working Vulkan loader and GPU driver. On Debian, install `libvulkan1`, `mesa-vulkan-drivers`, and `vulkan-tools` for supported Intel/AMD GPUs. NVIDIA systems may require the appropriate proprietary driver and Vulkan ICD. Verify the adapter with `vulkaninfo --summary` before starting SIFO.
-
-## Quick install and terminal controls
-
-For a complete Debian/Linux user install, use the repository installer. Before installing Python packages or downloading model parts, it checks free space on the actual filesystem containing `~/.local/share/sifo`. It obtains the exact SQLite artifact size from the SIFO GitHub Release asset metadata, accounts for already-downloaded partial files, calculates peak working space, and stops early with the shortfall if the disk is insufficient. It then creates an isolated Python environment, resumes and verifies each part, assembles SQLite, runs SIFO's model integrity check, and removes the temporary part files after successful verification to reclaim disk space.
-
-```bash
-git clone --branch olmo3-1b-stage4-sft --single-branch \
-  https://github.com/realsifocopypaste333/sifo-ai-model.git
-cd sifo-ai-model
-chmod +x install.sh uninstall.sh
-./install.sh
-```
-
-The installer requires Python 3.11+, `python3-venv`, `curl` and `wget`. If a required Debian package is missing, install it explicitly with apt (the installer itself must be run as the normal user, not with sudo). Interrupted model downloads can be resumed by running `./install.sh` again; `wget -c` resumes the release parts. An existing model database is never overwritten automatically.
-
-### Native terminal shortcuts
-
-After installation, these commands are available from `~/.local/bin`:
-
-| Command | Action |
-|---|---|
-| `sifo-start` | Start SIFO native inference in the background and wait for the web UI to answer. |
-| `sifo-stop` | Stop only the SIFO process recorded in its PID file. |
-| `sifo-status` | Show process, model database and HTTP readiness. |
-| `sifo-logs` | Follow the live SIFO server log; press Ctrl+C to leave the log viewer. |
-| `sifo-logs --lines 200` | Print the latest 200 log lines and exit. |
-
-Start and open the web chat:
-
-```bash
-sifo-start
-# Open http://127.0.0.1:11435/ in your browser
-```
-
-Stop it when finished:
-
-```bash
-sifo-stop
-```
-
-The default backend is required Vulkan (`SIFO_BACKEND=vulkan`): startup fails rather than silently falling back to CPU when Vulkan is unavailable. To explicitly use the CPU reference backend, run `SIFO_BACKEND=cpu sifo-start`. To try Vulkan with an explicit CPU fallback, run `SIFO_BACKEND=auto sifo-start`. You can also override the port, for example `SIFO_BACKEND=vulkan SIFO_PORT=11436 sifo-start`. The default bind address is `127.0.0.1`.
-
-**Process lifecycle is intentionally manual.** These scripts use a PID file, `nohup`, a log file and direct process signals. They do not create or enable systemd units, cron jobs, desktop autostart entries, login hooks, boot startup tasks, or any other autorun mechanism. SIFO starts only when you run `sifo-start` and stops with `sifo-stop` (or Ctrl+C if run in the foreground).
-
-### Uninstall
-
-```bash
-./uninstall.sh
-```
-
-The default uninstall removes the virtual environment, terminal shortcuts, logs and runtime state but preserves the SQLite model database. To remove the model database and all SIFO data as well, use the explicit destructive option:
-
-```bash
-./uninstall.sh --purge
-```
-
-The uninstaller asks for confirmation and only operates inside `~/.local/share/sifo` and the SIFO shortcuts it installed in `~/.local/bin`. It does not touch systemd, system services, Ollama, Vulkan drivers or unrelated files.
+<p align="center">
+  <a href="wiki/Home.md"><strong>Explore the SIFO Wiki</strong></a> ·
+  <a href="wiki/14-Why-SIFO-Is-Different.md"><strong>Why SIFO Is Different</strong></a> ·
+  <a href="wiki/02-Getting-Started.md"><strong>Get Started</strong></a> ·
+  <a href="https://github.com/realsifocopypaste333/sifo-ai-model/issues"><strong>Contribute / Report an Issue</strong></a>
+</p>
 
 ---
 
-## Install on Debian
+## The idea behind SIFO
 
-Commands below install SIFO in a Python virtual environment under your home directory. They do not install, remove, or reconfigure Ollama, and they do not change system Vulkan settings.
+Many AI deployments rely on a separate inference server to load and execute a model. SIFO is exploring a more integrated alternative: **model data, model identity, orchestration and execution are managed as parts of one SIFO-owned system.**
 
-### 1. Install system packages
+Instead of treating SQLite as a place to keep chat history, SIFO uses it as a structured model-data foundation. Model tensors and supporting assets can be stored in SQLite, verified with integrity metadata, and read by the native runtime in bounded pieces. A separate SQLite-backed orchestration engine persists plans, task state and audit records. Git versions the code, schemas, manifests and policies that define how the system works.
 
-```bash
-sudo apt update
-sudo apt install -y \
-  git ca-certificates curl \
-  python3 python3-venv python3-pip python3-dev \
-  build-essential pkg-config
-```
+The result is not simply a new interface for an existing model server. It is a different architecture for building and operating a local AI platform.
 
-Check the Python version:
+## What makes SIFO different
 
-```bash
-python3 --version
-```
+### 1. SQLite is part of the model architecture
 
-It must report Python 3.11 or newer.
+SQLite is not just a conversation database in SIFO. It is the structured store for model tensors, tensor metadata, tokenizer/configuration assets and integrity information.
 
-### 2. Clone the SIFO branch
+The native runtime can read selected tensor chunks and matrix tiles from SQLite instead of requiring the entire model to be eagerly loaded into memory. This gives SIFO a foundation for controlled storage, verification and out-of-core access.
 
-The native OLMo 3 implementation and instructions in this README refer to the `olmo3-1b-stage4-sft` branch.
+### 2. Native inference — not an Ollama or llama.cpp wrapper
 
-```bash
-git clone --branch olmo3-1b-stage4-sft --single-branch \
+The current OLMo 3 path is executed by SIFO's own native runtime. The runtime reads the SQLite checkpoint and performs model execution through SIFO's CPU graph, with limited Vulkan acceleration for dense matrix multiplication.
+
+**SIFO does not need the stock Ollama daemon, `ollama serve`, llama.cpp or `llama-server` to perform this native inference path.** An Ollama-compatible HTTP interface exists so compatible client applications can talk to SIFO; that protocol adapter is a doorway into SIFO, not the engine running the model.
+
+### 3. SQLite-Git orchestration
+
+SIFO uses SQLite for durable orchestration records — registered repositories, plans, task status, results and audit events — while Git performs scoped repository operations.
+
+The orchestration layer validates typed actions rather than handing a model unrestricted shell access. Read-only inspection is separated from changes that require explicit approval. This is a foundation for transparent, recoverable and reviewable AI-assisted workflows.
+
+### 4. A path toward many model families
+
+OLMo 3 is the current reference implementation, not the intended limit of SIFO. The long-term Model Factory design aims to bring many kinds of pretrained models into a common SIFO-managed lifecycle: inspect the source, validate its provenance and license, import its tensors and assets, select an architecture adapter, verify the stored model, and execute it through SIFO's native runtime.
+
+The ambition includes language, embedding, reranking, vision, speech, audio and multimodal model families. Each family needs its own validated importer, tokenizer or processor support, native operators and compatibility tests. **This is the future direction — broad universal model support is not yet implemented.**
+
+### 5. One coherent platform, with inspectable boundaries
+
+| Component | SIFO's responsibility |
+|---|---|
+| **SQLite model store** | Model tensors, metadata, assets and integrity records. |
+| **SQLite orchestration** | Durable plans, task state, results and audit history. |
+| **Git** | Versioned source code, schemas, manifests, policies and workflows. |
+| **Native runtime** | Executes supported models without delegating inference to Ollama or llama.cpp. |
+| **SIFO service and UI** | Local chat, API access and separate direct-search results. |
+
+This separation is intentional: model weights do not belong in Git, and the native runtime is not confused with a client-compatibility protocol.
+
+## What you can try today
+
+- **Local AI chat** through SIFO's browser interface.
+- **Configurable generation controls** for temperature, top-p and response length, with up to 1,024 new tokens per response.
+- **SQLite-backed OLMo 3 inference** through SIFO's native CPU execution path.
+- **Limited Vulkan acceleration** for dense matrix multiplication on supported systems.
+- **Direct web, news and Wikipedia search** from the chat interface.
+- **Image, video, music and audio discovery** with separate result views and pagination.
+- **A SIFO-owned HTTP service** with an experimental Ollama-compatible subset for client applications.
+- **Portable `.sifomodel` import/export** for SIFO-managed model packages.
+
+SIFO's local inference path is designed to run on your machine. Web and media search, source previews, installation downloads and model acquisition require internet access.
+
+## File uploads and multimodal chat
+
+SIFO chat is intended to become a workspace for **your files as well as your questions**. The product requirement includes attaching documents, PDFs, spreadsheets, presentations, images, source code, audio and video directly to a conversation.
+
+**File attachments are now available in the chat.** Use the Attach files button or drag files into the composer. You can add multiple files, see their status, preview supported media, download attachments and delete them from a conversation.
+
+The current implementation accepts common PDFs, DOCX/ODT/RTF documents, TXT/Markdown, CSV/TSV, XLSX, PPTX, source code, images, audio and video. Originals are streamed directly into a separate local SQLite attachment database in bounded chunks, with file hashes and conversation-scoped references. SIFO does not impose a fixed per-file, per-batch or per-conversation byte quota; practical capacity depends on available storage. The current interface accepts up to 8 files per upload request and 12 files per conversation. Supported text and office documents are extracted locally and their text can be included in the SIFO chat context.
+
+**Important modality boundary:** the OLMo 3 reference model is text-focused. Images, audio and video can currently be uploaded and previewed, but raw visual/audio/video understanding, OCR, transcription and timestamp-aware video analysis are not yet implemented. Scanned PDFs also need OCR before their page images can be understood. Upload progress indicators and cancellation during an active upload remain future UI improvements. Large originals are stored in full; automatic text extraction has a separate 64 MiB parser-input safety window, and compressed-document expansion is separately bounded. A file larger than the parser window remains downloadable but is not automatically extracted into chat context. See the [Chat Attachments and Multimodal Input specification](wiki/16-Chat-Attachments-and-Multimodal-Input.md) for supported formats, limits and the next stages.
+
+## Try SIFO on Linux
+
+The current installer targets 64-bit Debian-based Linux systems and requires Python 3.11 or newer. It checks required disk space before installing dependencies or downloading the model database.
+
+~~~bash
+git clone --branch sifo-native-ai-002 --single-branch \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
-```
-
-To confirm the branch and working tree:
-
-```bash
-git branch --show-current
-git status --short
-```
-
-### 3. Create a virtual environment and install SIFO
-
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install --upgrade pip
-python -m pip install -e '.[import,inference,vulkan]'
-```
-
-The `import` extra provides Safetensors, NumPy, tokenizer and Hugging Face download support. The `inference` extra provides the native inference dependencies, including the model chat-template renderer. The `vulkan` extra installs the Python GPU-compute backend. PyTorch and Transformers are **not required** for normal SIFO-native inference.
-
-Check that the CLI is available:
-
-```bash
-sifo --help
-```
-
-### 4. Verify system Vulkan support
-
-Install the Debian Vulkan loader, diagnostic tools and Mesa drivers where appropriate:
-
-```bash
-sudo apt install -y libvulkan1 mesa-vulkan-drivers vulkan-tools
-```
-
-Check whether the system can see a Vulkan device:
-
-```bash
-vulkaninfo --summary
-```
-
-The Python Vulkan backend was installed with the `vulkan` extra in step 3; this step verifies the system driver and adapter.
-
-SIFO now requires Vulkan by default for native serving. If `vulkaninfo --summary` cannot find a compatible adapter, fix the system driver/ICD first. For a deliberate CPU-only run, pass `--backend cpu` or start the service with `SIFO_BACKEND=cpu`. The explicit `auto` mode attempts Vulkan and falls back to CPU when initialization fails.
-
-## Model download size, disk-space preflight and SQLite parts
-
-The installer downloads the **prebuilt SIFO SQLite database from this repository's GitHub Releases**. It does not download the model from Hugging Face during this installation path. Release assets use 64 MiB numbered chunks named:
-
-`olmo3-1b-stage4-instruct.sqlite3.part-0000`, `part-0001`, and so on.
-
-### Why there is no hard-coded total part count or GB number
-
-The part count and final SQLite database byte size belong to a particular published SIFO release. They are produced when that release is packaged; they must not be guessed from the source checkpoint's 2.97 GB weight inventory or from the current part number seen in a download log. The installer reads the exact asset list and byte sizes from the selected GitHub Release and validates that part numbering is contiguous from `0000`.
-
-For a release:
-- **SQLite database bytes** = sum of the published part asset sizes.
-- **Part count** = number of matching numbered part assets.
-- **Download bytes remaining** = sum of each asset size minus the corresponding valid local partial file size.
-- **Assembly workspace** = one full SQLite database size. The parts remain present while the assembled database is written to a temporary file and atomically renamed.
-- **Python/temp reserve** = 2 GiB.
-- **Safety margin** = 10% of (remaining download bytes + full database bytes), with a minimum of 512 MiB.
-
-Therefore, before a fresh download with no cached parts, the preflight minimum is:
-
-`2 × SQLite database size + 2 GiB + max(10% × 2 × SQLite database size, 512 MiB)`
-
-If some parts already exist from an interrupted download, their occupied bytes are already reflected in filesystem free space; the installer only counts their remaining bytes as new download demand. This avoids double-counting cached partial downloads.
-
-### What the installer checks
-
-Before creating the virtual environment or downloading model data, `install.sh`:
-
-1. Reads the latest published SIFO release metadata and selects only the SIFO SQLite part assets.
-2. Checks part names are contiguous and zero-padded from `part-0000`, and reads every exact asset byte size.
-3. Measures free bytes using the filesystem that contains `~/.local/share/sifo` (not the current working directory and not an assumed drive).
-4. Accounts for missing download bytes, one full SQLite assembly workspace, 2 GiB for Python/pip temporary work, and the safety margin.
-5. Prints the release tag, part count, measured database size in GiB and bytes, cached bytes, remaining download size, assembly workspace, reserve, safety margin, total required free space, and actual free space.
-6. Exits before installing Python packages or downloading model parts if free space is insufficient, and reports exactly how many additional GiB are needed.
-
-The check is performed against the install filesystem. If `~/.local/share/sifo` is on a different disk or mounted filesystem, that is the disk whose capacity is checked. The repository checkout's disk is not substituted for the install target.
-
-### Peak and final disk usage
-
-During a fresh installation, downloaded parts and the assembled SQLite database coexist temporarily. That is why the preflight reserves approximately two database copies, plus the Python/temp reserve and safety margin. After the assembled database passes `sifo model-verify-olmo3` with `"ok": true`, the installer deletes that release's temporary part directory. The verified `~/.local/share/sifo/models/olmo3-native.sqlite3` remains. If download or verification fails, the parts are retained so the operation can be resumed or diagnosed.
-
-An already-present SQLite database is never overwritten or downloaded again. In that case, the installer performs a smaller 2 GiB free-space check for the isolated Python environment and temporary installation work.
-
-### Download integrity
-
-Each part must have the exact published size and a published SHA-256 digest. The installer verifies the digest before assembly. It rejects missing digests, non-contiguous numbering, incomplete assets and hash mismatches. Downloads use `wget -c`, so an interrupted part can resume when the installer is run again. After assembly, the native SIFO model verifier must report `"ok": true` before temporary parts are removed.
-
-Run the normal installer; it prints the actual values for the release being installed:
-
-```bash
 ./install.sh
-```
+~~~
 
-To inspect available disk space manually:
+After successful model verification, the installer starts SIFO and asks your desktop's default browser to open:
 
-```bash
-df -h "$HOME/.local/share"
-df -B1 --output=avail "$HOME/.local/share" | tail -n 1
-```
+**http://127.0.0.1:11435/**
 
-## Verify the model in SQLite
+Everyday controls:
 
-Inspect the imported model:
+~~~bash
+sifo-start
+sifo-status
+sifo-logs
+sifo-stop
+~~~
 
-```bash
-sifo model-info-olmo3
-```
+The installer starts SIFO once after installation. It does not configure automatic startup at login or boot. On a headless machine, it prints the URL instead of opening a browser.
 
-Verify stored tensors, assets, layer inventory and tokenizer:
+Start with the [Getting Started guide](wiki/02-Getting-Started.md), then read the [Installation and Operations guide](wiki/03-Installation-and-Operations.md).
 
-```bash
-sifo model-verify-olmo3
-```
+## Current capabilities and honest boundaries
 
-A successful verification reports `"ok": true` and includes integrity and tensor-count information. If verification fails, do not proceed as though the model were ready; retain the error output and investigate the import/database.
+SIFO's current native reference target is **OLMo 3 1B Stage 4 Instruct**. Its native CPU generation path reads the SQLite-backed checkpoint. The full-checkpoint acceptance workflow tests the configured import, integrity and generation path.
 
-## Generate text with SIFO Native
+Vulkan currently accelerates dense matrix multiplication only. Attention, positional encoding, normalization, KV-cache operations and other model graph work are not yet fully executed on the GPU. The project has not published a verified minimum RAM/VRAM requirement or a universal performance guarantee.
 
-This is the direct native inference command. It reads the checkpoint from SQLite and runs the SIFO OLMo 3 graph. Start with CPU to avoid depending on GPU drivers:
+The SQLite-Git orchestration engine persists and validates workflow actions. Its deterministic planning path does not need an external model; a separate optional model-planning adapter can connect to an Ollama-compatible endpoint when explicitly selected. That optional integration is distinct from, and is not required by, SIFO-native OLMo inference.
 
-```bash
-sifo model-generate-olmo3 \
-  --db ~/.local/share/sifo/models/olmo3-native.sqlite3 \
-  --model-id olmo3-1b-stage4-instruct \
-  --prompt "Hello. Briefly explain what SQLite is." \
-  --max-tokens 64 \
-  --backend vulkan
-```
+The current Ollama-compatible interface is an experimental protocol subset. It does not mean that the stock Ollama daemon runs SIFO models, or that every Ollama API endpoint is supported.
 
-The generated text is printed to the terminal. You can change the prompt and token limit:
+See [Why SIFO Is Different](wiki/14-Why-SIFO-Is-Different.md) and [Current Project Overview](wiki/01-Project-Overview.md) for the full capability breakdown.
 
-```bash
-sifo model-generate-olmo3 \
-  --prompt "Explain how SQLite-Git orchestration works." \
-  --max-tokens 128 \
-  --context-tokens 2048 \
-  --backend cpu
-```
+## The future: a common home for many AI models
 
-The command defaults to the native database and model ID shown above, so `--db` and `--model-id` can be omitted when using the default installation.
+SIFO's long-term goal is to make model conversion and execution more systematic. Rather than building a completely separate storage and orchestration stack for every model, SIFO aims to provide:
 
-Available backend choices:
+1. **A common model manifest** for identity, architecture, provenance, license, tensor inventory and runtime requirements.
+2. **Import adapters** that convert supported upstream checkpoint formats into SIFO-managed storage.
+3. **Architecture adapters** that implement the correct tokenizer/processor, model graph and operators for each model family.
+4. **A shared SQLite-Git foundation** for integrity, versioning, orchestration and lifecycle management.
+5. **Native execution backends** that are validated against trusted reference outputs and measured on real hardware.
 
-- `--backend cpu` — use SIFO's CPU reference graph.
-- `--backend auto` — attempt SIFO's Vulkan dense-matmul backend, then fall back to CPU if Vulkan cannot initialize.
-- `--backend vulkan` — require Vulkan; fail if no compatible Vulkan backend is available.
+This could eventually cover far more than text chat: embeddings, reranking, vision, speech, audio and multimodal workloads are all potential adapter families. The chat is also intended to accept user documents and media as first-class attachments, processed locally and routed only to compatible models. SIFO will only call a model supported when its importer, execution path and tests prove that it works.
 
-Generation options include `--temperature`, `--top-k`, `--top-p`, `--seed`, `--context-tokens` and `--tensor-cache-mib`. Use `sifo model-generate-olmo3 --help` to see the options available in the installed revision.
+Read the [Future Designs and Roadmap](wiki/10-Future-Designs-and-Roadmap.md) and the [Universal Model Factory reference](docs/UNIVERSAL-MODEL-FACTORY.md).
 
-## Run the SIFO-native HTTP API
+## Documentation
 
-SIFO can serve the imported model through its own Ollama-compatible HTTP subset. This is a SIFO server process; it does not require the Ollama daemon.
+The [SIFO Wiki](wiki/Home.md) contains beginner guides and detailed engineering references:
 
-In terminal 1:
+- [Why SIFO Is Different](wiki/14-Why-SIFO-Is-Different.md)
+- [SQLite-Git Orchestration](wiki/15-SQLite-Git-Orchestration.md)
+- [Chat Attachments and Multimodal Input](wiki/16-Chat-Attachments-and-Multimodal-Input.md)
+- [Project Overview](wiki/01-Project-Overview.md)
+- [Getting Started](wiki/02-Getting-Started.md)
+- [Installation and Operations](wiki/03-Installation-and-Operations.md)
+- [Model Storage and Packages](wiki/04-Model-Storage-and-Packages.md)
+- [Inference and Architecture](wiki/05-Inference-and-Architecture.md)
+- [Web and Media Search](wiki/06-Web-and-Media-Search.md)
+- [HTTP API and Client Compatibility](wiki/07-HTTP-API-and-Client-Compatibility.md)
+- [Security and Privacy](wiki/08-Security-and-Privacy.md)
+- [Developer Guide](wiki/09-Developer-Guide.md)
+- [Future Designs and Roadmap](wiki/10-Future-Designs-and-Roadmap.md)
+- [Troubleshooting](wiki/11-Troubleshooting.md)
+- [Glossary](wiki/12-Glossary.md)
+- [Engineering Reference Index](wiki/13-Engineering-Reference-Index.md)
 
-```bash
-cd ~/sifo-ai-model
-source .venv/bin/activate
-sifo ollama-native-serve \
-  --host 127.0.0.1 \
-  --port 11435 \
-  --context-tokens 2048 \
-  --backend cpu
-```
+## Contributing
 
-Keep this terminal running. The server loads the SQLite checkpoint and routes generation requests to SIFO's native OLMo 3 graph.
+SIFO is an evolving open-source engineering project. Reproducible bug reports, tests, documentation improvements and carefully reviewed code contributions are welcome. Include your operating system, Python version, exact command and relevant error output. Never include passwords, access tokens, private keys or personal data.
 
-The server listens on localhost by default. Keep it bound to localhost unless you have deliberately configured network access and appropriate security controls.
-
-### Open SIFO Web Chat
-
-The native server also serves a built-in responsive chat interface at its root URL. After starting the server, open this address in a browser on the same machine:
-
-```text
-http://127.0.0.1:11435/
-```
-
-The web app sends chat requests to the same-origin `/api/chat` endpoint, which invokes the SIFO-native OLMo 3 executor. It does not call an external AI service and does not require the Ollama daemon.
-
-Included features:
-
-- Responsive desktop and mobile layout with searchable active and hidden conversations.
-- Hide a conversation from the active list without deleting its messages; hidden conversations can be restored.
-- Export a JSON backup containing both active and hidden conversations.
-- Dark, light and system themes; selectable accent color, font family and font size.
-- Temperature, top-p and maximum-new-token settings.
-- Markdown-style response rendering, copy-message controls and an animated inference dashboard.
-- Live inference status with model name, CPU/Vulkan backend and device, elapsed time, prompt-token progress and generated-token count.
-- A Stop control backed by a native cancellation endpoint; the runtime cooperatively stops at safe token-processing boundaries.
-
-Conversation data and display preferences are stored in that browser's local storage. Hiding a conversation only sets a hidden flag; it does not remove the messages from local storage or from JSON backups. The data is still browser-local, is not synchronized to the SQLite model database or shared between browsers, and can be lost if the browser's site data is cleared. The server does not yet use stored conversations as cross-chat AI memory. The response body is still returned after generation completes, so the status dashboard updates live but assistant text is not yet streamed token by token. A stop request is handled at a safe boundary between model operations; a matrix operation already executing on the CPU/GPU is allowed to finish first. Web search is not yet integrated into the native chat.
-
-**Security:** the server currently has no user authentication. Keep the default `127.0.0.1` binding. Do not expose port 11435 directly to the public internet. Remote/LAN access should only be configured behind an authenticated, appropriately secured reverse proxy.
-
-
-## Use the API with curl
-
-In terminal 2, check the SIFO service:
-
-```bash
-curl http://127.0.0.1:11435/
-curl http://127.0.0.1:11435/api/version
-curl http://127.0.0.1:11435/api/tags
-```
-
-Send a chat request:
-
-```bash
-curl http://127.0.0.1:11435/api/chat \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "sifo/olmo3:stage4",
-    "messages": [
-      {"role": "user", "content": "Explain SQLite in simple terms."}
-    ],
-    "stream": false,
-    "options": {
-      "temperature": 0.2,
-      "num_predict": 64
-    }
-  }'
-```
-
-Or use the generate endpoint:
-
-```bash
-curl http://127.0.0.1:11435/api/generate \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "model": "sifo/olmo3:stage4",
-    "prompt": "What is SQLite-Git?",
-    "stream": false,
-    "options": {"num_predict": 64}
-  }'
-```
-
-The current bridge implements a limited Ollama-compatible API subset. It returns a completed generation as one content chunk when streaming is enabled; it does not yet stream each generated token as soon as it is produced.
-
-## Optional: use the Ollama CLI as a client
-
-The Ollama CLI is optional. It is only a client in this setup; SIFO remains the inference server.
-
-With the SIFO HTTP server still running, open another terminal where the Ollama CLI is installed and point it at SIFO:
-
-```bash
-OLLAMA_HOST=http://127.0.0.1:11435 ollama list
-OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo/olmo3:stage4
-```
-
-This directs that CLI invocation to SIFO's API endpoint. It does **not** make the stock Ollama daemon load SQLite tensors or execute the model. Do not confuse client/protocol compatibility with a native Ollama model runner.
-
-## Use a different database location
-
-Set `SIFO_HOME` before running SIFO to change the default data directory:
-
-```bash
-export SIFO_HOME="$HOME/.local/share/sifo"
-```
-
-Or pass an explicit database path to the model commands:
-
-```bash
-sifo model-info-olmo3 --db /path/to/olmo3-native.sqlite3
-sifo model-verify-olmo3 --db /path/to/olmo3-native.sqlite3
-sifo model-generate-olmo3 \
-  --db /path/to/olmo3-native.sqlite3 \
-  --prompt "Test the native model." \
-  --max-tokens 32 \
-  --backend cpu
-```
-
-Make sure the user running SIFO has read/write access to the database and its parent directory.
-
-## Run tests
-
-Install development dependencies:
-
-```bash
-python -m pip install -e '.[dev]'
-```
-
-Run the test suite:
-
-```bash
-pytest -q
-```
-
-The optional reference test environment installs PyTorch and Transformers. It is useful for comparing SIFO's graph against the upstream implementation, but is not required to run the normal native CPU inference command:
-
-```bash
-python -m pip install -e '.[dev,reference]'
-pytest -q
-```
-
-Vulkan tests require a working Vulkan-capable system and the installed `vulkan` extra.
-
-## Portable .sifomodel packages
-
-SIFO provides an initial portable `.sifomodel` directory package containing a manifest, SQLite tensor shard(s), tensor inventory and integrity hashes.
-
-Export a model:
-
-```bash
-sifo model-export-sifo \
-  --db ~/.local/share/sifo/models/olmo3-native.sqlite3 \
-  --model-id olmo3-1b-stage4-instruct \
-  --output ./olmo3-stage4.sifomodel
-```
-
-Import a package into another SIFO database:
-
-```bash
-sifo model-import-sifo \
-  --db ~/.local/share/sifo/models/imported.sqlite3 \
-  --package ./olmo3-stage4.sifomodel
-```
-
-Use `--replace` only when intentionally replacing an existing model ID. Package checksums provide integrity verification, not publisher authenticity; signed package metadata remains future work.
-
-## Architecture
-
-```text
-Prompt
-  |
-  v
-SIFO tokenizer (asset stored in SQLite)
-  |
-  v
-SQLiteNativeOLMo3Model
-  |-- bounded tensor cache
-  |-- embedding row reads
-  |-- streamed projection tiles
-  |-- output vocabulary row reads
-  |
-  v
-OLMo3CPUReferenceGraph
-  |-- OLMo 3 decoder layers
-  |-- Q/K normalization and RoPE
-  |-- grouped-query causal attention
-  |-- sliding-window/full-attention KV cache
-  |-- gated MLP and residual paths
-  |
-  v
-logits -> sampling -> token decode
-  |
-  v
-Generated text
-```
-
-The SQLite database is the model/tensor store. Git tracks source, schemas, manifests, policies and reproducible engineering history; model weights and large database files should not be committed to Git.
-
-More design documents:
-
-- [Universal model factory and adapter contract](docs/UNIVERSAL-MODEL-FACTORY.md)
-- [SIFO model package and Ollama compatibility bridge](docs/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md)
-- [Ollama compatibility contract](docs/OLLAMA-COMPATIBILITY.md)
-- [Tiered storage and memory](docs/TIERED-STORAGE-AND-MEMORY.md)
-- [Federated orchestration and Model Council](docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md)
-- [Skill and plugin system](docs/SKILL-PLUGIN-SYSTEM.md)
-- [Engineering roadmap](ROADMAP.md)
-
-## Current status and limitations
-
-### Verified in the repository's full-checkpoint acceptance workflow
-
-- The pinned OLMo 3 Stage 4 checkpoint is imported into an isolated SQLite database.
-- The acceptance workflow verifies the expected tensor and asset inventory and database integrity.
-- Native SIFO CPU outputs are compared with the upstream Transformers implementation for the workflow's configured hidden-state/logit parity checks.
-- The workflow runs a real prompt through `sifo model-generate-olmo3 --backend cpu` and checks that generation returns text.
-- The generation smoke test is a short bounded test; it does not establish long-form response quality, multi-turn chat quality, production throughput or low-memory qualification.
-
-See the [native OLMo 3 full-checkpoint acceptance workflow](.github/workflows/native-olmo3-checkpoint-acceptance.yml) and [GitHub Actions runs](https://github.com/realsifocopypaste333/sifo-ai-model/actions).
-
-### Implemented, but still experimental
-
-- Native SQLite-backed OLMo 3 CPU reference graph and autoregressive text generation.
-- Bounded tensor cache and tiled/on-demand SQLite reads for large projection matrices.
-- SIFO-owned Ollama-compatible HTTP subset with native executor wiring.
-- Optional Vulkan acceleration for dense matrix multiplication.
-
-### Not yet production-qualified
-
-- Multi-turn chat quality and end-to-end testing with the real checkpoint through the HTTP bridge.
-- Token-by-token streaming, request cancellation and full Ollama API coverage.
-- Full Vulkan execution of attention, RoPE, normalization and KV-cache operations.
-- Measured RAM/VRAM limits, performance benchmarks and qualification on the intended low-resource hardware.
-- Production packaging, robust service management and signed model-package metadata.
-
-The SIFO-native CPU generation path is real and has passed the repository's configured acceptance checks. That is not the same as claiming that every API feature, GPU operator, hardware target or production deployment is complete.
-
-## Legacy paths
-
-The previous GGUF/llama.cpp/FUSE/Ollama-backed route is retired and disabled for the OLMo 3 native workflow. Do not use the retired `model-setup-ollama-olmo3`, `model-serve-gguf`, `model-build-virtual-gguf` or related commands as the SIFO-native installation path.
-
-SIFO's native path imports the original checkpoint into SQLite and runs the model through SIFO's own graph. It does not require GGUF conversion, a FUSE mount, llama.cpp or the Ollama daemon.
-
-## Uninstall
-
-Run the repository uninstaller:
-
-```bash
-./uninstall.sh
-```
-
-By default, it removes the SIFO virtual environment, terminal shortcuts, logs and runtime state while preserving the SQLite model database. To remove the model and every SIFO data file too, explicitly run:
-
-```bash
-./uninstall.sh --purge
-```
-
-The uninstaller requests confirmation and never uses systemd. It does not uninstall or modify Ollama, system Vulkan drivers, or unrelated files.
+See the repository [Security Policy](SECURITY.md) for responsible vulnerability reporting.
 
 ## License
 
-The SIFO project is AGPL-3.0-or-later. The selected model checkpoint and each third-party dependency retain their own licenses. Review those licenses before redistribution.
+The project metadata declares **AGPL-3.0-or-later**. The selected model checkpoint and third-party components retain their own licenses and terms; review them separately before redistribution.

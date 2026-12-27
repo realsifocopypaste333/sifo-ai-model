@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import threading
 import urllib.error
@@ -221,6 +222,1110 @@ def test_native_bridge_reports_status_and_accepts_stop_request():
         assert final["cancelled"] is True
         assert final["phase"] == "cancelled"
     finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+
+def test_native_web_search_is_independent_from_the_ai_executor(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    calls = []
+    executor_calls = []
+
+    def fake_search(query, search_type):
+        calls.append((query, search_type))
+        return [{
+            "title": "OLMo 3 release notes",
+            "url": "https://example.org/olmo3",
+            "domain": "example.org",
+            "snippet": "A test result.",
+            "date": "2026-12-01",
+        }]
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", fake_search)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/web-search?q=OLMo+3&type=news"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert content_type.startswith("application/json")
+        assert payload["provider"].startswith("DuckDuckGo")
+        assert payload["query"] == "OLMo 3"
+        assert payload["type"] == "news"
+        assert payload["results"][0]["url"] == "https://example.org/olmo3"
+        assert calls == [("OLMo 3", "news")]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_web_search_validates_query_and_type():
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "must not be called",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        for path, expected in (
+            ("/api/web-search?type=web", "query is required"),
+            ("/api/web-search?q=hello&type=images", "search type"),
+        ):
+            try:
+                _request(f"http://{host}:{port}{path}")
+                raise AssertionError("invalid search request unexpectedly succeeded")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 400
+                assert expected in exc.read().decode().lower()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+
+def test_native_web_search_api_exposes_prev_and_next_page_metadata(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    calls = []
+
+    def fake_search(query, search_type, page=1):
+        calls.append((query, search_type, page))
+        return [{
+            "title": f"Result {page}-{index}",
+            "url": f"https://example.org/page-{page}-{index}",
+            "domain": "example.org",
+            "source": "Example",
+            "snippet": "Paged result",
+            "date": "",
+        } for index in range(12)]
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", fake_search)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "must not be called",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/web-search?q=SIFO&type=web&page=2"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert content_type.startswith("application/json")
+        assert payload["page"] == 2
+        assert payload["has_more"] is True
+        assert len(payload["results"]) == 12
+        assert payload["results"][0]["title"] == "Result 2-0"
+        assert calls == [("SIFO", "web", 2)]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_source_page_preview_is_independent_from_ai_executor(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    calls = []
+    executor_calls = []
+
+    def fake_fetch(url):
+        calls.append(url)
+        return {
+            "title": "Public source page",
+            "url": "https://example.org/page",
+            "domain": "example.org",
+            "content": "Extracted public text.",
+            "retrieved_at": "2026-12-27T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr(bridge, "_fetch_public_web_page", fake_fetch)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-page?url=https%3A%2F%2Fexample.org%2Fpage"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert payload["title"] == "Public source page"
+        assert payload["content"] == "Extracted public text."
+        assert calls == ["https://example.org/page"]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_media_search_is_inline_and_independent_from_the_ai_executor(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    calls = []
+    executor_calls = []
+
+    def fake_search(query, media_type, page=1):
+        calls.append((query, media_type, page))
+        return {
+            "query": query,
+            "type": media_type,
+            "provider": "Test YouTube provider",
+            "results": [{
+                "title": "Native SIFO test video",
+                "url": "https://www.youtube.com/watch?v=abcde123456",
+                "embed_url": "https://www.youtube-nocookie.com/embed/abcde123456?rel=0",
+                "thumbnail": "https://i.ytimg.com/vi/abcde123456/hqdefault.jpg",
+                "source": "YouTube",
+                "domain": "youtube.com",
+            }],
+            "page": page,
+            "has_more": True,
+            "searched_at": "2026-12-27T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr(bridge, "_search_media_results", fake_search)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/media-search?q=Ayumi&type=video&page=2"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert content_type.startswith("application/json")
+        assert payload["type"] == "video"
+        assert payload["query"] == "Ayumi"
+        assert payload["page"] == 2
+        assert payload["has_more"] is True
+        assert payload["results"][0]["embed_url"].startswith("https://www.youtube-nocookie.com/")
+        assert calls == [("Ayumi", "video", 2)]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_media_search_rejects_missing_query_and_unknown_type():
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "must not be called",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        for path, expected in (
+            ("/api/media-search?type=image", "query is required"),
+            ("/api/media-search?q=cat&type=website", "media type"),
+        ):
+            try:
+                _request(f"http://{host}:{port}{path}")
+                raise AssertionError("invalid media search unexpectedly succeeded")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 400
+                assert expected in exc.read().decode().lower()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_media_gallery_serves_validated_local_images_and_7z_downloads(monkeypatch, tmp_path):
+    import uuid
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    asset_id = str(uuid.uuid4())
+    folder = tmp_path / "media-search" / asset_id
+    images = folder / "images"
+    images.mkdir(parents=True)
+    image_bytes = b"GIF89aSIFO-test-image"
+    archive_bytes = b"7z-SIFO-test-archive"
+    (images / "photo-00001.gif").write_bytes(image_bytes)
+    (folder / "photos.7z").write_bytes(archive_bytes)
+    monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", tmp_path / "media-search")
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "must not be called",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/media-search/{asset_id}/images/photo-00001.gif"
+        )
+        assert status == 200
+        assert content_type.startswith("image/gif")
+        assert raw == image_bytes
+
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/media-search/{asset_id}/archive"
+        )
+        assert status == 200
+        assert content_type == "application/x-7z-compressed"
+        assert raw == archive_bytes
+
+        try:
+            _request(f"http://{host}:{port}/api/media-search/{asset_id}/images/../../pyproject.toml")
+            raise AssertionError("path traversal unexpectedly returned a file")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 404
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_media_search_cache_expires_assets_at_read_time(monkeypatch, tmp_path):
+    import os
+    import time
+    import uuid
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    asset_id = str(uuid.uuid4())
+    folder = tmp_path / "media-search" / asset_id
+    images = folder / "images"
+    images.mkdir(parents=True)
+    (images / "photo-00001.gif").write_bytes(b"GIF89aexpired")
+    (folder / "photos.7z").write_bytes(b"expired archive")
+    expired_at = time.time() - bridge.MEDIA_SEARCH_CACHE_TTL_SECONDS - 60
+    os.utime(folder, (expired_at, expired_at))
+    monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", tmp_path / "media-search")
+
+    assert bridge._resolve_media_search_file(
+        asset_id, "photo-00001.gif", archive=False
+    ) is None
+    assert not folder.exists()
+
+
+def test_native_media_search_resolver_rejects_symlinked_image_and_archive(tmp_path, monkeypatch):
+    import uuid
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    asset_id = str(uuid.uuid4())
+    root = tmp_path / "media-search"
+    folder = root / asset_id
+    folder.mkdir(parents=True)
+    external = tmp_path / "outside"
+    external.mkdir()
+    (external / "photo-00001.gif").write_bytes(b"GIF89aoutside")
+    (folder / "images").symlink_to(external, target_is_directory=True)
+    (external / "photos.7z").write_bytes(b"outside archive")
+    (folder / "photos.7z").symlink_to(external / "photos.7z")
+    monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", root)
+
+    assert bridge._resolve_media_search_file(
+        asset_id, "photo-00001.gif", archive=False
+    ) is None
+    assert bridge._resolve_media_search_file(
+        asset_id, "photos.7z", archive=True
+    ) is None
+
+
+def test_media_cache_cleanup_reserves_one_slot_for_the_next_gallery(monkeypatch, tmp_path):
+    import uuid
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    root = tmp_path / "media-search"
+    root.mkdir()
+    for _ in range(bridge.MEDIA_SEARCH_MAX_CACHE_ITEMS):
+        folder = root / str(uuid.uuid4())
+        folder.mkdir()
+        (folder / "manifest.txt").write_text("cached")
+
+    monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", root)
+    bridge._cleanup_media_search_cache()
+
+    remaining = [item for item in root.iterdir() if item.is_dir()]
+    assert len(remaining) == bridge.MEDIA_SEARCH_MAX_CACHE_ITEMS - 1
+
+
+def test_native_bridge_accepts_stop_before_chat_request_is_registered():
+    captured = {}
+    started = threading.Event()
+
+    def controlled_executor(model, messages, options):
+        captured.update(options)
+        started.set()
+        assert options["_sifo_cancel_event"].is_set()
+        return ""
+
+    controlled_executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=controlled_executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        request_id = "cancel-before-register-001"
+        status, _, raw = _request(f"http://{host}:{port}/api/cancel", {"request_id": request_id})
+        accepted = json.loads(raw)
+        assert status == 200
+        assert accepted["accepted"] is True
+        assert accepted["pending"] is True
+
+        status, _, raw = _request(f"http://{host}:{port}/api/chat", {
+            "request_id": request_id,
+            "model": "sifo/fixture",
+            "messages": [{"role": "user", "content": "must not generate"}],
+            "stream": False,
+        })
+        assert status == 200
+        assert json.loads(raw)["cancelled"] is True
+        assert started.wait(timeout=1)
+        assert captured["_sifo_cancel_event"].is_set()
+
+        status, _, raw = _request(f"http://{host}:{port}/api/status?request_id={request_id}")
+        final = json.loads(raw)
+        assert status == 200
+        assert final["active"] is False
+        assert final["phase"] == "cancelled"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_wikipedia_web_search_uses_official_api_even_when_ddgs_fails(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+    api_calls = []
+
+    def fake_wiki(query, language):
+        api_calls.append((query, language))
+        return [{
+            "title": "Ayumi Hamasaki",
+            "url": "https://en.wikipedia.org/wiki/Ayumi_Hamasaki",
+            "domain": "en.wikipedia.org",
+            "source": "English Wikipedia",
+            "snippet": "Japanese singer and songwriter.",
+            "date": "",
+        }]
+
+    def failed_ddgs(query, search_type):
+        raise RuntimeError("simulated web-index outage")
+
+    monkeypatch.setattr(bridge, "_search_wikipedia_api", fake_wiki)
+    monkeypatch.setattr(bridge, "_search_duckduckgo", failed_ddgs)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-search?q=Ayumi+Hamasaki+site%3Aen.wikipedia.org&type=web"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert payload["provider"] == "Wikipedia MediaWiki API"
+        assert payload["results"][0]["url"] == "https://en.wikipedia.org/wiki/Ayumi_Hamasaki"
+        assert api_calls == [("Ayumi Hamasaki site:en.wikipedia.org", "en")]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_wikipedia_page_preview_uses_mediawiki_fallback_without_ai(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+    page_calls = []
+
+    def failed_public_fetch(url):
+        raise RuntimeError("Wikipedia HTML endpoint blocked")
+
+    def wiki_fallback(url):
+        page_calls.append(url)
+        return {
+            "title": "Ayumi Hamasaki",
+            "url": url,
+            "domain": "en.wikipedia.org",
+            "content": "Japanese singer and songwriter.",
+            "provider": "MediaWiki Action API · rendered article fallback",
+            "retrieved_at": "2026-12-27T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr(bridge, "_fetch_public_web_page", failed_public_fetch)
+    monkeypatch.setattr(bridge, "_fetch_wikipedia_article", wiki_fallback)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-page?url=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FAyumi_Hamasaki"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert payload["provider"].startswith("MediaWiki Action API")
+        assert "Japanese singer" in payload["content"]
+        assert page_calls == ["https://en.wikipedia.org/wiki/Ayumi_Hamasaki"]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_media_search_routes_image_audio_and_video_without_ai(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    media_calls = []
+    executor_calls = []
+
+    def fake_search(query, media_type, page=1):
+        media_calls.append((query, media_type, page))
+        return {
+            "query": query,
+            "type": media_type,
+            "provider": f"Independent {media_type} search",
+            "results": [{"title": f"{media_type} result", "url": "https://example.org/result"}],
+            "page": page,
+            "has_more": False,
+            "searched_at": "2026-12-28T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr(bridge, "_search_media_results", fake_search)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        for media_type in ("image", "audio", "video"):
+            status, _, raw = _request(
+                f"http://{host}:{port}/api/media-search?q=Ayumi+Hamasaki&type={media_type}&page=1"
+            )
+            payload = json.loads(raw)
+            assert status == 200
+            assert payload["type"] == media_type
+            assert payload["results"][0]["title"] == f"{media_type} result"
+        assert media_calls == [
+            ("Ayumi Hamasaki", "image", 1),
+            ("Ayumi Hamasaki", "audio", 1),
+            ("Ayumi Hamasaki", "video", 1),
+        ]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+
+def test_api_chat_server_side_guard_routes_wikipedia_before_model_resolution(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+    provider_calls = []
+
+    def fake_search(query, search_type):
+        provider_calls.append((query, search_type))
+        return [{
+            "title": "Ayumi Hamasaki - Wikipedia",
+            "url": "https://en.wikipedia.org/wiki/Ayumi_Hamasaki",
+            "domain": "en.wikipedia.org",
+            "source": "Wikipedia",
+            "snippet": "Japanese singer and songwriter.",
+            "date": "",
+        }]
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", fake_search)
+    monkeypatch.setattr(bridge, "_wikipedia_search_request", lambda query: None)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "AI WAS CALLED",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/chat",
+            {
+                "model": "model-that-does-not-exist",
+                "stream": False,
+                "messages": [{"role": "user", "content": "find ayumi hamasaki on wikipedia"}],
+            },
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert content_type.startswith("application/json")
+        assert payload["sifo"]["route"] == "direct-search"
+        assert payload["sifo"]["model_invoked"] is False
+        assert "[Ayumi Hamasaki - Wikipedia]" in payload["message"]["content"]
+        assert provider_calls == [("ayumi hamasaki site:en.wikipedia.org", "web")]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_api_generate_server_side_guard_routes_media_before_model_resolution(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+    media_calls = []
+
+    def fake_media(query, media_type, page=1):
+        media_calls.append((query, media_type, page))
+        return {
+            "query": query,
+            "type": media_type,
+            "provider": "Test official media providers",
+            "results": [{
+                "title": "Ayumi Hamasaki official music",
+                "url": "https://www.youtube.com/watch?v=abcde123456",
+                "embed_url": "https://www.youtube-nocookie.com/embed/abcde123456",
+            }],
+            "page": page,
+            "has_more": False,
+        }
+
+    monkeypatch.setattr(bridge, "_search_media_results", fake_media)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "AI WAS CALLED",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/generate",
+            {
+                "model": "model-that-does-not-exist",
+                "stream": False,
+                "prompt": "find songs by Ayumi Hamasaki",
+            },
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert content_type.startswith("application/json")
+        assert payload["sifo"]["route"] == "direct-search"
+        assert payload["sifo"]["model_invoked"] is False
+        assert "[Ayumi Hamasaki official music]" in payload["response"]
+        assert media_calls == [("Ayumi Hamasaki", "audio", 1)]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_api_chat_direct_search_provider_failure_never_falls_back_to_model(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+
+    def failed_provider(query, search_type):
+        raise RuntimeError("provider is unavailable")
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", failed_provider)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "AI fallback forbidden",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        try:
+            _request(
+                f"http://{host}:{port}/api/chat",
+                {
+                    "model": "sifo/fixture",
+                    "stream": False,
+                    "messages": [{"role": "user", "content": "find Ayumi Hamasaki on the web"}],
+                },
+            )
+            raise AssertionError("provider failure should be surfaced, not answered by AI")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 502
+            payload = json.loads(exc.read())
+            assert payload["sifo"]["route"] == "direct-search"
+            assert payload["sifo"]["model_invoked"] is False
+            assert "Direct search failed" in payload["error"]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_backend_direct_search_classifier_does_not_capture_normal_conversation():
+    from sifo.runtime.ollama_native_bridge import _detect_direct_search_request
+
+    assert _detect_direct_search_request("find ayumi hamasaki on wikipedia") == {
+        "kind": "web", "query": "ayumi hamasaki site:en.wikipedia.org"
+    }
+    assert _detect_direct_search_request("cari Ayumi Hamasaki di Wikipedia") == {
+        "kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"
+    }
+    assert _detect_direct_search_request("find songs by Ayumi Hamasaki") == {
+        "kind": "audio", "query": "Ayumi Hamasaki"
+    }
+    assert _detect_direct_search_request("find anime videos on YouTube") == {
+        "kind": "video", "query": "anime"
+    }
+    assert _detect_direct_search_request("cari berita SQLite") == {
+        "kind": "news", "query": "SQLite"
+    }
+    assert _detect_direct_search_request("find games about Ayumi Hamasaki") == {
+        "kind": "web", "query": "games Ayumi Hamasaki"
+    }
+    assert _detect_direct_search_request("I love Ayumi Hamasaki music") is None
+    assert _detect_direct_search_request("Can you explain videos?") is None
+    assert _detect_direct_search_request("tolong jelaskan foto Sakura") is None
+
+
+def test_backend_direct_search_classifier_accepts_source_suffix_and_prefix_without_search_verb():
+    from sifo.runtime.ollama_native_bridge import _detect_direct_search_request
+
+    assert _detect_direct_search_request("Ayumi Hamasaki on Wikipedia") == {
+        "kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"
+    }
+    assert _detect_direct_search_request("Wikipedia: Ayumi Hamasaki") == {
+        "kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"
+    }
+    assert _detect_direct_search_request("Ayumi Hamasaki di Wikipedia bahasa Indonesia") == {
+        "kind": "web", "query": "Ayumi Hamasaki site:id.wikipedia.org"
+    }
+    assert _detect_direct_search_request("Ayumi Hamasaki on Fandom") == {
+        "kind": "web", "query": "Ayumi Hamasaki (site:fandom.com OR site:wikia.com)"
+    }
+    assert _detect_direct_search_request("I like Ayumi Hamasaki on Wikipedia") is None
+
+
+
+def test_native_bilingual_wikipedia_lookup_queries_both_languages_without_ai(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    api_calls = []
+    executor_calls = []
+
+    def fake_wikipedia(query, language):
+        api_calls.append((query, language))
+        return [{
+            "title": "Ayumi Hamasaki",
+            "url": f"https://{language}.wikipedia.org/wiki/Ayumi_Hamasaki",
+            "domain": f"{language}.wikipedia.org",
+            "source": "English Wikipedia" if language == "en" else "Wikipedia bahasa Indonesia",
+            "snippet": f"Article from {language} Wikipedia.",
+            "date": "",
+            "image_url": "https://upload.wikimedia.org/wikipedia/en/a/a4/Ayumi.jpg",
+        }]
+
+    monkeypatch.setattr(bridge, "_search_wikipedia_api", fake_wikipedia)
+    monkeypatch.setattr(bridge, "_search_duckduckgo", lambda query, search_type: [])
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-search?q=Ayumi+Hamasaki&type=web&source=wikipedia"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert set(api_calls) == {
+            ("Ayumi Hamasaki", "en"),
+            ("Ayumi Hamasaki", "id"),
+        }
+        assert {result["domain"] for result in payload["results"]} == {
+            "en.wikipedia.org", "id.wikipedia.org",
+        }
+        assert all(result["image_url"].startswith("https://upload.wikimedia.org/") for result in payload["results"])
+        assert payload["source"] == "wikipedia"
+        assert "English + Indonesian" in payload["provider"]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+
+def test_native_web_reader_serves_original_html_without_invoking_ai(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    executor_calls = []
+    fetch_calls = []
+
+    def fake_fetch(url, *, max_bytes, include_html):
+        fetch_calls.append((url, max_bytes, include_html))
+        return {
+            "title": "Original article",
+            "url": url,
+            "content_type": "text/html",
+            "html": (
+                "<!doctype html><html><body><main><h1>Original heading</h1>"
+                "<script>window.mustNotExecute=true</script></main></body></html>"
+            ),
+        }
+
+    monkeypatch.setattr(bridge, "_fetch_public_web_page", fake_fetch)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        with urllib.request.urlopen(
+            f"http://{host}:{port}/api/web-reader?url=https%3A%2F%2Fexample.org%2Farticle",
+            timeout=3,
+        ) as response:
+            raw = response.read().decode("utf-8")
+            assert response.status == 200
+            assert response.headers.get_content_type() == "text/html"
+            assert response.headers.get("Content-Security-Policy")
+            assert response.headers.get("X-SIFO-Source-URL") == "https://example.org/article"
+            assert response.headers.get("X-Content-Type-Options") == "nosniff"
+        assert "Original heading" in raw
+        assert "mustNotExecute" in raw
+        assert fetch_calls == [("https://example.org/article", 8_000_000, True)]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_public_web_reader_uses_browser_headers_and_supports_json(monkeypatch):
+    from email.message import Message
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    seen = {}
+
+    class FakeResponse:
+        def __init__(self):
+            self.headers = Message()
+            self.headers["Content-Type"] = "application/json; charset=utf-8"
+            self.body = b'{"status":"ok","count":2}'
+
+        def read(self, size):
+            return self.body[:size]
+
+        def close(self):
+            return None
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            seen["headers"] = dict(request.header_items())
+            seen["timeout"] = timeout
+            return FakeResponse()
+
+    monkeypatch.setattr(bridge, "_validate_public_web_url", lambda value: value)
+    monkeypatch.setattr(bridge, "build_opener", lambda *handlers: FakeOpener())
+
+    page = bridge._fetch_public_web_page(
+        "https://example.org/api/status", include_html=True
+    )
+
+    headers = {key.lower(): value for key, value in seen["headers"].items()}
+    assert "mozilla/5.0" in headers["user-agent"].lower()
+    assert "application/json" in headers["accept"]
+    assert headers["accept-language"] == "en-US,en;q=0.9,id;q=0.8"
+    assert seen["timeout"] == 12
+    assert page["domain"] == "example.org"
+    assert '"status": "ok"' in page["content"]
+    assert page["content_type"] == "application/json"
+    assert "<pre>" in page["html"]
+
+
+def test_live_web_frame_requires_public_destination_validation(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    checked = []
+    executor_calls = []
+
+    def validate(url):
+        checked.append(url)
+        if "private.example" in url:
+            raise ValueError("Private and local network destinations are not allowed.")
+        return url
+
+    monkeypatch.setattr(bridge, "_validate_public_web_url", validate)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-frame-check?url=https%3A%2F%2Fexample.org%2Farticle"
+        )
+        assert status == 200
+        assert json.loads(raw)["url"] == "https://example.org/article"
+
+        try:
+            _request(
+                f"http://{host}:{port}/api/web-frame-check?url=https%3A%2F%2Fprivate.example%2F"
+            )
+            raise AssertionError("private embedded destination unexpectedly passed validation")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+            assert "Private and local network" in exc.read().decode()
+
+        assert checked == [
+            "https://example.org/article",
+            "https://private.example/",
+        ]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_attachment_upload_store_chat_context_download_and_delete(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    received = []
+
+    def executor(model, messages, options):
+        received.append(messages)
+        return "I received the attached document."
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        boundary = "SIFO-Test-Boundary-77"
+        file_data = b"Quarterly report: revenue increased by 12 percent."
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="conversation_id"\r\n\r\n'
+            "conversation_123\r\n"
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="files"; filename="report.txt"\r\n'
+            "Content-Type: text/plain; charset=utf-8\r\n\r\n"
+        ).encode() + file_data + f"\r\n--{boundary}--\r\n".encode()
+        upload = urllib.request.Request(
+            f"http://{host}:{port}/api/attachments",
+            data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(upload, timeout=3) as response:
+            assert response.status == 201
+            uploaded = json.loads(response.read())
+        attachment = uploaded["attachments"][0]
+        assert attachment["filename"] == "report.txt"
+        assert attachment["extraction_status"] == "ready"
+
+        status, _, raw = _request(f"http://{host}:{port}/api/chat", {
+            "model": "sifo/fixture",
+            "conversation_id": "conversation_123",
+            "messages": [{
+                "role": "user", "content": "Summarize this report.",
+                "attachment_ids": [attachment["id"]],
+            }],
+            "stream": False,
+        })
+        assert status == 200
+        assert json.loads(raw)["message"]["content"] == "I received the attached document."
+        assert "revenue increased by 12 percent" in received[0][-1]["content"]
+        assert "untrusted" in received[0][-1]["content"].lower()
+
+        with urllib.request.urlopen(attachment["download_url"].replace(
+            "/api/attachments/", f"http://{host}:{port}/api/attachments/"
+        ), timeout=3) as response:
+            assert response.read() == file_data
+
+        delete = urllib.request.Request(
+            attachment["download_url"].replace(
+                "/api/attachments/", f"http://{host}:{port}/api/attachments/"
+            ),
+            method="DELETE",
+        )
+        with urllib.request.urlopen(delete, timeout=3) as response:
+            assert json.loads(response.read())["deleted"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+def test_attachment_media_endpoint_supports_byte_ranges(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "native answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base_url = f"http://{host}:{port}"
+        audio_payload = b"WAVE" + b"0123456789abcdef"
+        audio_data = b"RIFF" + len(audio_payload).to_bytes(4, "little") + audio_payload
+        boundary = "SIFO-Audio-Range-Test"
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="conversation_id"\r\n\r\n'
+            "conversation_media\r\n"
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="files"; filename="voice.wav"\r\n'
+            "Content-Type: audio/wav\r\n\r\n"
+        ).encode() + audio_data + f"\r\n--{boundary}--\r\n".encode()
+        request = urllib.request.Request(
+            base_url + "/api/attachments",
+            data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(request, timeout=3) as response:
+            uploaded = json.loads(response.read())
+        attachment = uploaded["attachments"][0]
+        url = (
+            base_url + "/api/attachments/" + attachment["id"]
+            + "?conversation_id=conversation_media&view=1"
+        )
+
+        ranged = urllib.request.Request(url, headers={"Range": "bytes=4-11"})
+        with urllib.request.urlopen(ranged, timeout=3) as response:
+            assert response.status == 206
+            assert response.headers["Accept-Ranges"] == "bytes"
+            assert response.headers["Content-Range"] == f"bytes 4-11/{len(audio_data)}"
+            assert response.read() == audio_data[4:12]
+
+        suffix = urllib.request.Request(url, headers={"Range": "bytes=-4"})
+        with urllib.request.urlopen(suffix, timeout=3) as response:
+            assert response.status == 206
+            assert response.read() == audio_data[-4:]
+
+        invalid = urllib.request.Request(url, headers={"Range": "bytes=999-"})
+        try:
+            urllib.request.urlopen(invalid, timeout=3)
+            raise AssertionError("an out-of-bounds byte range unexpectedly succeeded")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 416
+            assert exc.headers["Content-Range"] == f"bytes */{len(audio_data)}"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_attachment_upload_streams_requests_larger_than_64_mib(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "native answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = None
+    try:
+        host, port = server.server_address
+        boundary = "SIFO-Large-Streaming-Upload"
+        file_size = 64 * 1024 * 1024 + 1
+        prefix = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="conversation_id"\r\n\r\n'
+            "conversation_large\r\n"
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="files"; filename="large.mp4"\r\n'
+            "Content-Type: video/mp4\r\n\r\n"
+        ).encode()
+        suffix = f"\r\n--{boundary}--\r\n".encode()
+        content_length = len(prefix) + file_size + len(suffix)
+
+        connection = http.client.HTTPConnection(host, port, timeout=60)
+        connection.putrequest("POST", "/api/attachments")
+        connection.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
+        connection.putheader("Content-Length", str(content_length))
+        connection.endheaders()
+        connection.send(prefix)
+        connection.send(b"\x00\x00\x00\x18ftypisom")
+        remaining = file_size - 12
+        block = b"x" * (256 * 1024)
+        while remaining:
+            size = min(len(block), remaining)
+            connection.send(block[:size])
+            remaining -= size
+        connection.send(suffix)
+
+        response = connection.getresponse()
+        payload = json.loads(response.read())
+        assert response.status == 201
+        attachment = payload["attachments"][0]
+        assert attachment["filename"] == "large.mp4"
+        assert attachment["size_bytes"] == file_size
+        assert attachment["category"] == "video"
+    finally:
+        if connection is not None:
+            connection.close()
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
