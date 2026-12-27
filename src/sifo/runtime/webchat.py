@@ -284,6 +284,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .media-next,.media-download{display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-top:12px;border:1px solid var(--line);border-radius:9px;padding:9px 12px;background:var(--panel);color:var(--text);font-size:10px;font-weight:850;text-decoration:none}
 .media-next:hover,.media-download:hover{border-color:var(--accent);color:var(--accent)}
 .media-next:disabled{opacity:.55;cursor:wait}
+.search-pagination{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap;margin-top:12px}
+.search-page-button{border:1px solid var(--line);border-radius:9px;padding:8px 12px;background:var(--panel);color:var(--text);font-size:10px;font-weight:850}
+.search-page-button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.search-page-button:disabled{opacity:.42;cursor:not-allowed}
+.search-page-status{color:var(--subtle);font-size:10px;font-weight:750;padding:0 4px}
 .media-download{border-color:color-mix(in srgb,var(--accent) 38%,var(--line));background:color-mix(in srgb,var(--accent) 8%,var(--panel));color:var(--accent)}
 .media-archive-meta{margin-top:7px;color:var(--subtle);font-size:9px;line-height:1.5}
 
@@ -642,6 +647,24 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   if(!visible.length){const empty=document.createElement("div");empty.className="empty-history";empty.textContent=term?"No matching conversations found.":(showHidden?"There are no hidden conversations yet.":"No conversations yet. Start a new chat.");h.append(empty);return}
   visible.forEach(c=>{const row=document.createElement("div");row.className="chat-item"+(c.id===active?" active":"");const open=document.createElement("button");open.type="button";open.className="chat-open";open.textContent=title(c);open.title=title(c);open.onclick=()=>{active=c.id;render();closeMobileSidebar()};const action=document.createElement("button");action.type="button";action.className="chat-action";action.textContent=showHidden?"↶":"×";action.title=showHidden?"Restore conversation":"Hide from active list (messages are preserved)";action.setAttribute("aria-label",action.title);action.onclick=()=>{if(showHidden)restoreChat(c.id);else hideChat(c.id)};row.append(open,action);h.append(row)})
  }
+ async function navigateWebSearchPage(item,page,button){
+  const search=item.search||{};
+  const conversation=chats.find(chat=>Array.isArray(chat.messages)&&chat.messages.includes(item));
+  if(!conversation){notify("The source conversation no longer exists.");return}
+  if(button){button.disabled=true;button.textContent="Loading…"}
+  try{
+   const params=new URLSearchParams({q:String(search.query||""),type:String(search.type||"web"),page:String(page)});
+   if(search.source)params.set("source",search.source);
+   const response=await fetch("/api/web-search?"+params.toString(),{cache:"no-store"});
+   const data=await response.json();
+   if(!response.ok)throw new Error(data.error||("Search failed with HTTP "+response.status));
+   item.search={...search,provider:data.provider||search.provider||"DuckDuckGo",results:Array.isArray(data.results)?data.results:[],page:Number(data.page)||page,has_more:Boolean(data.has_more),searchedAt:new Date().toISOString()};
+   save();
+   if(active===conversation.id)render();
+  }catch(error){notify("Could not load search page: "+String(error.message||error))}
+  finally{if(button){button.disabled=false;button.textContent=page<Number(search.page||1)?"← Prev":"Next →"}}
+ }
+
  function renderWebSearchMessage(item){
   const search=item.search||{},results=Array.isArray(search.results)?search.results:[];
   const row=document.createElement("article");row.className="msg web-chat-msg";
@@ -653,7 +676,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   const count=document.createElement("span");count.className="web-chat-count";count.textContent=results.length+" results";
   top.append(label,count);
   const query=document.createElement("h3");query.className="web-chat-query";query.textContent=String(search.query||"Web search");
-  const meta=document.createElement("p");meta.className="web-chat-meta";const date=search.searchedAt?new Date(search.searchedAt):null;meta.textContent=(search.type==="news"?"News search":"Web search")+" · "+String(search.provider||"DuckDuckGo")+(date&&!Number.isNaN(date.getTime())?" · "+date.toLocaleString():"");
+  const page=Number(search.page)||1;
+  const meta=document.createElement("p");meta.className="web-chat-meta";const date=search.searchedAt?new Date(search.searchedAt):null;meta.textContent=(search.type==="news"?"News search":"Web search")+" · "+String(search.provider||"DuckDuckGo")+" · Page "+page+(date&&!Number.isNaN(date.getTime())?" · "+date.toLocaleString():"");
   const list=document.createElement("div");list.className="web-chat-results";
   results.forEach(result=>{
    if(!result||typeof result.url!=="string")return;
@@ -684,6 +708,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    const section=document.createElement("div");section.className="web-chat-wiki-section";section.textContent="Halaman Wikipedia";
    body.append(notice,top,query,meta,section,list,footer);
   }else body.append(top,query,meta,list,footer);
+  if(page>1||search.has_more){
+   const pagination=document.createElement("div");pagination.className="search-pagination";
+   const previous=document.createElement("button");previous.type="button";previous.className="search-page-button";previous.textContent="← Prev";previous.disabled=page<=1;
+   previous.onclick=()=>navigateWebSearchPage(item,page-1,previous);
+   const status=document.createElement("span");status.className="search-page-status";status.textContent="Page "+page;
+   const next=document.createElement("button");next.type="button";next.className="search-page-button";next.textContent="Next →";next.disabled=!search.has_more;
+   next.onclick=()=>navigateWebSearchPage(item,page+1,next);
+   pagination.append(previous,status,next);body.append(pagination);
+  }
   row.append(avatar,body);return row;
  }
 
@@ -779,40 +812,44 @@ function safeExternalUrl(value){
    const response=await fetch("/api/web-search?"+params.toString(),{signal,cache:"no-store"});
    const data=await response.json();
    if(!response.ok)throw new Error(data.error||("Search failed with HTTP "+response.status));
-   return {role:"web_search",search:{query:direct.query,type:direct.kind,source:data.source||direct.source||"",provider:data.provider||"DuckDuckGo",results:Array.isArray(data.results)?data.results:[],searchedAt:new Date().toISOString()}};
+   return {role:"web_search",search:{query:direct.query,type:direct.kind,source:data.source||direct.source||"",provider:data.provider||"DuckDuckGo",results:Array.isArray(data.results)?data.results:[],page:Number(data.page)||1,has_more:Boolean(data.has_more),searchedAt:new Date().toISOString()}};
   }
   params.set("page","1");
   const response=await fetch("/api/media-search?"+params.toString(),{signal,cache:"no-store"});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error||("Media search failed with HTTP "+response.status));
-  return {role:"media_search",media:{kind:direct.kind,query:direct.query,provider:data.provider||"SIFO media search",results:Array.isArray(data.results)?data.results:[],page:Number(data.page)||1,has_more:Boolean(data.has_more),image_count:Number(data.image_count)||0,archive_url:typeof data.archive_url==="string"?data.archive_url:"",asset_id:typeof data.asset_id==="string"?data.asset_id:"",searchedAt:data.searched_at||new Date().toISOString()}};
+  return {role:"media_search",media:{kind:direct.kind,query:direct.query,provider:data.provider||"SIFO media search",results:Array.isArray(data.results)?data.results:[],page:Number(data.page)||1,has_more:Boolean(data.has_more),seen_pages:direct.kind==="video"?[1]:[],view_page:1,image_count:Number(data.image_count)||0,archive_url:typeof data.archive_url==="string"?data.archive_url:"",asset_id:typeof data.asset_id==="string"?data.asset_id:"",searchedAt:data.searched_at||new Date().toISOString()}};
  }
  const VIDEO_SEARCH_MAX_PER_CHAT=2000;
  function countConversationVideos(conversation){
   return (conversation?.messages||[]).reduce((total,message)=>{
    if(message.role!=="media_search"||message.media?.kind!=="video")return total;
-   return total+(Array.isArray(message.media.results)?message.media.results.length:0);
+   const media=message.media||{};
+   const pages=Array.isArray(media.seen_pages)?new Set(media.seen_pages.map(Number).filter(page=>page>=1)).size:0;
+   return total+(pages?pages*50:(Array.isArray(media.results)?media.results.length:0));
   },0);
  }
- async function loadMoreMediaSearch(conversationId,query,kind,page,button){
-  const conversation=chats.find(item=>item.id===conversationId);
-  const remaining=VIDEO_SEARCH_MAX_PER_CHAT-countConversationVideos(conversation);
-  if(remaining<=0){notify("This conversation reached its 2,000-video limit. Start a new conversation to search for more.");return}
+ async function navigateMediaSearchPage(item,page,button){
+  const media=item.media||{},kind=media.kind||"video";
+  const conversation=chats.find(chat=>Array.isArray(chat.messages)&&chat.messages.includes(item));
+  if(!conversation){notify("The source conversation no longer exists.");return}
+  const seenPages=new Set(Array.isArray(media.seen_pages)?media.seen_pages.map(Number):[Number(media.page)||1]);
+  if(kind==="video"&&!seenPages.has(page)&&countConversationVideos(conversation)>=VIDEO_SEARCH_MAX_PER_CHAT){
+   notify("This conversation reached its 2,000-video limit. Start a new conversation to search for more.");return;
+  }
   if(button){button.disabled=true;button.textContent="Loading…"}
   try{
-   const params=new URLSearchParams({q:query,type:kind,page:String(page)});
+   const params=new URLSearchParams({q:String(media.query||""),type:kind,page:String(page)});
    const response=await fetch("/api/media-search?"+params.toString(),{cache:"no-store"});
    const data=await response.json();
    if(!response.ok)throw new Error(data.error||("Media search failed with HTTP "+response.status));
-   if(!conversation)throw new Error("The source conversation no longer exists.");
-   const pageResults=Array.isArray(data.results)?data.results.slice(0,remaining):[];
-   const hasRoom=remaining>pageResults.length;
-   conversation.messages.push({role:"media_search",media:{kind,query,provider:data.provider||"SIFO media search",results:pageResults,page:Number(data.page)||page,has_more:Boolean(data.has_more)&&hasRoom,searchedAt:data.searched_at||new Date().toISOString()}});
+   const results=Array.isArray(data.results)?data.results:[];
+   const updatedSeenPages=new Set(seenPages);if(kind==="video")updatedSeenPages.add(Number(data.page)||page);
+   item.media={...media,provider:data.provider||media.provider||"SIFO media search",results,page:Number(data.page)||page,has_more:Boolean(data.has_more),seen_pages:kind==="video"?Array.from(updatedSeenPages):media.seen_pages||[],searchedAt:data.searched_at||new Date().toISOString()};
    save();
-   if(active===conversationId)render();
-   notify("More media results added to the conversation.");
-  }catch(error){notify("Could not load more results: "+String(error.message||error))}
-  finally{if(button){button.disabled=false;button.textContent="Load next 50 videos"}}
+   if(active===conversation.id)render();
+  }catch(error){notify("Could not load media page: "+String(error.message||error))}
+  finally{if(button){button.disabled=false;button.textContent=page<Number(media.page||1)?"← Prev":"Next →"}}
  }
  function safeLocalMediaPath(value,kind){
   if(typeof value!=="string")return "";
@@ -851,10 +888,15 @@ function safeExternalUrl(value){
   top.append(label,count);
   const query=document.createElement("h3");query.className="web-chat-query";query.textContent=String(media.query||"Media search");
   const stamp=media.searchedAt?new Date(media.searchedAt):null;
+  const mediaPage=Number(media.page)||1;
+  const imagePageSize=24;
+  const imagePages=Math.max(1,Math.ceil(results.length/imagePageSize));
+  const imagePage=Math.min(imagePages,Math.max(1,Number(media.view_page)||1));
   const meta=document.createElement("p");meta.className="web-chat-meta";
-  meta.textContent=String(media.provider||"SIFO media search")+(stamp&&!Number.isNaN(stamp.getTime())?" · "+stamp.toLocaleString():"")+(kind==="video"?" · Page "+(Number(media.page)||1):"");
+  meta.textContent=String(media.provider||"SIFO media search")+" · Page "+(kind==="image"?imagePage:mediaPage)+(stamp&&!Number.isNaN(stamp.getTime())?" · "+stamp.toLocaleString():"");
   const grid=document.createElement("div");grid.className="media-grid "+kind;
-  results.forEach(result=>{
+  const visibleResults=kind==="image"?results.slice((imagePage-1)*imagePageSize,imagePage*imagePageSize):results;
+  visibleResults.forEach(result=>{
    if(!result||typeof result!=="object")return;
    const card=document.createElement("article");card.className="media-card";
    if(kind==="image"){
@@ -909,11 +951,26 @@ function safeExternalUrl(value){
   }
   const conversation=chats.find(chat=>chat.id===(item.conversationId||active));
   const remainingVideos=VIDEO_SEARCH_MAX_PER_CHAT-countConversationVideos(conversation);
-  if(kind==="video"&&media.has_more&&remainingVideos>0){
-   const next=document.createElement("button");next.type="button";next.className="media-next";next.textContent="Load next 50 videos";
-   next.onclick=()=>loadMoreMediaSearch(item.conversationId||active,media.query,kind,(Number(media.page)||1)+1,next);
-   body.append(next);
-  }else if(kind==="video"&&remainingVideos<=0){
+  const canPaginate=kind==="image"?imagePages>1:(mediaPage>1||media.has_more);
+  if(canPaginate){
+   const pagination=document.createElement("div");pagination.className="search-pagination";
+   const previous=document.createElement("button");previous.type="button";previous.className="search-page-button";previous.textContent="← Prev";
+   previous.disabled=kind==="image"?imagePage<=1:mediaPage<=1;
+   previous.onclick=()=>{
+    if(kind==="image"){media.view_page=imagePage-1;save();render()}
+    else navigateMediaSearchPage(item,mediaPage-1,previous);
+   };
+   const status=document.createElement("span");status.className="search-page-status";
+   status.textContent="Page "+(kind==="image"?imagePage:mediaPage)+(kind==="image"?" / "+imagePages:"");
+   const next=document.createElement("button");next.type="button";next.className="search-page-button";next.textContent="Next →";
+   next.disabled=kind==="image"?imagePage>=imagePages:!media.has_more||(kind==="video"&&remainingVideos<=0);
+   next.onclick=()=>{
+    if(kind==="image"){media.view_page=imagePage+1;save();render()}
+    else navigateMediaSearchPage(item,mediaPage+1,next);
+   };
+   pagination.append(previous,status,next);body.append(pagination);
+  }
+  if(kind==="video"&&remainingVideos<=0&&media.has_more){
    const limit=document.createElement("div");limit.className="media-archive-meta";
    limit.textContent="This conversation has reached its 2,000-video limit. Start a new chat to search for more.";
    body.append(limit);
