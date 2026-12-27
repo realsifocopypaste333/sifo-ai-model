@@ -83,6 +83,8 @@ def test_media_search_renders_lazy_official_players_for_multiple_platforms():
         assert f'platform==="{provider}"' in WEB_CHAT_HTML
     assert "media-video-preview" in WEB_CHAT_HTML
     assert "media-play" in WEB_CHAT_HTML
+    assert 'open.textContent="Open on "+platform+" ↗"' in WEB_CHAT_HTML
+    assert "media-open" in WEB_CHAT_HTML
     assert 'if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}' in WEB_CHAT_HTML
 
 
