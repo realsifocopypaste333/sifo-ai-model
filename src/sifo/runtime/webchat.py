@@ -252,6 +252,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .media-card{min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:13px;background:var(--panel)}
 .media-thumb-link{display:block;overflow:hidden;background:var(--panel2);aspect-ratio:4/3}
 .media-thumb{display:block;width:100%;height:100%;object-fit:cover}
+.media-video-preview{position:relative;aspect-ratio:16/9;overflow:hidden;background:#080b10}
+.media-video-preview .media-thumb{width:100%;height:100%;object-fit:cover}
+.media-play{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:52px;height:52px;border:1px solid #ffffff88;border-radius:50%;background:#090d17cc;color:#fff;font-size:20px;box-shadow:0 5px 20px #0008}
+.media-play:hover{background:var(--accent);color:var(--accentText)}
 .media-player{display:block;width:100%;aspect-ratio:16/9;border:0;background:#080b10}
 .media-info{padding:10px 11px}
 .media-title{display:block;color:var(--text);font-size:11px;line-height:1.5;font-weight:800;text-decoration:none;overflow-wrap:anywhere}
@@ -558,13 +562,21 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     const embed=safeExternalUrl(result.embed_url);
     const pageUrl=safeExternalUrl(result.url);
     if(!embed||!pageUrl||!/^\/embed\/[A-Za-z0-9_-]{11}$/.test(embed.pathname)||!(embed.hostname==="www.youtube-nocookie.com"||embed.hostname==="www.youtube.com"))return;
-    const frame=document.createElement("iframe");frame.className="media-player";frame.src=embed.href;frame.title=String(result.title||"YouTube media player");frame.loading="lazy";frame.referrerPolicy="strict-origin-when-cross-origin";frame.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";frame.allowFullscreen=true;frame.setAttribute("sandbox","allow-scripts allow-same-origin allow-presentation");
+    const preview=document.createElement("div");preview.className="media-video-preview";
+    const poster=safeExternalUrl(result.thumbnail);
+    if(poster){const image=document.createElement("img");image.className="media-thumb";image.src=poster.href;image.alt=String(result.title||"YouTube video thumbnail");image.loading="lazy";image.referrerPolicy="no-referrer";preview.append(image)}
+    const play=document.createElement("button");play.type="button";play.className="media-play";play.textContent="▶";play.setAttribute("aria-label","Play "+String(result.title||"YouTube video"));
+    play.onclick=()=>{
+     const frame=document.createElement("iframe");frame.className="media-player";frame.src=embed.href;frame.title=String(result.title||"YouTube media player");frame.loading="eager";frame.referrerPolicy="strict-origin-when-cross-origin";frame.allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";frame.allowFullscreen=true;frame.setAttribute("sandbox","allow-scripts allow-same-origin allow-presentation");
+     preview.replaceChildren(frame);
+    };
+    preview.append(play);
     const info=document.createElement("div");info.className="media-info";
     const title=document.createElement("a");title.className="media-title";title.href=pageUrl.href;title.target="_blank";title.rel="noopener noreferrer";title.textContent=String(result.title||"Open on YouTube");
     const source=document.createElement("div");source.className="media-source";source.textContent="YouTube"+(result.duration?" · "+String(result.duration):"");
     info.append(title,source);
     if(result.snippet){const snippet=document.createElement("p");snippet.className="media-snippet";snippet.textContent=String(result.snippet);info.append(snippet)}
-    card.append(frame,info);
+    card.append(preview,info);
    }
    grid.append(card);
   });
