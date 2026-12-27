@@ -299,7 +299,7 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             ),
             "verified_bytes": total_bytes,
             "layer_tensor_counts": layer_counts,
-            "tokenizer_vocab_size": tokenizer.get_vocab_size(),
+            "tokenizer_vocab_size": len(vocabulary),
             "verified_asset_count": len(asset_manifest),
             "source_file_count": int(manifest.get("source_file_count", 0)),
             "source_bytes": int(manifest.get("source_bytes", 0)),
