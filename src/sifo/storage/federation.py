@@ -379,6 +379,20 @@ class SQLiteGitFederation:
                     (row["event_id"], source_alias, row["event_type"],
                      row["aggregate_id"], row["payload_json"]),
                 )
+                existing = target.execute(
+                    """SELECT source_alias,event_type,aggregate_id,payload_json
+                       FROM _sifo_inbox WHERE event_id=?""",
+                    (row["event_id"],),
+                ).fetchone()
+                expected = (
+                    source_alias, row["event_type"], row["aggregate_id"],
+                    row["payload_json"],
+                )
+                if tuple(existing) != expected:
+                    raise FederationError(
+                        f"event_id {row['event_id']!r} already exists in target "
+                        "inbox with different content"
+                    )
                 delivered_ids.append(row["event_id"])
 
         # Acknowledge only after the target transaction commits.
