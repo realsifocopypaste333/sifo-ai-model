@@ -373,11 +373,13 @@ def _search_youtube_media(query: str, *, page: int, kind: str) -> tuple[list[dic
         thumbnail = str(entry.get("thumbnail") or "").strip()
         try:
             parsed_thumbnail = urlsplit(thumbnail)
+            thumbnail_scheme = parsed_thumbnail.scheme
             thumbnail_host = (parsed_thumbnail.hostname or "").casefold().rstrip(".")
         except ValueError:
+            thumbnail_scheme = ""
             thumbnail_host = ""
         if (
-            parsed_thumbnail.scheme != "https"
+            thumbnail_scheme != "https"
             or not (thumbnail_host == "i.ytimg.com" or thumbnail_host.endswith(".ytimg.com"))
         ):
             thumbnail = f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
