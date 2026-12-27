@@ -107,28 +107,60 @@ def test_cpu_graph_matches_transformers_olmo3_hidden_states_and_logits():
     )
 
     input_ids = [1, 5, 8, 3, 11, 7, 4]
-    sifo_hidden = np.concatenate([
-        graph.forward_token(token_id, position)
-        for position, token_id in enumerate(input_ids)
-    ], axis=0)
+    stage_positions = [[] for _ in range(graph.profile.layers + 2)]
+    for position, token_id in enumerate(input_ids):
+        _, stages = graph.forward_token_with_intermediates(token_id, position)
+        assert len(stages) == graph.profile.layers + 2
+        for stage_index, activation in enumerate(stages):
+            stage_positions[stage_index].append(activation[0].copy())
+    sifo_stages = [np.stack(values, axis=0) for values in stage_positions]
+    sifo_hidden = sifo_stages[-1]
     sifo_logits = np.stack([
         graph.logits(sifo_hidden[index:index + 1])
         for index in range(len(input_ids))
     ], axis=0)
 
-    ids = torch.tensor([input_ids], dtype=torch.long)
-    with torch.no_grad():
-        output = reference.model(
-            input_ids=ids,
-            use_cache=False,
-            return_dict=True,
-        )
-        transformers_hidden = output.last_hidden_state[0].cpu().numpy()
-        transformers_logits = reference.lm_head(output.last_hidden_state)[0].cpu().numpy()
+    reference_stages = {}
+    handles = []
 
+    def capture(name):
+        def hook(_module, _inputs, output):
+            tensor = output[0] if isinstance(output, tuple) else output
+            reference_stages[name] = tensor.detach().cpu().numpy()[0].copy()
+        return hook
+
+    handles.append(reference.model.embed_tokens.register_forward_hook(capture("embedding")))
+    for index, layer in enumerate(reference.model.layers):
+        handles.append(layer.register_forward_hook(capture(f"layer_{index}")))
+    handles.append(reference.model.norm.register_forward_hook(capture("final_norm")))
+
+    ids = torch.tensor([input_ids], dtype=torch.long)
+    try:
+        with torch.no_grad():
+            output = reference.model(
+                input_ids=ids,
+                use_cache=False,
+                return_dict=True,
+            )
+            transformers_logits = reference.lm_head(output.last_hidden_state)[0].cpu().numpy()
+    finally:
+        for handle in handles:
+            handle.remove()
+
+    stage_names = ["embedding"] + [
+        f"layer_{index}" for index in range(graph.profile.layers)
+    ] + ["final_norm"]
+    assert len(stage_names) == len(sifo_stages)
+    for index, name in enumerate(stage_names):
+        assert name in reference_stages
+        np.testing.assert_allclose(
+            sifo_stages[index], reference_stages[name], rtol=5e-4, atol=5e-5,
+            err_msg=f"SIFO CPU activation differs at {name}",
+        )
     np.testing.assert_allclose(
-        sifo_hidden, transformers_hidden, rtol=5e-4, atol=5e-5,
-        err_msg="SIFO CPU hidden states differ from Transformers Olmo3Model",
+        sifo_hidden, output.last_hidden_state[0].cpu().numpy(),
+        rtol=5e-4, atol=5e-5,
+        err_msg="SIFO CPU final hidden states differ from Transformers Olmo3Model",
     )
     np.testing.assert_allclose(
         sifo_logits, transformers_logits, rtol=5e-4, atol=5e-5,

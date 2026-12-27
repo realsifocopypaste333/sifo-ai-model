@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - olmo3-1b-stage4-sft
+      - work/cpu-per-layer-parity
     paths:
       - .github/workflows/native-olmo3-checkpoint-acceptance.yml
       - pyproject.toml
@@ -31,6 +32,7 @@ jobs:
 
       - name: Install SIFO native import, inference and reference dependencies
         run: |
+          set -euo pipefail
           python -m pip install --upgrade pip
           python -m pip install -e ".[import,inference,reference]"
 
@@ -41,6 +43,7 @@ jobs:
           HF_CACHE: ${{ runner.temp }}/sifo-native-acceptance/downloads/huggingface
           HF_REVISION: 927c7e727f830e647007195de7c3cdb6508b5d87
         run: |
+          set -euo pipefail
           mkdir -p "$SIFO_HOME/models" "$SIFO_HOME/logs"
           sifo model-setup-native-olmo3 \
             --db "$MODEL_DB" \
@@ -53,6 +56,7 @@ jobs:
           SIFO_HOME: ${{ runner.temp }}/sifo-native-acceptance
           MODEL_DB: ${{ runner.temp }}/sifo-native-acceptance/models/olmo3.sqlite3
         run: |
+          set -euo pipefail
           sifo model-verify-olmo3 --db "$MODEL_DB" \
             | tee "$SIFO_HOME/logs/verification.json"
           python - "$SIFO_HOME/logs/verification.json" <<'PY'
@@ -80,6 +84,7 @@ jobs:
           HF_CACHE: ${{ runner.temp }}/sifo-native-acceptance/downloads/huggingface
           HF_REVISION: 927c7e727f830e647007195de7c3cdb6508b5d87
         run: |
+          set -euo pipefail
           SNAPSHOT_DIR="$HF_CACHE/models--ArchSpace-Collection--OLMo3-1B-stage4-instruct/snapshots/$HF_REVISION"
           python scripts/acceptance/olmo3_full_checkpoint_parity.py \
             --db "$MODEL_DB" \
@@ -87,6 +92,7 @@ jobs:
             --model-id olmo3-1b-stage4-instruct \
             --prompt "Hello. Briefly explain what SQLite is." \
             --max-prompt-tokens 4 \
+            --generation-max-new-tokens 128 \
             --tensor-cache-mib 48 \
             --threads 4 \
             --rtol 5e-4 \
@@ -98,21 +104,22 @@ jobs:
           SIFO_HOME: ${{ runner.temp }}/sifo-native-acceptance
           MODEL_DB: ${{ runner.temp }}/sifo-native-acceptance/models/olmo3.sqlite3
         run: |
+          set -euo pipefail
           sifo model-generate-olmo3 \
             --db "$MODEL_DB" \
             --model-id olmo3-1b-stage4-instruct \
             --prompt "Hello. Briefly explain what SQLite is." \
-            --max-tokens 8 \
+            --max-tokens 128 \
             --temperature 0 \
             --top-k 1 \
             --top-p 1 \
             --seed 7 \
-            --context-tokens 32 \
+            --context-tokens 256 \
             --tensor-cache-mib 48 \
             --backend cpu \
             | tee "$SIFO_HOME/logs/generation.txt"
-          test -s "$SIFO_HOME/logs/generation.txt"
-          echo "Full-checkpoint SIFO-native CPU generation produced non-empty output." >> "$GITHUB_STEP_SUMMARY"
+          test -n "$(tr -d '[:space:]' < "$SIFO_HOME/logs/generation.txt")"
+          echo "Full-checkpoint SIFO-native CPU generation produced visible text." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload verification report, parity metrics and generation transcript (never upload model weights or database)
         if: always()

@@ -282,10 +282,32 @@ class OLMo3CPUReferenceGraph:
             self.reset()
             raise
 
-    def _forward_token_impl(self, token_id: int, position: int) -> np.ndarray:
+    def forward_token_with_intermediates(
+        self, token_id: int, position: int
+    ) -> tuple[np.ndarray, list[np.ndarray]]:
+        """Run one token and return embedding, every block output and final norm.
+
+        Captures are opt-in and copied so later graph operations cannot mutate
+        the evidence. The ordinary forward_token path keeps its existing API
+        and avoids the capture allocation overhead.
+        """
+        try:
+            result = self._forward_token_impl(
+                token_id, position, capture_intermediates=True
+            )
+            assert isinstance(result, tuple)
+            return result
+        except Exception:
+            self.reset()
+            raise
+
+    def _forward_token_impl(
+        self, token_id: int, position: int, *, capture_intermediates: bool = False
+    ) -> np.ndarray | tuple[np.ndarray, list[np.ndarray]]:
         if position != self._position:
             raise OLMo3OperatorError("forward_token positions must be sequential")
         hidden = self.model.embedding_row(token_id).reshape(1, -1).astype(np.float32, copy=True)
+        stages = [hidden.copy()] if capture_intermediates else []
         profile = self.profile
         for layer_index in range(profile.layers):
             weights = self.model.layer(layer_index)
@@ -328,8 +350,14 @@ class OLMo3CPUReferenceGraph:
                 profile.rms_norm_eps,
             )
             hidden = residual + mlp_output
+            if capture_intermediates:
+                stages.append(hidden.copy())
         hidden = rms_norm(hidden, self.model.final_norm(), profile.rms_norm_eps)
+        if capture_intermediates:
+            stages.append(hidden.copy())
         self._position += 1
+        if capture_intermediates:
+            return hidden, stages
         return hidden
 
     def logits(self, hidden: np.ndarray, *, vocab_tile: int = 2048) -> np.ndarray:
@@ -404,7 +432,39 @@ class OLMo3CPUReferenceGraph:
         repeat_last_n: int = 64,
         stop: list[str] | None = None,
     ) -> str:
-        """Generate text through this SIFO CPU graph; no external runtime is used."""
+        """Generate decoded text through this SIFO CPU graph."""
+        generated = self.generate_token_ids(
+            prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            seed=seed,
+            repeat_penalty=repeat_penalty,
+            repeat_last_n=repeat_last_n,
+            stop=stop,
+        )
+        decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
+        stop_sequences = [item for item in (stop or []) if isinstance(item, str) and item]
+        stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
+        if stop_positions:
+            decoded = decoded[:min(stop_positions)]
+        return decoded
+
+    def generate_token_ids(
+        self,
+        prompt: str,
+        *,
+        max_new_tokens: int = 128,
+        temperature: float = 0.7,
+        top_k: int = 50,
+        top_p: float = 0.95,
+        seed: int | None = None,
+        repeat_penalty: float = 1.0,
+        repeat_last_n: int = 64,
+        stop: list[str] | None = None,
+    ) -> list[int]:
+        """Return generated token IDs for deterministic parity and downstream decoding."""
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("prompt must be a non-empty string")
         if max_new_tokens < 0:
@@ -413,7 +473,7 @@ class OLMo3CPUReferenceGraph:
             raise ValueError("repeat_penalty must be positive and repeat_last_n must be -1 or non-negative")
         stop_sequences = [item for item in (stop or []) if isinstance(item, str) and item]
         if max_new_tokens == 0:
-            return ""
+            return []
         prompt_ids = self.model.checkpoint.encode(prompt)
         if not prompt_ids:
             raise OLMo3OperatorError("tokenizer produced an empty prompt")
@@ -447,11 +507,7 @@ class OLMo3CPUReferenceGraph:
                 position = len(prompt_ids) + index
                 hidden = self.forward_token(token_id, position)
                 logits = self.logits(hidden)
-        decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
-        stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
-        if stop_positions:
-            decoded = decoded[:min(stop_positions)]
-        return decoded
+        return generated
 
     def reset(self):
         self.kv = OLMo3KVCache(

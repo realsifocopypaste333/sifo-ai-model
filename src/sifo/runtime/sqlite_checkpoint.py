@@ -273,9 +273,43 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         try:
             from tokenizers import Tokenizer
             tokenizer_bytes = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
-            tokenizer = Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
-            if tokenizer.get_vocab_size() <= 0:
-                raise ValueError("tokenizer vocabulary is empty")
+            tokenizer_payload = json.loads(tokenizer_bytes.decode("utf-8"))
+            # Parse with the Rust binding to validate the tokenizer schema, but
+            # do not depend on optional Python vocabulary accessors: some
+            # supported tokenizers wheels expose neither get_vocab() nor
+            # get_vocab_size(). The serialized tokenizer JSON is the portable
+            # source of token IDs for BPE, WordLevel and Unigram models.
+            Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
+            model = tokenizer_payload.get("model")
+            if not isinstance(model, dict):
+                raise ValueError("tokenizer model must be a JSON object")
+            model_vocab = model.get("vocab")
+            if isinstance(model_vocab, dict):
+                vocab_ids = set()
+                for token_id in model_vocab.values():
+                    if isinstance(token_id, bool) or not isinstance(token_id, int) or token_id < 0:
+                        raise ValueError("tokenizer model vocabulary contains an invalid token ID")
+                    vocab_ids.add(token_id)
+            elif isinstance(model_vocab, list):
+                # Unigram stores tokens in ID order as [token, score] pairs.
+                if any(not isinstance(item, list) or len(item) < 1 for item in model_vocab):
+                    raise ValueError("tokenizer Unigram vocabulary has an invalid entry")
+                vocab_ids = set(range(len(model_vocab)))
+            else:
+                raise ValueError("tokenizer model vocabulary must be an object or array")
+            added_tokens = tokenizer_payload.get("added_tokens", [])
+            if not isinstance(added_tokens, list):
+                raise ValueError("tokenizer added_tokens must be an array")
+            for item in added_tokens:
+                if not isinstance(item, dict):
+                    raise ValueError("tokenizer added token entry must be an object")
+                token_id = item.get("id")
+                if isinstance(token_id, bool) or not isinstance(token_id, int) or token_id < 0:
+                    raise ValueError("tokenizer added token has an invalid ID")
+                vocab_ids.add(token_id)
+            if not vocab_ids or vocab_ids != set(range(max(vocab_ids) + 1)):
+                raise ValueError("tokenizer vocabulary IDs must be non-empty and contiguous")
+            tokenizer_vocab_size = len(vocab_ids)
         except ImportError as exc:
             raise CheckpointError("full checkpoint verification requires tokenizers") from exc
         except Exception as exc:
@@ -294,7 +328,7 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             ),
             "verified_bytes": total_bytes,
             "layer_tensor_counts": layer_counts,
-            "tokenizer_vocab_size": tokenizer.get_vocab_size(),
+            "tokenizer_vocab_size": tokenizer_vocab_size,
             "verified_asset_count": len(asset_manifest),
             "source_file_count": int(manifest.get("source_file_count", 0)),
             "source_bytes": int(manifest.get("source_bytes", 0)),
