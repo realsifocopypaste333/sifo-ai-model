@@ -54,7 +54,7 @@ jobs:
           python2.7 -m pip install --no-deps --prefix=/opt/scons 'SCons==2.5.1'
           gcc -m32 -v
           g++ -m32 -v
-          test -d /opt/scons/lib/python2.7/site-packages/SCons\n          PYTHONPATH=/opt/scons/lib/python2.7/site-packages python2.7 -c 'import SCons; print("SCons", SCons.__version__)'
+          test -d /opt/scons/lib/python2.7/site-packages/SCons\n          PYTHONPATH=/opt/scons/lib/python2.7/site-packages python2.7 -c 'import SCons; import SCons.Script; print("SCons module loaded")'
 
       - name: Check out id Tech 4 source and pinned submodules
         uses: actions/checkout@v4
