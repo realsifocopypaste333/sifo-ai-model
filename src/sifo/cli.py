@@ -305,6 +305,24 @@ def main() -> None:
     run_approve = run_sub.add_parser("approve")
     run_approve.add_argument("run_id")
 
+    workspace = sub.add_parser("workspace", help="bounded read-only native repository intelligence")
+    workspace_sub = workspace.add_subparsers(dest="workspace_action", required=True)
+    workspace_list = workspace_sub.add_parser("list", help="list safe source files")
+    workspace_list.add_argument("root")
+    workspace_list.add_argument("--glob", default="")
+    workspace_list.add_argument("--limit", type=int, default=100)
+    workspace_search_cmd = workspace_sub.add_parser("search", help="search source text safely")
+    workspace_search_cmd.add_argument("root")
+    workspace_search_cmd.add_argument("query")
+    workspace_search_cmd.add_argument("--glob", default="")
+    workspace_search_cmd.add_argument("--limit", type=int, default=20)
+    workspace_search_cmd.add_argument("--context", type=int, default=1)
+    workspace_read_cmd = workspace_sub.add_parser("read", help="read a bounded source range")
+    workspace_read_cmd.add_argument("root")
+    workspace_read_cmd.add_argument("path")
+    workspace_read_cmd.add_argument("--start-line", type=int, default=1)
+    workspace_read_cmd.add_argument("--end-line", type=int, default=180)
+
     args = parser.parse_args()
 
     if args.command in RETIRED_LEGACY_COMMANDS:
@@ -448,6 +466,22 @@ def main() -> None:
         else:
             raise SystemExit("Unsupported orchestration command")
         print(json.dumps(result, indent=2))
+    elif args.command == "workspace":
+        from sifo.intelligence import workspace_list_files, workspace_read, workspace_search
+
+        if args.workspace_action == "list":
+            result = workspace_list_files(args.root, args.glob, args.limit)
+        elif args.workspace_action == "search":
+            result = workspace_search(
+                args.root, args.query, args.glob, args.limit, args.context
+            )
+        elif args.workspace_action == "read":
+            result = workspace_read(
+                args.root, args.path, args.start_line, args.end_line
+            )
+        else:
+            raise SystemExit("Unsupported workspace action")
+        print(json.dumps(result, indent=2, ensure_ascii=False))
     elif args.command == "init":
         initialize(DEFAULT_HOME)
     elif args.command == "db-check":
