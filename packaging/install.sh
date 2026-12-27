@@ -20,56 +20,155 @@ printf '%s║             S I F O   N A T I V E   I N S T A L L       ║%s\n' "
 printf '%s╚══════════════════════════════════════════════════════════╝%s\n' "$C" "$N"
 printf '  Local install: %s\n  Model:         %s/models/olmo3-native.sqlite3\n' "$SIFO_HOME" "$SIFO_HOME"
 printf '  %sNo systemd · No daemon · No autorun · Manual start only%s\n' "$Y" "$N"
-mkdir -p "$SIFO_HOME"/{models,downloads,bin,logs,run} "$BIN_DIR"
-
-say "1/5 · Create isolated Python environment"
-python3 -m venv "$SIFO_HOME/venv"
-"$SIFO_HOME/venv/bin/python" -m pip install --upgrade pip
-"$SIFO_HOME/venv/bin/python" -m pip install "$ROOT[import,inference]"
-ok "SIFO package installed in private virtualenv."
-
-say "2/5 · Download latest SIFO SQLite release (resumable)"
+mkdir -p "$SIFO_HOME"/{models,downloads,bin,logs,run,tmp,pip-cache} "$BIN_DIR"
 DB="$SIFO_HOME/models/olmo3-native.sqlite3"
+RELEASE_JSON="$SIFO_HOME/downloads/release.json"
+DOWNLOAD_ROOT="$SIFO_HOME/downloads"
+
+say "1/6 · Inspect target disk and model release"
 if [[ ! -s "$DB" ]]; then
-  curl -fL --retry 5 --retry-delay 2 "https://api.github.com/repos/$REPO/releases/latest" -o "$SIFO_HOME/downloads/release.json"
-  python3 - "$SIFO_HOME/downloads/release.json" "$SIFO_HOME/downloads" "$DB" <<'PY'
-import hashlib,json,pathlib,shutil,subprocess,sys,os
-meta,base,out=map(pathlib.Path,sys.argv[1:]); rel=json.loads(meta.read_text()); tag=rel["tag_name"]
-assets=sorted((a for a in rel["assets"] if a["name"].startswith("olmo3-1b-stage4-instruct.sqlite3.part-")),key=lambda a:a["name"])
-if not assets: raise SystemExit("No SIFO SQLite parts in latest release.")
-for i,a in enumerate(assets):
- if a["name"].rsplit("-",1)[-1]!=f"{i:04d}": raise SystemExit("SQLite parts are not contiguous.")
-folder=base/tag; folder.mkdir(parents=True,exist_ok=True)
-print(f"Release {tag} · {len(assets)} parts · wget -c resume enabled",flush=True)
-for i,a in enumerate(assets,1):
- p=folder/a["name"]; subprocess.run(["wget","-c","--tries=10","--timeout=30","--show-progress",a["browser_download_url"]],cwd=folder,check=True)
- if p.stat().st_size!=int(a["size"]): raise SystemExit(f"Wrong size: {a['name']}")
- expected=(a.get("digest") or "").removeprefix("sha256:")
- if not expected: raise SystemExit("Missing published SHA-256 digest.")
- h=hashlib.sha256()
- with p.open("rb") as f:
-  for b in iter(lambda:f.read(8*1024*1024),b""): h.update(b)
- if h.hexdigest()!=expected: raise SystemExit(f"SHA-256 mismatch: {a['name']}")
- print(f"  verified {i}/{len(assets)} · {a['name']}",flush=True)
-tmp=out.with_suffix(".assembling")
-with tmp.open("wb") as dst:
- for a in assets:
-  with (folder/a["name"]).open("rb") as src: shutil.copyfileobj(src,dst,8*1024*1024)
- dst.flush(); os.fsync(dst.fileno())
-tmp.replace(out)
-print(f"SQLite ready: {out}",flush=True)
+  curl -fL --retry 5 --retry-delay 2 "https://api.github.com/repos/$REPO/releases/latest" -o "$RELEASE_JSON"
+  python3 - "$RELEASE_JSON" "$DOWNLOAD_ROOT" "$SIFO_HOME" <<'PY'
+import json, math, pathlib, shutil, sys
+meta_path, download_root, install_root = map(pathlib.Path, sys.argv[1:])
+release = json.loads(meta_path.read_text())
+assets = sorted(
+    (a for a in release.get("assets", [])
+     if a.get("name", "").startswith("olmo3-1b-stage4-instruct.sqlite3.part-")),
+    key=lambda a: a["name"],
+)
+if not assets:
+    raise SystemExit(f"No SIFO SQLite model parts in release {release.get('tag_name')!r}.")
+total = 0
+remaining = 0
+folder = pathlib.Path(download_root) / release["tag_name"]
+for index, asset in enumerate(assets):
+    expected_name = f"olmo3-1b-stage4-instruct.sqlite3.part-{index:04d}"
+    if asset["name"] != expected_name:
+        raise SystemExit(f"Invalid/non-contiguous release parts: expected {expected_name}, got {asset['name']}.")
+    size = int(asset["size"])
+    if size <= 0:
+        raise SystemExit(f"Invalid empty release asset: {asset['name']}")
+    total += size
+    local = folder / asset["name"]
+    present = local.stat().st_size if local.exists() else 0
+    if present > size:
+        raise SystemExit(f"Local part is larger than release asset: {asset['name']}; remove that corrupt part and retry.")
+    remaining += size - present
+# During installation, all release parts remain on disk while the assembled
+# SQLite database is written to a temporary file and atomically renamed.
+# Reserve 2 GiB for the Python environment, pip temporary files and runtime
+# headroom, plus 10% of transfer+assembly bytes (minimum 512 MiB).
+reserve = 2 * 1024**3
+safety = max(512 * 1024**2, math.ceil((remaining + total) * 0.10))
+required = remaining + total + reserve + safety
+usage = shutil.disk_usage(install_root)
+gib = 1024**3
+print(f"Release: {release.get('tag_name')}")
+print(f"SQLite parts: {len(assets)}")
+print(f"SQLite database size (sum of parts): {total/gib:.2f} GiB ({total:,} bytes)")
+print(f"Already downloaded: {(total-remaining)/gib:.2f} GiB")
+print(f"Remaining download: {remaining/gib:.2f} GiB")
+print(f"Assembly temporary space: {total/gib:.2f} GiB")
+print(f"Python/temp reserve: {reserve/gib:.2f} GiB")
+print(f"Safety margin: {safety/gib:.2f} GiB")
+print(f"Required free space now: {required/gib:.2f} GiB")
+print(f"Free space on install filesystem ({install_root}): {usage.free/gib:.2f} GiB")
+if usage.free < required:
+    shortage = (required-usage.free)/gib
+    raise SystemExit(
+        f"INSUFFICIENT DISK SPACE: free {usage.free/gib:.2f} GiB, "
+        f"need at least {required/gib:.2f} GiB; free another {shortage:.2f} GiB "
+        "or choose a filesystem with more space. Nothing has been downloaded or installed yet."
+    )
+print("Disk preflight: PASS")
 PY
 else
-  ok "Existing model found; it will not be overwritten."
+  ok "Existing SQLite model found; it will not be overwritten or downloaded again."
+  python3 - "$SIFO_HOME" <<'PY'
+import pathlib, shutil, sys
+p=pathlib.Path(sys.argv[1]); free=shutil.disk_usage(p).free; reserve=2*1024**3
+print(f"Free space on install filesystem ({p}): {free/1024**3:.2f} GiB")
+if free < reserve:
+    raise SystemExit(f"INSUFFICIENT DISK SPACE: keep at least {reserve/1024**3:.2f} GiB free for the isolated Python environment and temporary installation files.")
+print("Disk preflight: PASS (existing model)")
+PY
 fi
 
-say "3/5 · Verify native SQLite model"
-VERIFY="$("$SIFO_HOME/venv/bin/sifo" model-verify-olmo3 --db "$DB")" || { printf '%s\n' "$VERIFY"; die "Model verification failed."; }
+say "2/6 · Create isolated Python environment"
+export TMPDIR="$SIFO_HOME/tmp"
+export PIP_CACHE_DIR="$SIFO_HOME/pip-cache"
+python3 -m venv "$SIFO_HOME/venv"
+"$SIFO_HOME/venv/bin/python" -m pip install --upgrade pip
+"$SIFO_HOME/venv/bin/python" -m pip install --no-cache-dir "$ROOT[import,inference]"
+ok "SIFO package installed in private virtualenv."
+
+say "3/6 · Download and assemble the SIFO SQLite release (resumable)"
+if [[ ! -s "$DB" ]]; then
+  python3 - "$RELEASE_JSON" "$DOWNLOAD_ROOT" "$DB" <<'PY'
+import hashlib, json, pathlib, shutil, subprocess, sys, os
+metadata, base, output = map(pathlib.Path, sys.argv[1:])
+release = json.loads(metadata.read_text())
+assets = sorted(
+    (a for a in release.get("assets", [])
+     if a.get("name", "").startswith("olmo3-1b-stage4-instruct.sqlite3.part-")),
+    key=lambda a: a["name"],
+)
+if not assets:
+    raise SystemExit("No SIFO SQLite model parts in latest release.")
+for index, asset in enumerate(assets):
+    expected_name = f"olmo3-1b-stage4-instruct.sqlite3.part-{index:04d}"
+    if asset["name"] != expected_name:
+        raise SystemExit(f"Non-contiguous parts: expected {expected_name}, got {asset['name']}.")
+folder = base / release["tag_name"]
+folder.mkdir(parents=True, exist_ok=True)
+print(f"Release {release['tag_name']} · {len(assets)} parts · resumable download", flush=True)
+for index, asset in enumerate(assets, 1):
+    target = folder / asset["name"]
+    subprocess.run(
+        ["wget", "-c", "--tries=10", "--timeout=30", "--show-progress",
+         asset["browser_download_url"]],
+        cwd=folder, check=True,
+    )
+    if target.stat().st_size != int(asset["size"]):
+        raise SystemExit(f"Wrong/incomplete size: {asset['name']}")
+    expected = (asset.get("digest") or "").removeprefix("sha256:")
+    if not expected:
+        raise SystemExit(f"Release asset has no published SHA-256 digest: {asset['name']}")
+    digest = hashlib.sha256()
+    with target.open("rb") as stream:
+        for block in iter(lambda: stream.read(8*1024*1024), b""):
+            digest.update(block)
+    if digest.hexdigest() != expected:
+        raise SystemExit(f"SHA-256 mismatch: {asset['name']}")
+    print(f"  verified {index}/{len(assets)} · {asset['name']}", flush=True)
+temporary = output.with_suffix(".assembling")
+with temporary.open("wb") as destination:
+    for asset in assets:
+        with (folder / asset["name"]).open("rb") as source:
+            shutil.copyfileobj(source, destination, 8*1024*1024)
+    destination.flush()
+    os.fsync(destination.fileno())
+temporary.replace(output)
+print(f"SQLite assembled: {output} ({output.stat().st_size:,} bytes)", flush=True)
+PY
+else
+  ok "Existing model found; preserving it."
+fi
+
+say "4/6 · Verify native SQLite model"
+VERIFY="$("$SIFO_HOME/venv/bin/sifo" model-verify-olmo3 --db "$DB")" || { printf '%s\n' "$VERIFY"; die "Model verification failed; downloaded parts are retained for diagnosis/retry."; }
 printf '%s\n' "$VERIFY"
 python3 -c 'import json,sys; raise SystemExit(0 if json.load(sys.stdin).get("ok") is True else 1)' <<<"$VERIFY" || die "Expected integrity result ok=true."
 ok "SQLite model integrity passed."
+if [[ -s "$RELEASE_JSON" ]]; then
+  RELEASE_TAG="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["tag_name"])' "$RELEASE_JSON")"
+  rm -rf -- "$DOWNLOAD_ROOT/$RELEASE_TAG"
+  ok "Verified release parts removed to reclaim disk space; final SQLite database retained."
+fi
+rm -rf -- "$SIFO_HOME/tmp" "$SIFO_HOME/pip-cache"
 
-say "4/5 · Install native terminal controls"
+say "5/6 · Install native terminal controls"
 for name in start stop status logs; do install -m 0755 "$SCRIPT_DIR/$name.sh" "$SIFO_HOME/bin/$name.sh"; done
 make_shortcut(){ printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$2" > "$BIN_DIR/$1"; chmod 0755 "$BIN_DIR/$1"; }
 make_shortcut sifo-start "$SIFO_HOME/bin/start.sh"
@@ -79,7 +178,7 @@ make_shortcut sifo-logs "$SIFO_HOME/bin/logs.sh"
 make_shortcut sifo "$SIFO_HOME/venv/bin/sifo"
 ok "sifo · sifo-start · sifo-stop · sifo-status · sifo-logs"
 
-say "5/5 · Installation complete"
+say "6/6 · Installation complete"
 printf '  %sSTART%s   sifo-start\n  %sWEB%s     http://127.0.0.1:11435/\n  %sSTOP%s    sifo-stop\n  STATUS   sifo-status\n  LOGS     sifo-logs\n' "$G" "$N" "$C" "$N" "$Y" "$N"
 printf '\n%sNo systemd unit, background autorun, login hook, or boot startup was created.%s\n' "$Y" "$N"
 [[ ":$PATH:" == *":$BIN_DIR:"* ]] || printf 'Add shortcut directory to PATH: export PATH="$HOME/.local/bin:$PATH"\n'
