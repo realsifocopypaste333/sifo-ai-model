@@ -542,3 +542,15 @@ def test_multi_source_wikipedia_fandom_grokipedia_request_is_not_reduced_to_one_
     assert routed["kind"] == "web"
     assert "site:" not in routed["query"]
     assert "Ayumi Hamasaki" in routed["query"]
+
+
+
+def test_wikipedia_and_official_sources_request_uses_multi_angle_research():
+    from sifo.runtime.ollama_native_bridge import _detect_direct_search_request
+
+    routed = _detect_direct_search_request(
+        "Search Ayumi Hamasaki on Wikipedia and official sources"
+    )
+    assert routed is not None
+    assert routed["kind"] == "web"
+    assert "site:" not in routed["query"]
