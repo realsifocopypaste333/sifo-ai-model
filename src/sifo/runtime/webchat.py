@@ -563,21 +563,36 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    readOriginalWebPage(href,null,container);
   };
  }
-  function mountLiveWebsiteInline(container,sourceUrl,readerError=""){
-   const safeUrl=safeOriginalResourceUrl(sourceUrl,window.location.href,"resource");
-   if(!safeUrl){
+  async function mountLiveWebsiteInline(container,sourceUrl,readerError=""){
+   const requestedUrl=safeOriginalResourceUrl(sourceUrl,window.location.href,"resource");
+   if(!requestedUrl){
     const blocked=document.createElement("p");blocked.className="web-original-error";
     blocked.textContent="This source URL is not a safe public web address.";
     container.replaceChildren(blocked);return;
    }
    const note=document.createElement("p");note.className="web-chat-footer";
-   note.textContent="Restricted live website view inside SIFO chat. Some sites prohibit embedding or require a browser session.";
+   note.textContent="Checking that the destination is public before opening it inside SIFO chat…";
    if(readerError)note.title=String(readerError).slice(0,500);
-   const frame=document.createElement("iframe");frame.className="web-live-frame";
-   frame.title="Live website view";frame.loading="lazy";frame.referrerPolicy="no-referrer";
-   frame.setAttribute("sandbox","allow-scripts allow-same-origin allow-forms");
-   frame.src=safeUrl;
-   container.replaceChildren(note,frame);
+   container.replaceChildren(note);
+   try{
+    const response=await fetch("/api/web-frame-check?"+new URLSearchParams({url:requestedUrl}),{
+     cache:"no-store",credentials:"same-origin",headers:{Accept:"application/json"}
+    });
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||("Destination validation failed with HTTP "+response.status));
+    const safeUrl=safeOriginalResourceUrl(data.url,window.location.href,"resource");
+    if(!safeUrl)throw new Error("The server did not approve a safe public destination.");
+    note.textContent="Restricted live website view inside SIFO chat. Some sites prohibit embedding or require a browser session.";
+    const frame=document.createElement("iframe");frame.className="web-live-frame";
+    frame.title="Live website view";frame.loading="lazy";frame.referrerPolicy="no-referrer";
+    frame.setAttribute("sandbox","allow-scripts allow-same-origin allow-forms");
+    frame.src=safeUrl;
+    container.replaceChildren(note,frame);
+   }catch(error){
+    const blocked=document.createElement("p");blocked.className="web-original-error";
+    blocked.textContent="Could not open a live in-chat view: "+String(error?.message||error);
+    container.replaceChildren(note,blocked);
+   }
   }
  async function readOriginalWebPage(sourceUrl,button,container){
   if(button){button.disabled=true;button.textContent="Loading complete page…"}
@@ -598,7 +613,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   }catch(error){
    const notice=document.createElement("p");notice.className="web-original-error";
    notice.textContent="Could not load the full source page: "+String(error?.message||error);
-   mountLiveWebsiteInline(container,sourceUrl,notice.textContent);
+   await mountLiveWebsiteInline(container,sourceUrl,notice.textContent);
    if(button)button.textContent="Retry full page";
   }finally{if(button)button.disabled=false}
  }
