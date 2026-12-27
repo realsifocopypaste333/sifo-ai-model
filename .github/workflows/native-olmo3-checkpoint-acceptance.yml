@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - olmo3-1b-stage4-sft
+      - work/cpu-per-layer-parity
     paths:
       - .github/workflows/native-olmo3-checkpoint-acceptance.yml
       - pyproject.toml
