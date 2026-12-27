@@ -129,89 +129,98 @@ python -m pip install -e '.[vulkan]'
 
 If `vulkaninfo` is unavailable or no compatible adapter is found, use `--backend cpu`. Do not use `--backend vulkan` unless the Vulkan driver and adapter are working. The `auto` setting attempts Vulkan and falls back to CPU when Vulkan initialization fails.
 
-## Download and import the SIFO OLMo checkpoint
+## Download the SIFO model from this GitHub repository
 
-The model repository used by this project is:
+The prebuilt SIFO SQLite model is published in this repository's **GitHub Releases** as numbered 64 MiB parts:
 
-`ArchSpace-Collection/OLMo3-1B-stage4-instruct`
+`olmo3-1b-stage4-instruct.sqlite3.part-0000`, `part-0001`, ...
 
-This is the Stage 4 Instruct checkpoint selected for SIFO; do not substitute `allenai/OLMo-1B` or another generic upstream OLMo model.
+These are the model database artifacts produced for SIFO. The Debian installer downloads them from **this GitHub repository**, not from Hugging Face. The download script always discovers the latest published GitHub Release, so a new release does not require editing a version or tag in the install commands.
 
-### Resumable download of the latest published revision
-
-Use `wget -c` so interrupted individual files continue from the existing partial file when the command is run again. The script below resolves the current Hugging Face revision first, records that immutable commit SHA, then downloads every file at that exact revision. It includes the model weights, tokenizer/configuration assets and `SHA256SUMS` required by SIFO's importer.
-
-Install the download utilities:
+### 1. Install download tools
 
 ```bash
-sudo apt install -y wget curl
+sudo apt update
+sudo apt install -y curl wget python3
 ```
 
-Run from the activated SIFO virtual environment:
+### 2. Download the latest SIFO SQLite model (resumable)
 
 ```bash
 set -euo pipefail
 
-MODEL_REPO="ArchSpace-Collection/OLMo3-1B-stage4-instruct"
-CACHE_ROOT="$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct"
+REPO="realsifocopypaste333/sifo-ai-model"
+MODEL_DIR="$HOME/.local/share/sifo/models"
+WORK_DIR="$MODEL_DIR/download"
+mkdir -p "$WORK_DIR" "$MODEL_DIR"
 
-# Resolve latest main to an immutable commit; every file below uses this SHA.
-REVISION="$(curl -fsSL "https://huggingface.co/api/models/$MODEL_REPO" \
-  | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
-MODEL_DIR="$CACHE_ROOT/$REVISION"
-mkdir -p "$MODEL_DIR"
-printf '%s\n' "$REVISION" | tee "$MODEL_DIR/REVISION" "$CACHE_ROOT/LATEST"
+# Ask this GitHub repository for its latest published release.
+curl -fL --retry 5 --retry-delay 2 \
+  "https://api.github.com/repos/$REPO/releases/latest" \
+  -o "$WORK_DIR/latest-release.json"
 
-# Get the complete file inventory for that exact revision.
-curl -fsSL "https://huggingface.co/api/models/$MODEL_REPO/tree/$REVISION?recursive=true&expand=false" \
-  -o "$MODEL_DIR/.file-list.json"
+# Download every numbered SQLite part from that release.
+python3 - "$WORK_DIR/latest-release.json" "$WORK_DIR" <<'PY'
+import hashlib, json, pathlib, subprocess, sys
 
-python - "$MODEL_DIR/.file-list.json" "$MODEL_DIR" "$MODEL_REPO" "$REVISION" <<'PY'
-import json, pathlib, subprocess, sys
-listing, destination, repo, revision = sys.argv[1:]
-root = pathlib.Path(destination)
-items = json.loads(pathlib.Path(listing).read_text())
-files = sorted(item["path"] for item in items if item.get("type") == "file")
-if not files:
-    raise SystemExit("Hugging Face returned no files; check repository access and revision.")
-base = f"https://huggingface.co/{repo}/resolve/{revision}"
-for relative in files:
-    target = root / relative
-    target.parent.mkdir(parents=True, exist_ok=True)
-    # Run wget in the target directory: -c resumes the existing partial file.
+metadata = json.loads(pathlib.Path(sys.argv[1]).read_text())
+directory = pathlib.Path(sys.argv[2])
+assets = metadata.get("assets", [])
+parts = sorted(
+    (asset for asset in assets
+     if asset["name"].startswith("olmo3-1b-stage4-instruct.sqlite3.part-")),
+    key=lambda asset: asset["name"],
+)
+if not parts:
+    raise SystemExit(
+        f"Release {metadata.get('tag_name')} has no SIFO SQLite model parts."
+    )
+
+print(f"Downloading SIFO model from GitHub release: {metadata['tag_name']}")
+for asset in parts:
+    target = directory / asset["name"]
+    # -c resumes an existing partial file when the connection was interrupted.
     subprocess.run(
-        ["wget", "-c", f"{base}/{relative}"],
-        cwd=target.parent,
+        ["wget", "-c", "--tries=10", "--timeout=30",
+         asset["browser_download_url"]],
+        cwd=directory,
         check=True,
     )
-print(f"Downloaded {len(files)} files into {root}")
+    expected = (asset.get("digest") or "").removeprefix("sha256:")
+    if expected:
+        actual = hashlib.sha256(target.read_bytes()).hexdigest()
+        if actual != expected:
+            raise SystemExit(f"SHA256 mismatch: {asset['name']}")
+    if target.stat().st_size != asset["size"]:
+        raise SystemExit(f"Incomplete asset: {asset['name']}")
+print(f"Verified {len(parts)} model parts.")
 PY
 ```
 
-If the connection drops, run the same download block again. It resolves the latest revision again; if the model publisher has not updated the revision, `wget -c` resumes the existing partial files. If a new revision was published in the meantime, use its newly recorded SHA and a fresh directory so files from different revisions are never mixed.
+If the internet disconnects, run the same block again. `wget -c` continues each incomplete part; the script verifies every completed part against the SHA-256 digest and expected size published in the GitHub Release metadata. It stops if a part is incomplete or fails verification.
 
-For a private/gated repository, authenticate with Hugging Face first and configure `wget`/ `curl` authorization; do not paste access tokens into shell history or commit them.
+### 3. Assemble the SQLite model
 
-### Import the downloaded revision into SQLite
-
-Use the exact SHA recorded in `REVISION`:
+Only assemble after the download script reports that all parts are verified:
 
 ```bash
-REVISION="$(cat "$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct/$(cat "$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct/LATEST")/REVISION")"
-sifo model-import-olmo3 \
-  --source-dir "$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct/$REVISION" \
-  --revision "$REVISION"
+cat "$WORK_DIR"/olmo3-1b-stage4-instruct.sqlite3.part-* \
+  > "$MODEL_DIR/olmo3-1b-stage4-instruct.sqlite3"
 ```
 
-The importer validates the checkpoint layout, BF16 tensor metadata, required assets and upstream SHA256 checksums before committing the model to SQLite. It streams tensor bytes in bounded chunks; model weights are not placed in Git and are not converted to GGUF.
+The numbered part filenames are zero-padded, so shell sorting keeps the original byte order. Keep the part files until the assembled database has passed verification; they are also the resume cache if you need to download again.
 
-The default database path is:
+### 4. Verify the downloaded SIFO database
 
-```text
-~/.local/share/sifo/models/olmo3-native.sqlite3
+```bash
+sifo model-info-olmo3 \
+  --db "$MODEL_DIR/olmo3-1b-stage4-instruct.sqlite3"
+
+sifo model-verify-olmo3 \
+  --db "$MODEL_DIR/olmo3-1b-stage4-instruct.sqlite3"
 ```
 
-Keep the downloaded directory: it is the resumable source snapshot and can be reused for a later import or verification. Import does not overwrite an existing model ID; use a separate database/model ID for a distinct revision unless you deliberately follow the replacement procedure.
+Proceed only when model verification reports `"ok": true`. This workflow downloads the prebuilt SIFO SQLite model artifact from GitHub Releases; it does not fetch model weights from Hugging Face or re-import an upstream checkpoint.
 
 ## Verify the model in SQLite
 
