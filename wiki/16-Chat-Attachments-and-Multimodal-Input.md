@@ -32,22 +32,26 @@ Still to build:
 
 The UI must not imply that an attachment was understood simply because the upload completed. Uploading, parsing and AI analysis are separate stages.
 
-## File types and intended processing
+## Current implementation reference
 
-The formats below are targets for a staged implementation. Exact formats must be confirmed by real parsers, tests and supported model adapters.
+The first attachment implementation is available in this branch.
 
-| Input category | Examples | Intended processing |
-|---|---|---|
-| Documents | PDF, DOCX, ODT, RTF, TXT, Markdown | Extract text, headings, page boundaries and document metadata. Preserve page references where possible. |
-| Spreadsheets | XLSX, CSV and other validated tabular formats | Extract sheet names, tables, cell values and relevant structure. Avoid flattening large sheets into one unbounded prompt. |
-| Presentations | PPTX and supported slide formats | Extract slide text, notes and slide order; render previews only through a safe local parser/rendering pipeline. |
-| Images | PNG, JPEG, WebP and other explicitly supported raster formats | Image preview, metadata inspection, OCR and, when available, native vision-model analysis. |
-| Audio | WAV, MP3, FLAC, M4A, OGG and supported media audio tracks | Local audio decoding and speech transcription; later, audio-native understanding where a compatible model exists. Preserve timestamps and speaker labels only when the selected processor can provide them reliably. |
-| Video | MP4, MKV, WebM, MOV and supported formats | Metadata extraction, thumbnails, selected keyframes, audio extraction and timestamped transcription. Video analysis should use bounded sampling, not blindly place every frame into a prompt. |
-| Source code and structured data | Python, JavaScript, C/C++, Rust, JSON, XML, YAML, logs | Safe text extraction, syntax-aware previews and code/document context. Never execute an uploaded file merely because it was attached. |
-| Archives | ZIP and other explicitly approved archive formats | Optional future inspection with strict path, entry-count, expanded-size and compression-ratio limits. Never extract arbitrary archives without safeguards. |
+### Accepted formats
 
-A file extension is not proof of file content. The upload service inspects signatures for binary formats and validates the accepted extension list rather than trusting the name supplied by the browser. Current limits are enforced by the server, not only by the browser.
+- **Text/code:** TXT, Markdown, CSV/TSV, JSON/JSONL, XML, YAML, TOML, INI, logs, Python, JavaScript/TypeScript, HTML/CSS, SQL, Shell, C/C++, Rust, Go, Java, Kotlin, Swift, Ruby and PHP.
+- **Documents:** PDF, DOCX, ODT and RTF.
+- **Spreadsheets/presentations:** XLSX and PPTX.
+- **Images:** PNG, JPEG/JPG, WebP and GIF.
+- **Audio:** MP3, WAV, FLAC, M4A and OGG.
+- **Video:** MP4, MKV, WebM and MOV.
+
+The server validates signatures for binary types and rejects unsupported extensions. The installer includes the `attachments` dependency extra: pypdf for PDF text, openpyxl for XLSX and python-pptx for PPTX. DOCX/ODT text extraction uses bounded ZIP/XML processing. CSV/TSV and common text/code files use local standard-library parsing.
+
+### What the current model can do with them
+
+Text/code and supported document/spreadsheet/presentation formats are extracted locally and can be included in the current OLMo 3 text context. PDF text extraction includes page markers, but scanned PDFs do not receive OCR automatically.
+
+Images, audio and video are uploaded and can be previewed with the browser's native media controls. The current OLMo 3 model does not understand raw images, audio or video; vision/OCR, transcription, keyframe extraction and timestamp-aware media analysis remain future work.
 
 ## Intended local processing pipeline
 
