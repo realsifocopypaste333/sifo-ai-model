@@ -173,7 +173,7 @@ def create_native_ollama_server(
                         active = bool(state and state.get("active"))
                     if cancel_event is not None and active:
                         cancel_event.set()
-                        _set_state(request_id, phase="cancelling", detail="Stop diminta; menunggu titik aman berikutnya")
+                        _set_state(request_id, phase="cancelling", detail="Stop requested; waiting for the next safe stopping point")
                     self._send(200, {"request_id": request_id, "cancelled": bool(cancel_event is not None and active)})
                     return
                 if self.path == "/api/show":
@@ -232,7 +232,7 @@ def create_native_ollama_server(
                 cancel_event = threading.Event()
                 started = time.monotonic()
                 state = {
-                    "active": True, "phase": "starting", "detail": "Menyiapkan inferensi",
+                    "active": True, "phase": "starting", "detail": "Preparing inference",
                     "prompt_tokens": 0, "processed_prompt_tokens": 0, "generated_tokens": 0,
                     "backend": str(runtime.get("backend") or "Native"),
                     "device": str(runtime.get("device") or "Local device"),
@@ -285,7 +285,7 @@ def create_native_ollama_server(
                                         "message": {"role": "assistant", "content": chunk}, "done": False}
                             self._write_chunk(_json_bytes(item) + b"\n")
                         _set_state(request_id, phase="cancelled" if cancel_event.is_set() else "complete",
-                                   detail="Generasi dihentikan" if cancel_event.is_set() else "Jawaban selesai",
+                                   detail="Generation stopped" if cancel_event.is_set() else "Jawaban selesai",
                                    cancelled=cancel_event.is_set())
                         final = {"model": public["name"], "created_at": public["modified_at"],
                                  "done": True, "cancelled": cancel_event.is_set(),
@@ -309,7 +309,7 @@ def create_native_ollama_server(
                 finally:
                     _set_state(request_id, active=False,
                                phase="cancelled" if cancel_event.is_set() else "complete",
-                               detail="Generasi dihentikan" if cancel_event.is_set() else "Siap",
+                               detail="Generation stopped" if cancel_event.is_set() else "Ready",
                                cancelled=cancel_event.is_set())
                     with request_lock:
                         request_events.pop(request_id, None)
