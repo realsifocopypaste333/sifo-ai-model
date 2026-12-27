@@ -1,3 +1,8 @@
+import pytest
+
+from sifo.storage.federation import SQLiteGitFederation
+
+
 def test_outbox_can_commit_atomically_with_domain_write(tmp_path):
     federation = SQLiteGitFederation(tmp_path / "registry.sqlite3")
     federation.register_database("tasks", tmp_path / "tasks.sqlite3", owner="scheduler")
