@@ -42,6 +42,8 @@ Supported text/document parsers extract text locally. The attachment content is 
 
 Files are not sent to a cloud AI provider by the attachment subsystem. Web/media search is a separate feature and sends search queries to external providers when requested.
 
+The browser's **Export chat backup** currently exports conversation data and attachment metadata/references, not the binary contents in `attachments.sqlite3`. Back up `attachments.sqlite3` separately when you need a complete copy of uploaded originals. Clearing browser site data can remove the conversation metadata while leaving the server-side attachment database intact.
+
 The upload route checks the browser Origin when one is present, validates accepted file extensions and binary signatures, enforces request/file/conversation limits and scopes downloads/deletion to a conversation ID. The service still has no user authentication; keep the server bound to localhost and do not expose it directly to an untrusted network.
 
 Uploaded content is untrusted. Do not execute attached programs, macros or scripts. File parsers are not a malware scanner, and accepted files should still be treated cautiously. See [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md) for parser, quota and modality boundaries.
