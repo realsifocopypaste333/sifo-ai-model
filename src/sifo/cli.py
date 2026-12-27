@@ -185,7 +185,7 @@ def main() -> None:
     model_serve_gguf.add_argument("--host", default="127.0.0.1")
     model_serve_gguf.add_argument("--port", type=int, default=11435)
     model_serve_gguf.add_argument("--ctx-size", type=int, default=2048)
-    model_serve_gguf.add_argument("--gpu-layers", default="vulkan")
+    model_serve_gguf.add_argument("--gpu-layers", default="auto")
     model_serve_gguf.add_argument("--threads", type=int, default=2)
     model_serve_gguf.add_argument("--batch-size", type=int, default=128)
     model_serve_gguf.add_argument("--ubatch-size", type=int, default=32)
