@@ -87,7 +87,7 @@ def test_docx_text_is_extracted_without_running_document_content(tmp_path):
 def test_streaming_store_accepts_files_larger_than_32_mib(tmp_path):
     store = SQLiteAttachmentStore(tmp_path / "attachments.sqlite3", chunk_bytes=256 * 1024)
     expected_size = 32 * 1024 * 1024 + 1
-    header = b"\\x00\\x00\\x00\\x18ftypisom"
+    header = b"\x00\x00\x00\x18ftypisom"
 
     def source():
         yield header
