@@ -2,7 +2,7 @@
 
 SIFO is a local-first model storage, inference and orchestration platform. Model tensors and runtime state live in SQLite; Git versions source code, schemas, manifests, policies and orchestration history. Supported models execute through SIFO's own native CPU/Vulkan runtime.
 
-The first reference adapter is **OLMo 3 1B Stage 4 Instruct SFT**. Its original BF16 checkpoint is imported into SQLite and read by SIFO's inference graph. The native CPU generation path and full-checkpoint acceptance checks are implemented; Vulkan acceleration is currently limited to dense matrix multiplication.
+The native model target is the **SIFO Stage 4 OLMo 3 1B Instruct checkpoint** published at `ArchSpace-Collection/OLMo3-1B-stage4-instruct`. This is the checkpoint configured for this SIFO project, not the generic AllenAI OLMo upstream repository. SIFO imports its BF16 Safetensors weights and assets into SQLite and executes them through the native runtime. The native CPU generation path and full-checkpoint acceptance checks are implemented; Vulkan acceleration is currently limited to dense matrix multiplication.
 
 > **Status:** Native SQLite-backed CPU text generation has passed the repository's full-checkpoint acceptance workflow. The runtime is still experimental, not a production-qualified chat product. See [Current status and limitations](#current-status-and-limitations).
 
@@ -129,20 +129,80 @@ python -m pip install -e '.[vulkan]'
 
 If `vulkaninfo` is unavailable or no compatible adapter is found, use `--backend cpu`. Do not use `--backend vulkan` unless the Vulkan driver and adapter are working. The `auto` setting attempts Vulkan and falls back to CPU when Vulkan initialization fails.
 
-## Import the OLMo 3 model
+## Download and import the SIFO OLMo checkpoint
 
-Activate the virtual environment if it is not already active:
+The model repository used by this project is:
+
+`ArchSpace-Collection/OLMo3-1B-stage4-instruct`
+
+This is the Stage 4 Instruct checkpoint selected for SIFO; do not substitute `allenai/OLMo-1B` or another generic upstream OLMo model.
+
+### Resumable download of the latest published revision
+
+Use `wget -c` so interrupted individual files continue from the existing partial file when the command is run again. The script below resolves the current Hugging Face revision first, records that immutable commit SHA, then downloads every file at that exact revision. It includes the model weights, tokenizer/configuration assets and `SHA256SUMS` required by SIFO's importer.
+
+Install the download utilities:
 
 ```bash
-cd ~/sifo-ai-model
-source .venv/bin/activate
+sudo apt install -y wget curl
 ```
 
-Download the pinned OLMo 3 1B Stage 4 Instruct SFT checkpoint and import its BF16 tensors and model assets into SIFO's native SQLite store:
+Run from the activated SIFO virtual environment:
 
 ```bash
-sifo model-setup-native-olmo3
+set -euo pipefail
+
+MODEL_REPO="ArchSpace-Collection/OLMo3-1B-stage4-instruct"
+MODEL_DIR="$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct"
+mkdir -p "$MODEL_DIR"
+
+# Resolve latest main to an immutable commit; every file below uses this SHA.
+REVISION="$(curl -fsSL "https://huggingface.co/api/models/$MODEL_REPO" \
+  | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
+printf '%s\n' "$REVISION" | tee "$MODEL_DIR/REVISION"
+
+# Get the complete file inventory for that exact revision.
+curl -fsSL "https://huggingface.co/api/models/$MODEL_REPO/tree/$REVISION?recursive=true&expand=false" \
+  -o "$MODEL_DIR/.file-list.json"
+
+python - "$MODEL_DIR/.file-list.json" "$MODEL_DIR" "$MODEL_REPO" "$REVISION" <<'PY'
+import json, pathlib, subprocess, sys
+listing, destination, repo, revision = sys.argv[1:]
+root = pathlib.Path(destination)
+items = json.loads(pathlib.Path(listing).read_text())
+files = sorted(item["path"] for item in items if item.get("type") == "file")
+if not files:
+    raise SystemExit("Hugging Face returned no files; check repository access and revision.")
+base = f"https://huggingface.co/{repo}/resolve/{revision}"
+for relative in files:
+    target = root / relative
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Run wget in the target directory: -c resumes the existing partial file.
+    subprocess.run(
+        ["wget", "-c", f"{base}/{relative}"],
+        cwd=target.parent,
+        check=True,
+    )
+print(f"Downloaded {len(files)} files into {root}")
+PY
 ```
+
+If the connection drops, run the same download block again. It resolves the latest revision again; if the model publisher has not updated the revision, `wget -c` resumes the existing partial files. If a new revision was published in the meantime, use its newly recorded SHA and a fresh directory so files from different revisions are never mixed.
+
+For a private/gated repository, authenticate with Hugging Face first and configure `wget`/ `curl` authorization; do not paste access tokens into shell history or commit them.
+
+### Import the downloaded revision into SQLite
+
+Use the exact SHA recorded in `REVISION`:
+
+```bash
+REVISION="$(cat "$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct/REVISION")"
+sifo model-import-olmo3 \
+  --source-dir "$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct" \
+  --revision "$REVISION"
+```
+
+The importer validates the checkpoint layout, BF16 tensor metadata, required assets and upstream SHA256 checksums before committing the model to SQLite. It streams tensor bytes in bounded chunks; model weights are not placed in Git and are not converted to GGUF.
 
 The default database path is:
 
@@ -150,11 +210,7 @@ The default database path is:
 ~/.local/share/sifo/models/olmo3-native.sqlite3
 ```
 
-The setup command uses a pinned immutable Hugging Face revision by default. It downloads the source snapshot into SIFO's cache, then imports the model into SQLite. The importer validates the model structure, tensor metadata, assets and checksums. The model is not converted to GGUF and is not handed to llama.cpp or Ollama for inference.
-
-The first download can take time and requires enough free disk space for both the downloaded snapshot and the SQLite database. Keep the terminal open until the command finishes successfully.
-
-If the model is already imported, do not run an import with replacement options casually. The setup command refuses to overwrite an existing model ID. Keep a backup of the database before any deliberate replacement.
+Keep the downloaded directory: it is the resumable source snapshot and can be reused for a later import or verification. Import does not overwrite an existing model ID; use a separate database/model ID for a distinct revision unless you deliberately follow the replacement procedure.
 
 ## Verify the model in SQLite
 
