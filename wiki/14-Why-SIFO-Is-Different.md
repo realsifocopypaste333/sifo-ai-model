@@ -160,6 +160,22 @@ These principles do not automatically make SIFO faster, smaller or more accurate
 | Universal Model Factory | Architectural direction; each model family still needs a compatible adapter and tests. |
 | Full federated Model Council | Future design, not a completed production subsystem. |
 
+## A chat that can work with your files
+
+SIFO's product vision goes beyond typed prompts. Users should be able to attach documents, spreadsheets, presentations, images, source code, audio and video directly to a conversation, then ask questions about those files.
+
+The intended design keeps the same SIFO principles:
+- a SQLite-governed attachment catalog with hashes, provenance and conversation references;
+- local extraction and preprocessing for supported document and media formats;
+- safe, bounded workers rather than arbitrary file execution;
+- page, sheet, timestamp and source references in answers where the processor supports them;
+- routing to a model that actually supports the requested input type;
+- user-controlled retention and deletion.
+
+This would make SIFO a workspace for working with information, not only a text chatbot. A PDF can be parsed as a document; an image can be processed with OCR or a vision model; audio can be transcribed; video can be represented through selected frames and its audio track. These are different processing tasks and must not be presented as if one text-only model automatically understands every raw format.
+
+**Current status:** general file upload is not implemented yet. The current chat has no general attachment picker or upload-processing API, and the OLMo 3 reference model is text-focused. The full experience is a product requirement and staged roadmap, documented in [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md).
+
 ## Keep exploring
 
 - [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md)
