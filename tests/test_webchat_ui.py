@@ -156,6 +156,10 @@ def test_direct_search_classifier_routes_indonesian_and_english_commands(tmp_pat
         "look up online Vulkan compute",
         "cari berita SQLite",
         "apa itu foto Sakura?",
+        "Can you explain videos?",
+        "tolong jelaskan foto Sakura",
+        "I love music",
+        "aku suka lagu",
     ]
     program = (
         classifier
@@ -177,4 +181,4 @@ def test_direct_search_classifier_routes_indonesian_and_english_commands(tmp_pat
     assert parsed[7] == {"kind": "web", "query": "OLMo docs"}
     assert parsed[8] == {"kind": "web", "query": "Vulkan compute"}
     assert parsed[9] == {"kind": "news", "query": "SQLite"}
-    assert parsed[10] is None
+    assert all(parsed[index] is None for index in (10, 11, 12, 13, 14))
