@@ -490,7 +490,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   const alt=node.getAttribute("alt");if(tag==="IMG"&&alt)clone.alt=alt.slice(0,1000);
   if(tag==="A"){
    const href=safeOriginalResourceUrl(node.getAttribute("href"),baseUrl,"link");
-   if(href){clone.href=href;clone.target="_blank";clone.rel="noopener noreferrer"}
+   if(href){clone.href=href;clone.rel="noopener noreferrer"}
   }
   if(tag==="IMG"||tag==="SOURCE"||tag==="VIDEO"||tag==="AUDIO"){
    const lazy=["data-original","data-src","data-lazy-src","data-original-src","data-image-url"].map(k=>node.getAttribute(k)).find(v=>String(v||"").trim());
@@ -535,6 +535,14 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    table.parentNode.insertBefore(wrapper,table);wrapper.appendChild(table);
   });
   container.replaceChildren(fragment);
+  container.onclick=event=>{
+   const anchor=event.target instanceof Element?event.target.closest("a"):null;
+   if(!anchor||!container.contains(anchor))return;
+   const href=safeOriginalResourceUrl(anchor.getAttribute("href")||anchor.href,sourceUrl,"link");
+   if(!href||!/^https?:\/\//i.test(href)){event.preventDefault();return}
+   event.preventDefault();
+   readOriginalWebPage(href,null,container);
+  };
  }
  async function readOriginalWebPage(sourceUrl,button,container){
   if(button){button.disabled=true;button.textContent="Loading complete page…"}
@@ -569,10 +577,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   top.append(label);
   const title=document.createElement("h3");title.className="web-chat-query";title.textContent=String(page.title||"Source page");
   const meta=document.createElement("p");meta.className="web-chat-meta";const stamp=page.retrieved_at?new Date(page.retrieved_at):null;meta.textContent=String(page.domain||"Public source")+(stamp&&!Number.isNaN(stamp.getTime())?" · Retrieved "+stamp.toLocaleString():"");
-  const original=document.createElement("a");original.className="web-page-link";original.href=String(page.url||"#");original.target="_blank";original.rel="noopener noreferrer";original.textContent=String(page.url||"Open original page");
+  const original=document.createElement("p");original.className="web-page-link";original.textContent=String(page.url||"Original source URL unavailable");
   const content=document.createElement("div");content.className="web-page-content";content.textContent=String(page.content||"No readable text was extracted from this page.");
   const note=document.createElement("div");note.className="web-chat-footer";note.textContent="Readable public-page extract · not included in AI prompts.";
-  const fullPage=document.createElement("button");fullPage.type="button";fullPage.className="web-original-button";fullPage.textContent="Open complete page inside chat";
+  const fullPage=document.createElement("button");fullPage.type="button";fullPage.className="web-original-button";fullPage.textContent="Read full page in chat";
   const fullPageContent=document.createElement("div");fullPageContent.className="web-original-content";
   fullPage.onclick=()=>readOriginalWebPage(page.url,fullPage,fullPageContent);
   body.append(top,title,meta,original,content,note,fullPage,fullPageContent);row.append(avatar,body);return row;
@@ -603,15 +611,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    const source=document.createElement("div");source.className="web-chat-source";source.textContent=String(result.source||result.domain||parsed.hostname);if(result.source&&result.domain&&String(result.source).toLowerCase()!==String(result.domain).toLowerCase()){const host=document.createElement("span");host.className="web-chat-date";host.textContent=String(result.domain);source.append(host)}
    if(result.research_angle){const angle=document.createElement("span");angle.className="web-chat-date";angle.textContent="Research angle: "+String(result.research_angle);source.append(angle)}
    if(result.date){const published=document.createElement("span");published.className="web-chat-date";published.textContent="Published: "+String(result.date);source.append(published)}
-   const link=document.createElement("a");link.className="web-chat-link";link.href=parsed.href;link.target="_blank";link.rel="noopener noreferrer";link.textContent=String(result.title||parsed.hostname);
+   const read=document.createElement("button");read.type="button";read.className="web-chat-read";read.textContent="Show article in chat";read.onclick=()=>readWebPage(parsed.href,read);
+   const link=document.createElement("button");link.type="button";link.className="web-chat-link";link.textContent=String(result.title||parsed.hostname);link.onclick=()=>readWebPage(parsed.href,read);
    const snippet=document.createElement("p");snippet.className="web-chat-snippet";snippet.textContent=String(result.snippet||"No description is available for this result.");
    const imageUrl=safeExternalUrl(result.image_url);
    if(isWikipediaLookup&&imageUrl&&imageUrl.hostname==="upload.wikimedia.org"){
     const image=document.createElement("img");image.className="web-chat-image";image.src=imageUrl.href;
     image.alt=String(result.title||"Wikipedia article image");image.loading="lazy";image.decoding="async";image.referrerPolicy="no-referrer";card.append(source,image);
    }else card.append(source);
-   const open=document.createElement("a");open.className="web-chat-open";open.href=parsed.href;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Open source page ↗";const read=document.createElement("button");read.type="button";read.className="web-chat-read";read.textContent="Read page";read.onclick=()=>readWebPage(parsed.href,read);
-   card.append(link,snippet,open,read);list.append(card);
+   card.append(link,snippet,read);list.append(card);
   });
   if(!list.children.length){const empty=document.createElement("div");empty.className="web-chat-result";empty.textContent="No usable results were returned for this search.";list.append(empty)}
   const footer=document.createElement("div");footer.className="web-chat-footer";
