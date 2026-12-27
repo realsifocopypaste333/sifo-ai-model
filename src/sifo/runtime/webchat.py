@@ -441,6 +441,14 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   try{
    const url=new URL(raw,baseUrl);
    if(!["http:","https:"].includes(url.protocol)||url.username||url.password)return "";
+   const host=url.hostname.toLowerCase().replace(/^\\[|\\]$/g,"");
+   if(host==="localhost"||host==="localhost.localdomain"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal"))return "";
+   const octets=host.split(".");
+   if(octets.length===4&&octets.every(part=>/^\\d{1,3}$/.test(part)&&Number(part)<=255)){
+    const [a,b]=octets.map(Number);
+    if(a===0||a===10||a===127||a>=224||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127)||(a===198&&(b===18||b===19)))return "";
+   }
+   if(host==="::"||host==="::1"||host.startsWith("fc")||host.startsWith("fd")||host.startsWith("fe80:")||host.startsWith("::ffff:127."))return "";
    return url.href;
   }catch{return ""}
  }
@@ -541,7 +549,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    }
    const markup=await response.text();
    if(!markup)throw new Error("The source returned an empty page.");
-   renderOriginalSourceMarkup(container,markup,url.href);
+   const finalUrl=safeOriginalResourceUrl(response.headers.get("X-SIFO-Source-URL")||url.href,url.href,"resource")||url.href;
+   renderOriginalSourceMarkup(container,markup,finalUrl);
    if(button)button.textContent="Reload complete page";
   }catch(error){
    const notice=document.createElement("p");notice.className="web-original-error";
