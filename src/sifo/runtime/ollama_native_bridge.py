@@ -304,7 +304,7 @@ def _search_wikipedia_api(query: str, language: str) -> list[dict[str, str]]:
     _validate_public_web_url(endpoint)
     params = {
         "action": "query", "generator": "search", "gsrsearch": subject,
-        "gsrlimit": 50,
+        "gsrnamespace": 0, "gsrlimit": 12,
         "prop": "extracts|info|revisions", "explaintext": 1, "exsentences": 6,
         "inprop": "url", "rvprop": "timestamp", "rvlimit": 1, "redirects": 1,
         "format": "json", "formatversion": 2,
@@ -319,9 +319,9 @@ def _search_wikipedia_api(query: str, language: str) -> list[dict[str, str]]:
     response = None
     try:
         response = build_opener(_RejectRedirects()).open(request, timeout=12)
-        raw = response.read(5_000_001)
-        if len(raw) > 5_000_000:
-            raise RuntimeError("Wikipedia API response exceeds the 5 MB search limit.")
+        raw = response.read(2_000_001)
+        if len(raw) > 2_000_000:
+            raise RuntimeError("Wikipedia API response exceeds the 2 MB search limit.")
         payload = json.loads(raw.decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"The official {language}-Wikipedia API search failed: {exc.__class__.__name__}.") from exc
@@ -1867,14 +1867,44 @@ def _execute_direct_search(query: str, search_kind: str) -> dict[str, Any]:
         if combined_source_filter:
             return _search_direct_web_research(wiki_request[1])
         language, _subject = wiki_request
-        # A focused Wikipedia request searches Wikipedia directly. It does not
-        # depend on DuckDuckGo or silently substitute a third-party web index.
-        wiki_results = _search_wikipedia_api(query, language)
-        return {
-            "query": query, "type": search_kind,
-            "provider": "Wikipedia · official MediaWiki API",
-            "results": wiki_results,
-        }
+        wiki_results: list[dict[str, str]] = []
+        web_results: list[dict[str, str]] = []
+        errors: list[str] = []
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            wiki_future = pool.submit(_search_wikipedia_api, query, language)
+            web_future = pool.submit(_search_duckduckgo, query, "web")
+            try:
+                wiki_results = wiki_future.result()
+            except Exception as exc:
+                errors.append("Wikipedia API: " + exc.__class__.__name__)
+            try:
+                web_results = web_future.result()
+            except Exception as exc:
+                errors.append("web index: " + exc.__class__.__name__)
+        results: list[dict[str, str]] = []
+        seen: set[tuple[str, str, str, str]] = set()
+        for result in wiki_results + web_results:
+            url = str(result.get("url") or "").strip()
+            parsed = urlsplit(url)
+            key = (parsed.scheme.lower(), (parsed.hostname or "").lower(),
+                   parsed.path.rstrip("/"), parsed.query)
+            if not url or key in seen:
+                continue
+            seen.add(key)
+            results.append(result)
+            if len(results) >= 12:
+                break
+        if not results and errors:
+            raise RuntimeError(
+                "Direct Wikipedia and web-index search both failed: " + "; ".join(errors)
+            )
+        provider = (
+            "Wikipedia MediaWiki API + DuckDuckGo" if wiki_results and web_results
+            else "Wikipedia MediaWiki API" if wiki_results
+            else "DuckDuckGo · Wikipedia API fallback unavailable" if web_results
+            else "Wikipedia MediaWiki API + DuckDuckGo"
+        )
+        return {"query": query, "type": search_kind, "provider": provider, "results": results}
     if search_kind == "news":
         return {
             "query": query, "type": "news", "provider": "DuckDuckGo · multi-backend",
