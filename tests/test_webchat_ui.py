@@ -69,7 +69,7 @@ def test_web_and_media_search_use_the_chat_composer_not_a_separate_workspace():
 
 def test_web_and_media_search_expose_prev_next_pagination():
     assert "async function navigateWebSearchPage(item,page,button)" in WEB_CHAT_HTML
-    assert 'params.set("page",String(page))' in WEB_CHAT_HTML
+    assert 'page:String(page)' in WEB_CHAT_HTML
     assert "function navigateMediaSearchPage(item,page,button)" in WEB_CHAT_HTML
     assert "search-pagination" in WEB_CHAT_HTML
     assert "Page "+(kind==="image"?imagePage:mediaPage)" in WEB_CHAT_HTML
