@@ -22,8 +22,9 @@ from typing import Any, Iterable
 from xml.etree import ElementTree
 
 CHUNK_BYTES = 256 * 1024
-MAX_FILE_BYTES = 32 * 1024 * 1024
-MAX_CONVERSATION_BYTES = 128 * 1024 * 1024
+# Original uploads are not capped by an application-defined byte quota.
+# Parsing remains separately bounded so large originals can be stored safely.
+MAX_EXTRACTION_INPUT_BYTES = 64 * 1024 * 1024
 MAX_FILES_PER_CONVERSATION = 12
 MAX_EXTRACTED_CHARS = 100_000
 MAX_CONTEXT_CHARS = 60_000
@@ -311,43 +312,105 @@ class SQLiteAttachmentStore:
         return value
 
     def store(self, conversation_id: str, filename: str, data: bytes) -> dict[str, Any]:
+        """Store an in-memory byte string using the same bounded streaming path."""
+        if not isinstance(data, bytes):
+            raise AttachmentError("Attachment data must be bytes.")
+        return self.store_stream(conversation_id, filename, (data,))
+
+    def store_stream(
+        self, conversation_id: str, filename: str, chunks: Iterable[bytes]
+    ) -> dict[str, Any]:
+        """Store an attachment from bounded byte chunks without loading the original into RAM."""
         conversation_id = self._conversation_id(conversation_id)
         filename = _safe_filename(filename)
         ext = Path(filename).suffix.lower()
         if ext not in EXTENSIONS:
             raise AttachmentError(f"Unsupported file type: {ext or 'no extension'}.")
-        if not isinstance(data, bytes) or not data or len(data) > MAX_FILE_BYTES:
-            raise AttachmentError("Files must be between 1 byte and 32 MiB.")
-        _check_signature(ext, data)
+
         category = EXTENSIONS[ext]
         media_type = MEDIA_TYPES.get(ext, "text/plain; charset=utf-8")
-        status, extracted, note = _extract_text(filename, data)
+        needs_extraction = category in {"text", "document", "spreadsheet", "presentation"}
+        extraction_buffer: bytearray | None = bytearray() if needs_extraction else None
+        extraction_skipped = False
+        signature_sample = bytearray()
+        digest = hashlib.sha256()
+        total_bytes = 0
         attachment_id = uuid.uuid4().hex
-        digest = hashlib.sha256(data).hexdigest()
         created = datetime.now(timezone.utc).isoformat()
+
         with self._connect() as conn:
-            row = conn.execute(
-                "SELECT COALESCE(SUM(size_bytes),0),COUNT(*) FROM attachments WHERE conversation_id=?",
+            current_count = int(conn.execute(
+                "SELECT COUNT(*) FROM attachments WHERE conversation_id=?",
                 (conversation_id,),
-            ).fetchone()
-            current_bytes, current_count = int(row[0]), int(row[1])
+            ).fetchone()[0])
             if current_count >= MAX_FILES_PER_CONVERSATION:
-                raise AttachmentError(f"A conversation can contain at most {MAX_FILES_PER_CONVERSATION} files.")
-            if current_bytes + len(data) > MAX_CONVERSATION_BYTES:
-                raise AttachmentError("This conversation has reached its 128 MiB attachment limit.")
+                raise AttachmentError(
+                    f"A conversation can contain at most {MAX_FILES_PER_CONVERSATION} files."
+                )
+
+            # The row and all chunks are committed together. Other requests never
+            # observe a partially uploaded attachment.
             conn.execute(
                 """INSERT INTO attachments
                 (id,conversation_id,filename,extension,category,media_type,size_bytes,sha256,
                  extraction_status,extraction_note,extracted_text,created_at)
                 VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (attachment_id, conversation_id, filename, ext, category, media_type, len(data),
-                 digest, status, note, extracted, created),
+                (attachment_id, conversation_id, filename, ext, category, media_type, 1,
+                 "0" * 64, "processing", "Upload in progress.", "", created),
             )
-            for sequence, offset in enumerate(range(0, len(data), self.chunk_bytes)):
-                conn.execute(
-                    "INSERT INTO attachment_chunks(attachment_id,sequence,data) VALUES(?,?,?)",
-                    (attachment_id, sequence, sqlite3.Binary(data[offset:offset + self.chunk_bytes])),
+
+            sequence = 0
+            for block in chunks:
+                if not isinstance(block, (bytes, bytearray, memoryview)):
+                    raise AttachmentError("The upload stream returned an invalid data block.")
+                view = memoryview(block)
+                if not view:
+                    continue
+                total_bytes += len(view)
+                digest.update(view)
+
+                if len(signature_sample) < 64:
+                    signature_sample.extend(view[:64 - len(signature_sample)])
+
+                if extraction_buffer is not None:
+                    if len(extraction_buffer) + len(view) <= MAX_EXTRACTION_INPUT_BYTES:
+                        extraction_buffer.extend(view)
+                    else:
+                        extraction_buffer = None
+                        extraction_skipped = True
+
+                for offset in range(0, len(view), self.chunk_bytes):
+                    piece = bytes(view[offset:offset + self.chunk_bytes])
+                    conn.execute(
+                        "INSERT INTO attachment_chunks(attachment_id,sequence,data) VALUES(?,?,?)",
+                        (attachment_id, sequence, sqlite3.Binary(piece)),
+                    )
+                    sequence += 1
+
+            if total_bytes <= 0:
+                raise AttachmentError("Empty files cannot be attached.")
+
+            _check_signature(ext, bytes(signature_sample))
+            if extraction_skipped:
+                status, extracted = "stored_only", ""
+                note = (
+                    "The full original file is stored. Automatic text extraction was skipped "
+                    f"because it exceeds the {MAX_EXTRACTION_INPUT_BYTES // (1024 * 1024)} MiB "
+                    "local parser input window."
                 )
+            else:
+                status, extracted, note = _extract_text(
+                    filename, bytes(extraction_buffer or b"")
+                )
+
+            conn.execute(
+                """UPDATE attachments
+                   SET size_bytes=?, sha256=?, extraction_status=?, extraction_note=?, extracted_text=?
+                   WHERE id=? AND conversation_id=?""",
+                (total_bytes, digest.hexdigest(), status, note, extracted,
+                 attachment_id, conversation_id),
+            )
+
         return self.get(attachment_id, conversation_id) or {}
 
     @staticmethod
