@@ -3,6 +3,9 @@ set -Eeuo pipefail
 REPO="realsifocopypaste333/sifo-ai-model"
 SIFO_HOME="$HOME/.local/share/sifo"
 BIN_DIR="$HOME/.local/bin"
+DB="$SIFO_HOME/models/olmo3-native.sqlite3"
+RELEASE_JSON="$SIFO_HOME/downloads/release.json"
+DOWNLOAD_ROOT="$SIFO_HOME/downloads"
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
 ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 C=$'\033[1;96m'; G=$'\033[1;92m'; Y=$'\033[1;93m'; R=$'\033[1;91m'
@@ -45,9 +48,6 @@ python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)
 for x in python3 curl wget; do command -v "$x" >/dev/null || die "$x missing. Install with: sudo apt install python3 python3-venv curl wget"; done
 banner
 mkdir -p "$SIFO_HOME"/{models,downloads,bin,logs,run,tmp,pip-cache} "$BIN_DIR"
-DB="$SIFO_HOME/models/olmo3-native.sqlite3"
-RELEASE_JSON="$SIFO_HOME/downloads/release.json"
-DOWNLOAD_ROOT="$SIFO_HOME/downloads"
 
 say "1/7 · Inspect target disk and model release"
 if [[ ! -s "$DB" ]]; then
