@@ -246,7 +246,29 @@ class SQLiteGitFederation:
             raise FederationError(
                 f"database {alias!r} is owned by {row['owner']!r}, not {owner!r}"
             )
-        return Path(row["path"])
+        path = Path(row["path"])
+        if not path.is_file():
+            raise FederationError(f"registered database is missing: {path}")
+        try:
+            with self._session_path(path, readonly=True) as database:
+                tables = {
+                    item["name"]
+                    for item in database.execute(
+                        "SELECT name FROM sqlite_master WHERE type='table'"
+                    )
+                }
+                if "_sifo_federation_meta" not in tables:
+                    raise FederationError(f"registered database lost federation metadata: {alias}")
+                metadata = dict(database.execute(
+                    "SELECT key,value FROM _sifo_federation_meta"
+                ).fetchall())
+                if metadata.get("schema_version") != str(SCHEMA_VERSION):
+                    raise FederationError(f"registered database schema changed: {alias}")
+                if metadata.get("owner") != owner:
+                    raise FederationError(f"registered database owner changed: {alias}")
+        except sqlite3.DatabaseError as exc:
+            raise FederationError(f"cannot validate registered database {alias}: {exc}") from exc
+        return path
 
     def connect(
         self, alias: str, *, owner: str, readonly: bool = True
