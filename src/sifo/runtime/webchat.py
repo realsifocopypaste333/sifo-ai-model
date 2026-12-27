@@ -694,6 +694,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   try{
    if(direct){
     const result=await performDirectSearch(direct,requestController.signal);
+    if(result.role==="media_search"&&result.media?.kind==="video"){
+     const remaining=VIDEO_SEARCH_MAX_PER_CHAT-countConversationVideos(c);
+     result.media.results=result.media.results.slice(0,remaining);
+     result.media.has_more=Boolean(result.media.has_more)&&remaining>result.media.results.length;
+    }
     c.messages.push(result);
    }else{
     const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content})),stream:false,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
