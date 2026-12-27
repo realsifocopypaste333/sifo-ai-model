@@ -26,10 +26,7 @@ jobs:
       - name: Compile and test C++17 runtime primitives
         run: |
           set -euxo pipefail
-          c++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
-            -I native native/tests/runtime_primitives_test.cpp \
-            -o /tmp/sifo-runtime-primitives-test
-          /tmp/sifo-runtime-primitives-test
+          ./scripts/build-native-debian.sh
 
   doom3-linux-x86-all-targets:
     name: Full id Tech 4 runtime targets (Linux x86)
