@@ -1,5 +1,8 @@
 ## SIFO Wiki
 
+**Language:** [English](Home.md) · [Bahasa Indonesia](id/Home.md)
+
+
 - [Home](Home.md)
 - [Why SIFO Is Different](14-Why-SIFO-Is-Different.md)
 - [Project Overview](01-Project-Overview.md)
