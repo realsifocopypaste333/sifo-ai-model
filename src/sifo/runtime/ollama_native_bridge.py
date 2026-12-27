@@ -142,8 +142,17 @@ def _fetch_public_web_page(
         request = Request(
             current_url,
             headers={
-                "User-Agent": "SIFO-Native-WebResearch/1.0",
-                "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9",
+                "User-Agent": (
+                    "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) "
+                    "Gecko/20100101 Firefox/128.0"
+                ),
+                "Accept": (
+                    "text/html,application/xhtml+xml,application/xml;q=0.9,"
+                    "text/plain;q=0.8,application/json;q=0.7,*/*;q=0.5"
+                ),
+                "Accept-Language": "en-US,en;q=0.9,id;q=0.8",
+                "Cache-Control": "no-cache",
+                "Pragma": "no-cache",
             },
         )
         try:
@@ -165,21 +174,40 @@ def _fetch_public_web_page(
         raise RuntimeError("The source page could not be opened.")
     try:
         content_type = response.headers.get_content_type().lower()
-        if content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
-            raise ValueError("Only readable HTML and plain-text pages can be previewed.")
+        readable_types = {
+            "text/html", "application/xhtml+xml", "text/plain",
+            "application/json", "application/ld+json", "application/xml",
+            "text/xml", "application/rss+xml", "application/atom+xml",
+        }
+        if content_type not in readable_types:
+            raise ValueError(
+                f"The source returned unsupported content type: {content_type or 'unknown'}."
+            )
         limit = max(1, min(int(max_bytes), 8_000_000))
         raw = response.read(limit + 1)
         if len(raw) > limit:
             raise ValueError(f"The source page exceeds the {limit // 1_000_000} MB preview limit.")
         charset = response.headers.get_content_charset() or "utf-8"
-        document = raw.decode(charset, errors="replace")
+        try:
+            document = raw.decode(charset, errors="replace")
+        except LookupError:
+            document = raw.decode("utf-8", errors="replace")
     finally:
         response.close()
 
     parsed = urlsplit(current_url)
     if content_type == "text/plain":
         title = parsed.hostname or current_url
-        text_content = "\\n".join(line.strip() for line in document.splitlines() if line.strip())[:20000]
+        text_content = "\\n".join(
+            line.strip() for line in document.splitlines() if line.strip()
+        )[:20000]
+    elif content_type in {"application/json", "application/ld+json"}:
+        title = parsed.hostname or current_url
+        try:
+            decoded_json = json.loads(document)
+            text_content = json.dumps(decoded_json, ensure_ascii=False, indent=2)[:20000]
+        except json.JSONDecodeError:
+            text_content = document[:20000]
     else:
         parser = _ReadablePageParser()
         parser.feed(document)
@@ -188,7 +216,9 @@ def _fetch_public_web_page(
         if not title:
             title = parsed.hostname or current_url
     if not text_content:
-        raise RuntimeError("The source page did not contain readable text.")
+        raise RuntimeError(
+            "The page contains no server-readable text; it may require JavaScript or a browser session."
+        )
     result = {
         "title": title,
         "url": current_url,
