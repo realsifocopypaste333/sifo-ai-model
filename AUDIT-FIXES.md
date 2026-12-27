@@ -201,6 +201,17 @@ for this commit. The external MediaWiki endpoint itself is covered by mocked
 API contract tests; live Wikipedia availability and actual Debian/Vulkan host
 runtime remain deployment checks.
 
+
+### CI verification — server-enforced direct-search guard
+
+- Commit: \`f9d6bb5fe3911b43f8675243fc9720a35b4a5732\`
+- GitHub Actions [run #624](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52149258132): **SUCCESS**.
+- Python job: **183 passed, 1 skipped**; shell validation, compileall and Ruff all passed.
+- OLMo3 reference-parity job: **1 passed**.
+- Endpoint isolation tests prove \`/api/chat\` and \`/api/generate\` route explicit searches before model resolution, even when the request supplies an invalid model name. The injected inference executor remains uncalled.
+- Provider failure is returned as HTTP 502 with \`model_invoked=false\`; there is no hidden AI fallback.
+- Branch comparison: \`sifo-native-ai-002\` is ahead of \`master\` and behind by zero commits. \`master\` and the model database/weights were not modified.
+
 ### Git and privacy policy
 
 - Source changes, tests, this audit trail, and all CI outcomes are tied to
