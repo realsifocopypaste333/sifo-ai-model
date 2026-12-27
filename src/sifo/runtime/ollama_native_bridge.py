@@ -518,7 +518,7 @@ def _media_candidate_result(item: Mapping[str, Any], *, youtube_only: bool = Fal
     parsed_page = urlsplit(source_page)
     raw_title = item.get("title") or item.get("name") or item.get("display_title") or "Media result"
     title = re.sub(r"\s+", " ", str(raw_title)).strip().replace("|", "—")[:300] or "Media result"
-    description = item.get("description") or item.get("snippet") or item.get("text") or ""
+    description = item.get("description") or item.get("snippet") or item.get("text") or item.get("body") or item.get("content") or ""
     if isinstance(description, Mapping):
         description = description.get("text") or description.get("description") or ""
     thumbnail = ""
