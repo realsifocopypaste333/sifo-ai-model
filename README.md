@@ -1,5 +1,8 @@
 # SIFO — A Native AI Platform Built Around SQLite
 
+**Bahasa / Language:** [Bahasa Indonesia — README](README.id.md) · [Wiki Indonesia](wiki/id/Home.md) | [English README](README.md) · [English Wiki](wiki/Home.md)
+
+
 <p align="center">
   <strong>One platform. One SQLite-first model store. SIFO's own inference runtime.</strong>
 </p>

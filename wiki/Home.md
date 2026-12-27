@@ -1,5 +1,8 @@
 # SIFO Wiki
 
+**Language:** [English](Home.md) · [Bahasa Indonesia](id/Home.md) · [README Indonesia](../README.id.md)
+
+
 Welcome to the documentation for **SIFO — a native AI platform built around SQLite**.
 
 SIFO's central idea is to own the model lifecycle: import and verify supported models, store model data in SQLite, persist orchestration in SQLite, version the platform through Git, and execute supported models through SIFO's own runtime.

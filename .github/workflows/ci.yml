@@ -35,6 +35,8 @@ jobs:
             done
       - name: Compile source and training scripts
         run: python -m compileall -q src training
+      - name: Check Indonesian documentation synchronization
+        run: python scripts/check_i18n_sync.py
       - name: Lint native search and chat code
         run: >-
           python -m ruff check --select E4,E7,E9,F
