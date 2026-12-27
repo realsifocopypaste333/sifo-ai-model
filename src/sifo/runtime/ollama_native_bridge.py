@@ -1683,7 +1683,8 @@ def _detect_direct_search_request(message: str) -> dict[str, str] | None:
     )
     source_suffix = re.search(
         r"\b(?:on|in|from|di|dari)\s+(?:the\s+)?"
-        r"(wikipedia|wiki|fandom|wikia|grokipedia)\s*[?.!,]*$",
+        r"(wikipedia|wiki|fandom|wikia|grokipedia)"
+        r"(?:\s+bahasa\s+indonesia|\s+indonesian)?\s*[?.!,]*$",
         text, flags=re.IGNORECASE
     )
     source_intent = source_prefix is not None or source_suffix is not None
