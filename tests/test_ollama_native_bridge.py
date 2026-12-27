@@ -1141,3 +1141,75 @@ def test_live_web_frame_requires_public_destination_validation(monkeypatch):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_attachment_upload_store_chat_context_download_and_delete(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    received = []
+
+    def executor(model, messages, options):
+        received.append(messages)
+        return "I received the attached document."
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        boundary = "SIFO-Test-Boundary-77"
+        file_data = b"Quarterly report: revenue increased by 12 percent."
+        body = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="conversation_id"\r\n\r\n'
+            "conversation_123\r\n"
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="files"; filename="report.txt"\r\n'
+            "Content-Type: text/plain; charset=utf-8\r\n\r\n"
+        ).encode() + file_data + f"\r\n--{boundary}--\r\n".encode()
+        upload = urllib.request.Request(
+            f"http://{host}:{port}/api/attachments",
+            data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(upload, timeout=3) as response:
+            assert response.status == 201
+            uploaded = json.loads(response.read())
+        attachment = uploaded["attachments"][0]
+        assert attachment["filename"] == "report.txt"
+        assert attachment["extraction_status"] == "ready"
+
+        status, _, raw = _request(f"http://{host}:{port}/api/chat", {
+            "model": "sifo/fixture",
+            "conversation_id": "conversation_123",
+            "messages": [{
+                "role": "user", "content": "Summarize this report.",
+                "attachment_ids": [attachment["id"]],
+            }],
+            "stream": False,
+        })
+        assert status == 200
+        assert json.loads(raw)["message"]["content"] == "I received the attached document."
+        assert "revenue increased by 12 percent" in received[0][-1]["content"]
+        assert "untrusted" in received[0][-1]["content"].lower()
+
+        with urllib.request.urlopen(attachment["download_url"].replace(
+            "/api/attachments/", f"http://{host}:{port}/api/attachments/"
+        ), timeout=3) as response:
+            assert response.read() == file_data
+
+        delete = urllib.request.Request(
+            attachment["download_url"].replace(
+                "/api/attachments/", f"http://{host}:{port}/api/attachments/"
+            ),
+            method="DELETE",
+        )
+        with urllib.request.urlopen(delete, timeout=3) as response:
+            assert json.loads(response.read())["deleted"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
