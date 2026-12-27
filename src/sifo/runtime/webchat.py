@@ -198,6 +198,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .accent-choice[data-value="indigo"]{background:#818cf8}
 .theme-options select{min-width:125px}
 .app{transition:grid-template-columns .3s cubic-bezier(.2,.8,.2,1)}
+.app.sidebar-collapsed{--content-width:1280px}
 .side{min-width:0;transition:opacity .2s ease,transform .3s cubic-bezier(.2,.8,.2,1),padding .3s ease,border-color .2s ease}
 .app.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}
 .app.sidebar-collapsed .side{padding-left:0;padding-right:0;border-right:0;opacity:0;transform:translateX(-100%);pointer-events:none}
