@@ -2553,7 +2553,8 @@ def create_native_ollama_server(
                 self.send_header("Content-Length", str(metadata["size_bytes"]))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Cache-Control", "private, no-store")
-                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(metadata["filename"]))
+                disposition = "inline" if (parse_qs(urlsplit(self.path).query).get("view") or [""])[0] == "1" and metadata["category"] in {"image", "audio", "video"} else "attachment"
+                self.send_header("Content-Disposition", disposition + "; filename*=UTF-8''" + quote(metadata["filename"]))
                 self.end_headers()
                 for chunk in store.iter_chunks(attachment_id, conversation_id):
                     self.wfile.write(chunk)
