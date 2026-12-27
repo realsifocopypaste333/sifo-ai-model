@@ -304,7 +304,7 @@ def _search_wikipedia_api(query: str, language: str) -> list[dict[str, str]]:
     _validate_public_web_url(endpoint)
     params = {
         "action": "query", "generator": "search", "gsrsearch": subject,
-        "gsrnamespace": 0, "gsrlimit": 12,
+        "gsrlimit": 50,
         "prop": "extracts|info|revisions", "explaintext": 1, "exsentences": 6,
         "inprop": "url", "rvprop": "timestamp", "rvlimit": 1, "redirects": 1,
         "format": "json", "formatversion": 2,
@@ -319,9 +319,9 @@ def _search_wikipedia_api(query: str, language: str) -> list[dict[str, str]]:
     response = None
     try:
         response = build_opener(_RejectRedirects()).open(request, timeout=12)
-        raw = response.read(2_000_001)
-        if len(raw) > 2_000_000:
-            raise RuntimeError("Wikipedia API response exceeds the 2 MB search limit.")
+        raw = response.read(5_000_001)
+        if len(raw) > 5_000_000:
+            raise RuntimeError("Wikipedia API response exceeds the 5 MB search limit.")
         payload = json.loads(raw.decode("utf-8"))
     except (HTTPError, URLError, TimeoutError, OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"The official {language}-Wikipedia API search failed: {exc.__class__.__name__}.") from exc
