@@ -139,6 +139,37 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:10px 14px;border-radius:10px;font-size:11px;z-index:30;box-shadow:var(--shadow);transition:.2s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .mobile-overlay{display:none}
+.ai-status{width:min(var(--content-width),calc(100% - 36px));margin:14px auto 0;padding:14px 16px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:16px;background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 62%);box-shadow:0 12px 36px #00000012;display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:13px;animation:status-in .24s ease-out}
+@keyframes status-in{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}
+.ai-status[hidden]{display:none}
+.status-orb{width:40px;height:40px;border-radius:13px;background:var(--panel2);border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));display:grid;place-items:center;position:relative;overflow:hidden}
+.status-orb:before{content:"";position:absolute;inset:-30%;background:conic-gradient(from 0deg,transparent 0 52%,var(--accent) 75%,transparent 92%);animation:spin 2.3s linear infinite}
+.status-orb:after{content:"S";position:absolute;inset:3px;border-radius:10px;background:var(--panel);display:grid;place-items:center;font-weight:950;font-size:14px;color:var(--accent)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.status-copy{min-width:0}
+.status-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.status-head strong{font-size:12px;letter-spacing:.01em}
+.status-live{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 15%,transparent);animation:live-pulse 1.5s ease-in-out infinite}
+@keyframes live-pulse{50%{opacity:.35;transform:scale(.8)}}
+.status-detail{font-size:10px;color:var(--muted);margin-top:5px;overflow-wrap:anywhere}
+.status-metrics{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
+.status-metric{font-size:9px;color:var(--subtle)}
+.status-metric b{color:var(--text);font-variant-numeric:tabular-nums;font-size:10px;margin-left:3px}
+.status-bars{display:flex;gap:3px;align-items:center;height:13px;margin-left:auto}
+.status-bars i{display:block;width:3px;height:5px;border-radius:5px;background:var(--accent);animation:equalize .8s ease-in-out infinite alternate}
+.status-bars i:nth-child(2){animation-delay:.12s}.status-bars i:nth-child(3){animation-delay:.24s}.status-bars i:nth-child(4){animation-delay:.36s}.status-bars i:nth-child(5){animation-delay:.48s}
+@keyframes equalize{to{height:13px;opacity:.5}}
+.status-track{height:3px;background:var(--panel2);border-radius:4px;overflow:hidden;margin-top:10px}
+.status-track span{display:block;height:100%;width:24%;border-radius:4px;background:var(--accent);transition:width .22s ease}
+.status-track span.indeterminate{width:35%;animation:track-slide 1.3s ease-in-out infinite}
+@keyframes track-slide{from{transform:translateX(-110%)}to{transform:translateX(320%)}}
+.status-backend{font-size:9px;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:20px;padding:5px 8px;white-space:nowrap}
+.stop{min-height:35px;border:1px solid #a94c55;background:#3a1e27;color:#ffd9dc;border-radius:10px;padding:0 12px;font-size:11px;font-weight:800;transition:.15s}
+:root[data-theme="light"] .stop{background:#fff0f1;color:#a52d3b}
+.stop:hover{background:#54232f;border-color:#ff7b86}
+.stop:disabled{opacity:.5;cursor:wait}
+@media(max-width:820px){.ai-status{width:calc(100% - 22px);grid-template-columns:35px minmax(0,1fr);gap:10px;padding:11px 12px;margin-top:10px}.status-orb{width:34px;height:34px}.status-backend{grid-column:2;justify-self:start}.status-metrics{gap:8px}.status-bars{display:none}}
+@media(prefers-reduced-motion:reduce){.status-orb:before,.status-live,.status-bars i,.status-track span.indeterminate{animation:none!important}}
 @media(max-width:820px){.app{grid-template-columns:1fr}.side{position:fixed;inset:0 auto 0 0;width:min(300px,88vw);transform:translateX(-105%);transition:transform .22s;box-shadow:15px 0 50px #0008}.side.open{transform:translateX(0)}.mobile{display:grid}.top{height:60px;flex-basis:60px;padding:0 13px}.top-left{gap:8px}.top-tools{gap:6px}.status-pill{display:none}.messages{width:100%;padding:24px 14px 38px;gap:21px}.composer-wrap{padding:9px 11px max(12px,env(safe-area-inset-bottom))}.welcome{padding:34px 17px 50px}.suggestions{grid-template-columns:1fr;max-width:480px}.settings{right:10px;top:68px;bottom:10px}.msg-tools{opacity:1}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 </style>
@@ -166,6 +197,21 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    </div>
    <div class="top-tools"><button class="icon" id="settingsBtn" type="button" title="Pengaturan tampilan dan model" aria-label="Pengaturan">⚙</button></div>
   </header>
+  <div class="ai-status" id="aiStatus" hidden aria-live="polite" aria-atomic="true">
+   <div class="status-orb" aria-hidden="true"></div>
+   <div class="status-copy">
+    <div class="status-head"><span class="status-live" id="statusLive"></span><strong id="activityTitle">Menyiapkan AI</strong><span class="status-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
+    <div class="status-detail" id="activityDetail">Menghubungkan ke runtime lokal…</div>
+    <div class="status-metrics">
+     <span class="status-metric">Waktu<b id="metricElapsed">0.0 s</b></span>
+     <span class="status-metric">Prompt<b id="metricPrompt">0 / 0</b></span>
+     <span class="status-metric">Token jawaban<b id="metricGenerated">0</b></span>
+     <span class="status-metric">Model<b id="metricModel">OLMo 3 1B</b></span>
+    </div>
+    <div class="status-track"><span class="indeterminate" id="statusProgress"></span></div>
+   </div>
+   <span class="status-backend" id="backendLabel">CPU · LOCAL</span>
+  </div>
   <section class="content" id="content">
    <div class="welcome" id="welcome">
     <div class="orb">S</div>
@@ -183,7 +229,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   <div class="composer-wrap">
    <form class="composer" id="form">
     <textarea id="prompt" rows="1" placeholder="Kirim pesan ke SIFO..." aria-label="Pesan untuk SIFO"></textarea>
-    <div class="compose-foot"><span class="hint">Enter untuk mengirim · Shift + Enter untuk baris baru</span><button class="send" id="send" type="submit" aria-label="Kirim pesan">↑</button></div>
+    <div class="compose-foot"><span class="hint" id="composerHint">Enter untuk mengirim · Shift + Enter untuk baris baru</span><button class="stop" id="stop" type="button" hidden>■　Stop</button><button class="send" id="send" type="submit" aria-label="Kirim pesan">↑</button></div>
    </form>
    <div class="fine">SIFO dapat membuat kesalahan. Periksa kembali informasi penting.</div>
   </div>
@@ -214,6 +260,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const MODEL="sifo/olmo3:stage4",CHAT_KEY="sifo-webchat-v1",PREF_KEY="sifo-webchat-prefs-v1";
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null;
+ let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false;
  const defaults={theme:"dark",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -225,6 +272,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function md(s){let blocks=[];s=esc(s);s=s.replace(new RegExp(String.fromCharCode(96,96,96)+"([\\w+-]*)\\n?([\\s\\S]*?)"+String.fromCharCode(96,96,96),"g"),(_,l,c)=>{blocks.push("<pre><code>"+c.replace(/\n$/,"")+"</code></pre>");return "%%B"+(blocks.length-1)+"%%"});s=s.replace(/^### (.*)$/gm,"<h3>$1</h3>").replace(/^## (.*)$/gm,"<h2>$1</h2>").replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\*([^*]+)\*/g,"<em>$1</em>").replace(new RegExp(String.fromCharCode(96)+"([^"+String.fromCharCode(96)+"]+)"+String.fromCharCode(96),"g"),"<code>$1</code>").replace(/^- (.*)$/gm,"<li>$1</li>").replace(/(?:<li>.*<\/li>\n?)+/g,m=>"<ul>"+m+"</ul>");s=s.split(/\n{2,}/).map(p=>/^<(h[23]|ul|pre)/.test(p)||/^%%B\d+%%$/.test(p)?p:"<p>"+p.replace(/\n/g,"<br>")+"</p>").join("");return s.replace(/%%B(\d+)%%/g,(_,n)=>blocks[+n]||"")}
  function title(c){let m=(c.messages||[]).find(x=>x.role==="user");if(!m)return "Percakapan baru";let t=m.content.replace(/\s+/g," ").trim();return t.slice(0,42)+(t.length>42?"…":"")}
  function scrollToLatest(){const panel=$("content");requestAnimationFrame(()=>{panel.scrollTop=panel.scrollHeight;requestAnimationFrame(()=>{panel.scrollTop=panel.scrollHeight})})}
+ function setBusyUI(value){$("stop").hidden=!value;$("send").hidden=value;$("send").disabled=value;$("composerHint").textContent=value?"SIFO sedang bekerja — tekan Stop untuk membatalkan":"Enter untuk mengirim · Shift + Enter untuk baris baru";$("stop").disabled=false;$("stop").textContent="■　Stop"}
+ function updateActivity(data){if(!data)return;const phases={starting:["Menyiapkan AI","Menyiapkan permintaan ke runtime lokal"],preparing:["Menyiapkan percakapan","Menyusun template percakapan"],tokenizing:["Menganalisis prompt","Menghitung token masukan"],prefill:["Memahami konteks","Memproses token prompt dan membangun KV cache"],generating:["Menghasilkan jawaban","SIFO sedang menyusun respons token demi token"],cancelling:["Menghentikan AI","Menunggu operasi aktif mencapai titik aman"],cancelled:["Generasi dihentikan","Permintaan berhenti diterima oleh runtime"],complete:["Jawaban selesai","SIFO selesai memproses permintaan"]};const phase=data.phase||"starting";const fallback=phases[phase]||["Memproses permintaan",data.detail||"Runtime SIFO sedang bekerja"];$("activityTitle").textContent=fallback[0];$("activityDetail").textContent=data.detail||fallback[1];$("metricElapsed").textContent=(Number(data.elapsed_seconds)||((Date.now()-requestStartedAt)/1000)).toFixed(1)+" s";$("metricPrompt").textContent=(Number(data.processed_prompt_tokens)||0)+" / "+(Number(data.prompt_tokens)||0);$("metricGenerated").textContent=String(Number(data.generated_tokens)||0);$("metricModel").textContent=data.model||"OLMo 3 1B";$("backendLabel").textContent=(data.backend||"Native")+" · LOCAL";const bar=$("statusProgress");if(phase==="prefill"&&Number(data.prompt_tokens)>0){bar.classList.remove("indeterminate");bar.style.width=Math.min(100,(Number(data.processed_prompt_tokens)||0)/Number(data.prompt_tokens)*100)+"%"}else{bar.classList.add("indeterminate");bar.style.width="35%"}$("statusLive").style.opacity=phase==="cancelling"||phase==="cancelled"?"0.4":"1"}
+ async function pollActivity(){if(!activeRequestId)return;try{const r=await fetch("/api/status?request_id="+encodeURIComponent(activeRequestId),{cache:"no-store"});if(r.ok){const data=await r.json();if(data.known)updateActivity(data)}}catch{}}
+ function startActivity(){const panel=$("aiStatus");panel.hidden=false;requestStartedAt=Date.now();updateActivity({phase:"starting",backend:"Native",model:"OLMo 3 1B",elapsed_seconds:0});clearInterval(statusPoller);pollActivity();statusPoller=setInterval(()=>{if(!busy)return;pollActivity();$("metricElapsed").textContent=((Date.now()-requestStartedAt)/1000).toFixed(1)+" s"},500)}
+ function finishActivity(){clearInterval(statusPoller);statusPoller=null;$("aiStatus").hidden=true;activeRequestId=null;requestController=null;stopRequested=false}
+ async function stopGeneration(){if(!busy||!activeRequestId)return;stopRequested=true;$("stop").disabled=true;$("stop").textContent="Menghentikan…";updateActivity({phase:"cancelling",detail:"Permintaan Stop dikirim ke runtime SIFO",backend:$("backendLabel").textContent.split(" · ")[0]});try{await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request_id:activeRequestId})})}catch{}if(requestController)requestController.abort()}
  function applyPrefs(){const root=document.documentElement;root.dataset.theme=prefs.theme;root.dataset.accent=prefs.accent;root.dataset.font=prefs.font;root.style.setProperty("--font-size",prefs.fontSize+"px");$("theme").value=prefs.theme;$("font").value=prefs.font;$("fontSize").value=prefs.fontSize;$("fontValue").textContent=prefs.fontSize+" px";document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));$("temp").value=prefs.temperature;$("topP").value=prefs.topP;$("tokens").value=prefs.tokens}
  function renderHistory(){const h=$("history");h.innerHTML="";const term=$("search").value.trim().toLowerCase();const visible=chats.filter(c=>Boolean(c.hidden)===showHidden).filter(c=>!term||title(c).toLowerCase().includes(term));$("chatCount").textContent=String(visible.length);$("activeTab").classList.toggle("active",!showHidden);$("hiddenTab").classList.toggle("active",showHidden);
   if(!visible.length){const empty=document.createElement("div");empty.className="empty-history";empty.textContent=term?"Tidak ada percakapan yang cocok.":(showHidden?"Belum ada chat yang disembunyikan.":"Belum ada percakapan. Mulai chat baru.");h.append(empty);return}
@@ -244,12 +297,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function exportChats(){const payload={format:"sifo-chat-backup-v1",exportedAt:new Date().toISOString(),conversations:chats};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sifo-chat-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);notify("Cadangan semua percakapan berhasil diekspor.")}
  function openSettings(){ $("settings").classList.add("open");$("settingsBackdrop").classList.add("open")}
  function closeSettings(){ $("settings").classList.remove("open");$("settingsBackdrop").classList.remove("open")}
- async function send(value){value=value.trim();if(!value||busy)return;if(!active)fresh();let c=current();if(!c)return;if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}c.messages.push({role:"user",content:value});save();$("prompt").value="";resize();busy=true;$("send").disabled=true;$("send").textContent="…";render();
-  try{const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({model:MODEL,messages:c.messages.map(m=>({role:m.role,content:m.content})),stream:false,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("Respons SIFO tidak valid");c.messages.push({role:"assistant",content:answer})}
-  catch(e){c.messages.push({role:"assistant",content:"Permintaan gagal: "+String(e.message||e)+". Periksa apakah server SIFO berjalan dan database model tersedia."})}
-  save();busy=false;$("send").disabled=false;$("send").textContent="↑";render()
+ async function send(value){value=value.trim();if(!value||busy)return;if(!active)fresh();let c=current();if(!c)return;if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}c.messages.push({role:"user",content:value});save();$("prompt").value="";resize();busy=true;stopRequested=false;activeRequestId=id();requestController=new AbortController();setBusyUI(true);startActivity();render();
+  try{const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,model:MODEL,messages:c.messages.map(m=>({role:m.role,content:m.content})),stream:false,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("Respons SIFO tidak valid");if(answer)c.messages.push({role:"assistant",content:answer});if(data.cancelled)c.messages.push({role:"assistant",content:"Generasi dihentikan."})}
+  catch(e){if(stopRequested||e.name==="AbortError"){c.messages.push({role:"assistant",content:"Generasi dihentikan atas permintaanmu."})}else{c.messages.push({role:"assistant",content:"Permintaan gagal: "+String(e.message||e)+". Periksa apakah server SIFO berjalan dan database model tersedia."})}}
+  save();busy=false;setBusyUI(false);finishActivity();render()
  }
- $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
+ $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
  $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=()=>$("side").classList.toggle("open");$("export").onclick=exportChats;$("search").oninput=renderHistory;
  $("activeTab").onclick=()=>{showHidden=false;if(current()&&current().hidden)active=null;render()};$("hiddenTab").onclick=()=>{showHidden=true;if(current()&&!current().hidden)active=null;render()};
  document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus();resize()});
