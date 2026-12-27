@@ -441,10 +441,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   try{
    const url=new URL(raw,baseUrl);
    if(!["http:","https:"].includes(url.protocol)||url.username||url.password)return "";
-   const host=url.hostname.toLowerCase().replace(/^\\[|\\]$/g,"");
+   const host=url.hostname.toLowerCase().replace("[","").replace("]","");
    if(host==="localhost"||host==="localhost.localdomain"||host.endsWith(".localhost")||host.endsWith(".local")||host.endsWith(".internal"))return "";
    const octets=host.split(".");
-   if(octets.length===4&&octets.every(part=>/^\\d{1,3}$/.test(part)&&Number(part)<=255)){
+   if(octets.length===4&&octets.every(part=>/^[0-9]{1,3}$/.test(part)&&Number(part)<=255)){
     const [a,b]=octets.map(Number);
     if(a===0||a===10||a===127||a>=224||(a===169&&b===254)||(a===172&&b>=16&&b<=31)||(a===192&&b===168)||(a===100&&b>=64&&b<=127)||(a===198&&(b===18||b===19)))return "";
    }
