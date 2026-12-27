@@ -15,6 +15,7 @@ The native model target is the **SIFO Stage 4 OLMo 3 1B Instruct checkpoint** pu
 - [Verify the model in SQLite](#verify-the-model-in-sqlite)
 - [Generate text with SIFO Native](#generate-text-with-sifo-native)
 - [Run the SIFO-native HTTP API](#run-the-sifo-native-http-api)
+- [Open SIFO Web Chat](#open-sifo-web-chat)
 - [Use the API with curl](#use-the-api-with-curl)
 - [Optional: use the Ollama CLI as a client](#optional-use-the-ollama-cli-as-a-client)
 - [Use a different database location](#use-a-different-database-location)
@@ -290,6 +291,29 @@ sifo ollama-native-serve \
 Keep this terminal running. The server loads the SQLite checkpoint and routes generation requests to SIFO's native OLMo 3 graph.
 
 The server listens on localhost by default. Keep it bound to localhost unless you have deliberately configured network access and appropriate security controls.
+
+### Open SIFO Web Chat
+
+The native server also serves a built-in responsive chat interface at its root URL. After starting the server, open this address in a browser on the same machine:
+
+```text
+http://127.0.0.1:11435/
+```
+
+The web app sends chat requests to the same-origin `/api/chat` endpoint, which invokes the SIFO-native OLMo 3 executor. It does not call an external AI service and does not require the Ollama daemon.
+
+Included features:
+
+- Responsive desktop and mobile layout.
+- Multiple conversation threads, with recent chat history stored in that browser's local storage.
+- New conversation control and suggested prompts.
+- Temperature, top-p and maximum-new-token settings.
+- Markdown-style response rendering and a loading indicator.
+
+Conversation history is kept in the browser's local storage; it is not currently synchronized to the SQLite database or shared between browsers. The current native executor completes a response before returning it, so the web interface shows a loading indicator rather than true token-by-token streaming.
+
+**Security:** the server currently has no user authentication. Keep the default `127.0.0.1` binding. Do not expose port 11435 directly to the public internet. Remote/LAN access should only be configured behind an authenticated, appropriately secured reverse proxy.
+
 
 ## Use the API with curl
 
