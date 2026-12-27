@@ -465,3 +465,25 @@ def test_native_media_gallery_serves_validated_local_images_and_7z_downloads(mon
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_native_media_search_cache_expires_assets_at_read_time(monkeypatch, tmp_path):
+    import os
+    import time
+    import uuid
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    asset_id = str(uuid.uuid4())
+    folder = tmp_path / "media-search" / asset_id
+    images = folder / "images"
+    images.mkdir(parents=True)
+    (images / "photo-00001.gif").write_bytes(b"GIF89aexpired")
+    (folder / "photos.7z").write_bytes(b"expired archive")
+    expired_at = time.time() - bridge.MEDIA_SEARCH_CACHE_TTL_SECONDS - 60
+    os.utime(folder, (expired_at, expired_at))
+    monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", tmp_path / "media-search")
+
+    assert bridge._resolve_media_search_file(
+        asset_id, "photo-00001.gif", archive=False
+    ) is None
+    assert not folder.exists()
