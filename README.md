@@ -39,7 +39,7 @@ Clone the integration branch with its pinned upstream submodule:
 git clone --branch idtech4-sifo-adaptation --recurse-submodules \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
-./scripts/install-debian-deps.sh
+bash scripts/install-debian-deps.sh
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install --upgrade pip
@@ -49,7 +49,7 @@ python -m pip install -e '.[dev,import,inference]'
 Compile and execute the clean-room C++17 runtime primitive tests:
 
 ```bash
-./scripts/build-native-debian.sh
+bash scripts/build-native-debian.sh
 ```
 
 Initialize and inspect the local SIFO orchestrator:
