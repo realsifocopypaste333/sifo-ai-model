@@ -341,13 +341,25 @@ def main() -> None:
                 try:
                     from sifo.runtime.vulkan_backend import VulkanComputeBackend
                     backend = VulkanComputeBackend()
-                    print(f"Using Vulkan adapter: {backend.adapter_info}", flush=True)
+                    print(
+                        f"Using Vulkan adapter: {backend.adapter_info}",
+                        file=__import__("sys").stderr,
+                        flush=True,
+                    )
                 except Exception as exc:
                     if args.backend == "vulkan":
                         raise SystemExit(f"Vulkan backend requested but unavailable: {exc}") from exc
-                    print(f"Vulkan unavailable; using CPU reference backend: {exc}", flush=True)
+                    print(
+                        f"Vulkan unavailable; using CPU reference backend: {exc}",
+                        file=__import__("sys").stderr,
+                        flush=True,
+                    )
             else:
-                print("Using CPU reference backend.", flush=True)
+                print(
+                    "Using CPU reference backend.",
+                    file=__import__("sys").stderr,
+                    flush=True,
+                )
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
