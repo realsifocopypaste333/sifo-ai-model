@@ -407,3 +407,21 @@ def test_media_candidate_uses_common_ddgs_body_field_for_relevance(monkeypatch):
     assert result is not None
     assert result["source"] == "Vimeo"
     assert result["snippet"] == "A live anime music performance."
+
+
+def test_media_candidate_accepts_ddgs_content_url_field(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setattr(
+        bridge, "_safe_media_result_url",
+        lambda value, https_only=True: value if str(value).startswith("https://") else "",
+    )
+    result = bridge._media_candidate_result({
+        "title": "Anime music video",
+        "content": "https://www.youtube.com/watch?v=abcde123456",
+        "body": "Official soundtrack video.",
+    }, youtube_only=True)
+    assert result is not None
+    assert result["url"] == "https://www.youtube.com/watch?v=abcde123456"
+    assert result["source"] == "YouTube"
+    assert result["snippet"] == "Official soundtrack video."
