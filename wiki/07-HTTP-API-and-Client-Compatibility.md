@@ -25,8 +25,43 @@ The current service includes the following route families:
 | `POST /api/generate` | Submit a text-generation request. |
 | `/api/web-search` | Run a direct web/news/Wikipedia search. |
 | `/api/media-search` | Run direct image, video or audio search. |
+| `POST /api/attachments` | Upload one or more local chat attachments as multipart/form-data. |
+| `GET /api/attachments?conversation_id=...` | List attachment metadata for a conversation. |
+| `GET /api/attachments/{id}?conversation_id=...` | Download an attachment; `view=1` enables inline image/audio/video preview. |
+| `DELETE /api/attachments/{id}?conversation_id=...` | Delete an attachment and its SQLite chunks. |
 
 The supported request/response fields are an experimental subset. Check the implementation and tests for the precise schema accepted by the current branch.
+
+## Upload and use a chat attachment
+
+The browser UI handles the multipart request automatically. The upload API expects a `conversation_id` field and one or more `files` fields:
+
+~~~bash
+curl -X POST http://127.0.0.1:11435/api/attachments \
+  -F 'conversation_id=demo_chat_001' \
+  -F 'files=@./project-notes.txt'
+~~~
+
+The response contains an opaque attachment ID and metadata. To use that file in the native chat request, include its ID in the relevant user message:
+
+~~~bash
+curl http://127.0.0.1:11435/api/chat \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "model": "sifo/olmo3:stage4",
+    "conversation_id": "demo_chat_001",
+    "messages": [{
+      "role": "user",
+      "content": "Summarize these notes.",
+      "attachment_ids": ["<attachment-id-from-upload-response>"]
+    }],
+    "stream": false
+  }'
+~~~
+
+The server verifies that each attachment belongs to the supplied conversation, retrieves extracted text and appends it as explicitly labelled untrusted data. Raw image/audio/video understanding is not implied by file upload.
+
+Current limits: 32 MiB per file, up to 8 files per upload request, 60 MiB selected per browser batch, 12 files and 128 MiB per conversation. The upload request body is capped at 64 MiB. The SQLite attachment database defaults to `~/.local/share/sifo/attachments.sqlite3`, or `$SIFO_HOME/attachments.sqlite3` when `SIFO_HOME` is set.
 
 ## Check the service
 
