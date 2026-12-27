@@ -222,6 +222,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .web-chat-query{font-size:15px;font-weight:850;line-height:1.45;margin:0 0 5px;overflow-wrap:anywhere}
 .web-chat-meta{color:var(--subtle);font-size:10px;margin:0 0 13px}
 .web-chat-results{display:grid;gap:9px;min-width:0}
+.web-chat-wiki-notice{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:13px 15px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:12px;background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
+.web-chat-wiki-notice strong{font-size:13px;font-weight:850;color:var(--text)}
+.web-chat-wiki-notice span{font-size:10px;font-weight:800;color:var(--accent)}
+.web-chat-wiki-section{margin:3px 0 2px;color:var(--muted);font-size:10px;font-weight:850;letter-spacing:.1em;text-transform:uppercase}
+.web-chat-image{display:block;width:min(100%,360px);max-height:220px;object-fit:contain;object-position:left center;margin:9px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 .web-chat-result{min-width:0;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:13px;transition:border-color .16s,background .16s,transform .16s}
 .web-chat-result:hover{border-color:color-mix(in srgb,var(--accent) 44%,var(--line));background:var(--panel2);transform:translateY(-1px)}
 .web-chat-source{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--accent);font-size:10px;font-weight:800;margin-bottom:7px}
@@ -443,7 +448,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   const avatar=document.createElement("div");avatar.className="avatar";avatar.textContent="⌕";
   const body=document.createElement("div");body.className="web-chat-body";
   const top=document.createElement("div");top.className="web-chat-topline";
-  const label=document.createElement("span");label.className="web-chat-label";label.textContent="WEB SEARCH · INDEPENDENT · NOT SENT TO AI";
+  const isWikipediaLookup=search.source==="wikipedia";
+  const label=document.createElement("span");label.className="web-chat-label";label.textContent=isWikipediaLookup?"WIKIPEDIA · DIRECT · NOT SENT TO AI":"WEB SEARCH · INDEPENDENT · NOT SENT TO AI";
   const count=document.createElement("span");count.className="web-chat-count";count.textContent=results.length+" results";
   top.append(label,count);
   const query=document.createElement("h3");query.className="web-chat-query";query.textContent=String(search.query||"Web search");
@@ -459,13 +465,26 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    if(result.date){const published=document.createElement("span");published.className="web-chat-date";published.textContent="Published: "+String(result.date);source.append(published)}
    const link=document.createElement("a");link.className="web-chat-link";link.href=parsed.href;link.target="_blank";link.rel="noopener noreferrer";link.textContent=String(result.title||parsed.hostname);
    const snippet=document.createElement("p");snippet.className="web-chat-snippet";snippet.textContent=String(result.snippet||"No description is available for this result.");
+   const imageUrl=safeExternalUrl(result.image_url);
+   if(isWikipediaLookup&&imageUrl&&imageUrl.hostname==="upload.wikimedia.org"){
+    const image=document.createElement("img");image.className="web-chat-image";image.src=imageUrl.href;
+    image.alt=String(result.title||"Wikipedia article image");image.loading="lazy";image.decoding="async";image.referrerPolicy="no-referrer";card.append(source,image);
+   }else card.append(source);
    const open=document.createElement("a");open.className="web-chat-open";open.href=parsed.href;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Open source page ↗";const read=document.createElement("button");read.type="button";read.className="web-chat-read";read.textContent="Read page";read.onclick=()=>readWebPage(parsed.href,read);
-   card.append(source,link,snippet,open,read);list.append(card);
+   card.append(link,snippet,open,read);list.append(card);
   });
   if(!list.children.length){const empty=document.createElement("div");empty.className="web-chat-result";empty.textContent="No usable results were returned for this search.";list.append(empty)}
   const footer=document.createElement("div");footer.className="web-chat-footer";
   footer.textContent="Search results are saved with this conversation and excluded from AI prompts.";
-  body.append(top,query,meta,list,footer);row.append(avatar,body);return row;
+  if(isWikipediaLookup){
+   const notice=document.createElement("div");notice.className="web-chat-wiki-notice";
+   const heading=document.createElement("strong");heading.textContent="Ditemukan langsung di Wikipedia";
+   const note=document.createElement("span");note.textContent="Tanpa AI untuk pencarian ini";
+   notice.append(heading,note);
+   const section=document.createElement("div");section.className="web-chat-wiki-section";section.textContent="Halaman Wikipedia";
+   body.append(notice,top,query,meta,section,list,footer);
+  }else body.append(top,query,meta,list,footer);
+  row.append(avatar,body);return row;
  }
 
  function detectDirectSearch(value){
@@ -526,12 +545,19 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     .replace(/\s+/g," ").replace(/^[\s,.:;!?-]+|[\s,.:;!?-]+$/g,"").trim();
    if(subject){
     const filters=[];
-    if(wikiMarker)filters.push(/\b(?:bahasa\s+indonesia|indonesian\s+wikipedia|id\.wikipedia)\b/i.test(text)?"site:id.wikipedia.org":"site:en.wikipedia.org");
+    let directSource="";
+    if(wikiMarker){
+     if(/\b(?:bahasa\s+indonesia|indonesian\s+wikipedia|id\.wikipedia)\b/i.test(text))filters.push("site:id.wikipedia.org");
+     else if(/\benglish\s+wikipedia\b/i.test(text))filters.push("site:en.wikipedia.org");
+     else directSource="wikipedia";
+    }
     if(fandomMarker)filters.push("(site:fandom.com OR site:wikia.com)");
     if(grokipediaMarker)filters.push("site:grokipedia.com");
     if(officialMarker)filters.push('("official website" OR "official source")');
     const filter=filters.length===1?filters[0]:filters.length>1?"("+filters.join(" OR ")+")":"";
-    return {kind:newsMarker?"news":"web",query:(subject+(filter?" "+filter:"")).slice(0,600)};
+    const direct={kind:newsMarker?"news":"web",query:(subject+(filter?" "+filter:"")).slice(0,600)};
+    if(directSource)direct.source=directSource;
+    return direct;
    }
   }
   if(hasAction&&!conversational&&!question){
@@ -548,11 +574,12 @@ function safeExternalUrl(value){
  }
  async function performDirectSearch(direct,signal){
   const params=new URLSearchParams({q:direct.query,type:direct.kind});
+  if(direct.source)params.set("source",direct.source);
   if(direct.kind==="web"||direct.kind==="news"){
    const response=await fetch("/api/web-search?"+params.toString(),{signal,cache:"no-store"});
    const data=await response.json();
    if(!response.ok)throw new Error(data.error||("Search failed with HTTP "+response.status));
-   return {role:"web_search",search:{query:direct.query,type:direct.kind,provider:data.provider||"DuckDuckGo",results:Array.isArray(data.results)?data.results:[],searchedAt:new Date().toISOString()}};
+   return {role:"web_search",search:{query:direct.query,type:direct.kind,source:data.source||direct.source||"",provider:data.provider||"DuckDuckGo",results:Array.isArray(data.results)?data.results:[],searchedAt:new Date().toISOString()}};
   }
   params.set("page","1");
   const response=await fetch("/api/media-search?"+params.toString(),{signal,cache:"no-store"});
