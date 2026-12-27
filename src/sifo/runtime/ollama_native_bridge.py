@@ -5,16 +5,180 @@ registry and native executor. The adapter fails closed when either is absent.
 """
 from __future__ import annotations
 
+import ipaddress
 import json
+import socket
 import time
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterable, Mapping
-from urllib.parse import parse_qs, urlsplit
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 import threading
 import uuid
 
 from sifo.runtime.webchat import WEB_CHAT_HTML
+
+
+class _ReadablePageParser(HTMLParser):
+    """Extract readable page text while ignoring executable and layout-only markup."""
+
+    _BLOCKED = {"script", "style", "noscript", "svg", "canvas", "iframe", "form"}
+    _BREAKS = {"article", "main", "section", "h1", "h2", "h3", "h4", "p", "li", "pre", "br"}
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title_parts: list[str] = []
+        self.text_parts: list[str] = []
+        self._in_title = False
+        self._blocked_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if self._blocked_depth:
+            if tag in self._BLOCKED:
+                self._blocked_depth += 1
+            return
+        if tag in self._BLOCKED:
+            self._blocked_depth = 1
+            return
+        if tag == "title":
+            self._in_title = True
+        if tag in self._BREAKS:
+            self.text_parts.append("\\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._blocked_depth:
+            if tag in self._BLOCKED:
+                self._blocked_depth = max(0, self._blocked_depth - 1)
+            return
+        if tag == "title":
+            self._in_title = False
+        if tag in self._BREAKS:
+            self.text_parts.append("\\n")
+
+    def handle_data(self, data: str) -> None:
+        if self._blocked_depth:
+            return
+        clean = " ".join(data.split())
+        if not clean:
+            return
+        if self._in_title:
+            self.title_parts.append(clean)
+        self.text_parts.append(clean)
+
+    def result(self) -> tuple[str, str]:
+        title = " ".join(" ".join(self.title_parts).split())[:400]
+        text = "\\n".join(
+            line.strip() for line in "\\n".join(self.text_parts).splitlines() if line.strip()
+        )
+        return title, text[:20000]
+
+
+class _RejectRedirects(HTTPRedirectHandler):
+    """Force redirects through our own public-URL validation loop."""
+
+    def redirect_request(self, request, file_pointer, code, message, headers, new_url):
+        return None
+
+
+def _validate_public_web_url(raw_url: str) -> str:
+    """Reject non-public addresses, credentials and unusual ports before fetching."""
+    if not isinstance(raw_url, str) or not raw_url.strip() or len(raw_url) > 2048:
+        raise ValueError("A valid public source URL is required.")
+    parsed = urlsplit(raw_url.strip())
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("The source URL contains an invalid port.") from exc
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.hostname
+        or parsed.username
+        or parsed.password
+        or port not in {None, 80, 443}
+    ):
+        raise ValueError("Only public HTTP/HTTPS source URLs on standard ports are supported.")
+    host = parsed.hostname.rstrip(".").casefold()
+    if host in {"localhost", "localhost.localdomain"} or host.endswith((".localhost", ".local", ".internal")):
+        raise ValueError("Private and local network destinations are not allowed.")
+    try:
+        try:
+            addresses = [ipaddress.ip_address(host)]
+        except ValueError:
+            port_number = port or (443 if parsed.scheme == "https" else 80)
+            infos = socket.getaddrinfo(host, port_number, type=socket.SOCK_STREAM)
+            addresses = [ipaddress.ip_address(item[4][0]) for item in infos]
+    except (OSError, ValueError) as exc:
+        raise ValueError("The source hostname could not be resolved safely.") from exc
+    if not addresses or any(not address.is_global for address in addresses):
+        raise ValueError("Private, loopback, link-local and reserved network addresses are blocked.")
+    return parsed.geturl()
+
+
+def _fetch_public_web_page(raw_url: str) -> dict[str, str]:
+    """Read a bounded public HTML/text page without following unchecked redirects."""
+    current_url = _validate_public_web_url(raw_url)
+    opener = build_opener(_RejectRedirects())
+    response = None
+    for _ in range(4):
+        request = Request(
+            current_url,
+            headers={
+                "User-Agent": "SIFO-Native-WebResearch/1.0",
+                "Accept": "text/html,application/xhtml+xml,text/plain;q=0.9",
+            },
+        )
+        try:
+            response = opener.open(request, timeout=12)
+            break
+        except HTTPError as exc:
+            if exc.code not in {301, 302, 303, 307, 308}:
+                raise RuntimeError(f"The source server returned HTTP {exc.code}.") from exc
+            location = str(exc.headers.get("Location") or "").strip()
+            if not location:
+                raise RuntimeError("The source server returned an empty redirect.") from exc
+            current_url = _validate_public_web_url(urljoin(current_url, location))
+        except (URLError, TimeoutError, OSError) as exc:
+            raise RuntimeError("The source page could not be reached.") from exc
+    else:
+        raise RuntimeError("The source page redirected too many times.")
+
+    if response is None:
+        raise RuntimeError("The source page could not be opened.")
+    try:
+        content_type = response.headers.get_content_type().lower()
+        if content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
+            raise ValueError("Only readable HTML and plain-text pages can be previewed.")
+        raw = response.read(2_000_001)
+        if len(raw) > 2_000_000:
+            raise ValueError("The source page exceeds the 2 MB preview limit.")
+        charset = response.headers.get_content_charset() or "utf-8"
+        document = raw.decode(charset, errors="replace")
+    finally:
+        response.close()
+
+    parsed = urlsplit(current_url)
+    if content_type == "text/plain":
+        title = parsed.hostname or current_url
+        text_content = "\\n".join(line.strip() for line in document.splitlines() if line.strip())[:20000]
+    else:
+        parser = _ReadablePageParser()
+        parser.feed(document)
+        parser.close()
+        title, text_content = parser.result()
+        if not title:
+            title = parsed.hostname or current_url
+    if not text_content:
+        raise RuntimeError("The source page did not contain readable text.")
+    return {
+        "title": title,
+        "url": current_url,
+        "domain": parsed.hostname or "",
+        "content": text_content,
+        "retrieved_at": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, str]]:
@@ -231,6 +395,24 @@ def create_native_ollama_server(
                 "results": results,
             })
 
+        def _serve_web_page(self) -> None:
+            params = parse_qs(urlsplit(self.path).query)
+            source_url = (params.get("url") or [""])[0].strip()
+            if not source_url:
+                self._send(400, {"error": "A source URL is required."})
+                return
+            try:
+                page = _fetch_public_web_page(source_url)
+            except ValueError as exc:
+                self._send(400, {"error": str(exc)})
+                return
+            except Exception as exc:
+                self._send(502, {
+                    "error": str(exc)[:500] or "The source page could not be read."
+                })
+                return
+            self._send(200, page)
+
         def do_GET(self) -> None:
             if self.path == "/":
                 body = WEB_CHAT_HTML.encode("utf-8")
@@ -248,6 +430,8 @@ def create_native_ollama_server(
                 self._send(200, {"models": list(unique.values())})
             elif urlsplit(self.path).path == "/api/web-search":
                 self._serve_web_search()
+            elif urlsplit(self.path).path == "/api/web-page":
+                self._serve_web_page()
             elif urlsplit(self.path).path == "/api/status":
                 query = parse_qs(urlsplit(self.path).query)
                 request_id = (query.get("request_id") or [None])[0]
