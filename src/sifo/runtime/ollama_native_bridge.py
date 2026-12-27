@@ -553,6 +553,99 @@ def _media_candidate_result(item: Mapping[str, Any], *, youtube_only: bool = Fal
     }
 
 
+def _search_piped_candidates(query: str, limit: int) -> list[dict[str, Any]]:
+    """Use allowlisted Piped public APIs as a YouTube-ID-only fallback."""
+    try:
+        import requests
+    except ImportError:
+        return []
+
+    def search_one(instance: str) -> list[dict[str, Any]]:
+        headers = {"Accept": "application/json", "User-Agent": "SIFO-Native-MediaSearch/1.0"}
+        found: list[dict[str, Any]] = []
+        try:
+            response = requests.get(
+                instance.rstrip("/") + "/search",
+                params={"q": query, "filter": "videos"},
+                headers=headers,
+                timeout=(3, 7),
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if not isinstance(payload, Mapping):
+                return []
+            records = payload.get("items") or payload.get("results") or []
+            for item in records:
+                if not isinstance(item, Mapping):
+                    continue
+                video_id = str(item.get("videoId") or item.get("video_id") or item.get("id") or "")
+                page_url = (
+                    "https://www.youtube.com/watch?v=" + video_id
+                    if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id)
+                    else item.get("url") or item.get("watchUrl") or ""
+                )
+                if page_url:
+                    found.append({
+                        "title": item.get("title") or item.get("name") or "YouTube video",
+                        "href": page_url,
+                        "description": item.get("description") or item.get("shortDescription") or "",
+                        "thumbnail": item.get("thumbnail") or item.get("thumbnailUrl") or "",
+                    })
+            next_page = payload.get("nextpage")
+            if len(found) < limit and isinstance(next_page, str) and next_page:
+                next_response = requests.get(
+                    instance.rstrip("/") + "/nextpage/search",
+                    params={"nextpage": next_page, "q": query, "filter": "videos"},
+                    headers=headers,
+                    timeout=(3, 7),
+                )
+                next_response.raise_for_status()
+                next_payload = next_response.json()
+                next_records = (
+                    next_payload.get("items") or next_payload.get("results") or []
+                    if isinstance(next_payload, Mapping) else []
+                )
+                for item in next_records:
+                    if not isinstance(item, Mapping):
+                        continue
+                    video_id = str(item.get("videoId") or item.get("video_id") or item.get("id") or "")
+                    page_url = (
+                        "https://www.youtube.com/watch?v=" + video_id
+                        if re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id)
+                        else item.get("url") or item.get("watchUrl") or ""
+                    )
+                    if page_url:
+                        found.append({
+                            "title": item.get("title") or item.get("name") or "YouTube video",
+                            "href": page_url,
+                            "description": item.get("description") or item.get("shortDescription") or "",
+                            "thumbnail": item.get("thumbnail") or item.get("thumbnailUrl") or "",
+                        })
+        except Exception:
+            return []
+        return found
+
+    output: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    with ThreadPoolExecutor(max_workers=len(_PIPED_SEARCH_APIS), thread_name_prefix="sifo-piped") as pool:
+        futures = [pool.submit(search_one, instance) for instance in _PIPED_SEARCH_APIS]
+        for future in futures:
+            for item in future.result() or []:
+                result = _media_candidate_result(item, youtube_only=True)
+                if not result:
+                    continue
+                video_id = _youtube_video_id(result["url"])
+                if video_id and video_id not in seen:
+                    seen.add(video_id)
+                    output.append({
+                        "href": result["url"], "title": result["title"],
+                        "description": result["snippet"], "thumbnail": result["thumbnail"],
+                    })
+                    if len(output) >= limit:
+                        return output[:limit]
+    return output[:limit]
+
+
 def _search_youtube_candidates(query: str, limit: int) -> list[dict[str, Any]]:
     """Use yt-dlp first and fall back to public YouTube-only indexes."""
     limit = max(1, min(int(limit), VIDEO_SEARCH_MAX_RESULTS))
@@ -678,6 +771,8 @@ def _search_youtube_candidates(query: str, limit: int) -> list[dict[str, Any]]:
                                            "description": result["snippet"], "thumbnail": result["thumbnail"]})
                 if len(candidates) >= limit:
                     break
+    if len(candidates) < limit:
+        candidates.extend(_search_piped_candidates(query, limit - len(candidates)))
     return candidates[:limit]
 
 
@@ -793,16 +888,20 @@ def _search_audio_candidates(query: str) -> list[dict[str, Any]]:
         tasks.append(pool.submit(_search_youtube_candidates, query, 24))
         tasks.append(pool.submit(_search_odysee_candidates, query, "audio", 40))
         tasks.append(pool.submit(_search_peertube_candidates, query, 30))
-        try:
+        def ddgs_text(platform_query: str):
             from ddgs import DDGS
-            client = DDGS()
+            return DDGS().text(platform_query, max_results=30) or []
+
+        try:
+            from ddgs import DDGS as _DDGS  # verify the optional provider is installed
+            del _DDGS
             for platform_query in (
                 f"site:bilibili.com/video {query}",
                 f"site:vimeo.com {query}",
                 f"site:dailymotion.com/video {query}",
                 f"site:youtube.com {query}",
             ):
-                tasks.append(pool.submit(client.text, platform_query, max_results=30))
+                tasks.append(pool.submit(ddgs_text, platform_query))
         except Exception:
             pass
         for future in tasks:
