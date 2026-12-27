@@ -39,3 +39,30 @@ def test_chat_ui_is_english():
     assert "Settings" in WEB_CHAT_HTML
     assert "Menyiapkan" not in WEB_CHAT_HTML
     assert "Percakapan" not in WEB_CHAT_HTML
+
+
+
+def test_web_chat_has_extended_themes_accent_palette_and_collapsible_sidebar():
+    for theme in ("midnight", "dark", "graphite", "ocean", "forest", "sakura", "light", "system"):
+        assert f'<option value="{theme}">' in WEB_CHAT_HTML
+    for accent in ("lime", "blue", "violet", "orange", "sky", "rose", "teal", "cyan",
+                   "pink", "red", "amber", "emerald", "indigo"):
+        assert f'data-value="{accent}"' in WEB_CHAT_HTML
+    assert 'id="menu"' in WEB_CHAT_HTML
+    assert 'id="mobileOverlay"' in WEB_CHAT_HTML
+    assert "sidebar-collapsed" in WEB_CHAT_HTML
+    assert "function toggleSidebar()" in WEB_CHAT_HTML
+
+
+def test_web_search_results_are_saved_as_independent_chat_entries():
+    assert 'id="webSearchBtn"' in WEB_CHAT_HTML
+    assert 'fetch("/api/web-search?"' in WEB_CHAT_HTML
+    assert 'role:"web_search"' in WEB_CHAT_HTML
+    assert "function renderWebSearchMessage(item)" in WEB_CHAT_HTML
+    assert "WEB SEARCH · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
+    assert 'function searchWeb(value)' in WEB_CHAT_HTML
+
+
+def test_web_search_entries_never_enter_the_native_ai_prompt():
+    assert 'messages:c.messages.filter(m=>m.role==="user"||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}' in WEB_CHAT_HTML
