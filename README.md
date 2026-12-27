@@ -160,7 +160,7 @@ python -m pip install --upgrade pip
 python -m pip install -e '.[import,inference,vulkan,websearch]'
 ```
 
-The `import` extra provides Safetensors, NumPy, tokenizer and Hugging Face download support. The `inference` extra provides the native inference dependencies, including the model chat-template renderer. The `vulkan` extra installs the Python GPU-compute backend. The `websearch` extra installs DDGS for web, news and image search, yt-dlp for YouTube discovery, requests for media-provider access, and py7zr for verified `.7z` image archives. Web and media results appear inline in the native chat and are never included in prompts sent to the SIFO model. PyTorch and Transformers are **not required** for normal SIFO-native inference.
+The `import` extra provides Safetensors, NumPy, tokenizer and Hugging Face download support. The `inference` extra provides the native inference dependencies, including the model chat-template renderer. The `vulkan` extra installs the Python GPU-compute backend. The `websearch` extra installs DDGS for web, news and image search, yt-dlp with its default and Deno JavaScript-runtime extras for YouTube discovery, requests for media-provider access, and py7zr for verified `.7z` image archives. The installer refreshes these search dependencies in its private virtual environment. Web and media results appear inline in the native chat and are never included in prompts sent to the SIFO model. PyTorch and Transformers are **not required** for normal SIFO-native inference.
 
 Check that the CLI is available:
 
