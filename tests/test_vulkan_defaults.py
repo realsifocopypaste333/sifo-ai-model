@@ -12,7 +12,7 @@ def test_vulkan_is_the_default_native_backend():
     assert cli.count('default="vulkan"') == 3
     assert 'BACKEND="vulkan"' in startup
     assert 'SIFO_BACKEND || true' in startup
-    assert '$ROOT[import,inference,vulkan]' in installer
+    assert '$ROOT[import,inference,vulkan,websearch]' in installer
 
 
 def test_vulkan_default_does_not_silently_fall_back_to_cpu():
