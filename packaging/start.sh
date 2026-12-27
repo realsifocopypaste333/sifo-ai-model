@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 HOME_SIFO="$HOME/.local/share/sifo"; BIN="$HOME_SIFO/venv/bin/sifo"; DB="$HOME_SIFO/models/olmo3-native.sqlite3"
 PIDFILE="$HOME_SIFO/run/webchat.pid"; LOG="$HOME_SIFO/logs/webchat.log"
-HOST="$SIFO_HOST"; [[ -n "$HOST" ]] || HOST="127.0.0.1"; PORT="$SIFO_PORT"; [[ -n "$PORT" ]] || PORT="11435"; BACKEND="$SIFO_BACKEND"; [[ -n "$BACKEND" ]] || BACKEND="cpu"
+HOST="$(printenv SIFO_HOST || true)"; [[ -n "$HOST" ]] || HOST="127.0.0.1"; PORT="$(printenv SIFO_PORT || true)"; [[ -n "$PORT" ]] || PORT="11435"; BACKEND="$(printenv SIFO_BACKEND || true)"; [[ -n "$BACKEND" ]] || BACKEND="cpu"
 C=$'\033[1;36m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; R=$'\033[1;31m'; N=$'\033[0m'; [[ -t 1 ]] || { C=""; G=""; Y=""; R=""; N=""; }
 printf '\n%s╭──────────────────────────────────────────────╮%s\n%s│              SIFO · NATIVE START             │%s\n%s╰──────────────────────────────────────────────╯%s\n' "$C" "$N" "$C" "$N" "$C" "$N"
 [[ -x "$BIN" ]] || { echo "$R SIFO belum terpasang. Jalankan install.sh.$N" >&2; exit 1; }
