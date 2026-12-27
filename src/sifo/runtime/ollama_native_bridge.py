@@ -328,19 +328,29 @@ def _search_youtube_media(query: str, *, page: int, kind: str) -> tuple[list[dic
     except Exception:
         raw_entries = []
 
-    if not raw_entries:
+    # Supplement short yt-dlp result pages with DDGS video discovery. The
+    # canonical YouTube-ID parser below discards non-YouTube providers.
+    if len(raw_entries) < cumulative_limit:
         try:
             from ddgs import DDGS
             client = DDGS()
-            raw_entries = [
-                item for item in (client.videos(query, max_results=min(50, page_size + offset)) or [])
+            discovered = [
+                item for item in (
+                    client.videos(query, max_results=min(2000, cumulative_limit)) or []
+                )
                 if isinstance(item, Mapping)
             ]
-            provider = "DuckDuckGo video index · YouTube results"
+            if discovered:
+                if not raw_entries:
+                    provider = "DuckDuckGo video index · YouTube results"
+                else:
+                    provider = "YouTube · yt-dlp + DDGS fallback"
+                raw_entries.extend(discovered)
         except Exception as exc:
-            raise RuntimeError(
-                "Video search requires yt-dlp or the installed DDGS websearch extra."
-            ) from exc
+            if not raw_entries:
+                raise RuntimeError(
+                    "Video search requires yt-dlp or the installed DDGS websearch extra."
+                ) from exc
 
     results: list[dict[str, str]] = []
     seen: set[str] = set()
