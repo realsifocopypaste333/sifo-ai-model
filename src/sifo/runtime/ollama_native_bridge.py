@@ -1080,9 +1080,12 @@ def _media_search_folder(asset_id: str) -> Path | None:
         return None
     try:
         root = _MEDIA_SEARCH_ROOT.resolve()
-        folder = (root / token).resolve()
+        folder_candidate = root / token
+        if folder_candidate.is_symlink():
+            return None
+        folder = folder_candidate.resolve()
         folder.relative_to(root)
-        if folder.is_symlink() or not folder.is_dir():
+        if not folder.is_dir():
             return None
         # Enforce TTL at read time too; cleanup-on-next-search alone would
         # leave expired previews and archive URLs accessible indefinitely.
@@ -1101,17 +1104,26 @@ def _resolve_media_search_file(asset_id: str, filename: str, *, archive: bool = 
     if archive:
         if filename != "photos.7z":
             return None
-        path = (folder / filename).resolve()
+        candidate = folder / filename
+        if candidate.is_symlink():
+            return None
+        path = candidate.resolve()
         mime = "application/x-7z-compressed"
     else:
         if not re.fullmatch(r"photo-[0-9]{5}\.(?:jpg|png|gif|webp|avif|bmp|tif)", filename):
             return None
-        images = (folder / "images").resolve()
+        images_candidate = folder / "images"
+        if images_candidate.is_symlink():
+            return None
+        images = images_candidate.resolve()
         try:
             images.relative_to(folder)
         except ValueError:
             return None
-        path = (images / filename).resolve()
+        candidate = images / filename
+        if candidate.is_symlink():
+            return None
+        path = candidate.resolve()
         try:
             path.relative_to(images)
         except ValueError:
@@ -1122,7 +1134,7 @@ def _resolve_media_search_file(asset_id: str, filename: str, *, archive: bool = 
             ".tif": "image/tiff",
         }.get(path.suffix.lower(), "application/octet-stream")
     try:
-        if path.is_symlink() or not path.is_file() or path.stat().st_size <= 0:
+        if not path.is_file() or path.stat().st_size <= 0:
             return None
     except OSError:
         return None
