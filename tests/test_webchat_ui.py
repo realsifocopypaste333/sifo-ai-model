@@ -129,3 +129,52 @@ def test_embedded_webchat_javascript_parses_when_node_is_available(tmp_path):
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+def test_direct_search_classifier_routes_indonesian_and_english_commands(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is unavailable; embedded JavaScript syntax is tested separately.")
+    script = WEB_CHAT_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
+    start = script.index("function detectDirectSearch(value){")
+    end = script.index("function safeExternalUrl(value){", start)
+    classifier = script[start:end]
+    samples = [
+        "Cari foto Sakura",
+        "tolong carikan gambar Shila idol penguin",
+        "look up photos of Sakura",
+        "search for Sakura videos",
+        "find anime videos on YouTube",
+        "play music from Joe Hisaishi",
+        "download images of Rafflesia from the web",
+        "search for OLMo docs on the web",
+        "look up online Vulkan compute",
+        "cari berita SQLite",
+        "apa itu foto Sakura?",
+    ]
+    program = (
+        classifier
+        + "\\nconst samples = " + json.dumps(samples)
+        + "; console.log(JSON.stringify(samples.map(detectDirectSearch)));"
+    )
+    path = tmp_path / "direct-search-classifier.js"
+    path.write_text(program, encoding="utf-8")
+    result = subprocess.run([node, str(path)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    parsed = json.loads(result.stdout)
+    assert parsed[0] == {"kind": "image", "query": "Sakura"}
+    assert parsed[1] == {"kind": "image", "query": "Shila idol penguin"}
+    assert parsed[2] == {"kind": "image", "query": "Sakura"}
+    assert parsed[3] == {"kind": "video", "query": "Sakura"}
+    assert parsed[4] == {"kind": "video", "query": "anime"}
+    assert parsed[5] == {"kind": "audio", "query": "Joe Hisaishi"}
+    assert parsed[6] == {"kind": "image", "query": "Rafflesia"}
+    assert parsed[7] == {"kind": "web", "query": "OLMo docs"}
+    assert parsed[8] == {"kind": "web", "query": "Vulkan compute"}
+    assert parsed[9] == {"kind": "news", "query": "SQLite"}
+    assert parsed[10] is None
