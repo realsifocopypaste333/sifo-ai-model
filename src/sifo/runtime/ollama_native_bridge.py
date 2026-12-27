@@ -2200,9 +2200,17 @@ def create_native_ollama_server(
                         else "Indonesian"
                     )
                     if wiki_results and web_results:
-                        provider = f"{wiki_language_label} Wikipedia MediaWiki API + DuckDuckGo"
+                        provider = (
+                            f"{wiki_language_label} Wikipedia MediaWiki API + DuckDuckGo"
+                            if requested_source == "wikipedia"
+                            else "Wikipedia MediaWiki API + DuckDuckGo"
+                        )
                     elif wiki_results:
-                        provider = f"{wiki_language_label} Wikipedia MediaWiki API"
+                        provider = (
+                            f"{wiki_language_label} Wikipedia MediaWiki API"
+                            if requested_source == "wikipedia"
+                            else "Wikipedia MediaWiki API"
+                        )
                     elif web_results:
                         provider = "DuckDuckGo · Wikipedia API unavailable"
                     else:
