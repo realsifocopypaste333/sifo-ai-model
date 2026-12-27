@@ -282,10 +282,32 @@ class OLMo3CPUReferenceGraph:
             self.reset()
             raise
 
-    def _forward_token_impl(self, token_id: int, position: int) -> np.ndarray:
+    def forward_token_with_intermediates(
+        self, token_id: int, position: int
+    ) -> tuple[np.ndarray, list[np.ndarray]]:
+        """Run one token and return embedding, every block output and final norm.
+
+        Captures are opt-in and copied so later graph operations cannot mutate
+        the evidence. The ordinary forward_token path keeps its existing API
+        and avoids the capture allocation overhead.
+        """
+        try:
+            result = self._forward_token_impl(
+                token_id, position, capture_intermediates=True
+            )
+            assert isinstance(result, tuple)
+            return result
+        except Exception:
+            self.reset()
+            raise
+
+    def _forward_token_impl(
+        self, token_id: int, position: int, *, capture_intermediates: bool = False
+    ) -> np.ndarray | tuple[np.ndarray, list[np.ndarray]]:
         if position != self._position:
             raise OLMo3OperatorError("forward_token positions must be sequential")
         hidden = self.model.embedding_row(token_id).reshape(1, -1).astype(np.float32, copy=True)
+        stages = [hidden.copy()] if capture_intermediates else []
         profile = self.profile
         for layer_index in range(profile.layers):
             weights = self.model.layer(layer_index)
@@ -328,8 +350,14 @@ class OLMo3CPUReferenceGraph:
                 profile.rms_norm_eps,
             )
             hidden = residual + mlp_output
+            if capture_intermediates:
+                stages.append(hidden.copy())
         hidden = rms_norm(hidden, self.model.final_norm(), profile.rms_norm_eps)
+        if capture_intermediates:
+            stages.append(hidden.copy())
         self._position += 1
+        if capture_intermediates:
+            return hidden, stages
         return hidden
 
     def logits(self, hidden: np.ndarray, *, vocab_tile: int = 2048) -> np.ndarray:
