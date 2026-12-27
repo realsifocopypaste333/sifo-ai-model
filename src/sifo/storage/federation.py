@@ -7,6 +7,7 @@ pretend that independent SQLite files share one ACID transaction.
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 import re
 import sqlite3
 import uuid
@@ -44,7 +45,7 @@ class SQLiteGitFederation:
         self.registry_path.parent.mkdir(parents=True, exist_ok=True)
         self.timeout = timeout
         self.max_event_bytes = max_event_bytes
-        with self._connect_path(self.registry_path) as conn:
+        with self._session_path(self.registry_path) as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(
                 """
@@ -86,6 +87,29 @@ class SQLiteGitFederation:
         conn.execute(f"PRAGMA busy_timeout={int(self.timeout * 1000)}")
         return conn
 
+    @contextmanager
+    def _session_path(self, path: Path, *, readonly: bool = False):
+        """Close every connection and commit only successful writable sessions."""
+        conn = self._connect_path(path, readonly=readonly)
+        try:
+            yield conn
+            if not readonly:
+                conn.commit()
+        except BaseException:
+            if not readonly:
+                conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    @contextmanager
+    def _session(self, alias: str, *, owner: str, readonly: bool = False):
+        path = self._resolve(alias, owner)
+        if not path.is_file():
+            raise FederationError(f"registered database is missing: {path}")
+        with self._session_path(path, readonly=readonly) as conn:
+            yield conn
+
     @staticmethod
     def _validate_identity(alias: str, owner: str) -> None:
         if not isinstance(alias, str) or not _ALIAS_RE.fullmatch(alias):
@@ -106,7 +130,7 @@ class SQLiteGitFederation:
         # Preflight ownership before any writable connection or DDL.
         if resolved.is_file() and resolved.stat().st_size:
             try:
-                with self._connect_path(resolved, readonly=True) as conn:
+                with self._session_path(resolved, readonly=True) as conn:
                     tables = {
                         row["name"]
                         for row in conn.execute(
@@ -131,7 +155,7 @@ class SQLiteGitFederation:
                 raise FederationError(f"cannot inspect database {resolved}: {exc}") from exc
 
         try:
-            with self._connect_path(resolved) as conn:
+            with self._session_path(resolved) as conn:
                 conn.execute("PRAGMA journal_mode=WAL")
                 conn.executescript(
                     """
@@ -181,7 +205,7 @@ class SQLiteGitFederation:
             raise FederationError(f"cannot initialize database {resolved}: {exc}") from exc
 
         try:
-            with self._connect_path(self.registry_path) as conn:
+            with self._session_path(self.registry_path) as conn:
                 conn.execute(
                     """INSERT INTO federation_databases(alias,path,owner)
                        VALUES(?,?,?)
@@ -194,7 +218,7 @@ class SQLiteGitFederation:
                     "SELECT alias,path,owner FROM federation_databases WHERE alias=?",
                     (alias,),
                 ).fetchone()
-                if row is None:
+                if row is None or row["path"] != str(resolved) or row["owner"] != owner:
                     raise FederationError(
                         f"alias {alias!r} or database path is already registered differently"
                     )
@@ -203,7 +227,7 @@ class SQLiteGitFederation:
             raise FederationError(f"database path is already registered: {resolved}") from exc
 
     def list_databases(self) -> list[dict[str, str]]:
-        with self._connect_path(self.registry_path, readonly=True) as conn:
+        with self._session_path(self.registry_path, readonly=True) as conn:
             rows = conn.execute(
                 "SELECT alias,path,owner FROM federation_databases ORDER BY alias"
             ).fetchall()
@@ -211,7 +235,7 @@ class SQLiteGitFederation:
 
     def _resolve(self, alias: str, owner: str) -> Path:
         self._validate_identity(alias, owner)
-        with self._connect_path(self.registry_path, readonly=True) as conn:
+        with self._session_path(self.registry_path, readonly=True) as conn:
             row = conn.execute(
                 "SELECT path,owner FROM federation_databases WHERE alias=?",
                 (alias,),
@@ -256,7 +280,7 @@ class SQLiteGitFederation:
         identifier = event_id or str(uuid.uuid4())
         if not isinstance(identifier, str) or not identifier or len(identifier) > 128:
             raise ValueError("event_id must contain 1..128 characters")
-        with self.connect(source_alias, owner=owner, readonly=False) as conn:
+        with self._session(source_alias, owner=owner, readonly=False) as conn:
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(
                 """INSERT INTO _sifo_outbox
@@ -289,7 +313,7 @@ class SQLiteGitFederation:
         """
         if not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
-        with self.connect(source_alias, owner=source_owner, readonly=True) as source:
+        with self._session(source_alias, owner=source_owner, readonly=True) as source:
             rows = source.execute(
                 """SELECT event_id,event_type,aggregate_id,payload_json
                    FROM _sifo_outbox WHERE delivered_at IS NULL
@@ -300,7 +324,7 @@ class SQLiteGitFederation:
             return 0
 
         delivered_ids = []
-        with self.connect(target_alias, owner=target_owner, readonly=False) as target:
+        with self._session(target_alias, owner=target_owner, readonly=False) as target:
             target.execute("BEGIN IMMEDIATE")
             for row in rows:
                 target.execute(
@@ -313,7 +337,7 @@ class SQLiteGitFederation:
                 delivered_ids.append(row["event_id"])
 
         # Acknowledge only after the target transaction commits.
-        with self.connect(source_alias, owner=source_owner, readonly=False) as source:
+        with self._session(source_alias, owner=source_owner, readonly=False) as source:
             source.execute("BEGIN IMMEDIATE")
             source.executemany(
                 "UPDATE _sifo_outbox SET delivered_at=CURRENT_TIMESTAMP "
@@ -327,7 +351,7 @@ class SQLiteGitFederation:
     ) -> list[dict[str, Any]]:
         if not 1 <= limit <= 1000:
             raise ValueError("limit must be between 1 and 1000")
-        with self.connect(alias, owner=owner, readonly=True) as conn:
+        with self._session(alias, owner=owner, readonly=True) as conn:
             rows = conn.execute(
                 """SELECT event_id,source_alias,event_type,aggregate_id,payload_json,received_at
                    FROM _sifo_inbox WHERE processed_at IS NULL
@@ -344,7 +368,7 @@ class SQLiteGitFederation:
     ) -> bool:
         if not isinstance(event_id, str) or not event_id:
             raise ValueError("event_id is required")
-        with self.connect(alias, owner=owner, readonly=False) as conn:
+        with self._session(alias, owner=owner, readonly=False) as conn:
             cursor = conn.execute(
                 """UPDATE _sifo_inbox SET processed_at=CURRENT_TIMESTAMP
                    WHERE event_id=? AND processed_at IS NULL""",
