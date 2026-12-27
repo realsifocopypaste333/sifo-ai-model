@@ -135,6 +135,20 @@ Additional verified checks on the fixed commit:
   \`terbaru\`, and \`terkini\` from the source/news subject before dispatch.
 - OLMo3 reference parity for this attempt: pending when this entry was created.
 
+
+### Commit-specific CI history — expanded direct search
+
+| Commit | Actions run | Python tests | OLMo3 parity | Overall |
+|---|---|---|---|---|
+| \`1630f964eec8bc001243ee9c0b90b17a8bae592a\` | [Run #616](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52146786108) | **FAILED** — 177 passed, 1 failed, 1 skipped; preposition "on" remained in a YouTube video query | Pending at first audit update; subsequently **PASS** — 1 passed | **FAILED** |
+| \`eb5ca960da5800085ba986cf18525bdd77624c00\` | [Run #617](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52147011999) | **FAILED** — 177 passed, 1 failed, 1 skipped; Indonesian news intent words were not fully removed from the query | **PASS** — 1 passed | **FAILED** |
+| \`34f0418523a9f3052313ea37d910e708de46ef75\` | [Run #618](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52147363206) | **PASS** — 178 passed, 1 skipped | **PASS** — 1 passed | **SUCCESS** |
+
+The final green run also confirms shell syntax, \`compileall\`, and Ruff checks
+for this commit. The external MediaWiki endpoint itself is covered by mocked
+API contract tests; live Wikipedia availability and actual Debian/Vulkan host
+runtime remain deployment checks.
+
 ### Git and privacy policy
 
 - Source changes, tests, this audit trail, and all CI outcomes are tied to
