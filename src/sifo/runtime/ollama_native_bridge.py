@@ -1240,8 +1240,25 @@ def _create_verified_7z(folder: Path, filenames: list[str]) -> Path:
                 archive.write(folder / "images" / filename, arcname=f"images/{filename}")
             archive.write(folder / "sources.txt", arcname="sources.txt")
         with py7zr.SevenZipFile(archive_path, mode="r") as archive:
-            if set(archive.getnames()) != set(names) or archive.test() is not True:
-                raise RuntimeError("The generated 7z archive failed its CRC or member verification.")
+            if set(archive.getnames()) != set(names):
+                raise RuntimeError("The generated 7z archive contains an unexpected member list.")
+            crc_status = archive.test()
+            if crc_status is False:
+                raise RuntimeError("The generated 7z archive failed its packed CRC check.")
+            # py7zr can return None when a 7z member has no packed CRC field.
+            # Independently extract every member to a temporary directory and
+            # compare its SHA-256 digest with the original file before publishing.
+            with tempfile.TemporaryDirectory(prefix="sifo-7z-verify-", dir=str(folder)) as verify_root:
+                archive.extractall(path=verify_root)
+                for member in names:
+                    source = folder / member
+                    extracted = Path(verify_root) / member
+                    if not extracted.is_file():
+                        raise RuntimeError(f"The generated 7z archive is missing {member}.")
+                    source_digest = hashlib.sha256(source.read_bytes()).digest()
+                    extracted_digest = hashlib.sha256(extracted.read_bytes()).digest()
+                    if source_digest != extracted_digest:
+                        raise RuntimeError(f"The generated 7z archive changed the contents of {member}.")
     except ImportError:
         executable = shutil.which("7zz") or shutil.which("7z")
         if not executable:
