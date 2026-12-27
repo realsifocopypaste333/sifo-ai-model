@@ -1008,3 +1008,45 @@ def test_native_web_reader_serves_original_html_without_invoking_ai(monkeypatch)
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_public_web_reader_uses_browser_headers_and_supports_json(monkeypatch):
+    from email.message import Message
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    seen = {}
+
+    class FakeResponse:
+        def __init__(self):
+            self.headers = Message()
+            self.headers["Content-Type"] = "application/json; charset=utf-8"
+            self.body = b'{"status":"ok","count":2}'
+
+        def read(self, size):
+            return self.body[:size]
+
+        def close(self):
+            return None
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            seen["headers"] = dict(request.header_items())
+            seen["timeout"] = timeout
+            return FakeResponse()
+
+    monkeypatch.setattr(bridge, "_validate_public_web_url", lambda value: value)
+    monkeypatch.setattr(bridge, "build_opener", lambda *handlers: FakeOpener())
+
+    page = bridge._fetch_public_web_page(
+        "https://example.org/api/status", include_html=True
+    )
+
+    headers = {key.lower(): value for key, value in seen["headers"].items()}
+    assert "mozilla/5.0" in headers["user-agent"].lower()
+    assert "application/json" in headers["accept"]
+    assert headers["accept-language"] == "en-US,en;q=0.9,id;q=0.8"
+    assert seen["timeout"] == 12
+    assert page["domain"] == "example.org"
+    assert '"status": "ok"' in page["content"]
+    assert page["content_type"] == "application/json"
+    assert "<pre>" in page["html"]
