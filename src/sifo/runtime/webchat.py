@@ -275,6 +275,16 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .web-chat-again{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:8px;padding:6px 9px;font-size:10px}
 .web-chat-again:hover{border-color:var(--accent);color:var(--text)}
 
+
+.web-chat-read{display:inline-flex;align-items:center;gap:5px;margin:9px 0 0 10px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));background:color-mix(in srgb,var(--accent) 8%,var(--panel));color:var(--accent);border-radius:8px;padding:6px 9px;font-size:10px;font-weight:800}
+.web-chat-read:hover{background:color-mix(in srgb,var(--accent) 17%,var(--panel))}
+.web-chat-read:disabled{opacity:.55;cursor:wait}
+.web-page-msg .avatar{background:color-mix(in srgb,var(--accent) 14%,var(--panel));color:var(--accent)}
+.web-page-body{min-width:0;padding:2px 0 0}
+.web-page-content{max-height:54vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px 17px;color:var(--muted);font-size:12px;line-height:1.75;scrollbar-gutter:stable}
+.web-page-link{color:var(--accent);font-size:10px;text-decoration:none;overflow-wrap:anywhere}
+.web-page-link:hover{text-decoration:underline}
+
 </style>
 </head>
 <body>
@@ -509,6 +519,43 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    $("webSearchSubmit").textContent="Search web";
   }
  }
+ async function readWebPage(sourceUrl,button){
+  if(button){button.disabled=true;button.textContent="Reading…"}
+  try{
+   const params=new URLSearchParams({url:sourceUrl});
+   const response=await fetch("/api/web-page?"+params.toString(),{cache:"no-store"});
+   const page=await response.json();
+   if(!response.ok)throw new Error(page.error||("Source retrieval failed with HTTP "+response.status));
+   if(!active){
+    const freshChat={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};
+    chats.unshift(freshChat);active=freshChat.id;showHidden=false;
+   }
+   const conversation=current();
+   if(!conversation)throw new Error("The active conversation could not be found.");
+   conversation.messages.push({role:"web_page",page});
+   save();closeWebSearch();render();
+   notify("Source page added to chat independently of SIFO AI.");
+  }catch(error){
+   notify("Could not read source page: "+String(error.message||error));
+  }finally{
+   if(button){button.disabled=false;button.textContent="Read page"}
+  }
+ }
+ function renderWebPageMessage(item){
+  const page=item.page||{};
+  const row=document.createElement("article");row.className="msg web-chat-msg web-page-msg";
+  const avatar=document.createElement("div");avatar.className="avatar";avatar.textContent="↗";
+  const body=document.createElement("div");body.className="web-page-body";
+  const top=document.createElement("div");top.className="web-chat-topline";
+  const label=document.createElement("span");label.className="web-chat-label";label.textContent="SOURCE PAGE · INDEPENDENT · NOT SENT TO AI";
+  top.append(label);
+  const title=document.createElement("h3");title.className="web-chat-query";title.textContent=String(page.title||"Source page");
+  const meta=document.createElement("p");meta.className="web-chat-meta";const stamp=page.retrieved_at?new Date(page.retrieved_at):null;meta.textContent=String(page.domain||"Public source")+(stamp&&!Number.isNaN(stamp.getTime())?" · Retrieved "+stamp.toLocaleString():"");
+  const original=document.createElement("a");original.className="web-page-link";original.href=String(page.url||"#");original.target="_blank";original.rel="noopener noreferrer";original.textContent=String(page.url||"Open original page");
+  const content=document.createElement("div");content.className="web-page-content";content.textContent=String(page.content||"No readable text was extracted from this page.");
+  const note=document.createElement("div");note.className="web-chat-footer";note.textContent="Readable public-page extract · scripts and executable content are excluded · not included in AI prompts.";
+  body.append(top,title,meta,original,content,note);row.append(avatar,body);return row;
+ }
  function applyPrefs(){const root=document.documentElement;root.dataset.theme=prefs.theme;root.dataset.accent=prefs.accent;root.dataset.font=prefs.font;root.style.setProperty("--font-size",prefs.fontSize+"px");$("app").classList.toggle("sidebar-collapsed",Boolean(prefs.sidebarCollapsed));$("theme").value=prefs.theme;$("font").value=prefs.font;$("fontSize").value=prefs.fontSize;$("fontValue").textContent=prefs.fontSize+" px";document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));$("temp").value=prefs.temperature;$("topP").value=prefs.topP;$("tokens").value=prefs.tokens}
  function renderHistory(){const h=$("history");h.innerHTML="";const term=$("search").value.trim().toLowerCase();const visible=chats.filter(c=>Boolean(c.hidden)===showHidden).filter(c=>!term||title(c).toLowerCase().includes(term));$("chatCount").textContent=String(visible.length);$("activeTab").classList.toggle("active",!showHidden);$("hiddenTab").classList.toggle("active",showHidden);
   if(!visible.length){const empty=document.createElement("div");empty.className="empty-history";empty.textContent=term?"No matching conversations found.":(showHidden?"There are no hidden conversations yet.":"No conversations yet. Start a new chat.");h.append(empty);return}
@@ -535,8 +582,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    if(result.date){const published=document.createElement("span");published.className="web-chat-date";published.textContent="Published: "+String(result.date);source.append(published)}
    const link=document.createElement("a");link.className="web-chat-link";link.href=parsed.href;link.target="_blank";link.rel="noopener noreferrer";link.textContent=String(result.title||parsed.hostname);
    const snippet=document.createElement("p");snippet.className="web-chat-snippet";snippet.textContent=String(result.snippet||"No description is available for this result.");
-   const open=document.createElement("a");open.className="web-chat-open";open.href=parsed.href;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Open source page ↗";
-   card.append(source,link,snippet,open);list.append(card);
+   const open=document.createElement("a");open.className="web-chat-open";open.href=parsed.href;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Open source page ↗";const read=document.createElement("button");read.type="button";read.className="web-chat-read";read.textContent="Read page";read.onclick=()=>readWebPage(parsed.href,read);
+   card.append(source,link,snippet,open,read);list.append(card);
   });
   if(!list.children.length){const empty=document.createElement("div");empty.className="web-search-empty";empty.textContent="No usable results were returned for this search.";list.append(empty)}
   const footer=document.createElement("div");footer.className="web-chat-footer";
@@ -546,7 +593,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   body.append(top,query,meta,list,footer);row.append(avatar,body);return row;
  }
  function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;return}w.hidden=true;m.hidden=false;m.innerHTML="";
-  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";txt.innerHTML=md(x.content);body.append(who,txt);
+  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";txt.innerHTML=md(x.content);body.append(who,txt);
    const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Copy";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row)
   });
   if(busy){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">SIFO</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
