@@ -304,3 +304,41 @@ def test_web_reader_loads_original_html_only_on_demand_and_sanitizes_dom():
     assert 'fullPage.textContent="Open complete page inside chat"' in WEB_CHAT_HTML
     assert 'conversation.messages.push({role:"web_page",page})' in WEB_CHAT_HTML
     assert 'role:"web_reader"' not in WEB_CHAT_HTML
+
+
+
+def test_original_page_resource_urls_resolve_relatives_and_reject_local_hosts(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    import pytest
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("Node.js is unavailable; embedded JavaScript syntax is tested separately.")
+    script = WEB_CHAT_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
+    start = script.index("function safeOriginalResourceUrl(value,baseUrl,kind=")
+    end = script.index("function sanitizeOriginalInlineStyle(value)", start)
+    helper = script[start:end]
+    program = (
+        helper
+        + chr(10)
+        + "const urls = "
+        + json.dumps([
+            ["../images/portrait.jpg", "https://example.org/articles/page", "image"],
+            ["https://upload.wikimedia.org/portrait.jpg", "https://example.org/", "image"],
+            ["http://127.0.0.1/latest", "https://example.org/", "image"],
+            ["http://10.0.0.4/private", "https://example.org/", "image"],
+            ["http://192.168.1.5/router", "https://example.org/", "image"],
+            ["http://[::1]/local", "https://example.org/", "image"],
+        ])
+        + "; console.log(JSON.stringify(urls.map(([value, base, kind]) => safeOriginalResourceUrl(value, base, kind))));"
+    )
+    path = tmp_path / "original-source-url.js"
+    path.write_text(program, encoding="utf-8")
+    result = subprocess.run([node, str(path)], capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    parsed = json.loads(result.stdout)
+    assert parsed[0] == "https://example.org/images/portrait.jpg"
+    assert parsed[1] == "https://upload.wikimedia.org/portrait.jpg"
+    assert parsed[2:] == ["", "", "", ""]
