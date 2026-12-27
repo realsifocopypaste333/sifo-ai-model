@@ -616,11 +616,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   const content=document.createElement("div");content.className="web-page-content";content.textContent=String(page.content||page.reader_error||"No readable text was extracted from this page.");
   const note=document.createElement("div");note.className="web-chat-footer";note.textContent=page.reader_error?"The text reader could not extract this source. A restricted live view is shown below when available.":"Readable public-page extract · not included in AI prompts.";
   const fullPage=document.createElement("button");fullPage.type="button";fullPage.className="web-original-button";fullPage.textContent=page.reader_error?"Retry text extraction":"Read full page in chat";
-  const livePage=document.createElement("button");livePage.type="button";livePage.className="web-original-button";livePage.textContent="View live website in chat";
+  const livePage=document.createElement("button");livePage.type="button";livePage.className="web-original-button";livePage.textContent=page.reader_error?"Try live website inside chat":"View live website in chat";
   const fullPageContent=document.createElement("div");fullPageContent.className="web-original-content";
   fullPage.onclick=()=>readOriginalWebPage(page.url,fullPage,fullPageContent);
-  livePage.onclick=()=>mountLiveWebsiteInline(fullPageContent,page.url);
-  if(page.reader_error)mountLiveWebsiteInline(fullPageContent,page.url,page.reader_error);
+  livePage.onclick=()=>mountLiveWebsiteInline(fullPageContent,page.url,page.reader_error||"");
   body.append(top,title,meta,original,content,note,fullPage,livePage,fullPageContent);row.append(avatar,body);return row;
  }
  function applyPrefs(){const root=document.documentElement;root.dataset.theme=prefs.theme;root.dataset.accent=prefs.accent;root.dataset.font=prefs.font;root.style.setProperty("--font-size",prefs.fontSize+"px");$("app").classList.toggle("sidebar-collapsed",Boolean(prefs.sidebarCollapsed));$("theme").value=prefs.theme;$("font").value=prefs.font;$("fontSize").value=prefs.fontSize;$("fontValue").textContent=prefs.fontSize+" px";document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));$("temp").value=prefs.temperature;$("topP").value=prefs.topP;$("tokens").value=prefs.tokens}
