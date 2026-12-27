@@ -563,22 +563,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    readOriginalWebPage(href,null,container);
   };
  }
- async function readOriginalWebPage(sourceUrl,button,container){
-  if(button){button.disabled=true;button.textContent="Loading complete page…"}
-  try{
-   const url=new URL(String(sourceUrl||""));
-   if(!["http:","https:"].includes(url.protocol)||url.username||url.password)throw new Error("A public HTTP/HTTPS source URL is required.");
-   const response=await fetch("/api/web-reader?"+new URLSearchParams({url:url.href}),{cache:"no-store",credentials:"same-origin",headers:{Accept:"text/html,application/xhtml+xml"}});
-   if(!response.ok){
-    let message="HTTP "+response.status;
-    try{const data=await response.json();message=data.error||message}catch{}
-    throw new Error(message);
-   }
-   const markup=await response.text();
-   if(!markup)throw new Error("The source returned an empty page.");
-   const finalUrl=safeOriginalResourceUrl(response.headers.get("X-SIFO-Source-URL")||url.href,url.href,"resource")||url.href;
-   renderOriginalSourceMarkup(container,markup,finalUrl);
-   if(button)button.textContent="Reload complete page";
   function mountLiveWebsiteInline(container,sourceUrl,readerError=""){
    const safeUrl=safeOriginalResourceUrl(sourceUrl,window.location.href,"resource");
    if(!safeUrl){
@@ -595,6 +579,22 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    frame.src=safeUrl;
    container.replaceChildren(note,frame);
   }
+ async function readOriginalWebPage(sourceUrl,button,container){
+  if(button){button.disabled=true;button.textContent="Loading complete page…"}
+  try{
+   const url=new URL(String(sourceUrl||""));
+   if(!["http:","https:"].includes(url.protocol)||url.username||url.password)throw new Error("A public HTTP/HTTPS source URL is required.");
+   const response=await fetch("/api/web-reader?"+new URLSearchParams({url:url.href}),{cache:"no-store",credentials:"same-origin",headers:{Accept:"text/html,application/xhtml+xml"}});
+   if(!response.ok){
+    let message="HTTP "+response.status;
+    try{const data=await response.json();message=data.error||message}catch{}
+    throw new Error(message);
+   }
+   const markup=await response.text();
+   if(!markup)throw new Error("The source returned an empty page.");
+   const finalUrl=safeOriginalResourceUrl(response.headers.get("X-SIFO-Source-URL")||url.href,url.href,"resource")||url.href;
+   renderOriginalSourceMarkup(container,markup,finalUrl);
+   if(button)button.textContent="Reload complete page";
   }catch(error){
    const notice=document.createElement("p");notice.className="web-original-error";
    notice.textContent="Could not load the full source page: "+String(error?.message||error);
