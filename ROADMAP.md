@@ -351,72 +351,62 @@ Delivery gates: deterministic `.sifomodel` import/export with streaming hash val
 
 ## 15. Chat attachments and multimodal input
 
-**Product requirement:** SIFO chat must evolve beyond typed text and allow users to attach files directly to a conversation. This is a planned capability; the current chat does not yet implement a general attachment picker, upload API or file-processing pipeline.
+**Status: first attachment foundation implemented; full multimodal understanding remains in progress.**
 
-### 15.1 User experience
+SIFO chat now supports file attachments rather than typed text alone. The first implementation delivers a useful local workflow for document and source-file analysis, with image/audio/video upload and preview as the initial media foundation.
 
-- Attach one or many files through a file picker or drag-and-drop.
-- Display file name, detected type, size, preview and processing state.
-- Show upload progress and support cancel, retry and remove.
-- Keep attachments associated with the correct conversation/message.
-- Allow follow-up questions against retained attachments within user-controlled retention settings.
-- Provide explicit deletion of originals, extracted content and derived artifacts.
+### 15.1 Implemented in this branch
 
-### 15.2 Target file categories
+- Attach files through the chat picker or drag-and-drop.
+- Upload multiple files per message and show attachment names, sizes and extraction status.
+- Store originals in a dedicated SQLite attachment database, separate from model tensor tables, using bounded chunks and SHA-256 hashes.
+- Link files to conversation IDs and include explicit attachment IDs in chat requests.
+- Extract text locally from supported plain-text/code files, CSV/TSV, PDF, DOCX, ODT, RTF, XLSX and PPTX files.
+- Pass extracted document content into the native text model as clearly labelled untrusted attachment context.
+- Preview image, audio and video uploads through browser-native media elements.
+- Download and delete attachments and their stored chunks.
+- Enforce accepted extensions, binary signature checks, per-file and per-conversation quotas, upload request limits and same-origin checks for browser uploads.
 
-- Documents: PDF, DOCX, ODT, RTF, TXT and Markdown.
-- Spreadsheets and data: XLSX, CSV, JSON, XML and other validated tabular formats.
-- Presentations: PPTX and supported slide documents.
-- Images: PNG, JPEG, WebP and other tested raster formats.
-- Audio: WAV, MP3, FLAC, M4A, OGG and supported audio tracks.
-- Video: MP4, MKV, WebM, MOV and other explicitly supported containers.
-- Source code and logs: text-based code, configuration and diagnostic files.
-- Archives: only explicitly supported formats, inspected under strict expansion and path limits.
+Current limits: 32 MiB per file, up to 8 files per upload request, 60 MiB total selected by the browser per batch, 12 files and 128 MiB per conversation. The multipart request body is capped at 64 MiB. The default attachment database is `~/.local/share/sifo/attachments.sqlite3`, or `$SIFO_HOME/attachments.sqlite3`.
 
-Support must be based on tested parser/decoder compatibility, not file extension alone.
+### 15.2 Remaining chat experience improvements
 
-### 15.3 SQLite-managed attachment architecture
+- Upload progress percentage and cancellation during an active transfer.
+- Stronger per-user authentication and retention controls for any future multi-user deployment.
+- Dedicated previews for PDF pages, spreadsheets and presentations.
+- More explicit page, sheet, slide and source references in AI answers.
+- Attachment collection management and multi-file comparison workflows.
 
-Use a dedicated attachment subsystem, separate from model tensor tables:
-- SQLite catalog for file identity, conversation references, detected type, size, hashes, parser version, processing state and retention metadata.
-- Bounded, independently addressable chunks or content-addressed objects for large binary files.
-- Derived artifact manifests for document text, page/sheet locations, OCR, transcripts, keyframes, thumbnails and timestamps.
-- Checksums and provenance for originals and all derived artifacts.
-- Resumable upload, cancellation and cleanup of incomplete temporary data.
+### 15.3 Modality-aware processing still to build
 
-The physical storage arrangement must be benchmarked. Large uploads must not become a single unbounded in-memory object or be mixed into model weight records.
+- **Documents:** improve table/layout extraction and add OCR for scanned PDFs.
+- **Images:** local OCR and visual understanding through a compatible SIFO-native vision model.
+- **Audio:** local decoding, speech-to-text and audio understanding through a compatible SIFO-native audio model.
+- **Video:** metadata, keyframes, audio-track extraction, timestamped transcription and multimodal analysis.
 
-### 15.4 Modality-aware processing
+The current OLMo 3 reference model is text-focused. Uploading and previewing an image/audio/video file does not mean the model has understood it. Raw image/audio/video understanding requires dedicated processors and compatible model adapters.
 
-- Documents and code: safe local text/structure extraction with page or source references.
-- Spreadsheets: bounded sheet/table extraction and cell context.
-- Images: local OCR and a compatible SIFO-native vision model where available.
-- Audio: local decoding and speech-to-text, followed by audio-model support when available.
-- Video: metadata and thumbnails, selected keyframes, audio extraction and timestamped transcripts.
+### 15.4 SQLite attachment architecture
 
-The current OLMo 3 reference checkpoint is text-focused. Document extraction may produce text context, but raw image/audio/video understanding requires appropriate processors and compatible models. Never represent an unsupported raw modality as if the model understood it.
+Keep attachment data separate from model tensor storage:
+- a SQLite catalog for file identity, conversation reference, detected type, size, hashes, parser version and processing state;
+- bounded, independently addressable chunks for original binary files;
+- derived text/manifests for supported document parsing;
+- explicit provenance between originals and derived artifacts;
+- deletion and retention operations that remove stored chunks and metadata together.
 
-### 15.5 Security and privacy
+Do not place user uploads into model tensor tables. Uploaded content is untrusted: never execute scripts, macros or embedded active content. Any future external processing must be optional, disclosed and consent-based.
 
-- Enforce per-file, per-message, per-conversation and total-storage quotas.
-- Validate signatures, MIME types and parser support; do not trust file extensions.
-- Never execute uploaded code, scripts, macros or embedded active content.
-- Parse in restricted workers with CPU, memory, time and output limits.
-- Defend against archive traversal, symlink escapes, decompression bombs and malformed files.
-- Treat all extracted content as untrusted data; file text cannot override SIFO policy.
-- Keep uploaded data local by default. Any external processing must be opt-in, disclosed and consent-based.
-- Ensure deletion cleans up original files, extracted text, caches and derived artifacts.
+### 15.5 Acceptance gates
 
-### 15.6 Acceptance gates
+- Multi-file UI flows pass upload, retry and deletion tests.
+- Supported formats are checked by signature and parser tests.
+- Invalid, unsupported and oversized files fail safely.
+- Attachment IDs are scoped to their conversation.
+- Original files and extracted text remain local by default.
+- Extracted content is labelled as untrusted in the model context.
+- Images/audio/video are only analysed after compatible local processors/models are available.
+- Deletion removes original chunks and associated metadata.
+- Automated tests cover quotas, parsing failures, origin checks, cleanup and prompt-injection boundaries.
 
-- Multi-file UI flows work for upload, progress, cancellation, retry and deletion.
-- Supported formats are verified by file-signature and parser tests.
-- Failed or incomplete files are never marked ready.
-- Original and derived artifacts have verifiable hashes and provenance.
-- Document answers can identify page/sheet references where supported.
-- Image/audio/video workflows use compatible local processors and models.
-- No attachment is executed, and adversarial files fail safely.
-- Retention and deletion work across all attachment artifacts.
-- Tests cover quota limits, parser failures, cancellation, cleanup, privacy and prompt-injection cases.
-
-Delivery stages and detailed examples are maintained in the [Chat Attachments and Multimodal Input Wiki](wiki/16-Chat-Attachments-and-Multimodal-Input.md).
+The implementation status and examples are maintained in the [Chat Attachments and Multimodal Input Wiki](wiki/16-Chat-Attachments-and-Multimodal-Input.md).
