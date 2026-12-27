@@ -1,61 +1,97 @@
 # Future Designs and Roadmap
 
-This page separates current behaviour from the longer-term architecture described in the repository's engineering notes.
+SIFO's long-term vision is larger than a single chat model. The project aims to become a local-first AI platform with a unified model lifecycle, SQLite-backed storage and orchestration, and native execution adapters for many model architectures.
 
-## Current branch priorities
+This page separates that vision from the current implementation.
+
+## The foundation being built now
 
 The active branch is centred on:
-- a SIFO-owned local service and browser chat;
 - SQLite-backed OLMo 3 model storage;
-- native CPU generation and full-checkpoint acceptance;
+- a SIFO-native OLMo 3 CPU generation path and full-checkpoint acceptance workflow;
 - limited Vulkan acceleration for dense matrix multiplication;
+- SQLite-Git orchestration for typed, persisted repository actions;
+- a SIFO-owned local service and browser chat;
 - direct web/news/image/video/audio search;
 - an experimental Ollama-compatible client interface;
 - portable `.sifomodel` import/export.
 
-These are still experimental capabilities. Refer to [Project Overview](01-Project-Overview.md) and [Inference and Architecture](05-Inference-and-Architecture.md) for the current boundaries.
+The native OLMo 3 inference path does not require the stock Ollama daemon or llama.cpp. The separate orchestration module's current model-generated planning option still has an optional Ollama-compatible adapter; see [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md).
 
-## Full Vulkan inference
+## The Universal Model Factory vision
 
-The intended direction is a complete native graph across CPU and Vulkan, with correct implementations for attention, positional encoding, normalization, MLP operations, KV-cache handling and sampling-related graph work.
+The long-term goal is to make supported models follow one SIFO-managed lifecycle:
 
-The current Vulkan implementation accelerates dense matrix multiplication only. Full-GPU inference, operator parity, robust device selection and measured memory budgets remain engineering work.
+1. Inspect a source checkpoint and identify its model family, architecture, task and license.
+2. Select a dedicated importer for that source format and architecture.
+3. Validate tensor names, shapes, layouts, tokenizer/processor assets and provenance.
+4. Convert the model into a versioned SIFO manifest and SQLite-managed tensor store.
+5. Verify hashes, inventory and stored data before marking the model available.
+6. Select a native architecture/task adapter for execution.
+7. Test CPU and Vulkan implementations against trusted reference outputs.
+8. Publish a truthful compatibility level and measured resource profile.
 
-## Universal Model Factory
+The goal is not to force every model into one identical neural-network graph. Storage, metadata, provenance and orchestration can share common contracts while each architecture keeps the operators and processor logic it actually needs.
 
-The design documents describe a versioned model manifest and adapter system that could support different model families and tasks. Potential future families include decoder-only language models, embedding/reranking models, encoder-decoder models, vision models, audio models and multimodal systems.
+## Model families that could be supported
 
-These family names are compatibility goals or examples, not a list of currently supported models. Each model needs a validated importer, tokenizer/processor, native graph, operator support, evaluation and hardware measurements before it can be described as supported.
+Potential adapter families include:
+
+- decoder-only language models for chat and text generation;
+- encoder-only models for embeddings, classification and reranking;
+- encoder-decoder models for translation and sequence-to-sequence work;
+- vision encoders and vision-language models;
+- speech recognition, audio understanding and speech-generation models;
+- multimodal models that combine text, image, audio or video inputs;
+- diffusion and other model graphs when their runtime requirements are implemented.
+
+These are development directions, not a list of models currently supported. Each concrete model/configuration must pass its own import, storage, execution, parity and hardware tests. Safetensors, PyTorch state dictionaries, GGUF, ONNX and other source formats are candidates for dedicated import adapters; their appearance in design documents does not mean all are currently accepted by the active importer.
+
+## Completing the native runtime
+
+The current Vulkan implementation accelerates dense matrix multiplication only. The longer-term runtime needs complete, correct and tested operator coverage, including attention, positional encoding, normalization, MLP operations, KV-cache management and the other operations required by each selected architecture.
+
+Full Vulkan execution, operator parity, memory budgets, device selection and performance benchmarks remain engineering work.
+
+## A fully SIFO-native orchestration planner
+
+The SQLite-Git orchestration engine already persists plans, tasks, results and audit events and validates typed actions. Its deterministic mode supports a small set of requests without an AI model.
+
+The current model-generated planning option uses a separately selected Ollama-compatible endpoint. The goal is to replace that optional planner connection with a SIFO-managed native model while retaining the same validators, allowlisted actions, explicit approvals and SQLite audit trail.
+
+The key design rule remains: a model may propose a plan, but deterministic policy and explicit user approval control what can be executed.
 
 ## Model Council and federation
 
-The longer-term architecture proposes a Model Council that selects among explicitly installed SIFO-managed models according to task, capabilities, measured resource budgets and policy.
+A future Model Council could select among installed SIFO-managed models by task, capabilities, language, modality, quality and measured resource budget.
 
-It also describes multiple SQLite databases and Git repositories with registries, task state, model metadata, skills, storage policy and telemetry. The complete federated multi-database/multi-repository coordinator is not currently implemented. The repository remains a bootstrap project rather than the full set of independent services described in the target design.
+The broader design also proposes federated SQLite databases and multiple Git repositories for orchestration, models, memory, skills, storage, telemetry and integration. The complete federated multi-database/multi-repository coordinator is not currently implemented.
 
 ## Skills and plugins
 
-The skill/plugin design describes versioned capability packages with manifests, typed inputs/outputs, permissions, resource limits, provenance and sandboxing.
+The skill/plugin design describes versioned capability packages with manifests, typed inputs/outputs, permissions, resource limits, provenance and sandboxing. This is an engineering contract and future direction, not a claim that a public plugin marketplace or fully sandboxed ecosystem is already available.
 
-This is a technical contract and design direction. It should not be read as a claim that a public third-party plugin marketplace or fully sandboxed ecosystem is already available.
+## What would count as real support?
 
-## Memory and storage management
+A model should move through explicit compatibility levels:
+- inspected;
+- importable;
+- storage verified;
+- CPU executable;
+- Vulkan executable;
+- API ready;
+- production qualified.
 
-The tiered-storage design proposes bounded memory caches, independently addressable tensor chunks, explicit cache budgets, checksum validation, admission control and measured resource telemetry.
+A model should not be advertised as runnable merely because its checkpoint can be downloaded or its tensors can be inserted into SQLite. The importer, native execution graph, output correctness, resource profile and failure behaviour all need evidence.
 
-A disk-backed model store does not eliminate the memory needed for active compute, activations or a KV cache. The 2 GB RAM + 2 GB VRAM figure in engineering notes is a target for measurement, not a guaranteed hardware requirement or compatibility promise.
-
-## Ollama and other client protocols
-
-SIFO aims to expose its own native model runtime through client-friendly protocol adapters. The current Ollama-compatible interface is an experimental subset. Full protocol coverage, token-by-token streaming, model lifecycle operations and additional client APIs require their own implementation and contract tests.
-
-## How to read design documents
+## Design references
 
 - [Universal Model Factory](../docs/UNIVERSAL-MODEL-FACTORY.md)
 - [Federated Orchestration and Model Council](../docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md)
 - [Skill and Plugin System](../docs/SKILL-PLUGIN-SYSTEM.md)
 - [Tiered Storage and Memory](../docs/TIERED-STORAGE-AND-MEMORY.md)
 - [Hybrid Vulkan–SQLite Runtime](../docs/VULKAN-SQLITE-RUNTIME.md)
+- [SQLite-Git Orchestration](../docs/SQLITE-GIT-ORCHESTRATION.md)
 - [Engineering Roadmap](../ROADMAP.md)
 
 A design document is a specification or proposal unless its implementation and acceptance tests demonstrate that the described behaviour exists.
