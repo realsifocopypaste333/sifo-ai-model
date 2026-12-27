@@ -253,6 +253,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .web-original-content{max-width:100%;max-height:75vh;overflow:auto;margin-top:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
 .web-original-content img,.web-original-content video,.web-original-content audio{max-width:100%;height:auto}
 .web-original-content a{color:var(--accent);overflow-wrap:anywhere}
+.web-live-frame{display:block;width:100%;min-height:70vh;margin-top:10px;border:1px solid var(--line);border-radius:12px;background:#fff}
 .web-original-content table{width:max-content;min-width:100%;border-collapse:collapse;font-size:.92em}
 .web-original-content th,.web-original-content td{padding:7px 10px;border:1px solid var(--line);vertical-align:top}
 .web-original-content th{background:var(--panel2)}
@@ -428,9 +429,27 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    save();render();
    notify("Source page added to chat independently of SIFO AI.");
   }catch(error){
-   notify("Could not read source page: "+String(error.message||error));
+   try{
+    const url=new URL(String(sourceUrl||""));
+    const safeUrl=safeOriginalResourceUrl(url.href,url.href,"resource");
+    if(!safeUrl)throw error;
+    if(!active){
+     const freshChat={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};
+     chats.unshift(freshChat);active=freshChat.id;showHidden=false;
+    }
+    const conversation=current();
+    if(!conversation)throw error;
+    conversation.messages.push({role:"web_page",page:{
+     title:url.hostname||"Source website",url:safeUrl,domain:url.hostname||"",
+     content:"",reader_error:String(error.message||error)
+    }});
+    save();render();
+    notify("Text extraction failed; opening a live website view inside this chat.");
+   }catch(fallbackError){
+    notify("Could not open this source in chat: "+String(fallbackError.message||fallbackError));
+   }
   }finally{
-   if(button){button.disabled=false;button.textContent="Read page"}
+   if(button){button.disabled=false;button.textContent="Show article in chat"}
   }
  }
  function safeOriginalResourceUrl(value,baseUrl,kind="resource"){
@@ -560,10 +579,26 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    const finalUrl=safeOriginalResourceUrl(response.headers.get("X-SIFO-Source-URL")||url.href,url.href,"resource")||url.href;
    renderOriginalSourceMarkup(container,markup,finalUrl);
    if(button)button.textContent="Reload complete page";
+  function mountLiveWebsiteInline(container,sourceUrl,readerError=""){
+   const safeUrl=safeOriginalResourceUrl(sourceUrl,window.location.href,"resource");
+   if(!safeUrl){
+    const blocked=document.createElement("p");blocked.className="web-original-error";
+    blocked.textContent="This source URL is not a safe public web address.";
+    container.replaceChildren(blocked);return;
+   }
+   const note=document.createElement("p");note.className="web-chat-footer";
+   note.textContent="Restricted live website view inside SIFO chat. Some sites prohibit embedding or require a browser session.";
+   if(readerError)note.title=String(readerError).slice(0,500);
+   const frame=document.createElement("iframe");frame.className="web-live-frame";
+   frame.title="Live website view";frame.loading="lazy";frame.referrerPolicy="no-referrer";
+   frame.setAttribute("sandbox","allow-scripts allow-same-origin allow-forms");
+   frame.src=safeUrl;
+   container.replaceChildren(note,frame);
+  }
   }catch(error){
    const notice=document.createElement("p");notice.className="web-original-error";
    notice.textContent="Could not load the full source page: "+String(error?.message||error);
-   container.replaceChildren(notice);
+   mountLiveWebsiteInline(container,sourceUrl,notice.textContent);
    if(button)button.textContent="Retry full page";
   }finally{if(button)button.disabled=false}
  }
@@ -578,12 +613,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   const title=document.createElement("h3");title.className="web-chat-query";title.textContent=String(page.title||"Source page");
   const meta=document.createElement("p");meta.className="web-chat-meta";const stamp=page.retrieved_at?new Date(page.retrieved_at):null;meta.textContent=String(page.domain||"Public source")+(stamp&&!Number.isNaN(stamp.getTime())?" · Retrieved "+stamp.toLocaleString():"");
   const original=document.createElement("p");original.className="web-page-link";original.textContent=String(page.url||"Original source URL unavailable");
-  const content=document.createElement("div");content.className="web-page-content";content.textContent=String(page.content||"No readable text was extracted from this page.");
-  const note=document.createElement("div");note.className="web-chat-footer";note.textContent="Readable public-page extract · not included in AI prompts.";
-  const fullPage=document.createElement("button");fullPage.type="button";fullPage.className="web-original-button";fullPage.textContent="Read full page in chat";
+  const content=document.createElement("div");content.className="web-page-content";content.textContent=String(page.content||page.reader_error||"No readable text was extracted from this page.");
+  const note=document.createElement("div");note.className="web-chat-footer";note.textContent=page.reader_error?"The text reader could not extract this source. A restricted live view is shown below when available.":"Readable public-page extract · not included in AI prompts.";
+  const fullPage=document.createElement("button");fullPage.type="button";fullPage.className="web-original-button";fullPage.textContent=page.reader_error?"Retry text extraction":"Read full page in chat";
+  const livePage=document.createElement("button");livePage.type="button";livePage.className="web-original-button";livePage.textContent="View live website in chat";
   const fullPageContent=document.createElement("div");fullPageContent.className="web-original-content";
   fullPage.onclick=()=>readOriginalWebPage(page.url,fullPage,fullPageContent);
-  body.append(top,title,meta,original,content,note,fullPage,fullPageContent);row.append(avatar,body);return row;
+  livePage.onclick=()=>mountLiveWebsiteInline(fullPageContent,page.url);
+  if(page.reader_error)mountLiveWebsiteInline(fullPageContent,page.url,page.reader_error);
+  body.append(top,title,meta,original,content,note,fullPage,livePage,fullPageContent);row.append(avatar,body);return row;
  }
  function applyPrefs(){const root=document.documentElement;root.dataset.theme=prefs.theme;root.dataset.accent=prefs.accent;root.dataset.font=prefs.font;root.style.setProperty("--font-size",prefs.fontSize+"px");$("app").classList.toggle("sidebar-collapsed",Boolean(prefs.sidebarCollapsed));$("theme").value=prefs.theme;$("font").value=prefs.font;$("fontSize").value=prefs.fontSize;$("fontValue").textContent=prefs.fontSize+" px";document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));$("temp").value=prefs.temperature;$("topP").value=prefs.topP;$("tokens").value=prefs.tokens}
  function renderHistory(){const h=$("history");h.innerHTML="";const term=$("search").value.trim().toLowerCase();const visible=chats.filter(c=>Boolean(c.hidden)===showHidden).filter(c=>!term||title(c).toLowerCase().includes(term));$("chatCount").textContent=String(visible.length);$("activeTab").classList.toggle("active",!showHidden);$("hiddenTab").classList.toggle("active",showHidden);
