@@ -1,7 +1,7 @@
 """Built-in, dependency-free browser chat for the SIFO native server."""
 
 WEB_CHAT_HTML = r'''<!doctype html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -178,30 +178,30 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <div class="app">
  <aside class="side" id="side">
   <div class="brand"><div class="logo">S</div><div><div class="brand-name">SIFO AI</div><span class="brand-sub">Native Intelligence</span></div></div>
-  <button class="new" id="new"><span class="new-icon">＋</span><span>Percakapan baru</span></button>
-  <div class="search-wrap"><span>⌕</span><input class="search" id="search" type="search" placeholder="Cari percakapan..." aria-label="Cari percakapan"></div>
-  <div class="section-head"><span class="label">PERCAKAPAN</span><span class="count" id="chatCount">0</span></div>
-  <div class="tabs"><button class="tab active" id="activeTab" type="button">Aktif</button><button class="tab" id="hiddenTab" type="button">Disembunyikan</button></div>
+  <button class="new" id="new"><span class="new-icon">＋</span><span>New chat</span></button>
+  <div class="search-wrap"><span>⌕</span><input class="search" id="search" type="search" placeholder="Search conversations..." aria-label="Search conversations"></div>
+  <div class="section-head"><span class="label">CONVERSATIONS</span><span class="count" id="chatCount">0</span></div>
+  <div class="tabs"><button class="tab active" id="activeTab" type="button">Active</button><button class="tab" id="hiddenTab" type="button">Hidden</button></div>
   <div class="history" id="history"></div>
   <div class="side-bottom">
-   <div class="local-note"><i class="dot"></i><span>Data chat disimpan lokal. Menyembunyikan chat tidak menghapus isinya.</span></div>
-   <button class="backup" id="export">⇩　Ekspor cadangan percakapan</button>
+   <div class="local-note"><i class="dot"></i><span>Chats are stored locally. Hiding a chat does not delete its contents.</span></div>
+   <button class="backup" id="export">⇩　Export chat backup</button>
   </div>
  </aside>
  <main class="main">
   <header class="top">
    <div class="top-left">
     <button class="icon mobile" id="menu" type="button" aria-label="Buka menu">☰</button>
-    <div style="min-width:0"><div class="top-title" id="topTitle">SIFO Assistant</div><span class="top-sub">OLMo 3 · Stage 4 Instruct · Local runtime · No Ollama daemon</span></div>
+    <div style="min-width:0"><div class="top-title" id="topTitle">SIFO Assistant</div><span class="top-sub">OLMo 3 · Stage 4 Instruct · Vulkan-accelerated hybrid runtime · No Ollama daemon</span></div>
     <span class="status-pill">LOCAL AI</span>
    </div>
-   <div class="top-tools"><button class="icon" id="settingsBtn" type="button" title="Pengaturan tampilan dan model" aria-label="Pengaturan">⚙</button></div>
+   <div class="top-tools"><button class="icon" id="settingsBtn" type="button" title="Display and model settings" aria-label="Settings">⚙</button></div>
   </header>
   <div class="ai-status" id="aiStatus" hidden aria-live="polite" aria-atomic="true">
    <div class="status-orb" aria-hidden="true"></div>
    <div class="status-copy">
     <div class="status-head"><span class="status-live" id="statusLive"></span><strong id="activityTitle">Menyiapkan AI</strong><span class="status-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></div>
-    <div class="status-detail" id="activityDetail">Menghubungkan ke runtime lokal…</div>
+    <div class="status-detail" id="activityDetail">Connecting to the local runtime…</div>
     <div class="status-metrics">
      <span class="status-metric">Waktu<b id="metricElapsed">0.0 s</b></span>
      <span class="status-metric">Prompt<b id="metricPrompt">0 / 0</b></span>
@@ -215,44 +215,44 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   <section class="content" id="content">
    <div class="welcome" id="welcome">
     <div class="orb">S</div>
-    <h1>Ada yang bisa SIFO bantu?</h1>
-    <p>Asisten AI lokal yang berjalan di perangkatmu. Mulai percakapan, jelajahi ide, atau pecahkan masalah bersama SIFO.</p>
+    <h1>How can SIFO help you today?</h1>
+    <p>Your local AI assistant. Start a conversation, explore ideas, or solve problems with SIFO.</p>
     <div class="suggestions">
-     <button class="suggestion" data-prompt="Jelaskan konsep SQLite dengan contoh sederhana."><strong>Pelajari sesuatu</strong>Memahami konsep teknis dengan bahasa sederhana</button>
-     <button class="suggestion" data-prompt="Bantu saya debug kode Python berikut:"><strong>Tulis dan debug kode</strong>Telusuri masalah pemrograman selangkah demi selangkah</button>
-     <button class="suggestion" data-prompt="Buat rencana belajar Linux yang praktis dan bertahap."><strong>Buat sebuah rencana</strong>Ubah tujuan menjadi langkah yang jelas</button>
-     <button class="suggestion" data-prompt="Rangkum hal penting tentang AI inference lokal."><strong>Jelajahi ide</strong>Pelajari AI dan teknologi lokal</button>
+     <button class="suggestion" data-prompt="Explain SQLite with a simple example."><strong>Learn something</strong>Understand a technical concept in simple terms</button>
+     <button class="suggestion" data-prompt="Help me debug the following Python code:"><strong>Code and debug</strong>Work through a programming problem step by step</button>
+     <button class="suggestion" data-prompt="Create a practical, step-by-step Linux learning plan."><strong>Make a plan</strong>Turn a goal into clear, actionable steps</button>
+     <button class="suggestion" data-prompt="Summarize the key ideas behind local AI inference."><strong>Explore ideas</strong>Learn about AI and local technology</button>
     </div>
    </div>
    <div class="messages" id="messages" hidden></div>
   </section>
   <div class="composer-wrap">
    <form class="composer" id="form">
-    <textarea id="prompt" rows="1" placeholder="Kirim pesan ke SIFO..." aria-label="Pesan untuk SIFO"></textarea>
-    <div class="compose-foot"><span class="hint" id="composerHint">Enter untuk mengirim · Shift + Enter untuk baris baru</span><button class="stop" id="stop" type="button" hidden>■　Stop</button><button class="send" id="send" type="submit" aria-label="Kirim pesan">↑</button></div>
+    <textarea id="prompt" rows="1" placeholder="Message SIFO..." aria-label="Message SIFO"></textarea>
+    <div class="compose-foot"><span class="hint" id="composerHint">Enter to send · Shift + Enter for a new line</span><button class="stop" id="stop" type="button" hidden>■　Stop</button><button class="send" id="send" type="submit" aria-label="Send message">↑</button></div>
    </form>
-   <div class="fine">SIFO dapat membuat kesalahan. Periksa kembali informasi penting.</div>
+   <div class="fine">SIFO can make mistakes. Verify important information.</div>
   </div>
  </main>
 </div>
 <div class="settings-backdrop" id="settingsBackdrop"></div>
-<aside class="settings" id="settings" aria-label="Pengaturan SIFO">
- <div class="settings-head"><b>Pengaturan SIFO</b><button class="icon" id="closeSettings" type="button" aria-label="Tutup pengaturan">×</button></div>
- <p class="settings-intro">Atur tampilan chat dan parameter generasi. Preferensi ini disimpan di browser ini.</p>
+<aside class="settings" id="settings" aria-label="SIFO settings">
+ <div class="settings-head"><b>SIFO Settings</b><button class="icon" id="closeSettings" type="button" aria-label="Close settings">×</button></div>
+ <p class="settings-intro">Customize the chat appearance and generation parameters. These preferences are saved in this browser.</p>
  <div class="setting-group">
-  <div class="group-title">TAMPILAN</div>
-  <label class="setting"><span>Tema<small>Pilih mode terang, gelap, atau ikuti sistem</small></span><select id="theme"><option value="dark">Gelap</option><option value="light">Terang</option><option value="system">Sesuai sistem</option></select></label>
-  <div class="setting"><span>Warna aksen</span><div class="accent-options"><button class="accent-choice" type="button" data-value="lime" aria-label="Hijau" aria-pressed="true"></button><button class="accent-choice" type="button" data-value="blue" aria-label="Biru" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="violet" aria-label="Ungu" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="orange" aria-label="Oranye" aria-pressed="false"></button></div></div>
-  <label class="setting"><span>Jenis font</span><select id="font"><option value="system">System UI</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label>
-  <label class="setting"><span>Ukuran font <small id="fontValue">15 px</small></span><input id="fontSize" type="range" min="13" max="21" step="1" value="15"></label>
+  <div class="group-title">APPEARANCE</div>
+  <label class="setting"><span>Theme<small>Choose light, dark, or follow your system</small></span><select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">System</option></select></label>
+  <div class="setting"><span>Accent color</span><div class="accent-options"><button class="accent-choice" type="button" data-value="lime" aria-label="Green" aria-pressed="true"></button><button class="accent-choice" type="button" data-value="blue" aria-label="Blue" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="violet" aria-label="Purple" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="orange" aria-label="Orange" aria-pressed="false"></button></div></div>
+  <label class="setting"><span>Font family</span><select id="font"><option value="system">System UI</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label>
+  <label class="setting"><span>Font size <small id="fontValue">15 px</small></span><input id="fontSize" type="range" min="13" max="21" step="1" value="15"></label>
  </div>
  <div class="setting-group">
-  <div class="group-title">GENERASI AI</div>
+  <div class="group-title">AI GENERATION</div>
   <label class="setting"><span>Temperature</span><input id="temp" type="number" min="0" max="2" step=".1" value=".7"></label>
-  <label class="setting"><span>Max new tokens</span><input id="tokens" type="number" min="1" max="1024" step="16" value="256"></label>
+  <label class="setting"><span>Maximum new tokens</span><input id="tokens" type="number" min="1" max="1024" step="16" value="256"></label>
   <label class="setting"><span>Top-p</span><input id="topP" type="number" min=".01" max="1" step=".05" value=".95"></label>
  </div>
- <div class="setting-group"><div class="group-title">PRIVASI & DATA</div><p class="settings-intro">Tombol hapus pada daftar chat hanya menyembunyikan percakapan. Isi chat tetap disimpan di penyimpanan browser dan ikut dalam ekspor cadangan.</p></div>
+ <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">The remove button only hides a conversation from the active list. Its messages remain in this browser and are included in exported backups.</p></div>
 </aside>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -265,41 +265,41 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
- function save(){try{localStorage.setItem(CHAT_KEY,JSON.stringify(chats));return true}catch(e){notify("Penyimpanan browser penuh. Ekspor cadangan chat.");return false}}
+ function save(){try{localStorage.setItem(CHAT_KEY,JSON.stringify(chats));return true}catch(e){notify("Browser storage is full. Export a chat backup.");return false}}
  function savePrefs(){try{localStorage.setItem(PREF_KEY,JSON.stringify(prefs))}catch{}}
  function current(){return chats.find(c=>c.id===active)}
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
  function md(s){let blocks=[];s=esc(s);s=s.replace(new RegExp(String.fromCharCode(96,96,96)+"([\\w+-]*)\\n?([\\s\\S]*?)"+String.fromCharCode(96,96,96),"g"),(_,l,c)=>{blocks.push("<pre><code>"+c.replace(/\n$/,"")+"</code></pre>");return "%%B"+(blocks.length-1)+"%%"});s=s.replace(/^### (.*)$/gm,"<h3>$1</h3>").replace(/^## (.*)$/gm,"<h2>$1</h2>").replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\*([^*]+)\*/g,"<em>$1</em>").replace(new RegExp(String.fromCharCode(96)+"([^"+String.fromCharCode(96)+"]+)"+String.fromCharCode(96),"g"),"<code>$1</code>").replace(/^- (.*)$/gm,"<li>$1</li>").replace(/(?:<li>.*<\/li>\n?)+/g,m=>"<ul>"+m+"</ul>");s=s.split(/\n{2,}/).map(p=>/^<(h[23]|ul|pre)/.test(p)||/^%%B\d+%%$/.test(p)?p:"<p>"+p.replace(/\n/g,"<br>")+"</p>").join("");return s.replace(/%%B(\d+)%%/g,(_,n)=>blocks[+n]||"")}
- function title(c){let m=(c.messages||[]).find(x=>x.role==="user");if(!m)return "Percakapan baru";let t=m.content.replace(/\s+/g," ").trim();return t.slice(0,42)+(t.length>42?"…":"")}
+ function title(c){let m=(c.messages||[]).find(x=>x.role==="user");if(!m)return "New conversation";let t=m.content.replace(/\s+/g," ").trim();return t.slice(0,42)+(t.length>42?"…":"")}
  function scrollToLatest(){const panel=$("content");requestAnimationFrame(()=>{panel.scrollTop=panel.scrollHeight;requestAnimationFrame(()=>{panel.scrollTop=panel.scrollHeight})})}
- function setBusyUI(value){$("stop").hidden=!value;$("send").hidden=value;$("send").disabled=value;$("composerHint").textContent=value?"SIFO sedang bekerja — tekan Stop untuk membatalkan":"Enter untuk mengirim · Shift + Enter untuk baris baru";$("stop").disabled=false;$("stop").textContent="■　Stop"}
- function updateActivity(data){if(!data)return;const phases={starting:["Menyiapkan AI","Menyiapkan permintaan ke runtime lokal"],preparing:["Menyiapkan percakapan","Menyusun template percakapan"],tokenizing:["Menganalisis prompt","Menghitung token masukan"],prefill:["Memahami konteks","Memproses token prompt dan membangun KV cache"],generating:["Menghasilkan jawaban","SIFO sedang menyusun respons token demi token"],cancelling:["Menghentikan AI","Menunggu operasi aktif mencapai titik aman"],cancelled:["Generasi dihentikan","Permintaan berhenti diterima oleh runtime"],complete:["Jawaban selesai","SIFO selesai memproses permintaan"]};const phase=data.phase||"starting";const fallback=phases[phase]||["Memproses permintaan",data.detail||"Runtime SIFO sedang bekerja"];$("activityTitle").textContent=fallback[0];$("activityDetail").textContent=data.detail||fallback[1];$("metricElapsed").textContent=(Number(data.elapsed_seconds)||((Date.now()-requestStartedAt)/1000)).toFixed(1)+" s";$("metricPrompt").textContent=(Number(data.processed_prompt_tokens)||0)+" / "+(Number(data.prompt_tokens)||0);$("metricGenerated").textContent=String(Number(data.generated_tokens)||0);$("metricModel").textContent=data.model||"OLMo 3 1B";$("backendLabel").textContent=(data.backend||"Native")+" · LOCAL";const bar=$("statusProgress");if(phase==="prefill"&&Number(data.prompt_tokens)>0){bar.classList.remove("indeterminate");bar.style.width=Math.min(100,(Number(data.processed_prompt_tokens)||0)/Number(data.prompt_tokens)*100)+"%"}else{bar.classList.add("indeterminate");bar.style.width="35%"}$("statusLive").style.opacity=phase==="cancelling"||phase==="cancelled"?"0.4":"1"}
+ function setBusyUI(value){$("stop").hidden=!value;$("send").hidden=value;$("send").disabled=value;$("composerHint").textContent=value?"SIFO is working — press Stop to cancel":"Enter to send · Shift + Enter for a new line";$("stop").disabled=false;$("stop").textContent="■　Stop"}
+ function updateActivity(data){if(!data)return;const phases={starting:["Starting AI","Preparing the request for the local runtime"],preparing:["Preparing conversation","Building the conversation template"],tokenizing:["Analyzing prompt","Counting input tokens"],prefill:["Processing context","Processing prompt tokens and building the KV cache"],generating:["Generating response","SIFO is generating the response token by token"],cancelling:["Stopping AI","Waiting for the active operation to reach a safe stopping point"],cancelled:["Generation stopped","The runtime accepted the stop request"],complete:["Response complete","SIFO has finished processing the request"]};const phase=data.phase||"starting";const fallback=phases[phase]||["Processing request",data.detail||"The SIFO runtime is working"];$("activityTitle").textContent=fallback[0];$("activityDetail").textContent=data.detail||fallback[1];$("metricElapsed").textContent=(Number(data.elapsed_seconds)||((Date.now()-requestStartedAt)/1000)).toFixed(1)+" s";$("metricPrompt").textContent=(Number(data.processed_prompt_tokens)||0)+" / "+(Number(data.prompt_tokens)||0);$("metricGenerated").textContent=String(Number(data.generated_tokens)||0);$("metricModel").textContent=data.model||"OLMo 3 1B";$("backendLabel").textContent=(data.backend||"Native")+" · LOCAL";const bar=$("statusProgress");if(phase==="prefill"&&Number(data.prompt_tokens)>0){bar.classList.remove("indeterminate");bar.style.width=Math.min(100,(Number(data.processed_prompt_tokens)||0)/Number(data.prompt_tokens)*100)+"%"}else{bar.classList.add("indeterminate");bar.style.width="35%"}$("statusLive").style.opacity=phase==="cancelling"||phase==="cancelled"?"0.4":"1"}
  async function pollActivity(){if(!activeRequestId)return;try{const r=await fetch("/api/status?request_id="+encodeURIComponent(activeRequestId),{cache:"no-store"});if(r.ok){const data=await r.json();if(data.known)updateActivity(data)}}catch{}}
  function startActivity(){const panel=$("aiStatus");panel.hidden=false;requestStartedAt=Date.now();updateActivity({phase:"starting",backend:"Native",model:"OLMo 3 1B",elapsed_seconds:0});clearInterval(statusPoller);pollActivity();statusPoller=setInterval(()=>{if(!busy)return;pollActivity();$("metricElapsed").textContent=((Date.now()-requestStartedAt)/1000).toFixed(1)+" s"},500)}
  function finishActivity(){clearInterval(statusPoller);statusPoller=null;$("aiStatus").hidden=true;activeRequestId=null;requestController=null;stopRequested=false}
- async function stopGeneration(){if(!busy||!activeRequestId)return;stopRequested=true;$("stop").disabled=true;$("stop").textContent="Menghentikan…";updateActivity({phase:"cancelling",detail:"Permintaan Stop dikirim ke runtime SIFO",backend:$("backendLabel").textContent.split(" · ")[0]});try{await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request_id:activeRequestId})})}catch{}if(requestController)requestController.abort()}
+ async function stopGeneration(){if(!busy||!activeRequestId)return;stopRequested=true;$("stop").disabled=true;$("stop").textContent="Menghentikan…";updateActivity({phase:"cancelling",detail:"Stop request sent to the SIFO runtime",backend:$("backendLabel").textContent.split(" · ")[0]});try{await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request_id:activeRequestId})})}catch{}if(requestController)requestController.abort()}
  function applyPrefs(){const root=document.documentElement;root.dataset.theme=prefs.theme;root.dataset.accent=prefs.accent;root.dataset.font=prefs.font;root.style.setProperty("--font-size",prefs.fontSize+"px");$("theme").value=prefs.theme;$("font").value=prefs.font;$("fontSize").value=prefs.fontSize;$("fontValue").textContent=prefs.fontSize+" px";document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));$("temp").value=prefs.temperature;$("topP").value=prefs.topP;$("tokens").value=prefs.tokens}
  function renderHistory(){const h=$("history");h.innerHTML="";const term=$("search").value.trim().toLowerCase();const visible=chats.filter(c=>Boolean(c.hidden)===showHidden).filter(c=>!term||title(c).toLowerCase().includes(term));$("chatCount").textContent=String(visible.length);$("activeTab").classList.toggle("active",!showHidden);$("hiddenTab").classList.toggle("active",showHidden);
-  if(!visible.length){const empty=document.createElement("div");empty.className="empty-history";empty.textContent=term?"Tidak ada percakapan yang cocok.":(showHidden?"Belum ada chat yang disembunyikan.":"Belum ada percakapan. Mulai chat baru.");h.append(empty);return}
-  visible.forEach(c=>{const row=document.createElement("div");row.className="chat-item"+(c.id===active?" active":"");const open=document.createElement("button");open.type="button";open.className="chat-open";open.textContent=title(c);open.title=title(c);open.onclick=()=>{active=c.id;render();$("side").classList.remove("open")};const action=document.createElement("button");action.type="button";action.className="chat-action";action.textContent=showHidden?"↶":"×";action.title=showHidden?"Pulihkan percakapan":"Hapus dari daftar (data tetap disimpan)";action.setAttribute("aria-label",action.title);action.onclick=()=>{if(showHidden)restoreChat(c.id);else hideChat(c.id)};row.append(open,action);h.append(row)})
+  if(!visible.length){const empty=document.createElement("div");empty.className="empty-history";empty.textContent=term?"No matching conversations found.":(showHidden?"There are no hidden conversations yet.":"No conversations yet. Start a new chat.");h.append(empty);return}
+  visible.forEach(c=>{const row=document.createElement("div");row.className="chat-item"+(c.id===active?" active":"");const open=document.createElement("button");open.type="button";open.className="chat-open";open.textContent=title(c);open.title=title(c);open.onclick=()=>{active=c.id;render();$("side").classList.remove("open")};const action=document.createElement("button");action.type="button";action.className="chat-action";action.textContent=showHidden?"↶":"×";action.title=showHidden?"Restore conversation":"Hide from active list (messages are preserved)";action.setAttribute("aria-label",action.title);action.onclick=()=>{if(showHidden)restoreChat(c.id);else hideChat(c.id)};row.append(open,action);h.append(row)})
  }
  function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;return}w.hidden=true;m.hidden=false;m.innerHTML="";
-  c.messages.forEach((x,index)=>{const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"K";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"KAMU";const txt=document.createElement("div");txt.className="text";txt.innerHTML=md(x.content);body.append(who,txt);
+  c.messages.forEach((x,index)=>{const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";txt.innerHTML=md(x.content);body.append(who,txt);
    const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Salin";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row)
   });
   if(busy){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">SIFO</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
  }
  function fresh(){if(busy)return;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;save();render();$("prompt").focus()}
- function hideChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=true;c.hiddenAt=new Date().toISOString();if(active===chatId)active=null;save();render();notify("Chat disembunyikan. Isi percakapan tetap tersimpan.")}
- function restoreChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=false;delete c.hiddenAt;showHidden=false;active=chatId;save();render();notify("Percakapan dipulihkan.")}
+ function hideChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=true;c.hiddenAt=new Date().toISOString();if(active===chatId)active=null;save();render();notify("Chat hidden. Its messages are still saved.")}
+ function restoreChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=false;delete c.hiddenAt;showHidden=false;active=chatId;save();render();notify("Conversation restored.")}
  function resize(){const t=$("prompt");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,170)+"px"}
- async function copyText(value){try{await navigator.clipboard.writeText(value);notify("Teks disalin.")}catch{notify("Clipboard tidak tersedia di browser ini.")}}
- function exportChats(){const payload={format:"sifo-chat-backup-v1",exportedAt:new Date().toISOString(),conversations:chats};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sifo-chat-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);notify("Cadangan semua percakapan berhasil diekspor.")}
+ async function copyText(value){try{await navigator.clipboard.writeText(value);notify("Text copied.")}catch{notify("Clipboard access is not available in this browser.")}}
+ function exportChats(){const payload={format:"sifo-chat-backup-v1",exportedAt:new Date().toISOString(),conversations:chats};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sifo-chat-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);notify("All conversations exported successfully.")}
  function openSettings(){ $("settings").classList.add("open");$("settingsBackdrop").classList.add("open")}
  function closeSettings(){ $("settings").classList.remove("open");$("settingsBackdrop").classList.remove("open")}
  async function send(value){value=value.trim();if(!value||busy)return;if(!active)fresh();let c=current();if(!c)return;if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}c.messages.push({role:"user",content:value});save();$("prompt").value="";resize();busy=true;stopRequested=false;activeRequestId=id();requestController=new AbortController();setBusyUI(true);startActivity();render();
-  try{const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,model:MODEL,messages:c.messages.map(m=>({role:m.role,content:m.content})),stream:false,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("Respons SIFO tidak valid");if(answer)c.messages.push({role:"assistant",content:answer});if(data.cancelled)c.messages.push({role:"assistant",content:"Generasi dihentikan."})}
-  catch(e){if(stopRequested||e.name==="AbortError"){c.messages.push({role:"assistant",content:"Generasi dihentikan atas permintaanmu."})}else{c.messages.push({role:"assistant",content:"Permintaan gagal: "+String(e.message||e)+". Periksa apakah server SIFO berjalan dan database model tersedia."})}}
+  try{const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,model:MODEL,messages:c.messages.map(m=>({role:m.role,content:m.content})),stream:false,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");if(answer)c.messages.push({role:"assistant",content:answer});if(data.cancelled)c.messages.push({role:"assistant",content:"Generation stopped."})}
+  catch(e){if(stopRequested||e.name==="AbortError"){c.messages.push({role:"assistant",content:"Generation stopped at your request."})}else{c.messages.push({role:"assistant",content:"Request failed: "+String(e.message||e)+". Check that the SIFO server is running and the model database is available."})}}
   save();busy=false;setBusyUI(false);finishActivity();render()
  }
  $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
