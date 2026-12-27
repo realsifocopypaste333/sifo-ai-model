@@ -72,7 +72,7 @@ def test_web_and_media_search_expose_prev_next_pagination():
     assert 'page:String(page)' in WEB_CHAT_HTML
     assert "function navigateMediaSearchPage(item,page,button)" in WEB_CHAT_HTML
     assert "search-pagination" in WEB_CHAT_HTML
-    assert "Page "+(kind==="image"?imagePage:mediaPage)" in WEB_CHAT_HTML
+    assert 'status.textContent="Page "+(kind==="image"?imagePage:mediaPage)' in WEB_CHAT_HTML
     assert "media.view_page=imagePage+1" in WEB_CHAT_HTML
     assert "media.view_page=imagePage-1" in WEB_CHAT_HTML
 
