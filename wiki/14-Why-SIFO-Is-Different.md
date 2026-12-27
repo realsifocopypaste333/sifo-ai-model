@@ -174,7 +174,7 @@ The intended design keeps the same SIFO principles:
 
 This would make SIFO a workspace for working with information, not only a text chatbot. A PDF can be parsed as a document; an image can be processed with OCR or a vision model; audio can be transcribed; video can be represented through selected frames and its audio track. These are different processing tasks and must not be presented as if one text-only model automatically understands every raw format.
 
-**Current status:** general file upload is not implemented yet. The current chat has no general attachment picker or upload-processing API, and the OLMo 3 reference model is text-focused. The full experience is a product requirement and staged roadmap, documented in [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md).
+**Current status:** the chat now has multi-file upload, drag-and-drop, a local upload API, SQLite-chunked storage, document text extraction, media previews and attachment deletion. The OLMo 3 reference model remains text-focused: image understanding, OCR, audio transcription and video analysis are not yet available. The complete modality roadmap is documented in [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md).
 
 ## Keep exploring
 
