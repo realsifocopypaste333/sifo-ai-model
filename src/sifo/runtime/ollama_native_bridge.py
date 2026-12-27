@@ -8,113 +8,85 @@ from __future__ import annotations
 import json
 import time
 from datetime import datetime, timezone
-from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Iterable, Mapping
-from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, unquote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.parse import parse_qs, urlsplit
 import threading
 import uuid
 
 from sifo.runtime.webchat import WEB_CHAT_HTML
 
 
-class _DuckDuckGoResultsParser(HTMLParser):
-    """Extract ordinary result links from DuckDuckGo's HTML search page."""
-
-    def __init__(self) -> None:
-        super().__init__(convert_charrefs=True)
-        self.results: list[dict[str, str]] = []
-        self._current: dict[str, str] | None = None
-        self._capture: str | None = None
-        self._capture_tag: str | None = None
-        self._capture_depth = 0
-
-    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attributes = dict(attrs)
-        classes = set((attributes.get("class") or "").split())
-        if tag == "div" and "result" in classes:
-            self._finish_current()
-            self._current = {"title": "", "url": "", "snippet": ""}
-        if self._current is None:
-            return
-        if self._capture is not None:
-            self._capture_depth += 1
-        if tag == "a" and "result__a" in classes:
-            self._capture = "title"
-            self._capture_tag = "a"
-            self._capture_depth = 0
-            self._current["url"] = attributes.get("href") or ""
-        elif tag in {"a", "div"} and "result__snippet" in classes:
-            self._capture = "snippet"
-            self._capture_tag = tag
-            self._capture_depth = 0
-
-    def handle_endtag(self, tag: str) -> None:
-        if self._capture is None:
-            return
-        if tag == self._capture_tag and self._capture_depth == 0:
-            self._capture = None
-            self._capture_tag = None
-            return
-        if self._capture_depth:
-            self._capture_depth -= 1
-
-    def handle_data(self, data: str) -> None:
-        if self._current is not None and self._capture is not None:
-            self._current[self._capture] += data
-
-    def _finish_current(self) -> None:
-        if self._current is None:
-            return
-        title = " ".join(self._current["title"].split())
-        snippet = " ".join(self._current["snippet"].split())
-        target = self._current["url"].strip()
-        parsed = urlsplit(target)
-        if parsed.hostname and parsed.hostname.lower().endswith("duckduckgo.com") and parsed.path.startswith("/l/"):
-            redirected = parse_qs(parsed.query).get("uddg")
-            if redirected:
-                target = unquote(redirected[0])
-                parsed = urlsplit(target)
-        if (
-            title
-            and parsed.scheme in {"http", "https"}
-            and parsed.hostname
-            and len(self.results) < 20
-        ):
-            self.results.append({
-                "title": title[:400],
-                "url": target[:2048],
-                "domain": parsed.hostname.lower(),
-                "snippet": snippet[:1200],
-            })
-        self._current = None
-
-    def close(self) -> None:
-        super().close()
-        self._finish_current()
-
-
 def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, str]]:
-    """Search DuckDuckGo directly; results never enter the model executor."""
-    params = {"q": query}
-    if search_type == "news":
-        params["ia"] = "news"
-    request = Request(
-        "https://html.duckduckgo.com/html/?" + urlencode(params),
-        headers={
-            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
-                          "(KHTML, like Gecko) Chrome/124.0 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml",
-        },
-    )
-    with urlopen(request, timeout=12) as response:
-        page = response.read(2_000_000).decode("utf-8", errors="replace")
-    parser = _DuckDuckGoResultsParser()
-    parser.feed(page)
-    parser.close()
-    return parser.results
+    """Use SIFO Super Chat's multi-backend DDGS search path.
+
+    This is an independent HTTP search operation. It does not call, inspect,
+    or add anything to the native model executor or chat prompt.
+    """
+    try:
+        from ddgs import DDGS
+    except ImportError as exc:
+        raise RuntimeError(
+            "Web search requires the 'websearch' extra. Re-run the SIFO installer."
+        ) from exc
+
+    if search_type not in {"web", "news"}:
+        raise ValueError("Search type must be 'web' or 'news'.")
+
+    method_name = "news" if search_type == "news" else "text"
+    last_errors: list[str] = []
+    for backend in ("auto", "bing,brave,google"):
+        try:
+            client = DDGS()
+            method = getattr(client, method_name)
+            raw_results = method(query, max_results=12, backend=backend) or []
+        except Exception as exc:
+            last_errors.append(exc.__class__.__name__)
+            continue
+
+        results: list[dict[str, str]] = []
+        seen_urls: set[str] = set()
+        for item in raw_results:
+            if not isinstance(item, Mapping):
+                continue
+            title = str(item.get("title") or "").strip()
+            url = str(item.get("href") or item.get("url") or "").strip()
+            snippet = str(item.get("body") or item.get("description") or "").strip()
+            published = str(
+                item.get("date") or item.get("published") or item.get("published_at") or ""
+            ).strip()
+            source = str(item.get("source") or "").strip()
+            parsed = urlsplit(url)
+            if (
+                not title
+                or parsed.scheme not in {"http", "https"}
+                or not parsed.hostname
+                or parsed.username
+                or parsed.password
+                or parsed.port not in {None, 80, 443}
+                or parsed.path.startswith("/go/v1/")
+                or url in seen_urls
+            ):
+                continue
+            seen_urls.add(url)
+            results.append({
+                "title": title[:400],
+                "url": url[:2048],
+                "domain": (source or parsed.hostname).lower()[:180],
+                "snippet": snippet[:1600],
+                "date": published[:100],
+            })
+            if len(results) >= 12:
+                break
+        if results:
+            return results
+
+    if last_errors:
+        raise RuntimeError(
+            "The available web-search backends could not complete the request: "
+            + ", ".join(dict.fromkeys(last_errors))
+        )
+    return []
 
 
 class NativeBridgeError(RuntimeError):
@@ -242,15 +214,15 @@ def create_native_ollama_server(
                 return
             try:
                 results = _search_duckduckgo(query, search_type)
-            except (HTTPError, URLError, TimeoutError, OSError, UnicodeError):
+            except Exception as exc:
                 self._send(502, {
-                    "error": "DuckDuckGo could not be reached. Check this machine’s internet connection and retry."
+                    "error": str(exc)[:500] or "The web-search provider could not complete the request."
                 })
                 return
             self._send(200, {
                 "query": query,
                 "type": search_type,
-                "provider": "DuckDuckGo",
+                "provider": "DuckDuckGo · multi-backend",
                 "results": results,
             })
 
