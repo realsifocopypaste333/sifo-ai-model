@@ -10,6 +10,7 @@ The native model target is the **SIFO Stage 4 OLMo 3 1B Instruct checkpoint** pu
 
 - [What SIFO does](#what-sifo-does)
 - [Requirements](#requirements)
+- [Quick install and terminal controls](#quick-install-and-terminal-controls)
 - [Install on Debian](#install-on-debian)
 - [Import the OLMo 3 model](#import-the-olmo-3-model)
 - [Verify the model in SQLite](#verify-the-model-in-sqlite)
@@ -51,6 +52,65 @@ The project has not yet published a verified minimum RAM/VRAM requirement for en
 ### Optional Vulkan support
 
 For Vulkan acceleration, install a working Vulkan loader and a driver for your GPU. On Debian, Mesa's Vulkan drivers are a convenient open-source option for supported GPUs. Proprietary GPU drivers may require the vendor's Debian instructions.
+
+## Quick install and terminal controls
+
+For a complete Debian/Linux user install, use the repository installer. It creates an isolated Python environment under `~/.local/share/sifo/venv`, downloads the latest SIFO SQLite model from this repository's GitHub Releases when the database is absent, verifies each release part using its published SHA-256 digest, assembles the database and runs SIFO's model integrity check.
+
+```bash
+git clone --branch olmo3-1b-stage4-sft --single-branch \
+  https://github.com/realsifocopypaste333/sifo-ai-model.git
+cd sifo-ai-model
+chmod +x install.sh uninstall.sh
+./install.sh
+```
+
+The installer requires Python 3.11+, `python3-venv`, `curl` and `wget`. If a required Debian package is missing, install it explicitly with apt (the installer itself must be run as the normal user, not with sudo). Interrupted model downloads can be resumed by running `./install.sh` again; `wget -c` resumes the release parts. An existing model database is never overwritten automatically.
+
+### Native terminal shortcuts
+
+After installation, these commands are available from `~/.local/bin`:
+
+| Command | Action |
+|---|---|
+| `sifo-start` | Start SIFO native inference in the background and wait for the web UI to answer. |
+| `sifo-stop` | Stop only the SIFO process recorded in its PID file. |
+| `sifo-status` | Show process, model database and HTTP readiness. |
+| `sifo-logs` | Follow the live SIFO server log; press Ctrl+C to leave the log viewer. |
+| `sifo-logs --lines 200` | Print the latest 200 log lines and exit. |
+
+Start and open the web chat:
+
+```bash
+sifo-start
+# Open http://127.0.0.1:11435/ in your browser
+```
+
+Stop it when finished:
+
+```bash
+sifo-stop
+```
+
+The default backend is CPU. To choose another backend or port for a manual start, set the environment variables for that command, for example `SIFO_BACKEND=auto SIFO_PORT=11436 sifo-start`. The default bind address is `127.0.0.1`.
+
+**Process lifecycle is intentionally manual.** These scripts use a PID file, `nohup`, a log file and direct process signals. They do not create or enable systemd units, cron jobs, desktop autostart entries, login hooks, boot startup tasks, or any other autorun mechanism. SIFO starts only when you run `sifo-start` and stops with `sifo-stop` (or Ctrl+C if run in the foreground).
+
+### Uninstall
+
+```bash
+./uninstall.sh
+```
+
+The default uninstall removes the virtual environment, terminal shortcuts, logs and runtime state but preserves the SQLite model database. To remove the model database and all SIFO data as well, use the explicit destructive option:
+
+```bash
+./uninstall.sh --purge
+```
+
+The uninstaller asks for confirmation and only operates inside `~/.local/share/sifo` and the SIFO shortcuts it installed in `~/.local/bin`. It does not touch systemd, system services, Ollama, Vulkan drivers or unrelated files.
+
+---
 
 ## Install on Debian
 
@@ -518,23 +578,19 @@ SIFO's native path imports the original checkpoint into SQLite and runs the mode
 
 ## Uninstall
 
-To remove the Python environment, leave the repository directory and delete the local clone:
+Run the repository uninstaller:
 
 ```bash
-deactivate 2>/dev/null || true
-cd ..
-rm -rf sifo-ai-model
+./uninstall.sh
 ```
 
-The model database and downloaded checkpoint are stored separately under `~/.local/share/sifo` by default. If you also want to delete those files, inspect that directory first and remove it deliberately:
+By default, it removes the SIFO virtual environment, terminal shortcuts, logs and runtime state while preserving the SQLite model database. To remove the model and every SIFO data file too, explicitly run:
 
 ```bash
-du -sh ~/.local/share/sifo
-# Only if you intentionally want to delete the SIFO database, downloads and state:
-rm -rf ~/.local/share/sifo
+./uninstall.sh --purge
 ```
 
-This does not uninstall or modify Ollama or system Vulkan drivers.
+The uninstaller requests confirmation and never uses systemd. It does not uninstall or modify Ollama, system Vulkan drivers, or unrelated files.
 
 ## License
 
