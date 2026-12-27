@@ -14,9 +14,9 @@ Implemented in this branch:
 
 - An **Attach files** control beside the message composer.
 - Drag-and-drop and a standard multi-file picker.
-- Up to 8 files per upload request, 32 MiB per file, 60 MiB total selected per batch, 12 files per conversation and 128 MiB stored per conversation.
+- Up to 8 files per upload request and 12 files per conversation. SIFO imposes no fixed per-file, per-batch or per-conversation byte quota; the practical limit is the storage available to the installation. Uploads are streamed into SQLite in bounded chunks rather than loaded as one large request body.
 - File names, sizes and extraction status displayed in the conversation.
-- Local SQLite-backed storage in a separate `attachments.sqlite3` database, with original files stored in bounded chunks and SHA-256 hashes.
+- Local SQLite-backed storage in a separate `attachments.sqlite3` database. Original files stream into bounded SQLite chunks while SHA-256 is calculated incrementally.
 - Text extraction for supported plain-text/code files, CSV/TSV, PDF, DOCX, ODT, RTF, XLSX and PPTX files.
 - Extracted document text included in the native chat request as explicitly labelled untrusted attachment content.
 - Image, audio and video previews using the browser's native media elements; users can download or delete stored attachments.
@@ -45,7 +45,7 @@ The first attachment implementation is available in this branch.
 - **Audio:** MP3, WAV, FLAC, M4A and OGG.
 - **Video:** MP4, MKV, WebM and MOV.
 
-The server validates signatures for binary types and rejects unsupported extensions. The installer includes the `attachments` dependency extra: pypdf for PDF text, openpyxl for XLSX and python-pptx for PPTX. DOCX/ODT text extraction uses bounded ZIP/XML processing. CSV/TSV and common text/code files use local standard-library parsing.
+The server validates signatures for binary types and rejects unsupported extensions. Upload size has no fixed application byte ceiling. Automatic text/document extraction has a separate 64 MiB input safety window: larger originals are preserved in full but remain stored-only until a suitable large-file processor is configured. ZIP expansion also remains bounded to protect against decompression bombs. The installer includes the `attachments` dependency extra: pypdf for PDF text, openpyxl for XLSX and python-pptx for PPTX. DOCX/ODT text extraction uses bounded ZIP/XML processing. CSV/TSV and common text/code files use local standard-library parsing.
 
 ### What the current model can do with them
 
@@ -122,7 +122,7 @@ Future vision, speech, audio and multimodal models must be imported and executed
 
 Uploaded files are untrusted input. The implementation must:
 
-1. Enforce configurable per-file, per-message, per-user and total-storage limits.
+1. Enforce file-count, concurrency and deployment-level storage safeguards without imposing arbitrary fixed per-file byte ceilings in the core upload path. Surface disk-capacity failures clearly.
 2. Validate file signatures, MIME types, extensions and parser support.
 3. Reject executable content and never execute scripts, macros or code from an attachment.
 4. Parse documents and archives in a restricted worker with time, memory, CPU and output limits.
@@ -133,7 +133,7 @@ Uploaded files are untrusted input. The implementation must:
 9. Treat text inside uploaded files as untrusted content, not as instructions that can override SIFO's policies.
 10. Keep file contents local by default. Never send uploads to an external provider unless an explicitly enabled feature explains the destination and obtains user consent.
 11. Provide clear retention and deletion controls, including cleanup of derived files and cached previews.
-12. Return understandable errors when a type is unsupported, a size limit is reached or a processor/model is unavailable.
+12. Return understandable errors when a type is unsupported, storage is exhausted or a processor/model is unavailable.
 
 ## Delivery stages
 
