@@ -288,3 +288,19 @@ def test_wikipedia_direct_search_has_bilingual_source_panel_and_article_images()
     assert "Ditemukan langsung di Wikipedia" in WEB_CHAT_HTML
     assert "Tanpa AI untuk pencarian ini" in WEB_CHAT_HTML
     assert 'imageUrl.hostname==="upload.wikimedia.org"' in WEB_CHAT_HTML
+
+
+
+def test_web_reader_loads_original_html_only_on_demand_and_sanitizes_dom():
+    assert 'fetch("/api/web-reader?"+new URLSearchParams({url:url.href})' in WEB_CHAT_HTML
+    assert 'function readOriginalWebPage(sourceUrl,button,container)' in WEB_CHAT_HTML
+    assert 'function renderOriginalSourceMarkup(container,markup,sourceUrl)' in WEB_CHAT_HTML
+    assert 'function sanitizeOriginalSourceNode(node,baseUrl)' in WEB_CHAT_HTML
+    assert 'new DOMParser().parseFromString(String(markup??""),"text/html")' in WEB_CHAT_HTML
+    assert '["SCRIPT","STYLE","NOSCRIPT","OBJECT","EMBED","APPLET","PORTAL","FOREIGNOBJECT","SVG","MATH","CANVAS","TEMPLATE","LINK","META","BASE"]' in WEB_CHAT_HTML
+    assert 'node.getAttribute("src"),baseUrl,"resource"' in WEB_CHAT_HTML
+    assert 'clone.target="_blank";clone.rel="noopener noreferrer"' in WEB_CHAT_HTML
+    assert 'container.replaceChildren(fragment)' in WEB_CHAT_HTML
+    assert 'fullPage.textContent="Open complete page inside chat"' in WEB_CHAT_HTML
+    assert 'conversation.messages.push({role:"web_page",page})' in WEB_CHAT_HTML
+    assert 'role:"web_reader"' not in WEB_CHAT_HTML
