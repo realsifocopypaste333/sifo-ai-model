@@ -54,8 +54,12 @@ The initial `SQLiteGitFederation` API provides:
 - `list_databases()`: inspect registered aliases and owners.
 - `connect(alias, owner=..., readonly=True)`: open a registered database;
   owner checks are enforced and read-only is the default.
-- `publish_event(...)`: append a small JSON event to the source database's
-  durable outbox.
+- `transaction(alias, owner=...)`: open a short owner-checked unit of work
+  with automatic commit/rollback.
+- `append_event(conn, ...)`: append an outbox event using the caller's existing
+  transaction, so a domain write and its event commit or roll back together.
+- `publish_event(...)`: convenience method for a standalone event when no
+  domain write needs to share the transaction.
 - `relay_events(source, target, ...)`: copy outbox events to the target inbox.
 - `pending_events(...)` and `acknowledge_event(...)`: consume inbox events.
 
