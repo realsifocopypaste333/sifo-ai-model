@@ -159,7 +159,7 @@ def test_direct_search_classifier_routes_indonesian_and_english_commands(tmp_pat
     ]
     program = (
         classifier
-        + "\\nconst samples = " + json.dumps(samples)
+        + chr(10) + "const samples = " + json.dumps(samples)
         + "; console.log(JSON.stringify(samples.map(detectDirectSearch)));"
     )
     path = tmp_path / "direct-search-classifier.js"
