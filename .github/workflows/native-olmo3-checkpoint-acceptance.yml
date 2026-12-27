@@ -112,8 +112,8 @@ jobs:
             --tensor-cache-mib 48 \
             --backend cpu \
             | tee "$SIFO_HOME/logs/generation.txt"
-          test -s "$SIFO_HOME/logs/generation.txt"
-          echo "Full-checkpoint SIFO-native CPU generation produced non-empty output." >> "$GITHUB_STEP_SUMMARY"
+          test -n "$(tr -d '[:space:]' < "$SIFO_HOME/logs/generation.txt")"
+          echo "Full-checkpoint SIFO-native CPU generation produced visible text." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload verification report, parity metrics and generation transcript (never upload model weights or database)
         if: always()
