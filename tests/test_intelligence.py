@@ -14,7 +14,7 @@ from sifo.intelligence import (
 def test_workspace_tools_list_search_and_read_only_source(tmp_path: Path):
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "engine.py").write_text(
-        "class Engine:\\n    def run(self):\\n        return 'native'\\n",
+        "class Engine:\n    def run(self):\n        return 'native'\n",
         encoding="utf-8",
     )
     result = workspace_list_files(tmp_path, "*.py")
@@ -34,9 +34,9 @@ def test_workspace_tools_list_search_and_read_only_source(tmp_path: Path):
 def test_workspace_tools_exclude_secrets_and_dependency_directories(tmp_path: Path):
     (tmp_path / "src").mkdir()
     (tmp_path / "node_modules").mkdir()
-    (tmp_path / "src" / "safe.py").write_text("SAFE = True\\n", encoding="utf-8")
-    (tmp_path / ".env").write_text("TOKEN=secret\\n", encoding="utf-8")
-    (tmp_path / "node_modules" / "hidden.py").write_text("HIDDEN = True\\n", encoding="utf-8")
+    (tmp_path / "src" / "safe.py").write_text("SAFE = True\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("TOKEN=secret\n", encoding="utf-8")
+    (tmp_path / "node_modules" / "hidden.py").write_text("HIDDEN = True\n", encoding="utf-8")
 
     files = workspace_list_files(tmp_path)["files"]
     assert files == ["src/safe.py"]
@@ -46,7 +46,7 @@ def test_workspace_tools_exclude_secrets_and_dependency_directories(tmp_path: Pa
 
 def test_workspace_read_rejects_path_traversal(tmp_path: Path):
     outside = tmp_path.parent / "outside.py"
-    outside.write_text("secret = True\\n", encoding="utf-8")
+    outside.write_text("secret = True\n", encoding="utf-8")
     with pytest.raises(IntelligenceError):
         workspace_read(tmp_path, "../outside.py")
 
