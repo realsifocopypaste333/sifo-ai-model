@@ -2108,6 +2108,91 @@ def _send_direct_search_protocol_response(handler: Any, path: str, payload: Mapp
         handler._send(200, content)
 
 
+
+class _MultipartStreamReader:
+    """Read multipart/form-data incrementally from a Content-Length-limited stream."""
+
+    READ_SIZE = 64 * 1024
+    MAX_HEADER_BYTES = 64 * 1024
+
+    def __init__(self, stream, content_length: int, boundary: bytes):
+        if not boundary or len(boundary) > 200 or b"\r" in boundary or b"\n" in boundary:
+            raise ValueError("The multipart boundary is invalid.")
+        self.stream = stream
+        self.remaining = int(content_length)
+        self.boundary = b"--" + boundary
+        self.buffer = bytearray()
+
+    def _fill(self) -> bool:
+        if self.remaining <= 0:
+            return False
+        block = self.stream.read(min(self.READ_SIZE, self.remaining))
+        if not block:
+            raise ValueError("The multipart upload ended before Content-Length bytes were received.")
+        self.remaining -= len(block)
+        self.buffer.extend(block)
+        return True
+
+    def read(self, size: int) -> bytes:
+        while len(self.buffer) < size and self._fill():
+            pass
+        result = bytes(self.buffer[:size])
+        del self.buffer[:size]
+        return result
+
+    def readline(self, max_bytes: int = MAX_HEADER_BYTES) -> bytes:
+        while True:
+            index = self.buffer.find(b"\r\n")
+            if index >= 0:
+                if index + 2 > max_bytes:
+                    raise ValueError("A multipart header line is too long.")
+                return self.read(index + 2)
+            if len(self.buffer) > max_bytes:
+                raise ValueError("Multipart headers exceed the safe header limit.")
+            if not self._fill():
+                if self.buffer:
+                    raise ValueError("A multipart header line is incomplete.")
+                return b""
+
+    def start(self) -> None:
+        if self.readline(4096) != self.boundary + b"\r\n":
+            raise ValueError("The upload body is not a valid multipart message.")
+
+    def read_part_headers(self):
+        raw = bytearray()
+        while True:
+            line = self.readline()
+            if not line:
+                raise ValueError("The multipart part headers are incomplete.")
+            if line == b"\r\n":
+                break
+            raw.extend(line)
+            if len(raw) > self.MAX_HEADER_BYTES:
+                raise ValueError("Multipart part headers exceed the safe header limit.")
+        return BytesParser(policy=email_policy).parsebytes(bytes(raw) + b"\r\n")
+
+    def iter_part_data(self):
+        """Yield one part body, stopping before its CRLF-prefixed boundary."""
+        delimiter = b"\r\n" + self.boundary
+        keep = len(delimiter) - 1
+        while True:
+            index = self.buffer.find(delimiter)
+            if index >= 0:
+                if index:
+                    yield bytes(self.buffer[:index])
+                del self.buffer[:index + len(delimiter)]
+                return
+            if len(self.buffer) > keep:
+                count = len(self.buffer) - keep
+                yield bytes(self.buffer[:count])
+                del self.buffer[:count]
+            if not self._fill():
+                raise ValueError("A multipart part ended without its boundary.")
+
+    def discard_part_data(self) -> None:
+        for _ in self.iter_part_data():
+            pass
+
 def create_native_ollama_server(
     host: str,
     port: int,
@@ -2480,15 +2565,15 @@ def create_native_ollama_server(
             self._send(200, page)
 
         def _serve_attachment_upload(self) -> None:
-            from sifo.storage.attachment_store import AttachmentError, MAX_FILE_BYTES
+            from sifo.storage.attachment_store import AttachmentError
 
             try:
                 raw_length = int(self.headers.get("Content-Length", "0"))
             except ValueError:
                 self._send(400, {"error": "Invalid Content-Length."})
                 return
-            if raw_length <= 0 or raw_length > 64 * 1024 * 1024:
-                self._send(413, {"error": "The upload request must be between 1 byte and 64 MiB."})
+            if raw_length <= 0:
+                self._send(400, {"error": "The upload request body is empty or has no Content-Length."})
                 return
             origin = self.headers.get("Origin")
             if origin:
@@ -2500,52 +2585,87 @@ def create_native_ollama_server(
                     self._send(403, {"error": "Cross-origin attachment uploads are not allowed."})
                     return
             content_type = self.headers.get("Content-Type", "")
-            if "\r" in content_type or "\n" in content_type or not content_type.lower().startswith("multipart/form-data;") or "boundary=" not in content_type.lower():
+            if "\r" in content_type or "\n" in content_type or not content_type.lower().startswith("multipart/form-data;"):
                 self._send(400, {"error": "Uploads must use multipart/form-data."})
                 return
+            saved = []
+            conversation_id = ""
+            store = None
             try:
-                raw_body = self.rfile.read(raw_length)
-                envelope = (
-                    f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("ascii", "replace")
-                    + raw_body
+                content_type_message = BytesParser(policy=email_policy).parsebytes(
+                    f"Content-Type: {content_type}\r\n\r\n".encode("ascii", "strict")
                 )
-                message = BytesParser(policy=email_policy).parsebytes(envelope)
-                if not message.is_multipart():
-                    raise AttachmentError("The upload body is not a valid multipart message.")
-                conversation_id = ""
-                files = []
-                for part in message.iter_parts():
+                boundary_value = content_type_message.get_param("boundary", header="content-type")
+                if not isinstance(boundary_value, str) or not boundary_value:
+                    raise AttachmentError("The multipart boundary is missing or invalid.")
+                try:
+                    boundary = boundary_value.encode("ascii", "strict")
+                except UnicodeEncodeError as exc:
+                    raise AttachmentError("The multipart boundary must be ASCII.") from exc
+
+                reader = _MultipartStreamReader(self.rfile, raw_length, boundary)
+                reader.start()
+                store = _get_attachment_store()
+                file_count = 0
+
+                while True:
+                    part = reader.read_part_headers()
                     name = part.get_param("name", header="content-disposition")
-                    payload = part.get_payload(decode=True) or b""
+                    filename = part.get_filename()
                     if name == "conversation_id":
-                        conversation_id = payload.decode("utf-8", "strict").strip()
-                    elif name == "files" and part.get_filename():
-                        if len(payload) > MAX_FILE_BYTES:
-                            raise AttachmentError("Each file must be 32 MiB or smaller.")
-                        files.append((str(part.get_filename()), payload))
+                        field = bytearray()
+                        for block in reader.iter_part_data():
+                            field.extend(block)
+                            if len(field) > 1024:
+                                raise AttachmentError("conversation_id is too long.")
+                        conversation_id = bytes(field).decode("utf-8", "strict").strip()
+                    elif name == "files" and filename is not None:
+                        if not conversation_id:
+                            raise AttachmentError("conversation_id must precede file parts.")
+                        file_count += 1
+                        if file_count > 8:
+                            raise AttachmentError("Upload up to 8 files per request.")
+                        saved.append(store.store_stream(
+                            conversation_id, str(filename), reader.iter_part_data()
+                        ))
+                    else:
+                        reader.discard_part_data()
+
+                    suffix = reader.read(2)
+                    if suffix == b"--":
+                        trailer = reader.read(2)
+                        if trailer not in {b"", b"\r\n"}:
+                            raise AttachmentError("Unexpected data after the multipart closing boundary.")
+                        while reader.remaining:
+                            reader._fill()
+                        break
+                    if suffix != b"\r\n":
+                        raise AttachmentError("The multipart part boundary is invalid.")
+
                 if not conversation_id:
                     raise AttachmentError("conversation_id is required.")
-                if not files:
+                if not saved:
                     raise AttachmentError("Select at least one file to upload.")
-                if len(files) > 8:
-                    raise AttachmentError("Upload up to 8 files per request.")
-                store = _get_attachment_store()
-                saved = []
-                try:
-                    for filename, payload in files:
-                        saved.append(store.store(conversation_id, filename, payload))
-                except Exception:
-                    for entry in saved:
-                        store.delete(entry["id"], conversation_id)
-                    raise
+
                 public = [{
                     **entry,
                     "download_url": f"/api/attachments/{entry['id']}?conversation_id={quote(conversation_id)}",
                 } for entry in saved]
                 self._send(201, {"conversation_id": conversation_id, "attachments": public})
             except (AttachmentError, UnicodeDecodeError, ValueError, TypeError) as exc:
+                if store is not None and conversation_id:
+                    for entry in saved:
+                        store.delete(entry["id"], conversation_id)
                 self._send(400, {"error": str(exc)[:500]})
+            except OSError:
+                if store is not None and conversation_id:
+                    for entry in saved:
+                        store.delete(entry["id"], conversation_id)
+                self._send(507, {"error": "Attachment storage is unavailable or the destination disk is full."})
             except Exception as exc:
+                if store is not None and conversation_id:
+                    for entry in saved:
+                        store.delete(entry["id"], conversation_id)
                 self._send(500, {"error": f"Attachment upload failed: {exc.__class__.__name__}"})
 
         def _serve_attachment_item(self, attachment_id: str) -> None:
