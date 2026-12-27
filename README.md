@@ -328,15 +328,19 @@ The web app sends chat requests to the same-origin `/api/chat` endpoint, which i
 Included features:
 
 - Responsive desktop and mobile layout with searchable active and hidden conversations.
+- Animated collapsible desktop sidebar to maximize the chat area, plus a mobile slide-in drawer.
 - Hide a conversation from the active list without deleting its messages; hidden conversations can be restored.
 - Export a JSON backup containing both active and hidden conversations.
-- Dark, light and system themes; selectable accent color, font family and font size.
+- Eight themes (Midnight, Classic Dark, Graphite, Ocean, Forest, Sakura, Light and System) with 13 accent colors, selectable font family and font size.
 - Temperature, top-p and maximum-new-token settings.
 - Markdown-style response rendering, copy-message controls and an animated inference dashboard.
 - Live inference status with model name, CPU/Vulkan backend and device, elapsed time, prompt-token progress and generated-token count.
 - A Stop control backed by a native cancellation endpoint; the runtime cooperatively stops at safe token-processing boundaries.
+- Independent web and news search powered by DDGS multi-backend lookup (automatic backend, then Bing/Brave/Google fallback where available), with up to 12 result cards shown directly in the chat.
+- Read-page previews for public HTML/text sources, with private/local IP and redirect checks and a 2 MB response limit.
+- Search results and source-page extracts are stored as separate chat entries but are never included in prompts sent to the SIFO model.
 
-Conversation data and display preferences are stored in that browser's local storage. Hiding a conversation only sets a hidden flag; it does not remove the messages from local storage or from JSON backups. The data is still browser-local, is not synchronized to the SQLite model database or shared between browsers, and can be lost if the browser's site data is cleared. The server does not yet use stored conversations as cross-chat AI memory. The response body is still returned after generation completes, so the status dashboard updates live but assistant text is not yet streamed token by token. A stop request is handled at a safe boundary between model operations; a matrix operation already executing on the CPU/GPU is allowed to finish first. Web search is not yet integrated into the native chat.
+Conversation data and display preferences are stored in that browser's local storage. Hiding a conversation only sets a hidden flag; it does not remove the messages from local storage or from JSON backups. The data is still browser-local, is not synchronized to the SQLite model database or shared between browsers, and can be lost if the browser's site data is cleared. The server does not yet use stored conversations as cross-chat AI memory. Web/news searches and source-page previews are independent browser chat entries; the native AI only receives user and assistant messages, never search entries or retrieved page text. The response body is still returned after generation completes, so the status dashboard updates live but assistant text is not yet streamed token by token. A stop request is handled at a safe boundary between model operations; a matrix operation already executing on the CPU/GPU is allowed to finish first.
 
 **Security:** the server currently has no user authentication. Keep the default `127.0.0.1` binding. Do not expose port 11435 directly to the public internet. Remote/LAN access should only be configured behind an authenticated, appropriately secured reverse proxy.
 
