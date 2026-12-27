@@ -464,7 +464,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    return;
   }
   items.forEach(item=>{
-   if(!item||typeof item.url!=="string"||!/^https?:\\/\\//i.test(item.url))return;
+   if(!item||typeof item.url!=="string")return;let parsed;try{parsed=new URL(item.url)}catch{return}if(!["http:","https:"].includes(parsed.protocol))return;
    const card=document.createElement("article");card.className="web-result";
    const source=document.createElement("div");source.className="web-result-source";source.textContent=item.domain||"Web result";
    const titleLink=document.createElement("a");titleLink.className="web-result-title";titleLink.href=item.url;titleLink.target="_blank";titleLink.rel="noopener noreferrer";titleLink.textContent=item.title||item.url;
