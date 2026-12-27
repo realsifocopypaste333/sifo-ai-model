@@ -1,65 +1,72 @@
 # Inference and Architecture
 
+## The defining distinction: SIFO runs its own native inference path
+
+SIFO is not simply a frontend for the stock Ollama daemon or a launcher for llama.cpp. The current OLMo 3 reference model is stored in SQLite and executed through SIFO's own native checkpoint reader and model graph.
+
+The native path does not require:
+- the stock Ollama daemon;
+- `ollama serve`;
+- llama.cpp or `llama-server`;
+- a remote AI inference API.
+
+That statement applies to the current SIFO-native OLMo 3 inference path. It does not mean every separate SIFO component or optional integration is already independent of every external tool.
+
 ## High-level design
 
-SIFO separates source control, model storage, runtime state and user-facing access.
-
 ~~~text
-Browser / compatible client
-          |
-          v
-      SIFO HTTP service
-          |
-          v
-   SIFO request routing
-          |
-          v
- Native OLMo 3 inference
-       /          \
- CPU reference   Vulkan compute
-       \          /
-          v
-  SQLite model tensors
+OLMo 3 checkpoint
+       |
+       v
+SIFO import + integrity checks
+       |
+       v
+SQLite model store
+       |
+       v
+SIFO-native OLMo 3 runtime
+       |
+       +---- CPU reference graph
+       |
+       +---- Vulkan dense matrix multiplication
+       |
+       v
+SIFO local HTTP service
+       |
+       v
+Browser chat / compatible clients
 ~~~
 
-This is a conceptual view of the current local model path, not a claim that every proposed subsystem is already complete.
+This is the current reference path, not a promise that every proposed subsystem is complete.
 
-## What belongs where
+## The SQLite-Git split
 
 | Layer | Responsibility |
 |---|---|
+| SQLite model store | Tensor chunks, tensor metadata, tokenizer/config assets and integrity records. |
+| SQLite orchestration | Plans, task states, results, errors and audit events. |
 | Git | Source code, schemas, manifests, policies, tests and engineering history. |
-| SQLite | Model tensor chunks, tensor metadata, tokenizer/config assets, integrity records and runtime data. |
 | Filesystem | SQLite database files, temporary artifacts, logs and user workspaces. |
-| SIFO service | Local HTTP endpoints and the request path to the native runtime. |
-| Browser | The chat interface and browser-local conversation/preferences data. |
+| SIFO service | Local HTTP endpoints and request routing to the native model executor. |
+| Browser | Chat interface and browser-local conversation/preferences data. |
 
-Model weights and large runtime databases should not be committed to Git.
+SQLite provides structured data and persistence. Git provides version control. The native runtime executes the model.
 
-## Selected model
+## Selected model and native runtime
 
-The current native target is the **OLMo 3 1B Stage 4 Instruct** checkpoint from `ArchSpace-Collection/OLMo3-1B-stage4-instruct`.
+The current native target is **OLMo 3 1B Stage 4 Instruct** from `ArchSpace-Collection/OLMo3-1B-stage4-instruct`.
 
-The project imports its BF16 Safetensors weights and related assets into SQLite. The selected architecture is OLMo 3's causal language model architecture; it must not be confused with the repository's legacy OLMo-1 engine.
+The project imports BF16 Safetensors weights and related assets into SQLite. The selected architecture is OLMo 3's causal language model architecture; it must not be confused with the repository's legacy OLMo-1 engine.
 
-Model configuration details that the runtime must preserve include:
-- the repeating sliding-window/full-attention schedule;
-- a 4,096-token sliding window for sliding-window attention layers;
-- the checkpoint's positional-encoding behaviour;
-- the exact tokenizer and chat template;
-- the model's context and cache semantics.
+The runtime must preserve the model's exact configuration, including its attention schedule, sliding-window behaviour, positional encoding, tokenizer, chat template and cache semantics.
 
-The specific checkpoint revision, assets and tensor inventory are part of the model provenance and verification process.
+The native runtime reads model data through the SQLite checkpoint interface. Large projection matrices can be processed as bounded row tiles; a byte-bounded tensor cache avoids eagerly loading the complete checkpoint.
 
-## Native execution
-
-The native generation path reads model data from SQLite in bounded pieces rather than treating Git as a model-weight store. The runtime includes a bounded tensor cache and OLMo 3-specific graph operations.
-
-The repository's current README reports that the native SQLite-backed CPU generation path has passed its configured full-checkpoint acceptance workflow. This is a meaningful engineering milestone, but it is not equivalent to production qualification or a guarantee of a particular response quality, speed or memory footprint on every computer.
+The repository's configured full-checkpoint acceptance workflow exercises the selected checkpoint's import, integrity and CPU generation path. This is a meaningful implementation milestone, not a production-quality or performance guarantee for every system.
 
 ## CPU and Vulkan boundaries
 
-CPU is the reference execution path. The optional Vulkan backend currently accelerates **dense matrix multiplication**. Other OLMo 3 graph work—including attention, RoPE/position handling, normalization and KV-cache operations—still runs on the CPU.
+CPU is the reference execution path. The current Vulkan backend accelerates **dense matrix multiplication**. Attention, RoPE/positional handling, normalization, KV-cache operations and other OLMo 3 graph work are not yet fully GPU-executed.
 
 Therefore:
 - SIFO is not yet a full-GPU OLMo 3 runtime.
@@ -68,18 +75,40 @@ Therefore:
 - The project has not published a verified universal minimum RAM/VRAM requirement.
 - A 2 GB RAM + 2 GB VRAM device is an engineering target to measure, not a guarantee.
 
-On Debian, the documented Vulkan diagnostics include installing the system loader/tools and checking `vulkaninfo --summary`. See the troubleshooting page before changing GPU drivers.
+## Ollama-compatible protocol is not Ollama inference
+
+SIFO exposes an experimental subset of the Ollama HTTP protocol for compatible client applications. This is a protocol adapter: a client can speak an Ollama-style API to the SIFO service, while SIFO resolves the request to its own native executor.
+
+It does not mean:
+- the stock Ollama daemon loads SIFO's SQLite tensors;
+- SIFO requires Ollama to execute its native model;
+- every Ollama endpoint or feature is supported.
+
+The compatibility interface is optional for clients. The SIFO browser chat can communicate directly with SIFO's local service.
+
+## Orchestration is a separate subsystem
+
+The SQLite-Git orchestration engine persists typed plans, task states, results and audit events. Its deterministic planning mode supports a small set of repository intents without an AI model. A separate optional model-generated planning mode currently uses an Ollama-compatible planner endpoint when explicitly selected.
+
+That optional planner integration is distinct from the SIFO-native OLMo inference service. A fully SIFO-native orchestration planner is a future integration goal. See [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md).
+
+## Model-family expansion
+
+The current OLMo 3 adapter is a reference path. Future support for other language, embedding, vision, speech, audio or multimodal models requires model-specific importers, tokenizers/processors, architecture graphs, native operators and compatibility tests.
+
+The aim is a common model lifecycle with architecture-specific execution—not a promise that one generic transformer implementation can run every model.
 
 ## Request and prompt handling
 
-Normal conversation is routed to the model. Explicit web and media search commands are routed to their dedicated providers and returned as separate results. SIFO's search implementation deliberately avoids silently inserting search result content into the model prompt.
+Normal conversation is routed to the model. Explicit web and media search commands are routed to their dedicated providers and returned as separate results. SIFO's direct-search implementation avoids silently inserting search result content into the model prompt.
 
 The browser interface currently stores conversations and display preferences in browser-local storage. This is separate from the SQLite model database and is not cross-browser or server-side AI memory.
 
 ## Architecture references
 
-For lower-level design contracts, see:
+- [Why SIFO Is Different](14-Why-SIFO-Is-Different.md)
 - [Model Storage and Packages](04-Model-Storage-and-Packages.md)
+- [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md)
 - [HTTP API and Client Compatibility](07-HTTP-API-and-Client-Compatibility.md)
-- [Developer Guide](09-Developer-Guide.md)
-- The source design notes in [docs/](../docs/), including architecture, inference, storage and Vulkan runtime documents.
+- [Universal Model Factory engineering reference](../docs/UNIVERSAL-MODEL-FACTORY.md)
+- [SQLite-Git orchestration engineering reference](../docs/SQLITE-GIT-ORCHESTRATION.md)
