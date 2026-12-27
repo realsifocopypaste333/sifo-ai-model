@@ -511,3 +511,21 @@ def test_native_media_search_resolver_rejects_symlinked_image_and_archive(tmp_pa
     assert bridge._resolve_media_search_file(
         asset_id, "photos.7z", archive=True
     ) is None
+
+
+def test_media_cache_cleanup_reserves_one_slot_for_the_next_gallery(monkeypatch, tmp_path):
+    import uuid
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    root = tmp_path / "media-search"
+    root.mkdir()
+    for _ in range(bridge.MEDIA_SEARCH_MAX_CACHE_ITEMS):
+        folder = root / str(uuid.uuid4())
+        folder.mkdir()
+        (folder / "manifest.txt").write_text("cached")
+
+    monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", root)
+    bridge._cleanup_media_search_cache()
+
+    remaining = [item for item in root.iterdir() if item.is_dir()]
+    assert len(remaining) == bridge.MEDIA_SEARCH_MAX_CACHE_ITEMS - 1
