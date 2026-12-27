@@ -579,3 +579,49 @@ def test_combined_multi_source_filter_runs_all_research_angles(monkeypatch):
 
     assert result["provider"] == "five-angle"
     assert captured == ["Ayumi Hamasaki"]
+
+
+
+def test_wikipedia_search_returns_only_trusted_article_thumbnails(monkeypatch):
+    import json
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    class FakeResponse:
+        def read(self, limit):
+            assert limit == 2_000_001
+            return json.dumps({
+                "query": {"pages": [
+                    {
+                        "title": "Ayumi Hamasaki",
+                        "fullurl": "https://en.wikipedia.org/wiki/Ayumi_Hamasaki",
+                        "extract": "Japanese singer and songwriter.",
+                        "thumbnail": {
+                            "source": "https://upload.wikimedia.org/wikipedia/en/a/a4/Ayumi.jpg"
+                        },
+                        "revisions": [{"timestamp": "2026-12-20T00:00:00Z"}],
+                    },
+                    {
+                        "title": "Untrusted image",
+                        "fullurl": "https://en.wikipedia.org/wiki/Other",
+                        "extract": "Another article.",
+                        "thumbnail": {"source": "https://evil.example/image.jpg"},
+                    },
+                ]}
+            }).encode("utf-8")
+
+        def close(self):
+            pass
+
+    class FakeOpener:
+        def open(self, request, timeout):
+            assert "pageimages" in request.full_url
+            assert "pithumbsize=640" in request.full_url
+            return FakeResponse()
+
+    monkeypatch.setattr(bridge, "_validate_public_web_url", lambda value: value)
+    monkeypatch.setattr(bridge, "build_opener", lambda *args: FakeOpener())
+    results = bridge._search_wikipedia_api("Ayumi Hamasaki", "en")
+
+    assert results[0]["source"] == "English Wikipedia"
+    assert results[0]["image_url"] == "https://upload.wikimedia.org/wikipedia/en/a/a4/Ayumi.jpg"
+    assert "image_url" not in results[1]
