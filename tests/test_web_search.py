@@ -132,3 +132,78 @@ def test_readable_page_parser_excludes_script_and_style_content():
     assert "Readable paragraph." in content
     assert "not displayed" not in content
     assert ".secret" not in content
+
+
+def test_image_search_returns_safe_inline_image_cards(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    class FakeDDGS:
+        def images(self, query, *, max_results):
+            assert query == "red panda"
+            assert max_results == 30
+            return [{
+                "title": "Red panda photo",
+                "image": "https://images.example.org/red-panda.jpg",
+                "thumbnail": "https://images.example.org/red-panda-thumb.jpg",
+                "url": "https://photos.example.org/red-panda",
+                "source": "Example Photos",
+            }]
+
+    monkeypatch.setitem(sys.modules, "ddgs", SimpleNamespace(DDGS=FakeDDGS))
+    monkeypatch.setattr(
+        bridge,
+        "_safe_media_result_url",
+        lambda value, https_only=True: value if str(value).startswith("https://") else "",
+    )
+    payload = bridge._search_media_results("red panda", "image")
+
+    assert payload["type"] == "image"
+    assert payload["provider"] == "DuckDuckGo Images"
+    assert payload["results"][0]["image_url"] == "https://images.example.org/red-panda.jpg"
+    assert payload["results"][0]["url"] == "https://photos.example.org/red-panda"
+    assert payload["results"][0]["source"] == "Example Photos"
+
+
+def test_youtube_video_search_uses_official_video_ids_and_paginates(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            self.options = options
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, traceback):
+            return False
+
+        def extract_info(self, query, *, download):
+            assert query == "ytsearch51:anime music"
+            assert download is False
+            return {
+                "entries": [
+                    {"id": f"vid{index:08d}", "title": f"Video {index}"}
+                    for index in range(51)
+                ]
+            }
+
+    monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=FakeYoutubeDL))
+    payload = bridge._search_media_results("anime music", "video", page=1)
+
+    assert payload["provider"] == "YouTube · yt-dlp"
+    assert len(payload["results"]) == 50
+    assert payload["has_more"] is True
+    assert payload["results"][0]["url"] == "https://www.youtube.com/watch?v=vid00000000"
+    assert payload["results"][0]["embed_url"] == (
+        "https://www.youtube-nocookie.com/embed/vid00000000?rel=0"
+    )
+
+
+def test_youtube_id_parser_rejects_non_youtube_hosts():
+    from sifo.runtime.ollama_native_bridge import _youtube_video_id
+
+    assert _youtube_video_id("https://youtu.be/abcde123456") == "abcde123456"
+    assert _youtube_video_id("https://www.youtube.com/watch?v=abcde123456") == "abcde123456"
+    assert _youtube_video_id("https://www.youtube.com/embed/abcde123456") == "abcde123456"
+    assert _youtube_video_id("https://youtube.com.evil.example/watch?v=abcde123456") == ""
+    assert _youtube_video_id("https://example.org/watch?v=abcde123456") == ""
