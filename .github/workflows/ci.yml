@@ -12,6 +12,10 @@ on:
       - olmo3-1b-stage4-sft
       - idtech4-sifo-adaptation
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python:
     runs-on: ubuntu-latest
