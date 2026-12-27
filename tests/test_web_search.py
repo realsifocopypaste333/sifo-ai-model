@@ -332,6 +332,64 @@ def test_audio_search_combines_supported_platforms(monkeypatch):
     assert all(item["embed_url"].startswith("https://") for item in results)
 
 
+def test_web_search_requests_the_selected_result_page(monkeypatch):
+    calls = []
+
+    class FakeDDGS:
+        def text(self, query, *, max_results, backend, page):
+            calls.append((query, max_results, backend, page))
+            return [{
+                "title": f"Result page {page}",
+                "href": f"https://example.org/page-{page}",
+                "body": "Paged search result.",
+            }]
+
+    monkeypatch.setitem(sys.modules, "ddgs", SimpleNamespace(DDGS=FakeDDGS))
+    results = _search_duckduckgo("SIFO native", "web", page=3)
+
+    assert calls == [
+        ("SIFO native", 12, "auto", 3),
+        ("SIFO native", 12, "bing,brave,google", 3),
+    ]
+    assert results[0]["title"] == "Result page 3"
+
+
+def test_audio_media_search_returns_previous_and_next_candidate_windows(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    requested_limits = []
+
+    def fake_audio_candidates(query, limit=12):
+        requested_limits.append(limit)
+        return [
+            {
+                "title": f"Track {index}",
+                "url": f"https://www.youtube.com/watch?v=abcde{index:06d}",
+                "embed_url": f"https://www.youtube-nocookie.com/embed/abcde{index:06d}",
+                "source": "YouTube",
+                "platform": "YouTube",
+                "snippet": "Music result",
+            }
+            for index in range(25)
+        ]
+
+    monkeypatch.setattr(bridge, "_search_audio_candidates", fake_audio_candidates)
+    second = bridge._search_media_results("anime music", "audio", page=2)
+    first = bridge._search_media_results("anime music", "audio", page=1)
+
+    assert requested_limits == [25, 13]
+    assert second["page"] == 2
+    assert second["has_more"] is True
+    assert [item["title"] for item in second["results"]] == [
+        f"Track {index}" for index in range(12, 24)
+    ]
+    assert first["page"] == 1
+    assert first["has_more"] is True
+    assert [item["title"] for item in first["results"]] == [
+        f"Track {index}" for index in range(12)
+    ]
+
+
 def test_media_embed_allowlist_accepts_provider_players_and_rejects_fake_hosts(monkeypatch):
     import sifo.runtime.ollama_native_bridge as bridge
 
