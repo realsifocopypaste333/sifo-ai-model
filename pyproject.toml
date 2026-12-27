@@ -18,6 +18,7 @@ reference = ["torch>=2.4", "transformers>=4.57.6,<5", "safetensors>=0.4", "accel
 server = ["fastapi>=0.115", "uvicorn[standard]>=0.30"]
 vulkan = ["numpy>=1.26", "tokenizers>=0.19", "zstandard>=0.22", "wgpu>=0.20"]
 websearch = ["ddgs>=9.0", "yt-dlp[default,deno]>=2026.12.12", "requests>=2.31", "py7zr>=0.22"]
+attachments = ["pypdf>=5.0", "openpyxl>=3.1", "python-pptx>=1.0"]
 virtual-gguf = ["fusepy>=3.0.1"]
 dev = ["pytest>=8", "ruff>=0.6"]
 training = ["torch>=2.4", "transformers>=4.57.6,<5", "peft>=0.13", "accelerate>=1.0"]
