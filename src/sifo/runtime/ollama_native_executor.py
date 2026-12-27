@@ -77,7 +77,7 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
         else:
             max_new_tokens = min(max_new_tokens, remaining)
         if callable(progress_callback):
-            progress_callback({"phase": "tokenizing", "detail": "Menghitung ukuran prompt",
+            progress_callback({"phase": "tokenizing", "detail": "Calculating prompt length",
                                "prompt_tokens": prompt_tokens, "processed_prompt_tokens": 0,
                                "generated_tokens": 0})
         with lock:
