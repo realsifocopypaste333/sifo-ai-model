@@ -20,3 +20,8 @@ def test_vulkan_default_does_not_silently_fall_back_to_cpu():
     assert 'if args.backend == "vulkan":' in cli
     assert "Vulkan backend requested but unavailable" in cli
     assert 'if args.backend == "auto":' not in cli
+
+
+def test_legacy_gguf_gpu_layer_default_is_unchanged():
+    cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
+    assert 'model_serve_gguf.add_argument("--gpu-layers", default="auto")' in cli
