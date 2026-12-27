@@ -56,11 +56,28 @@ class SQLiteOLMoCheckpoint:
             raise CheckpointError(
                 "tokenizer support requires the optional 'tokenizers' package"
             ) from exc
+        cached = getattr(self, "_tokenizer_cache", None)
+        if cached is not None:
+            return cached
         try:
             raw = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
-            return Tokenizer.from_str(raw.decode("utf-8"))
-        except (KeyError, UnicodeDecodeError, ValueError) as exc:
-            raise CheckpointError(f"cannot load tokenizer.json from SQLite: {exc}") from exc
+            editable = Tokenizer.from_str(raw.decode("utf-8"))
+            # tokenizers 1.x separates the editable Tokenizer configuration
+            # from the immutable CompiledTokenizer that performs encode/decode.
+            # Older 0.x releases perform both jobs on the Tokenizer itself.
+            compile_tokenizer = getattr(editable, "compile", None)
+            tokenizer = compile_tokenizer() if callable(compile_tokenizer) else editable
+            if not callable(getattr(tokenizer, "encode", None)) or not callable(
+                getattr(tokenizer, "decode", None)
+            ):
+                raise TypeError(
+                    "tokenizers object does not expose encode/decode; "
+                    "compile() is required by this tokenizers version"
+                )
+            self._tokenizer_cache = tokenizer
+            return tokenizer
+        except (KeyError, UnicodeDecodeError, ValueError, TypeError) as exc:
+            raise CheckpointError(f"cannot load executable tokenizer.json from SQLite: {exc}") from exc
 
     def tensor_array(self, tensor_name: str, *, output_dtype="float32"):
         """Decode one tensor incrementally, avoiding a second full-size raw-byte copy."""
@@ -274,7 +291,15 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             from tokenizers import Tokenizer
             tokenizer_bytes = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
             tokenizer_text = tokenizer_bytes.decode("utf-8")
-            Tokenizer.from_str(tokenizer_text)  # Validate the serialized tokenizer schema.
+            editable = Tokenizer.from_str(tokenizer_text)
+            # Validate both parsing and the executable API. tokenizers 1.x
+            # requires compiling the editable configuration before inference.
+            compile_tokenizer = getattr(editable, "compile", None)
+            runtime_tokenizer = compile_tokenizer() if callable(compile_tokenizer) else editable
+            if not callable(getattr(runtime_tokenizer, "encode", None)) or not callable(
+                getattr(runtime_tokenizer, "decode", None)
+            ):
+                raise ValueError("tokenizer does not provide an executable encode/decode API")
             import json
             tokenizer_data = json.loads(tokenizer_text)
             model_data = tokenizer_data.get("model")
