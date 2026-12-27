@@ -2,49 +2,74 @@
 
 ## What is SIFO?
 
-SIFO is an experimental local-first AI platform. It is designed to manage model data, run inference locally through its own runtime and provide a browser-based interface with separate web and media search tools.
+**SIFO is an experimental local-first AI platform designed to own the model lifecycle.** Instead of only presenting a chat interface in front of a separate inference server, SIFO is building its own model storage, orchestration and native execution path.
 
-The current branch is centred on the **OLMo 3 1B Stage 4 Instruct** checkpoint. SIFO imports the checkpoint into SQLite and executes it through a SIFO-owned native runtime. The project also contains model package and client-compatibility work intended to make SIFO easier to integrate with other applications.
+The current native reference model is **OLMo 3 1B Stage 4 Instruct**. SIFO imports the checkpoint into SQLite and executes it through a SIFO-owned runtime. The platform also includes a SQLite-Git orchestration engine, a local web chat, direct web/media search and an experimental client-compatible HTTP interface.
 
-SIFO is not a cloud AI service, a renamed Ollama distribution or a claim that every available model can already run on any computer.
+SIFO is not a cloud AI service, a renamed Ollama distribution or a claim that every available model already runs.
+
+## The SIFO architecture in one view
+
+~~~text
+Model checkpoint
+      |
+      v
+SIFO importer + validation
+      |
+      v
+SQLite model store
+      |
+      v
+SIFO-native model runtime
+      |
+      v
+SIFO local API + browser chat
+
+SQLite orchestration <----> Git repositories
+       |
+       +---- plans, tasks, results, audit events
+~~~
+
+SQLite supplies structured model data and durable orchestration state. The native runtime performs neural-network computation. Git versions the source code, schemas, manifests, policies and engineering history.
+
+## The advantages SIFO is pursuing
+
+1. **A model store, not only a chat database.** SQLite holds model tensors, metadata, tokenizer/configuration assets and integrity information.
+2. **Native execution.** The current OLMo 3 runtime reads its model from SQLite and runs through SIFO's own CPU graph. It does not depend on the stock Ollama daemon or llama.cpp for native inference.
+3. **Durable orchestration.** SQLite persists plans, task states, results and audit events while Git performs scoped repository actions.
+4. **Controlled operations.** Typed actions are validated; database inspection is read-only; repository writes require explicit approval.
+5. **A path beyond one model.** The Universal Model Factory design aims to add more model families through dedicated import and architecture adapters, rather than treating all model architectures as interchangeable.
+
+See [Why SIFO Is Different](14-Why-SIFO-Is-Different.md) for a detailed explanation.
 
 ## What users can try in this branch
 
 | Capability | Current description |
 |---|---|
 | Local AI chat | Browser interface served by SIFO's local HTTP process. |
-| Native model storage | Model tensors, tokenizer/config assets and integrity metadata are stored in SQLite. |
-| Native CPU generation | The project has a SIFO-owned OLMo 3 CPU generation path and a repository acceptance workflow. |
-| Vulkan compute | Vulkan is used for dense matrix multiplication; the complete OLMo 3 graph is not yet GPU-executed. |
-| Web and news search | Direct search is handled by external search providers, separately from the model prompt. |
-| Wikipedia lookup | English and Indonesian Wikipedia searches use the public MediaWiki search API alongside web search. |
-| Image search | Validated images are collected, deduplicated and packaged into a verified archive. |
-| Video search | YouTube-oriented result cards with official embeds and paginated results. |
+| SQLite model store | Model tensors, assets, metadata and integrity records are stored in SQLite for the selected reference model. |
+| Native CPU generation | SIFO-owned OLMo 3 CPU generation path with a repository acceptance workflow. |
+| Vulkan compute | Dense matrix multiplication acceleration; the complete OLMo 3 graph is not yet GPU-executed. |
+| SQLite-Git orchestration | Persistent run/task/audit records and validated Git/SQLite actions. |
+| Direct web and news search | Search is handled by external providers separately from the model prompt. |
+| Wikipedia lookup | English and Indonesian MediaWiki search API alongside web search. |
+| Image search | Validated, deduplicated image collection with a verified archive. |
+| Video search | YouTube-oriented result cards with official embeds and pagination. |
 | Music and audio search | Discovery across supported public media providers, subject to provider availability and embedding rules. |
-| API compatibility | An experimental SIFO-owned subset of the Ollama HTTP protocol is available to compatible clients. |
-| Portable model package | The repository includes import/export support for the SIFO `.sifomodel` package format. |
+| API compatibility | Experimental SIFO-owned subset of the Ollama HTTP protocol for compatible clients. |
+| Portable model package | Import/export support for the SIFO `.sifomodel` package format. |
 
 External search requires internet access. Provider availability, rate limits, redirects and embedding permissions can affect results.
-
-## Why the design uses SQLite and Git
-
-SIFO deliberately gives different jobs to different tools:
-
-- **SQLite** stores model tensor data, manifests and runtime records that need structured access.
-- **Git** tracks source code, schemas, policies, manifests and reproducible engineering changes.
-- **The filesystem** holds the SQLite database, temporary files, logs and user-selected workspaces.
-
-Large model weights and runtime databases should not be committed to Git.
 
 ## What SIFO does not promise yet
 
 - Full GPU inference across every OLMo 3 operator.
-- A verified minimum RAM/VRAM requirement or a universal performance guarantee.
+- A verified minimum RAM/VRAM requirement or universal performance guarantee.
 - Production-grade multi-user hosting or public-internet deployment.
 - Full Ollama API compatibility.
-- Support for every model architecture or every model file found online.
-- A complete federated multi-database, multi-repository Model Council.
-- A fully operational third-party skill marketplace.
+- Support for every model architecture or every model file available online.
+- A fully SIFO-native AI planner for every orchestration task. The current model-generated orchestration mode has a separate optional Ollama-compatible planner adapter.
+- A complete federated multi-database, multi-repository Model Council or universal model-conversion service.
 
 Some of these items appear in design documents and the roadmap. They are not current working features merely because their architecture is described.
 
@@ -52,4 +77,4 @@ Some of these items appear in design documents and the roadmap. They are not cur
 
 Treat SIFO as an engineering preview. Test on a machine you control, keep backups of important data and do not expose the local server to untrusted networks.
 
-For detailed status, read [Inference and Architecture](05-Inference-and-Architecture.md), [HTTP API and Client Compatibility](07-HTTP-API-and-Client-Compatibility.md) and [Future Designs and Roadmap](10-Future-Designs-and-Roadmap.md).
+For details, read [Inference and Architecture](05-Inference-and-Architecture.md), [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md), [Security and Privacy](08-Security-and-Privacy.md) and [Future Designs and Roadmap](10-Future-Designs-and-Roadmap.md).
