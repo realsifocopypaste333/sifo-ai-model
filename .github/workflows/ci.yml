@@ -29,6 +29,13 @@ jobs:
         run: bash -n scripts/*.sh packaging/*.sh install-online.sh
       - name: Compile source and training scripts
         run: python -m compileall -q src training
+      - name: Lint native search and chat code
+        run: >-
+          python -m ruff check
+          src/sifo/runtime/ollama_native_bridge.py
+          tests/test_ollama_native_bridge.py
+          tests/test_web_search.py
+          tests/test_webchat_ui.py
       - name: Run test suite
         run: python -m pytest -q
 
