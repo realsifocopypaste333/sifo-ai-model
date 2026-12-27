@@ -1,5 +1,7 @@
 # Developer Guide
 
+For the complete end-to-end engineering walkthrough—from a clean checkout and development environment to SQLite model storage, OLMo 3 import, native inference, orchestration, chat attachments, CI, and release packaging—see [Building SIFO from Scratch](17-Building-SIFO-from-Scratch.md).
+
 ## Work on the documented branch
 
 The current development instructions in this wiki refer to `sifo-native-ai-002`.

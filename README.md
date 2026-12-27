@@ -153,6 +153,7 @@ The [SIFO Wiki](wiki/Home.md) contains beginner guides and detailed engineering 
 - [Why SIFO Is Different](wiki/14-Why-SIFO-Is-Different.md)
 - [SQLite-Git Orchestration](wiki/15-SQLite-Git-Orchestration.md)
 - [Chat Attachments and Multimodal Input](wiki/16-Chat-Attachments-and-Multimodal-Input.md)
+- [Building SIFO from Scratch](wiki/17-Building-SIFO-from-Scratch.md)
 - [Project Overview](wiki/01-Project-Overview.md)
 - [Getting Started](wiki/02-Getting-Started.md)
 - [Installation and Operations](wiki/03-Installation-and-Operations.md)

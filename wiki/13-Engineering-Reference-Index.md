@@ -1,5 +1,7 @@
 # Engineering Reference Index
 
+- [Building SIFO from Scratch](17-Building-SIFO-from-Scratch.md) — reproducible developer walkthrough of the current implementation, subsystem boundaries, commands, tests, and extension sequence.
+
 For the platform's architectural rationale, orchestration model and attachment pipeline, start with:
 - [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md)
 - [Why SIFO Is Different](14-Why-SIFO-Is-Different.md)

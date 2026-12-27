@@ -11,6 +11,7 @@ The current implementation is an experimental OLMo 3 reference path. The long-te
 - [Why SIFO Is Different](14-Why-SIFO-Is-Different.md) — the architecture, advantages and long-term model-conversion vision.
 - [Project Overview](01-Project-Overview.md) — implemented features, limits and experimental status.
 - [Getting Started](02-Getting-Started.md) — first local installation and chat.
+- [Building SIFO from Scratch](17-Building-SIFO-from-Scratch.md) — a detailed, code-oriented walkthrough from a clean checkout through SQLite storage, model import, native inference, orchestration, chat, tests, and packaging.
 - [Installation and Operations](03-Installation-and-Operations.md) — prerequisites, disk checks, lifecycle commands and uninstall.
 
 ## How SIFO works
