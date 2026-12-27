@@ -345,7 +345,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    <div class="web-results" id="webResults" aria-live="polite">
     <div class="web-search-empty">Enter a query to browse public web results. Nothing here is sent to the AI model.</div>
    </div>
-   <div class="web-search-footer">Search runs only when you submit a query. Results open directly at their source in a new tab. Search history is not stored by this interface.</div>
+   <div class="web-search-footer">Search runs only when you submit a query. Results open directly at their source in a new tab and are saved as independent cards in the current chat. They are never included in prompts sent to SIFO AI.</div>
   </section>
   <div class="composer-wrap">
    <form class="composer" id="form">
@@ -531,7 +531,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    let parsed;try{parsed=new URL(result.url)}catch{return}
    if(!["http:","https:"].includes(parsed.protocol))return;
    const card=document.createElement("article");card.className="web-chat-result";
-   const source=document.createElement("div");source.className="web-chat-source";source.textContent=String(result.domain||parsed.hostname);
+   const source=document.createElement("div");source.className="web-chat-source";source.textContent=String(result.source||result.domain||parsed.hostname);if(result.source&&result.domain&&String(result.source).toLowerCase()!==String(result.domain).toLowerCase()){const host=document.createElement("span");host.className="web-chat-date";host.textContent=String(result.domain);source.append(host)}
    if(result.date){const published=document.createElement("span");published.className="web-chat-date";published.textContent="Published: "+String(result.date);source.append(published)}
    const link=document.createElement("a");link.className="web-chat-link";link.href=parsed.href;link.target="_blank";link.rel="noopener noreferrer";link.textContent=String(result.title||parsed.hostname);
    const snippet=document.createElement("p");snippet.className="web-chat-snippet";snippet.textContent=String(result.snippet||"No description is available for this result.");
