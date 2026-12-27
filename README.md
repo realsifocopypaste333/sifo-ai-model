@@ -204,8 +204,8 @@ If the internet disconnects, run the same block again. `wget -c` continues each 
 Only assemble after the download script reports that all parts are verified:
 
 ```bash
-cat "$WORK_DIR"/olmo3-1b-stage4-instruct.sqlite3.part-* \
-  > "$MODEL_DIR/olmo3-1b-stage4-instruct.sqlite3"
+cat "$HOME/.local/share/sifo/models/download"/olmo3-1b-stage4-instruct.sqlite3.part-* \
+  > "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
 ```
 
 The numbered part filenames are zero-padded, so shell sorting keeps the original byte order. Keep the part files until the assembled database has passed verification; they are also the resume cache if you need to download again.
@@ -214,10 +214,10 @@ The numbered part filenames are zero-padded, so shell sorting keeps the original
 
 ```bash
 sifo model-info-olmo3 \
-  --db "$MODEL_DIR/olmo3-1b-stage4-instruct.sqlite3"
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
 
 sifo model-verify-olmo3 \
-  --db "$MODEL_DIR/olmo3-1b-stage4-instruct.sqlite3"
+  --db "$HOME/.local/share/sifo/models/olmo3-1b-stage4-instruct.sqlite3"
 ```
 
 Proceed only when model verification reports `"ok": true`. This workflow downloads the prebuilt SIFO SQLite model artifact from GitHub Releases; it does not fetch model weights from Hugging Face or re-import an upstream checkpoint.
