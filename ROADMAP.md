@@ -12,6 +12,7 @@ Build SIFO as a continuously extensible local AI platform:
 - **Active SQLite-Git Orchestrator:** plan, schedule, dispatch, observe, checkpoint, evaluate and recover work.
 - **Composable skill/plugin ecosystem:** add Python, C, C++, Rust, shell, Git, testing, debugging, data, documentation and future skills without rewriting the core.
 - **Persistent knowledge and memory:** store sessions, task state, indexes, skill metadata, provenance and retrieval metadata in SQLite; version source artifacts, policies, manifests and skill releases with Git.
+- **Attachment-first multimodal chat:** let users upload documents, spreadsheets, presentations, images, source code, audio and video; process them locally through safe modality-specific adapters and make derived content available to the conversation.
 - **Safe self-expansion:** SIFO can propose, scaffold, install into an isolated workspace, test and benchmark new skills; activation follows policy and approval gates.
 - **Fast iteration:** incremental indexing, content-addressed caching, dependency-aware parallel work, reusable task graphs and automatic rollback.
 
@@ -222,6 +223,7 @@ All external providers are opt-in and separate from the native model path. Tool 
 - SIFO-managed embedding, reranking and classifier models
 - SIFO-managed vision and image-input models
 - SIFO-managed speech-to-text and text-to-speech models
+- Secure multi-file chat uploads with PDF/office/spreadsheet parsing, image OCR/vision, audio transcription and timestamp-aware video keyframes
 - structured output, constrained decoding and JSON schemas
 - multimodal agent workflows
 - plugin marketplace, signed releases and compatibility scoring
@@ -345,3 +347,76 @@ Every supported model can be exported/imported as a SIFO `.sifomodel` package co
 A SIFO-owned `sifo-ollama` compatibility service exposes imported SIFO models as Ollama-compatible names through `/api/tags`, `/api/show`, `/api/chat` and `/api/generate`. The official Ollama CLI can list/run those models when its `OLLAMA_HOST` points to the SIFO bridge. This is protocol/client compatibility: stock Ollama's own daemon does not natively load `.sifomodel`. Do not generate misleading Modelfiles or route inference to Ollama/llama.cpp. Keep the SIFO bridge on its own configurable port and leave existing Ollama service/configuration/models untouched.
 
 Delivery gates: deterministic `.sifomodel` import/export with streaming hash validation; model availability only after adapter/runtime qualification; Ollama CLI list/show/run contract tests; and traces proving all inference is executed by SIFO native runtime. These capabilities remain planned until implemented and verified.
+
+
+## 15. Chat attachments and multimodal input
+
+**Product requirement:** SIFO chat must evolve beyond typed text and allow users to attach files directly to a conversation. This is a planned capability; the current chat does not yet implement a general attachment picker, upload API or file-processing pipeline.
+
+### 15.1 User experience
+
+- Attach one or many files through a file picker or drag-and-drop.
+- Display file name, detected type, size, preview and processing state.
+- Show upload progress and support cancel, retry and remove.
+- Keep attachments associated with the correct conversation/message.
+- Allow follow-up questions against retained attachments within user-controlled retention settings.
+- Provide explicit deletion of originals, extracted content and derived artifacts.
+
+### 15.2 Target file categories
+
+- Documents: PDF, DOCX, ODT, RTF, TXT and Markdown.
+- Spreadsheets and data: XLSX, CSV, JSON, XML and other validated tabular formats.
+- Presentations: PPTX and supported slide documents.
+- Images: PNG, JPEG, WebP and other tested raster formats.
+- Audio: WAV, MP3, FLAC, M4A, OGG and supported audio tracks.
+- Video: MP4, MKV, WebM, MOV and other explicitly supported containers.
+- Source code and logs: text-based code, configuration and diagnostic files.
+- Archives: only explicitly supported formats, inspected under strict expansion and path limits.
+
+Support must be based on tested parser/decoder compatibility, not file extension alone.
+
+### 15.3 SQLite-managed attachment architecture
+
+Use a dedicated attachment subsystem, separate from model tensor tables:
+- SQLite catalog for file identity, conversation references, detected type, size, hashes, parser version, processing state and retention metadata.
+- Bounded, independently addressable chunks or content-addressed objects for large binary files.
+- Derived artifact manifests for document text, page/sheet locations, OCR, transcripts, keyframes, thumbnails and timestamps.
+- Checksums and provenance for originals and all derived artifacts.
+- Resumable upload, cancellation and cleanup of incomplete temporary data.
+
+The physical storage arrangement must be benchmarked. Large uploads must not become a single unbounded in-memory object or be mixed into model weight records.
+
+### 15.4 Modality-aware processing
+
+- Documents and code: safe local text/structure extraction with page or source references.
+- Spreadsheets: bounded sheet/table extraction and cell context.
+- Images: local OCR and a compatible SIFO-native vision model where available.
+- Audio: local decoding and speech-to-text, followed by audio-model support when available.
+- Video: metadata and thumbnails, selected keyframes, audio extraction and timestamped transcripts.
+
+The current OLMo 3 reference checkpoint is text-focused. Document extraction may produce text context, but raw image/audio/video understanding requires appropriate processors and compatible models. Never represent an unsupported raw modality as if the model understood it.
+
+### 15.5 Security and privacy
+
+- Enforce per-file, per-message, per-conversation and total-storage quotas.
+- Validate signatures, MIME types and parser support; do not trust file extensions.
+- Never execute uploaded code, scripts, macros or embedded active content.
+- Parse in restricted workers with CPU, memory, time and output limits.
+- Defend against archive traversal, symlink escapes, decompression bombs and malformed files.
+- Treat all extracted content as untrusted data; file text cannot override SIFO policy.
+- Keep uploaded data local by default. Any external processing must be opt-in, disclosed and consent-based.
+- Ensure deletion cleans up original files, extracted text, caches and derived artifacts.
+
+### 15.6 Acceptance gates
+
+- Multi-file UI flows work for upload, progress, cancellation, retry and deletion.
+- Supported formats are verified by file-signature and parser tests.
+- Failed or incomplete files are never marked ready.
+- Original and derived artifacts have verifiable hashes and provenance.
+- Document answers can identify page/sheet references where supported.
+- Image/audio/video workflows use compatible local processors and models.
+- No attachment is executed, and adversarial files fail safely.
+- Retention and deletion work across all attachment artifacts.
+- Tests cover quota limits, parser failures, cancellation, cleanup, privacy and prompt-injection cases.
+
+Delivery stages and detailed examples are maintained in the [Chat Attachments and Multimodal Input Wiki](wiki/16-Chat-Attachments-and-Multimodal-Input.md).
