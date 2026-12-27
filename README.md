@@ -23,10 +23,16 @@ The native model target is the **SIFO Stage 4 OLMo 3 1B Instruct checkpoint** pu
 - [Run tests](#run-tests)
 - [Portable .sifomodel packages](#portable-sifomodel-packages)
 - [Architecture](#architecture)
+- [GNU/Linux and RISC-V platform support](docs/PLATFORM-SUPPORT.md)
+- [FLOSS and GNU/Linux engineering policy](docs/FLOSS-AND-PLATFORM-POLICY.md)
 - [Current status and limitations](#current-status-and-limitations)
 - [Legacy paths](#legacy-paths)
 - [Uninstall](#uninstall)
 - [License](#license)
+
+## Platform and licensing direction
+
+This branch establishes GNU/Linux-first, FLOSS-first and CPU-first engineering policy. x86-64, AArch64 and RISC-V 64-bit are explicit architecture targets. RISC-V currently has runtime architecture diagnostics and an RV64 cross-toolchain CI probe; native RISC-V qualification is not yet complete. See the [platform qualification gates](docs/PLATFORM-SUPPORT.md) and [FLOSS policy](docs/FLOSS-AND-PLATFORM-POLICY.md).
 
 ## What SIFO does
 
