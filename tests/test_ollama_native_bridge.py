@@ -529,3 +529,52 @@ def test_media_cache_cleanup_reserves_one_slot_for_the_next_gallery(monkeypatch,
 
     remaining = [item for item in root.iterdir() if item.is_dir()]
     assert len(remaining) == bridge.MEDIA_SEARCH_MAX_CACHE_ITEMS - 1
+
+
+def test_native_bridge_accepts_stop_before_chat_request_is_registered():
+    captured = {}
+    started = threading.Event()
+
+    def controlled_executor(model, messages, options):
+        captured.update(options)
+        started.set()
+        assert options["_sifo_cancel_event"].is_set()
+        return ""
+
+    controlled_executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=controlled_executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        request_id = "cancel-before-register-001"
+        status, _, raw = _request(f"http://{host}:{port}/api/cancel", {"request_id": request_id})
+        accepted = json.loads(raw)
+        assert status == 200
+        assert accepted["accepted"] is True
+        assert accepted["pending"] is True
+
+        status, _, raw = _request(f"http://{host}:{port}/api/chat", {
+            "request_id": request_id,
+            "model": "sifo/fixture",
+            "messages": [{"role": "user", "content": "must not generate"}],
+            "stream": False,
+        })
+        assert status == 200
+        assert json.loads(raw)["cancelled"] is True
+        assert started.wait(timeout=1)
+        assert captured["_sifo_cancel_event"].is_set()
+
+        status, _, raw = _request(f"http://{host}:{port}/api/status?request_id={request_id}")
+        final = json.loads(raw)
+        assert status == 200
+        assert final["active"] is False
+        assert final["phase"] == "cancelled"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

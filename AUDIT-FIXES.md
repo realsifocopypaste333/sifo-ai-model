@@ -1,0 +1,61 @@
+# SIFO Native AI — Reliability and Git Audit Log
+
+This file is the version-controlled audit trail for implementation changes,
+reproductions, failed checks, fixes, and successful verification. The matching
+GitHub Actions run is the authoritative CI record for each commit.
+
+## 2026-12-27 — Direct Wikipedia search and truthful Stop behavior
+
+### Reproduced failures
+
+- **Failed intent routing:** the literal request "in ayumi hamasaki in wikipedia"
+  did not match the direct web/media search classifier. The browser therefore
+  fell through to POST /api/chat and invoked the native model.
+- **Unconfirmed stop state:** the Stop handler sent /api/cancel, then aborted
+  the browser's chat fetch regardless of whether the native runtime accepted
+  the cancellation. A failed or racing cancellation could consequently be shown
+  to the user as "Generation stopped" while inference was still active.
+- **Early-stop race:** /api/cancel only recognized an ID after the chat
+  handler had registered it. A very fast Stop action could arrive first, receive
+  cancelled: false, and fail to signal the request when it subsequently began.
+
+### Fixes committed
+
+- Route explicit Wikipedia suffix/prefix forms, including
+  "in ayumi hamasaki in wikipedia", to the independent web-search endpoint
+  with a site:en.wikipedia.org filter. These messages are marked as direct
+  searches and are excluded from the native model prompt.
+- Keep browser-side abort for direct provider searches only. For AI requests,
+  wait for the native /api/cancel acknowledgement and keep the chat response
+  open until the runtime exits its cooperative cancellation path. If the
+  runtime does not accept the request, the UI no longer claims that generation
+  stopped.
+- Reserve a bounded, short-lived cancellation event when Stop arrives before
+  request registration, then reuse that event when the matching chat request
+  enters the native bridge. The native OLMo executor receives the event and the
+  graph checks it at safe token/prefill boundaries.
+- Add regression tests for the exact Wikipedia wording, common Wikipedia
+  variants, AI prompt exclusion, acknowledged Stop behavior, and cancellation
+  arriving before request registration.
+
+### Test/verification record
+
+| Check | Result |
+|---|---|
+| Pre-fix reproduction of Wikipedia classifier | **FAILED** — classifier returned no direct-search intent |
+| Pre-fix Stop semantics | **FAILED** — browser fetch was aborted without requiring server acknowledgement |
+| Python unit tests for new cases | Pending commit-specific GitHub Actions |
+| JavaScript syntax check for embedded UI | Pending commit-specific GitHub Actions |
+| Full CI and OLMo3 reference parity | Pending commit-specific GitHub Actions |
+| Runtime verification on the target Debian/Vulkan host | Not run in this GitHub-only environment |
+
+### Git and privacy policy
+
+- Source changes, tests, this audit trail, and all CI outcomes are tied to
+  immutable commit SHAs. Failed and successful CI attempts remain visible in
+  the repository's GitHub Actions history and are recorded here when audited.
+- User chat text, private conversations, and arbitrary live search queries are
+  not pushed into the source repository. They remain in the chat UI's local
+  conversation store; source control is not used as a public user-activity log.
+- Changes remain on sifo-native-ai-002; master and model database/weights
+  are not modified.

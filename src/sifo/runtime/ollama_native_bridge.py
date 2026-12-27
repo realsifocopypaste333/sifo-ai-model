@@ -1529,6 +1529,7 @@ def create_native_ollama_server(
     runtime = dict(runtime_info or {})
     request_states: dict[str, dict[str, Any]] = {}
     request_events: dict[str, threading.Event] = {}
+    pending_cancel_expiry: dict[str, float] = {}
     request_lock = threading.Lock()
 
     def _set_state(request_id: str, **updates: Any) -> None:
@@ -1742,13 +1743,27 @@ def create_native_ollama_server(
                     if not isinstance(request_id, str) or not request_id:
                         raise ValueError("request_id is required")
                     with request_lock:
+                        now = time.monotonic()
+                        for pending_id, expires_at in list(pending_cancel_expiry.items()):
+                            if expires_at <= now:
+                                pending_cancel_expiry.pop(pending_id, None)
+                                if pending_id not in request_states:
+                                    request_events.pop(pending_id, None)
                         cancel_event = request_events.get(request_id)
                         state = request_states.get(request_id)
-                        active = bool(state and state.get("active"))
-                    if cancel_event is not None and active:
-                        cancel_event.set()
+                        supports_cancel = bool(getattr(executor, "supports_sifo_control", False))
+                        pending = state is None
+                        if supports_cancel and pending and cancel_event is None and len(request_events) < 64:
+                            cancel_event = threading.Event()
+                            request_events[request_id] = cancel_event
+                            pending_cancel_expiry[request_id] = now + 30.0
+                        active = bool((state is not None and state.get("active")) or (pending and cancel_event is not None))
+                        accepted = bool(supports_cancel and cancel_event is not None and active)
+                        if accepted:
+                            cancel_event.set()
+                    if accepted and state is not None:
                         _set_state(request_id, phase="cancelling", detail="Stop requested; waiting for the next safe stopping point")
-                    self._send(200, {"request_id": request_id, "cancelled": bool(cancel_event is not None and active)})
+                    self._send(200, {"request_id": request_id, "cancelled": accepted, "accepted": accepted, "pending": pending and accepted})
                     return
                 if self.path == "/api/show":
                     resolved = self._resolve(payload.get("model"))
@@ -1816,6 +1831,11 @@ def create_native_ollama_server(
                 with request_lock:
                     if request_id in request_states and request_states[request_id].get("active"):
                         raise ValueError("request_id is already active")
+                    expires_at = pending_cancel_expiry.get(request_id)
+                    if expires_at is not None and expires_at <= time.monotonic():
+                        request_events.pop(request_id, None)
+                    cancel_event = request_events.get(request_id) or cancel_event
+                    pending_cancel_expiry.pop(request_id, None)
                     request_states[request_id] = state
                     request_events[request_id] = cancel_event
                     if len(request_states) > 64:
@@ -1887,6 +1907,7 @@ def create_native_ollama_server(
                                cancelled=cancel_event.is_set())
                     with request_lock:
                         request_events.pop(request_id, None)
+                        pending_cancel_expiry.pop(request_id, None)
             except (ValueError, TypeError, json.JSONDecodeError) as exc:
                 self._send(400, {"error": str(exc)})
             except Exception as exc:

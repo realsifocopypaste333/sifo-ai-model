@@ -359,7 +359,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const MODEL="sifo/olmo3:stage4",CHAT_KEY="sifo-webchat-v1",PREF_KEY="sifo-webchat-prefs-v1";
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null;
- let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,busyLabel="SIFO";
+ let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO";
  const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -375,8 +375,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function updateActivity(data){if(!data)return;const phases={starting:["Starting AI","Preparing the request for the local runtime"],preparing:["Preparing conversation","Building the conversation template"],tokenizing:["Analyzing prompt","Counting input tokens"],prefill:["Processing context","Processing prompt tokens and building the KV cache"],generating:["Generating response","SIFO is generating the response token by token"],cancelling:["Stopping AI","Waiting for the active operation to reach a safe stopping point"],cancelled:["Generation stopped","The runtime accepted the stop request"],complete:["Response complete","SIFO has finished processing the request"]};const phase=data.phase||"starting";const fallback=phases[phase]||["Processing request",data.detail||"The SIFO runtime is working"];$("activityTitle").textContent=fallback[0];$("activityDetail").textContent=data.detail||fallback[1];$("metricElapsed").textContent=(Number(data.elapsed_seconds)||((Date.now()-requestStartedAt)/1000)).toFixed(1)+" s";$("metricPrompt").textContent=(Number(data.processed_prompt_tokens)||0)+" / "+(Number(data.prompt_tokens)||0);$("metricGenerated").textContent=String(Number(data.generated_tokens)||0);$("metricModel").textContent=data.model||"OLMo 3 1B";$("backendLabel").textContent=(data.backend||"Native")+" · LOCAL";const bar=$("statusProgress");if(phase==="prefill"&&Number(data.prompt_tokens)>0){bar.classList.remove("indeterminate");bar.style.width=Math.min(100,(Number(data.processed_prompt_tokens)||0)/Number(data.prompt_tokens)*100)+"%"}else{bar.classList.add("indeterminate");bar.style.width="35%"}$("statusLive").style.opacity=phase==="cancelling"||phase==="cancelled"?"0.4":"1"}
  async function pollActivity(){if(!activeRequestId)return;try{const r=await fetch("/api/status?request_id="+encodeURIComponent(activeRequestId),{cache:"no-store"});if(r.ok){const data=await r.json();if(data.known)updateActivity(data)}}catch{}}
  function startActivity(){const panel=$("aiStatus");panel.hidden=false;requestStartedAt=Date.now();updateActivity({phase:"starting",backend:"Vulkan + CPU ops",model:"OLMo 3 1B",elapsed_seconds:0});clearInterval(statusPoller);pollActivity();statusPoller=setInterval(()=>{if(!busy)return;pollActivity();$("metricElapsed").textContent=((Date.now()-requestStartedAt)/1000).toFixed(1)+" s"},500)}
- function finishActivity(){clearInterval(statusPoller);statusPoller=null;$("aiStatus").hidden=true;activeRequestId=null;requestController=null;stopRequested=false}
- async function stopGeneration(){if(!busy||!activeRequestId)return;stopRequested=true;$("stop").disabled=true;$("stop").textContent="Stopping…";updateActivity({phase:"cancelling",detail:"Stop request sent to the SIFO runtime",backend:$("backendLabel").textContent.split(" · ")[0]});try{await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request_id:activeRequestId})})}catch{}if(requestController)requestController.abort()}
+ function finishActivity(){clearInterval(statusPoller);statusPoller=null;$("aiStatus").hidden=true;activeRequestId=null;requestController=null;stopRequested=false;stopAccepted=false}
+ async function stopGeneration(){if(!busy||!activeRequestId)return;stopRequested=true;$("stop").disabled=true;$("stop").textContent="Stopping…";if(busyLabel==="SEARCH"){stopAccepted=true;if(requestController)requestController.abort();return}updateActivity({phase:"cancelling",detail:"Sending a cancellation request to the native runtime",backend:$("backendLabel").textContent.split(" · ")[0]});try{const response=await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request_id:activeRequestId})});let data={};try{data=await response.json()}catch{}if(!response.ok||!(data.accepted===true||data.cancelled===true)){stopRequested=false;stopAccepted=false;$("stop").disabled=false;$("stop").textContent="■　Stop";notify("The native runtime did not accept the stop request. Generation may still be active.");return}stopAccepted=true;updateActivity({phase:"cancelling",detail:"Stop accepted. Waiting for the native runtime to finish cancelling.",backend:$("backendLabel").textContent.split(" · ")[0]})}catch(error){stopRequested=false;stopAccepted=false;$("stop").disabled=false;$("stop").textContent="■　Stop";notify("Could not confirm the stop request. Generation may still be active.")}}
 
  function toggleSidebar(){
   if(window.matchMedia("(max-width:820px)").matches){
@@ -472,6 +472,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   if(!text||text.length>20000)return null;
   const aliases={"arai":"cari","carii":"cari","carri":"cari","gambara":"gambar","gambarr":"gambar"};
   text=text.replace(/\b(arai|carii|carri|gambara|gambarr)\b/gi,match=>aliases[match.toLowerCase()]||match);
+  const wikipediaSuffix=text.match(/^\s*(?:in\s+)?(.+?)\s+(?:in|on)\s+wikipedia\s*[?.!,]*$/i);
+  const wikipediaPrefix=text.match(/^\s*wikipedia(?:\s+(?:for|search))?\s*[:\-]?\s+(.+?)\s*[?.!,]*$/i);
+  let wikipediaQuery=(wikipediaSuffix&&wikipediaSuffix[1])||(wikipediaPrefix&&wikipediaPrefix[1])||"";
+  wikipediaQuery=wikipediaQuery.replace(/^(?:(?:please|tolong|can you|could you)\s+)?(?:search(?:\s+for)?|find|look\s+up|open|read|show(?:\s+me)?)\s+/i,"").replace(/\s+/g," ").trim();
+  if(wikipediaQuery)return {kind:"web",query:wikipediaQuery+" site:en.wikipedia.org"};
   const mediaPatterns=[
    ["video",/\b(?:videos?|clips?|klip(?:-klip)?|rekaman video)\b/i],
    ["image",/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|potret)\b/i],
@@ -690,7 +695,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    return;
   }
   c.messages.push({role:"user",content:value,...(direct?{directSearch:true}:{})});
-  save();$("prompt").value="";resize();busy=true;stopRequested=false;busyLabel=direct?"SEARCH":"SIFO";
+  save();$("prompt").value="";resize();busy=true;stopRequested=false;stopAccepted=false;busyLabel=direct?"SEARCH":"SIFO";
   activeRequestId=id();requestController=new AbortController();setBusyUI(true);if(!direct)startActivity();else{
    $("aiStatus").hidden=false;
    updateActivity({phase:"searching",detail:"Searching public sources directly. The native AI model is not being called.",backend:"Direct web/media",model:"Search provider"});
@@ -713,7 +718,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     if(data.cancelled)c.messages.push({role:"assistant",content:"Generation stopped."});
    }
   }catch(e){
-   if(stopRequested||e.name==="AbortError")c.messages.push({role:"assistant",content:direct?"Search stopped at your request.":"Generation stopped at your request."});
+   if((stopRequested&&stopAccepted)||(direct&&e.name==="AbortError"))c.messages.push({role:"assistant",content:direct?"Search stopped at your request.":"Generation stopped at your request."});
    else c.messages.push({role:"assistant",content:(direct?"Search failed: ":"Request failed: ")+String(e.message||e)+(direct?"":" Check that the SIFO server is running and the model database is available.")});
   }
   save();busy=false;busyLabel="SIFO";setBusyUI(false);finishActivity();render();

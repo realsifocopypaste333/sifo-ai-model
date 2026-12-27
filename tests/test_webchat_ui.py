@@ -162,6 +162,10 @@ def test_direct_search_classifier_routes_indonesian_and_english_commands(tmp_pat
         "tolong jelaskan foto Sakura",
         "I love music",
         "aku suka lagu",
+        "in ayumi hamasaki in wikipedia",
+        "Ayumi Hamasaki on Wikipedia",
+        "Wikipedia: Ayumi Hamasaki",
+        "search Ayumi Hamasaki on Wikipedia",
     ]
     program = (
         classifier
@@ -184,3 +188,25 @@ def test_direct_search_classifier_routes_indonesian_and_english_commands(tmp_pat
     assert parsed[8] == {"kind": "web", "query": "Vulkan compute"}
     assert parsed[9] == {"kind": "news", "query": "SQLite"}
     assert all(parsed[index] is None for index in (10, 11, 12, 13, 14))
+    assert parsed[15] == {"kind": "web", "query": "ayumi hamasaki site:en.wikipedia.org"}
+    assert parsed[16] == {"kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"}
+    assert parsed[17] == {"kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"}
+    assert parsed[18] == {"kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"}
+
+
+def test_ai_stop_waits_for_server_cancellation_ack_instead_of_aborting_chat_fetch():
+    start = WEB_CHAT_HTML.index("async function stopGeneration(){")
+    end = WEB_CHAT_HTML.index("\n  function toggleSidebar()", start)
+    stop_handler = WEB_CHAT_HTML[start:end]
+    assert 'if(busyLabel==="SEARCH"){stopAccepted=true;if(requestController)requestController.abort();return}' in stop_handler
+    assert 'data.accepted===true||data.cancelled===true' in stop_handler
+    assert "requestController.abort()" not in stop_handler[stop_handler.index('fetch("/api/cancel"'):]
+    assert "Generation may still be active." in stop_handler
+
+
+def test_wikipedia_queries_are_direct_searches_and_excluded_from_ai_prompts():
+    assert 'return {kind:"web",query:wikipediaQuery+" site:en.wikipedia.org"}' in WEB_CHAT_HTML
+    assert 'if(direct){' in WEB_CHAT_HTML
+    assert 'fetch("/api/web-search?"' in WEB_CHAT_HTML
+    assert 'fetch("/api/chat"' in WEB_CHAT_HTML
+    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
