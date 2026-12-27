@@ -336,3 +336,38 @@ def test_media_embed_allowlist_accepts_provider_players_and_rejects_fake_hosts(m
     assert bridge._safe_media_embed("https://www.dailymotion.com/video/x8example")[0] == "Dailymotion"
     assert bridge._safe_media_embed("https://youtube.com.evil.example/watch?v=abcde123456") is None
     assert bridge._safe_media_embed("https://private.local/videos/watch/12345678-1234-1234-1234-123456789abc") is None
+
+
+def test_bilibili_wbi_signing_uses_sanitized_sorted_params_and_sha256_length():
+    from sifo.runtime.ollama_native_bridge import _bilibili_wbi_signed_params
+
+    key = "0123456789abcdef" * 4
+    signed = _bilibili_wbi_signed_params(
+        {"search_type": "video", "keyword": "anime!'()", "page": 1},
+        key,
+        key,
+        now=1_700_000_000,
+    )
+    assert signed["keyword"] == "anime"
+    assert signed["wts"] == 1_700_000_000
+    assert len(signed["w_rid"]) == 32
+    assert all(character in "0123456789abcdef" for character in signed["w_rid"])
+
+
+def test_native_seven_zip_archive_is_created_with_verified_members(tmp_path):
+    import py7zr
+    from sifo.runtime.ollama_native_bridge import _create_verified_7z
+
+    folder = tmp_path / "media"
+    images = folder / "images"
+    images.mkdir(parents=True)
+    (images / "photo-00001.gif").write_bytes(b"GIF89aSIFO-original-test")
+    (folder / "sources.txt").write_text("photo-00001.gif\tTest\thttps://example.org/photo\n")
+
+    archive = _create_verified_7z(folder, ["photo-00001.gif"])
+
+    assert archive.name == "photos.7z"
+    assert archive.stat().st_size > 0
+    with py7zr.SevenZipFile(archive, mode="r") as reader:
+        assert set(reader.getnames()) == {"images/photo-00001.gif", "sources.txt"}
+        assert reader.test() is True
