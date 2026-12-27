@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 HOME_SIFO="$HOME/.local/share/sifo"; PIDFILE="$HOME_SIFO/run/webchat.pid"
-HOST="$SIFO_HOST"; [[ -n "$HOST" ]] || HOST="127.0.0.1"; PORT="$SIFO_PORT"; [[ -n "$PORT" ]] || PORT="11435"
+HOST="$(printenv SIFO_HOST || true)"; [[ -n "$HOST" ]] || HOST="127.0.0.1"; PORT="$(printenv SIFO_PORT || true)"; [[ -n "$PORT" ]] || PORT="11435"
 G=$'\033[1;32m'; Y=$'\033[1;33m'; C=$'\033[1;36m'; N=$'\033[0m'; [[ -t 1 ]] || { G=""; Y=""; C=""; N=""; }
 printf '\n%sSIFO NATIVE STATUS%s\n  Install: %s\n  Model:   ' "$C" "$N" "$HOME_SIFO"
 if [[ -s "$HOME_SIFO/models/olmo3-native.sqlite3" ]]; then du -h "$HOME_SIFO/models/olmo3-native.sqlite3" | awk '{print $1 " · SQLite model present"}'; else printf 'missing\n'; fi
