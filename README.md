@@ -79,11 +79,13 @@ After installation, these commands are available from `~/.local/bin`:
 | `sifo-logs` | Follow the live SIFO server log; press Ctrl+C to leave the log viewer. |
 | `sifo-logs --lines 200` | Print the latest 200 log lines and exit. |
 
-Start and open the web chat:
+After the model passes integrity verification, `./install.sh` automatically starts SIFO and asks your desktop's default browser to open the web chat at `http://127.0.0.1:11435/`. It uses `xdg-open` (or `gio open` as a fallback). In a headless terminal session, it prints the URL instead; no browser can be opened without a graphical desktop.
+
+To start SIFO again later (for example, after reboot):
 
 ```bash
 sifo-start
-# Open http://127.0.0.1:11435/ in your browser
+# Then open http://127.0.0.1:11435/ in your browser
 ```
 
 Stop it when finished:
@@ -94,7 +96,7 @@ sifo-stop
 
 The default backend is `auto`: SIFO tries Vulkan and automatically falls back to its CPU reference backend when Vulkan is unavailable. To force CPU, run `SIFO_BACKEND=cpu sifo-start`; to require Vulkan with no fallback, run `SIFO_BACKEND=vulkan sifo-start`. Startup waits up to 120 seconds for the HTTP UI to become ready; override this with `SIFO_START_TIMEOUT=180 sifo-start` on slower systems. You can also override the port, for example `SIFO_BACKEND=auto SIFO_PORT=11436 sifo-start`. The default bind address is `127.0.0.1`.
 
-**Process lifecycle is intentionally manual.** These scripts use a PID file, `nohup`, a log file and direct process signals. They do not create or enable systemd units, cron jobs, desktop autostart entries, login hooks, boot startup tasks, or any other autorun mechanism. SIFO starts only when you run `sifo-start` and stops with `sifo-stop` (or Ctrl+C if run in the foreground).
+**Process lifecycle is intentionally local and manual.** The installer starts SIFO once after a successful installation; later starts use `sifo-start`. These scripts use a PID file, `nohup`, a log file and direct process signals. They do not create or enable systemd units, cron jobs, desktop autostart entries, login hooks, boot startup tasks, or any other persistent autorun mechanism. Stop SIFO with `sifo-stop` (or Ctrl+C if run in the foreground).
 
 ### Uninstall
 
