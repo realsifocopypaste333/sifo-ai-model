@@ -110,6 +110,13 @@ def test_web_search_can_add_readable_source_pages_to_chat():
     assert "SOURCE PAGE · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
     assert 'if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}' in WEB_CHAT_HTML
     assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    renderer = WEB_CHAT_HTML.split("function renderWebSearchMessage(item){", 1)[1].split(
+        "function detectDirectSearch", 1
+    )[0]
+    assert 'read.textContent="Show article in chat"' in renderer
+    assert 'link.onclick=()=>readWebPage(parsed.href,read)' in renderer
+    assert 'open.textContent="Open source page' not in renderer
+    assert 'target="_blank"' not in renderer
 
 
 
@@ -299,9 +306,13 @@ def test_web_reader_loads_original_html_only_on_demand_and_sanitizes_dom():
     assert 'new DOMParser().parseFromString(String(markup??""),"text/html")' in WEB_CHAT_HTML
     assert '["SCRIPT","STYLE","NOSCRIPT","OBJECT","EMBED","APPLET","PORTAL","FOREIGNOBJECT","SVG","MATH","CANVAS","TEMPLATE","LINK","META","BASE"]' in WEB_CHAT_HTML
     assert 'node.getAttribute("src"),baseUrl,"resource"' in WEB_CHAT_HTML
-    assert 'clone.target="_blank";clone.rel="noopener noreferrer"' in WEB_CHAT_HTML
+    assert 'clone.href=href;clone.rel="noopener noreferrer"' in WEB_CHAT_HTML
+    assert 'clone.target="_blank"' not in WEB_CHAT_HTML
+    assert 'container.onclick=event=>' in WEB_CHAT_HTML
+    assert 'readOriginalWebPage(href,null,container)' in WEB_CHAT_HTML
     assert 'container.replaceChildren(fragment)' in WEB_CHAT_HTML
-    assert 'fullPage.textContent="Open complete page inside chat"' in WEB_CHAT_HTML
+    assert 'fullPage.textContent="Read full page in chat"' in WEB_CHAT_HTML
+    assert 'original=document.createElement("p")' in WEB_CHAT_HTML
     assert 'conversation.messages.push({role:"web_page",page})' in WEB_CHAT_HTML
     assert 'role:"web_reader"' not in WEB_CHAT_HTML
 
