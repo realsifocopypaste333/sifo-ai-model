@@ -2,7 +2,7 @@
 
 SIFO is a local-first model storage, inference and orchestration platform. Model tensors and runtime state live in SQLite; Git versions source code, schemas, manifests, policies and orchestration history. Supported models execute through SIFO's own native CPU/Vulkan runtime.
 
-The native model target is the **SIFO Stage 4 OLMo 3 1B Instruct checkpoint** published at `ArchSpace-Collection/OLMo3-1B-stage4-instruct`. This is the checkpoint configured for this SIFO project, not the generic AllenAI OLMo upstream repository. SIFO imports its BF16 Safetensors weights and assets into SQLite and executes them through the native runtime. The native CPU generation path and full-checkpoint acceptance checks are implemented; Vulkan acceleration is currently limited to dense matrix multiplication.
+The native model target is the **SIFO Stage 4 OLMo 3 1B Instruct checkpoint** published at `ArchSpace-Collection/OLMo3-1B-stage4-instruct`. This is the checkpoint configured for this SIFO project, not the generic AllenAI OLMo upstream repository. SIFO imports its BF16 Safetensors weights and assets into SQLite and executes them through the native runtime. The native CPU generation path and full-checkpoint acceptance checks are implemented. Vulkan is now required by default for startup, but currently accelerates dense matrix multiplication only; attention, RoPE, normalization, KV-cache operations, sampling, and other graph work remain on the CPU. This is a Vulkan-accelerated hybrid runtime, not yet full-GPU inference.
 
 > **Status:** Native SQLite-backed CPU text generation has passed the repository's full-checkpoint acceptance workflow. The runtime is still experimental, not a production-qualified chat product. See [Current status and limitations](#current-status-and-limitations).
 
@@ -49,9 +49,9 @@ The native model target is the **SIFO Stage 4 OLMo 3 1B Instruct checkpoint** pu
 
 The project has not yet published a verified minimum RAM/VRAM requirement for end-user hardware. Do not interpret the small-device engineering target as a guarantee that this full checkpoint will fit or run at a useful speed on every 2 GB or 4 GB device.
 
-### Optional Vulkan support
+### Vulkan runtime requirements
 
-For Vulkan acceleration, install a working Vulkan loader and a driver for your GPU. On Debian, Mesa's Vulkan drivers are a convenient open-source option for supported GPUs. Proprietary GPU drivers may require the vendor's Debian instructions.
+Vulkan is the required default backend for SIFO startup. The installer installs the Python `wgpu` package, but the operating system must still provide a working Vulkan loader and GPU driver. On Debian, install `libvulkan1`, `mesa-vulkan-drivers`, and `vulkan-tools` for supported Intel/AMD GPUs. NVIDIA systems may require the appropriate proprietary driver and Vulkan ICD. Verify the adapter with `vulkaninfo --summary` before starting SIFO.
 
 ## Quick install and terminal controls
 
@@ -92,7 +92,7 @@ Stop it when finished:
 sifo-stop
 ```
 
-The default backend is CPU. To choose another backend or port for a manual start, set the environment variables for that command, for example `SIFO_BACKEND=auto SIFO_PORT=11436 sifo-start`. The default bind address is `127.0.0.1`.
+The default backend is required Vulkan (`SIFO_BACKEND=vulkan`): startup fails rather than silently falling back to CPU when Vulkan is unavailable. To explicitly use the CPU reference backend, run `SIFO_BACKEND=cpu sifo-start`. To try Vulkan with an explicit CPU fallback, run `SIFO_BACKEND=auto sifo-start`. You can also override the port, for example `SIFO_BACKEND=vulkan SIFO_PORT=11436 sifo-start`. The default bind address is `127.0.0.1`.
 
 **Process lifecycle is intentionally manual.** These scripts use a PID file, `nohup`, a log file and direct process signals. They do not create or enable systemd units, cron jobs, desktop autostart entries, login hooks, boot startup tasks, or any other autorun mechanism. SIFO starts only when you run `sifo-start` and stops with `sifo-stop` (or Ctrl+C if run in the foreground).
 
@@ -157,10 +157,10 @@ git status --short
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[import,inference]'
+python -m pip install -e '.[import,inference,vulkan]'
 ```
 
-The `import` extra provides Safetensors, NumPy, tokenizer and Hugging Face download support. The `inference` extra provides the native inference dependencies, including the model chat-template renderer. PyTorch and Transformers are **not required** for normal SIFO-native CPU inference.
+The `import` extra provides Safetensors, NumPy, tokenizer and Hugging Face download support. The `inference` extra provides the native inference dependencies, including the model chat-template renderer. The `vulkan` extra installs the Python GPU-compute backend. PyTorch and Transformers are **not required** for normal SIFO-native inference.
 
 Check that the CLI is available:
 
@@ -168,9 +168,9 @@ Check that the CLI is available:
 sifo --help
 ```
 
-### 4. Optional: install Vulkan dependencies
+### 4. Verify system Vulkan support
 
-Install the Debian Vulkan loader, tools and Mesa drivers:
+Install the Debian Vulkan loader, diagnostic tools and Mesa drivers where appropriate:
 
 ```bash
 sudo apt install -y libvulkan1 mesa-vulkan-drivers vulkan-tools
@@ -188,7 +188,7 @@ Then install SIFO's optional Python Vulkan backend inside the activated virtual 
 python -m pip install -e '.[vulkan]'
 ```
 
-If `vulkaninfo` is unavailable or no compatible adapter is found, use `--backend cpu`. Do not use `--backend vulkan` unless the Vulkan driver and adapter are working. The `auto` setting attempts Vulkan and falls back to CPU when Vulkan initialization fails.
+SIFO now requires Vulkan by default for native serving. If `vulkaninfo --summary` cannot find a compatible adapter, fix the system driver/ICD first. For a deliberate CPU-only run, pass `--backend cpu` or start the service with `SIFO_BACKEND=cpu`. The explicit `auto` mode attempts Vulkan and falls back to CPU when initialization fails.
 
 ## Model download size, disk-space preflight and SQLite parts
 
@@ -276,7 +276,7 @@ sifo model-generate-olmo3 \
   --model-id olmo3-1b-stage4-instruct \
   --prompt "Hello. Briefly explain what SQLite is." \
   --max-tokens 64 \
-  --backend cpu
+  --backend vulkan
 ```
 
 The generated text is printed to the terminal. You can change the prompt and token limit:
