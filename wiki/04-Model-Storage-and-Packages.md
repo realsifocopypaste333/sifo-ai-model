@@ -1,38 +1,59 @@
 # Model Storage and Packages
 
-## Why SIFO separates model data from source code
+## The principle: SQLite is part of the model platform
 
-SIFO uses different tools for different kinds of information:
+In SIFO, SQLite is not limited to chat history, settings or logs. The model store uses SQLite to hold the selected model's tensor data, tensor metadata, tokenizer/configuration/chat-template assets and integrity records.
 
-- Git versions source code, schemas, policies, model manifests and reproducible engineering history.
-- SQLite stores model tensor data, tensor metadata, tokenizer/config/chat-template assets and integrity records.
-- The filesystem holds SQLite database files, temporary downloads, logs and user workspaces.
+This makes SQLite part of SIFO's model-data foundation. It gives the platform a structured place to identify, verify and access model data through SIFO's own runtime.
 
-The large model database and model weights should not be committed to Git. A Git repository is the versioned control plane; SQLite is the model-data store.
+SQLite does not perform neural-network mathematics. SIFO's native runtime performs the computation; the database supplies the model data.
+
+## Why keep model data out of Git?
+
+Git is excellent for versioning source code, schemas, manifests, policies and workflows. Large model weights and frequently updated runtime databases are a different kind of data.
+
+SIFO deliberately separates the responsibilities:
+
+- **Git:** source code, schemas, model manifests, policies and reproducible engineering history.
+- **SQLite:** model tensors/chunks, metadata, tokenizer/configuration assets and integrity records.
+- **Filesystem:** database files, temporary downloads, logs, media caches and user workspaces.
+
+This SQLite-Git split keeps the model store structured while preserving a reviewable history of the software and its rules.
 
 ## Selected model and provenance
 
-The current target is the OLMo 3 1B Stage 4 Instruct checkpoint published as:
+The current target is the **OLMo 3 1B Stage 4 Instruct** checkpoint published as:
 
 `ArchSpace-Collection/OLMo3-1B-stage4-instruct`
 
-The source checkpoint is imported from Safetensors into the SIFO SQLite model store. SIFO records model identity, source revision, tensor metadata and supporting assets. The model's upstream license and provenance remain distinct from the SIFO software license.
+The current reference importer reads the checkpoint's Safetensors assets and stores the model in the SIFO SQLite store. SIFO records model identity, source revision, tensor metadata and supporting assets. The model's upstream license and provenance remain distinct from the SIFO software license.
 
-The importer is architecture-aware. OLMo 3 must not be routed through the legacy OLMo-1 engine simply because both model names contain “OLMo”.
+The importer and runtime are architecture-aware. OLMo 3 must not be routed through the legacy OLMo-1 engine simply because both model names contain “OLMo”.
 
-## SQLite tensor storage
+## Bounded tensor access
 
-The native store keeps independently addressable tensor records and metadata so the runtime can read only the data it needs. The design favours bounded reads and caches over loading the entire checkpoint into memory at once.
+The SQLite model store divides tensor payloads into independently addressable chunks. The native OLMo 3 runtime can:
+- inspect tensor metadata before reading payloads;
+- stream verified chunks from SQLite;
+- fetch embedding rows and selected matrix regions;
+- process large projection matrices in bounded row tiles;
+- use a byte-bounded cache for the tensors that are useful to keep nearby.
 
-Integrity matters at every stage:
-1. Identify the expected model and immutable source revision.
-2. Validate model architecture and source assets.
+This is an out-of-core storage design: it aims to avoid requiring an eager full-model copy in RAM. It does not remove the memory needed for activations, attention workspaces, KV cache, SQLite page cache or GPU buffers. Actual requirements must still be measured on target hardware.
+
+## Integrity lifecycle
+
+A supported model must not be advertised as runnable merely because its files exist. The intended validation sequence is:
+
+1. Identify the model and its immutable source revision.
+2. Validate architecture, configuration, tokenizer and source assets.
 3. Import tensor data into SQLite.
-4. Record tensor identity, shape, dtype and integrity metadata.
-5. Verify the imported inventory and database integrity.
-6. Mark the model available only after verification succeeds.
+4. Record tensor identity, shape, dtype, byte lengths and hashes.
+5. Verify the stored inventory and database integrity.
+6. Validate that a matching native execution adapter exists.
+7. Mark the model available only after the applicable checks succeed.
 
-A failed or incomplete import must not be treated as a runnable model.
+A failed or incomplete import must fail closed.
 
 ## Portable `.sifomodel` packages
 
@@ -68,29 +89,16 @@ sifo model-import-sifo \
   --package ./olmo3-stage4.sifomodel
 ~~~
 
-Use a replacement option only when you intentionally want to replace an existing model identity. Package checksums provide integrity verification; they do not prove who published a package. Publisher signatures and authenticity verification are separate concerns.
+Checksums provide integrity verification; they do not prove who published a package. Publisher signatures and authenticity verification are separate concerns.
 
-## Storage tiers: design direction
+## The future: one model lifecycle for many model families
 
-The engineering design describes a tiered model store:
-- cold archives for backup and transport;
-- compressed, independently addressable tensor chunks;
-- a SQLite catalog for model/tensor metadata, integrity and cache policy;
-- bounded host-memory caches;
-- bounded device-memory buffers for active compute.
+The Universal Model Factory design aims to make different supported models follow a common process: inspect source and license, select an importer, map tensors and assets, generate a versioned manifest, store and verify data in SQLite, select a compatible native architecture adapter, and validate its outputs.
 
-A 7-Zip archive is suitable for packaging and backup, not as a random-access tensor runtime. It must not be treated as a live database or as a reason to extract the entire model into RAM.
+Potential future source formats and model families are design targets, not a statement that every format can currently be imported. Each architecture needs its own tokenizer/processor integration, graph and operator support, parity tests and hardware qualification.
 
-The adaptive tier manager, migration workflow and fully constrained-memory pipeline remain engineering goals unless a specific implementation and test demonstrate otherwise. See [Future Designs and Roadmap](10-Future-Designs-and-Roadmap.md).
+See [Why SIFO Is Different](14-Why-SIFO-Is-Different.md) and [Future Designs and Roadmap](10-Future-Designs-and-Roadmap.md).
 
 ## Storage hygiene
 
-Do not commit:
-- SQLite model databases or runtime state;
-- model weights or downloaded release parts;
-- virtual environments;
-- Hugging Face caches;
-- media caches or generated archives;
-- credentials, private sessions or logs containing personal data.
-
-For installation download and assembly details, see [Installation and Operations](03-Installation-and-Operations.md). For package/client boundaries, see [HTTP API and Client Compatibility](07-HTTP-API-and-Client-Compatibility.md).
+Do not commit SQLite model databases, model weights, downloaded release parts, virtual environments, model caches, secrets or private sessions. See [Installation and Operations](03-Installation-and-Operations.md) and [Security and Privacy](08-Security-and-Privacy.md).
