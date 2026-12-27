@@ -312,6 +312,11 @@ def test_web_reader_loads_original_html_only_on_demand_and_sanitizes_dom():
     assert 'readOriginalWebPage(href,null,container)' in WEB_CHAT_HTML
     assert 'container.replaceChildren(fragment)' in WEB_CHAT_HTML
     assert 'fullPage.textContent="Read full page in chat"' in WEB_CHAT_HTML
+    assert "function mountLiveWebsiteInline(container,sourceUrl,readerError=" in WEB_CHAT_HTML
+    assert 'frame.setAttribute("sandbox","allow-scripts allow-same-origin allow-forms")' in WEB_CHAT_HTML
+    assert 'livePage.textContent=page.reader_error?"Try live website inside chat":"View live website in chat"' in WEB_CHAT_HTML
+    assert "web-live-frame" in WEB_CHAT_HTML
+    assert 'reader_error:String(error.message||error)' in WEB_CHAT_HTML
     assert 'original=document.createElement("p")' in WEB_CHAT_HTML
     assert 'conversation.messages.push({role:"web_page",page})' in WEB_CHAT_HTML
     assert 'role:"web_reader"' not in WEB_CHAT_HTML
