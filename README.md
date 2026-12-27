@@ -153,13 +153,14 @@ Run from the activated SIFO virtual environment:
 set -euo pipefail
 
 MODEL_REPO="ArchSpace-Collection/OLMo3-1B-stage4-instruct"
-MODEL_DIR="$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct"
-mkdir -p "$MODEL_DIR"
+CACHE_ROOT="$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct"
 
 # Resolve latest main to an immutable commit; every file below uses this SHA.
 REVISION="$(curl -fsSL "https://huggingface.co/api/models/$MODEL_REPO" \
   | python -c 'import json,sys; print(json.load(sys.stdin)["sha"])')"
-printf '%s\n' "$REVISION" | tee "$MODEL_DIR/REVISION"
+MODEL_DIR="$CACHE_ROOT/$REVISION"
+mkdir -p "$MODEL_DIR"
+printf '%s\n' "$REVISION" | tee "$MODEL_DIR/REVISION" "$CACHE_ROOT/LATEST"
 
 # Get the complete file inventory for that exact revision.
 curl -fsSL "https://huggingface.co/api/models/$MODEL_REPO/tree/$REVISION?recursive=true&expand=false" \
@@ -196,9 +197,9 @@ For a private/gated repository, authenticate with Hugging Face first and configu
 Use the exact SHA recorded in `REVISION`:
 
 ```bash
-REVISION="$(cat "$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct/REVISION")"
+REVISION="$(cat "$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct/$(cat "$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct/LATEST")/REVISION")"
 sifo model-import-olmo3 \
-  --source-dir "$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct" \
+  --source-dir "$HOME/.local/share/sifo/downloads/olmo3-stage4-instruct/$REVISION" \
   --revision "$REVISION"
 ```
 
