@@ -231,7 +231,11 @@ def _fetch_public_web_page(
         result["html"] = (
             "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><pre>"
             + html_escape(document) + "</pre></body></html>"
-            if content_type == "text/plain" else document
+            if content_type in {
+                "text/plain", "application/json", "application/ld+json",
+                "application/xml", "text/xml", "application/rss+xml",
+                "application/atom+xml",
+            } else document
         )
     return result
 
