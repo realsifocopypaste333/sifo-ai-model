@@ -334,7 +334,14 @@ def test_audio_search_combines_supported_platforms(monkeypatch):
 def test_media_embed_allowlist_accepts_provider_players_and_rejects_fake_hosts(monkeypatch):
     import sifo.runtime.ollama_native_bridge as bridge
 
-    monkeypatch.setattr(bridge, "_safe_media_result_url", lambda value, https_only=True: value)
+    def validate_public_url(value, https_only=True):
+        from urllib.parse import urlsplit
+        host = urlsplit(str(value)).hostname or ""
+        if host in {"localhost", "localhost.localdomain"} or host.endswith((".local", ".internal")):
+            raise ValueError("private host")
+        return value if str(value).startswith("https://") else ""
+
+    monkeypatch.setattr(bridge, "_validate_public_web_url", validate_public_url)
     assert bridge._safe_media_embed("https://www.youtube.com/watch?v=abcde123456")[0] == "YouTube"
     assert bridge._safe_media_embed("https://www.bilibili.com/video/BV1ab411c7xy")[0] == "Bilibili"
     assert bridge._safe_media_embed(
