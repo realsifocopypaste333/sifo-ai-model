@@ -58,7 +58,7 @@ Temporary media files live in a separate expiring cache, not in the SQLite model
 
 The documented installer runs as the normal user and installs SIFO in a user-owned environment. SIFO does not need to install, stop, restart or reconfigure an existing Ollama daemon. It also does not automatically alter Vulkan drivers or enable boot/login autostart.
 
-The standard uninstaller preserves the SQLite model database. The `--purge` option is destructive and deletes SIFO model data after confirmation.
+The standard uninstaller preserves the SQLite model database and the separate `attachments.sqlite3` database, including uploaded originals and extracted text. The `--purge` option is destructive: after confirmation it deletes the SIFO data directory, including both databases and all stored attachments. Back up files you need before using purge.
 
 ## Reporting a vulnerability
 
