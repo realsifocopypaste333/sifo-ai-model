@@ -2348,6 +2348,20 @@ def create_native_ollama_server(
                         break
                     self.wfile.write(chunk)
 
+        def _serve_web_frame_check(self) -> None:
+            """Validate an embedded browser destination before loading it in the client."""
+            params = parse_qs(urlsplit(self.path).query)
+            source_url = (params.get("url") or [""])[0].strip()
+            if not source_url:
+                self._send(400, {"error": "A source URL is required."})
+                return
+            try:
+                safe_url = _validate_public_web_url(source_url)
+            except ValueError as exc:
+                self._send(400, {"error": str(exc)[:500]})
+                return
+            self._send(200, {"url": safe_url})
+
         def _serve_web_reader(self) -> None:
             """Return bounded source HTML for DOMParser-based, sanitized inline rendering."""
             params = parse_qs(urlsplit(self.path).query)
@@ -2438,6 +2452,8 @@ def create_native_ollama_server(
                 self._serve_web_page()
             elif urlsplit(self.path).path == "/api/web-reader":
                 self._serve_web_reader()
+            elif urlsplit(self.path).path == "/api/web-frame-check":
+                self._serve_web_frame_check()
             elif urlsplit(self.path).path == "/api/media-search":
                 self._serve_media_search()
             elif urlsplit(self.path).path.startswith("/api/media-search/"):
