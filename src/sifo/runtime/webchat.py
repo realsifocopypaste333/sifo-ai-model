@@ -231,7 +231,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .web-chat-result:hover{border-color:color-mix(in srgb,var(--accent) 44%,var(--line));background:var(--panel2);transform:translateY(-1px)}
 .web-chat-source{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--accent);font-size:10px;font-weight:800;margin-bottom:7px}
 .web-chat-date{color:var(--subtle);font-size:9px;font-weight:500}
-.web-chat-link{display:inline-block;color:var(--text);font-size:14px;line-height:1.45;font-weight:850;text-decoration:none;overflow-wrap:anywhere}
+.web-chat-link{display:inline-block;padding:0;border:0;background:none;color:var(--text);font:inherit;font-size:14px;line-height:1.45;font-weight:850;text-align:left;text-decoration:none;overflow-wrap:anywhere;cursor:pointer}
 .web-chat-link:hover{text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
 .web-chat-snippet{color:var(--muted);font-size:12px;line-height:1.7;margin:7px 0 0;overflow-wrap:anywhere}
 .web-chat-open{display:inline-flex;gap:5px;align-items:center;margin-top:9px;color:var(--subtle);font-size:10px;text-decoration:none}
