@@ -61,7 +61,7 @@ curl http://127.0.0.1:11435/api/chat \
 
 The server verifies that each attachment belongs to the supplied conversation, retrieves extracted text and appends it as explicitly labelled untrusted data. Raw image/audio/video understanding is not implied by file upload.
 
-Current limits: 32 MiB per file, up to 8 files per upload request, 60 MiB selected per browser batch, 12 files and 128 MiB per conversation. The upload request body is capped at 64 MiB. The SQLite attachment database defaults to `~/.local/share/sifo/attachments.sqlite3`, or `$SIFO_HOME/attachments.sqlite3` when `SIFO_HOME` is set.
+Current limits: up to 8 files per upload request and 12 files per conversation. The current implementation has no fixed application byte quota per file, upload batch or conversation; practical capacity depends on available storage. Uploads are streamed into SQLite in bounded chunks rather than buffered as one large request. Automatic text extraction has a separate 64 MiB parser-input safety window. A larger original is retained in full and remains downloadable, but is not automatically extracted into chat context. ZIP expansion and archive entry counts have separate safety bounds. The attachment database defaults to `~/.local/share/sifo/attachments.sqlite3`, or `$SIFO_HOME/attachments.sqlite3` when `SIFO_HOME` is set.
 
 ## Check the service
 
