@@ -2133,6 +2133,9 @@ def create_native_ollama_server(
             if requested_source not in {"", "wikipedia"}:
                 self._send(400, {"error": "Unsupported web-search source."})
                 return
+            if requested_source == "wikipedia" and search_type != "web":
+                self._send(400, {"error": "Wikipedia lookup requires web search mode."})
+                return
             if not query:
                 self._send(400, {"error": "A search query is required."})
                 return
@@ -2191,10 +2194,15 @@ def create_native_ollama_server(
                         str(item.get("domain") or "").split(".", 1)[0]
                         for item in wiki_results
                     }
+                    wiki_language_label = (
+                        "English + Indonesian" if {"en", "id"}.issubset(wiki_languages_found)
+                        else "English" if "en" in wiki_languages_found
+                        else "Indonesian"
+                    )
                     if wiki_results and web_results:
-                        provider = "English + Indonesian Wikipedia MediaWiki API + DuckDuckGo"
+                        provider = f"{wiki_language_label} Wikipedia MediaWiki API + DuckDuckGo"
                     elif wiki_results:
-                        provider = "Wikipedia MediaWiki API"
+                        provider = f"{wiki_language_label} Wikipedia MediaWiki API"
                     elif web_results:
                         provider = "DuckDuckGo · Wikipedia API unavailable"
                     else:
