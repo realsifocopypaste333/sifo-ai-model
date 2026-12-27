@@ -57,13 +57,17 @@ def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, s
             ).strip()
             source = str(item.get("source") or "").strip()
             parsed = urlsplit(url)
+            try:
+                port = parsed.port
+            except ValueError:
+                continue
             if (
                 not title
                 or parsed.scheme not in {"http", "https"}
                 or not parsed.hostname
                 or parsed.username
                 or parsed.password
-                or parsed.port not in {None, 80, 443}
+                or port not in {None, 80, 443}
                 or parsed.path.startswith("/go/v1/")
                 or url in seen_urls
             ):
@@ -72,7 +76,8 @@ def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, s
             results.append({
                 "title": title[:400],
                 "url": url[:2048],
-                "domain": (source or parsed.hostname).lower()[:180],
+                "domain": parsed.hostname.lower()[:180],
+                "source": source[:180],
                 "snippet": snippet[:1600],
                 "date": published[:100],
             })
