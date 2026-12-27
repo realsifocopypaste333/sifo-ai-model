@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import threading
 import urllib.error
@@ -1270,6 +1271,61 @@ def test_attachment_media_endpoint_supports_byte_ranges(tmp_path, monkeypatch):
             assert exc.code == 416
             assert exc.headers["Content-Range"] == f"bytes */{len(audio_data)}"
     finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_attachment_upload_streams_requests_larger_than_64_mib(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "native answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = None
+    try:
+        host, port = server.server_address
+        boundary = "SIFO-Large-Streaming-Upload"
+        file_size = 64 * 1024 * 1024 + 1
+        prefix = (
+            f"--{boundary}\\r\\n"
+            'Content-Disposition: form-data; name="conversation_id"\\r\\n\\r\\n'
+            "conversation_large\\r\\n"
+            f"--{boundary}\\r\\n"
+            'Content-Disposition: form-data; name="files"; filename="large.mp4"\\r\\n'
+            "Content-Type: video/mp4\\r\\n\\r\\n"
+        ).encode()
+        suffix = f"\\r\\n--{boundary}--\\r\\n".encode()
+        content_length = len(prefix) + file_size + len(suffix)
+
+        connection = http.client.HTTPConnection(host, port, timeout=60)
+        connection.putrequest("POST", "/api/attachments")
+        connection.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
+        connection.putheader("Content-Length", str(content_length))
+        connection.endheaders()
+        connection.send(prefix)
+        connection.send(b"\\x00\\x00\\x00\\x18ftypisom")
+        remaining = file_size - 12
+        block = b"x" * (256 * 1024)
+        while remaining:
+            size = min(len(block), remaining)
+            connection.send(block[:size])
+            remaining -= size
+        connection.send(suffix)
+
+        response = connection.getresponse()
+        payload = json.loads(response.read())
+        assert response.status == 201
+        attachment = payload["attachments"][0]
+        assert attachment["filename"] == "large.mp4"
+        assert attachment["size_bytes"] == file_size
+        assert attachment["category"] == "video"
+    finally:
+        if connection is not None:
+            connection.close()
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
