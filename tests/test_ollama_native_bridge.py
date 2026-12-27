@@ -1050,3 +1050,51 @@ def test_public_web_reader_uses_browser_headers_and_supports_json(monkeypatch):
     assert '"status": "ok"' in page["content"]
     assert page["content_type"] == "application/json"
     assert "<pre>" in page["html"]
+
+
+def test_live_web_frame_requires_public_destination_validation(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    checked = []
+    executor_calls = []
+
+    def validate(url):
+        checked.append(url)
+        if "private.example" in url:
+            raise ValueError("Private and local network destinations are not allowed.")
+        return url
+
+    monkeypatch.setattr(bridge, "_validate_public_web_url", validate)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "must not run",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-frame-check?url=https%3A%2F%2Fexample.org%2Farticle"
+        )
+        assert status == 200
+        assert json.loads(raw)["url"] == "https://example.org/article"
+
+        try:
+            _request(
+                f"http://{host}:{port}/api/web-frame-check?url=https%3A%2F%2Fprivate.example%2F"
+            )
+            raise AssertionError("private embedded destination unexpectedly passed validation")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+            assert "Private and local network" in exc.read().decode()
+
+        assert checked == [
+            "https://example.org/article",
+            "https://private.example/",
+        ]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
