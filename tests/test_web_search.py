@@ -506,7 +506,7 @@ def test_direct_web_research_fans_out_to_five_source_angles_without_ai(monkeypat
         calls.append((query, search_type))
         return [{
             "title": query,
-            "url": "https://example.org/" + str(len(calls)),
+            "url": "https://example.org/" + query.replace(" ", "-").replace(":", ""),
             "domain": "example.org",
             "source": "Example",
             "snippet": "Ayumi Hamasaki source result",
