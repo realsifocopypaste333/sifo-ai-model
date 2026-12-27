@@ -669,6 +669,7 @@ def _search_youtube_candidates(query: str, limit: int) -> list[dict[str, Any]]:
                 "ignoreerrors": True, "socket_timeout": 10, "retries": 1,
                 "extractor_retries": 1,
                 "extractor_args": {"youtube": {"player_client": clients}},
+                "js_runtimes": {"deno": {}, "node": {}},
             }
             try:
                 with yt_dlp.YoutubeDL(options) as extractor:
