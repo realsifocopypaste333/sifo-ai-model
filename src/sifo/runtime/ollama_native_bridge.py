@@ -1084,6 +1084,11 @@ def _media_search_folder(asset_id: str) -> Path | None:
         folder.relative_to(root)
         if folder.is_symlink() or not folder.is_dir():
             return None
+        # Enforce TTL at read time too; cleanup-on-next-search alone would
+        # leave expired previews and archive URLs accessible indefinitely.
+        if time.time() - folder.stat().st_mtime > MEDIA_SEARCH_CACHE_TTL_SECONDS:
+            shutil.rmtree(folder, ignore_errors=True)
+            return None
         return folder
     except (OSError, ValueError):
         return None
