@@ -54,6 +54,7 @@ jobs:
           sifo init
           sifo doctor
           sifo db-check
+          git config --global --add safe.directory "$PWD"
           sifo orch repo add "$PWD"
           sifo orch repo inspect "$PWD"
 
