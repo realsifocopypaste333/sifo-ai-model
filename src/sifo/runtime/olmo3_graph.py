@@ -432,7 +432,39 @@ class OLMo3CPUReferenceGraph:
         repeat_last_n: int = 64,
         stop: list[str] | None = None,
     ) -> str:
-        """Generate text through this SIFO CPU graph; no external runtime is used."""
+        """Generate decoded text through this SIFO CPU graph."""
+        generated = self.generate_token_ids(
+            prompt,
+            max_new_tokens=max_new_tokens,
+            temperature=temperature,
+            top_k=top_k,
+            top_p=top_p,
+            seed=seed,
+            repeat_penalty=repeat_penalty,
+            repeat_last_n=repeat_last_n,
+            stop=stop,
+        )
+        decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
+        stop_sequences = [item for item in (stop or []) if isinstance(item, str) and item]
+        stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
+        if stop_positions:
+            decoded = decoded[:min(stop_positions)]
+        return decoded
+
+    def generate_token_ids(
+        self,
+        prompt: str,
+        *,
+        max_new_tokens: int = 128,
+        temperature: float = 0.7,
+        top_k: int = 50,
+        top_p: float = 0.95,
+        seed: int | None = None,
+        repeat_penalty: float = 1.0,
+        repeat_last_n: int = 64,
+        stop: list[str] | None = None,
+    ) -> list[int]:
+        """Return generated token IDs for deterministic parity and downstream decoding."""
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("prompt must be a non-empty string")
         if max_new_tokens < 0:
@@ -441,7 +473,7 @@ class OLMo3CPUReferenceGraph:
             raise ValueError("repeat_penalty must be positive and repeat_last_n must be -1 or non-negative")
         stop_sequences = [item for item in (stop or []) if isinstance(item, str) and item]
         if max_new_tokens == 0:
-            return ""
+            return []
         prompt_ids = self.model.checkpoint.encode(prompt)
         if not prompt_ids:
             raise OLMo3OperatorError("tokenizer produced an empty prompt")
@@ -475,11 +507,7 @@ class OLMo3CPUReferenceGraph:
                 position = len(prompt_ids) + index
                 hidden = self.forward_token(token_id, position)
                 logits = self.logits(hidden)
-        decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
-        stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
-        if stop_positions:
-            decoded = decoded[:min(stop_positions)]
-        return decoded
+        return generated
 
     def reset(self):
         self.kv = OLMo3KVCache(
