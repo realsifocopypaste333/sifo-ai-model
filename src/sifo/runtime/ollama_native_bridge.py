@@ -16,6 +16,7 @@ import subprocess
 import tempfile
 import time
 from datetime import datetime, timezone
+from html import escape as html_escape
 from html.parser import HTMLParser
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -125,8 +126,15 @@ def _validate_public_web_url(raw_url: str) -> str:
     return parsed.geturl()
 
 
-def _fetch_public_web_page(raw_url: str) -> dict[str, str]:
-    """Read a bounded public HTML/text page without following unchecked redirects."""
+def _fetch_public_web_page(
+    raw_url: str, *, max_bytes: int = 2_000_000, include_html: bool = False
+) -> dict[str, str]:
+    """Read a bounded public HTML/text page without following unchecked redirects.
+
+    Raw HTML is returned only for the explicit inline-reader endpoint. Normal
+    source previews receive extracted text only, so markup is never persisted
+    in browser chat history.
+    """
     current_url = _validate_public_web_url(raw_url)
     opener = build_opener(_RejectRedirects())
     response = None
@@ -159,9 +167,10 @@ def _fetch_public_web_page(raw_url: str) -> dict[str, str]:
         content_type = response.headers.get_content_type().lower()
         if content_type not in {"text/html", "application/xhtml+xml", "text/plain"}:
             raise ValueError("Only readable HTML and plain-text pages can be previewed.")
-        raw = response.read(2_000_001)
-        if len(raw) > 2_000_000:
-            raise ValueError("The source page exceeds the 2 MB preview limit.")
+        limit = max(1, min(int(max_bytes), 8_000_000))
+        raw = response.read(limit + 1)
+        if len(raw) > limit:
+            raise ValueError(f"The source page exceeds the {limit // 1_000_000} MB preview limit.")
         charset = response.headers.get_content_charset() or "utf-8"
         document = raw.decode(charset, errors="replace")
     finally:
@@ -180,13 +189,21 @@ def _fetch_public_web_page(raw_url: str) -> dict[str, str]:
             title = parsed.hostname or current_url
     if not text_content:
         raise RuntimeError("The source page did not contain readable text.")
-    return {
+    result = {
         "title": title,
         "url": current_url,
         "domain": parsed.hostname or "",
         "content": text_content,
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
     }
+    if include_html:
+        result["content_type"] = content_type
+        result["html"] = (
+            "<!doctype html><html><head><meta charset=\"utf-8\"></head><body><pre>"
+            + html_escape(document) + "</pre></body></html>"
+            if content_type == "text/plain" else document
+        )
+    return result
 
 
 def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, str]]:
@@ -372,8 +389,10 @@ def _search_wikipedia_api(query: str, language: str) -> list[dict[str, str]]:
     return results
 
 
-def _fetch_wikipedia_article(raw_url: str) -> dict[str, str] | None:
-    """Retrieve rendered article text from the official MediaWiki API as a page-preview fallback."""
+def _fetch_wikipedia_article(
+    raw_url: str, *, include_html: bool = False
+) -> dict[str, str] | None:
+    """Retrieve rendered article data from MediaWiki when a normal page fetch fails."""
     parsed = urlsplit(str(raw_url or "").strip())
     host = (parsed.hostname or "").casefold()
     try:
@@ -428,13 +447,17 @@ def _fetch_wikipedia_article(raw_url: str) -> dict[str, str] | None:
     if not content:
         raise RuntimeError("The Wikipedia API article did not contain readable text.")
     title = str(parsed_page.get("displaytitle") or parsed_page.get("title") or page_title)
-    return {
+    result = {
         "title": title[:400],
         "url": f"https://{host}/wiki/{quote(page_title.replace(' ', '_'))}",
         "domain": host, "content": content[:20000],
         "provider": "MediaWiki Action API · rendered article fallback",
         "retrieved_at": datetime.now(timezone.utc).isoformat(),
     }
+    if include_html:
+        result["content_type"] = "text/html"
+        result["html"] = html
+    return result
 
 
 MEDIA_SEARCH_TARGET_IMAGES = 201
@@ -2291,6 +2314,49 @@ def create_native_ollama_server(
                         break
                     self.wfile.write(chunk)
 
+        def _serve_web_reader(self) -> None:
+            """Return bounded source HTML for DOMParser-based, sanitized inline rendering."""
+            params = parse_qs(urlsplit(self.path).query)
+            source_url = (params.get("url") or [""])[0].strip()
+            if not source_url:
+                self._send(400, {"error": "A source URL is required."})
+                return
+            try:
+                page = _fetch_public_web_page(
+                    source_url, max_bytes=8_000_000, include_html=True
+                )
+            except Exception as primary_error:
+                try:
+                    page = _fetch_wikipedia_article(source_url, include_html=True)
+                except Exception:
+                    page = None
+                if page is None:
+                    status = 400 if isinstance(primary_error, ValueError) else 502
+                    self._send(status, {
+                        "error": str(primary_error)[:500] or "The original source could not be loaded."
+                    })
+                    return
+            markup = page.get("html")
+            if not isinstance(markup, str) or not markup:
+                self._send(502, {"error": "The source did not provide HTML for inline reading."})
+                return
+            body = markup.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; script-src 'none'; object-src 'none'; "
+                "frame-src 'none'; connect-src 'none'; form-action 'none'; "
+                "base-uri 'none'; frame-ancestors 'none'; sandbox",
+            )
+            self.end_headers()
+            self.wfile.write(body)
+
         def _serve_web_page(self) -> None:
             params = parse_qs(urlsplit(self.path).query)
             source_url = (params.get("url") or [""])[0].strip()
@@ -2333,6 +2399,8 @@ def create_native_ollama_server(
                 self._serve_web_search()
             elif urlsplit(self.path).path == "/api/web-page":
                 self._serve_web_page()
+            elif urlsplit(self.path).path == "/api/web-reader":
+                self._serve_web_reader()
             elif urlsplit(self.path).path == "/api/media-search":
                 self._serve_media_search()
             elif urlsplit(self.path).path.startswith("/api/media-search/"):
