@@ -945,8 +945,8 @@ def test_native_bilingual_wikipedia_lookup_queries_both_languages_without_ai(mon
         payload = json.loads(raw)
         assert status == 200
         assert set(api_calls) == {
-            ("Ayumi Hamasaki site:en.wikipedia.org", "en"),
-            ("Ayumi Hamasaki site:id.wikipedia.org", "id"),
+            ("Ayumi Hamasaki", "en"),
+            ("Ayumi Hamasaki", "id"),
         }
         assert {result["domain"] for result in payload["results"]} == {
             "en.wikipedia.org", "id.wikipedia.org",
