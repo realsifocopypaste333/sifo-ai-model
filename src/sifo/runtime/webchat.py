@@ -1035,7 +1035,7 @@ function safeExternalUrl(value){
    remove.onclick=()=>{pendingFiles.splice(index,1);renderPendingFiles()};
    chip.append(icon,name,size,remove);tray.append(chip);
   });
-  $("attachHint").textContent=pendingFiles.length?pendingFiles.length+" file(s) ready to upload · Stored by SIFO when you send":"PDF, documents, images, audio and video · 32 MiB per file";
+  $("attachHint").textContent=pendingFiles.length?pendingFiles.length+" file(s) ready to upload · Stored by SIFO when you send":"PDF, documents, images, audio and video · no fixed file-size cap";
  }
  async function uploadPendingFiles(conversationId,files){
   const form=new FormData();form.append("conversation_id",conversationId);
