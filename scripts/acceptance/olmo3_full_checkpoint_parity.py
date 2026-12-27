@@ -55,8 +55,13 @@ def main() -> int:
     parser.add_argument("--atol", type=float, default=5e-5)
     args = parser.parse_args()
 
-    if args.max_prompt_tokens < 1 or args.tensor_cache_mib < 1 or args.threads < 1:
-        parser.error("token, cache and thread limits must be positive")
+    if (
+        args.max_prompt_tokens < 1
+        or args.generation_max_new_tokens < 1
+        or args.tensor_cache_mib < 1
+        or args.threads < 1
+    ):
+        parser.error("prompt/generation token, cache and thread limits must be positive")
     snapshot_dir = args.snapshot_dir.expanduser().resolve()
     if not snapshot_dir.is_dir():
         parser.error(f"snapshot directory does not exist: {snapshot_dir}")
@@ -90,6 +95,21 @@ def main() -> int:
     if len(prompt_ids) > checkpoint.max_context:
         raise SystemExit("prompt exceeds the checkpoint context window")
 
+    from sifo.runtime.chat_template import render_model_chat_template
+
+    generation_messages = [{
+        "role": "user",
+        "content": args.generation_prompt,
+    }]
+    rendered_prompt = render_model_chat_template(
+        checkpoint.store, args.model_id, generation_messages
+    )
+    sifo_prompt_ids = checkpoint.encode(rendered_prompt)
+    if not sifo_prompt_ids:
+        raise SystemExit("SIFO chat template produced an empty generation prompt")
+    if len(sifo_prompt_ids) + args.generation_max_new_tokens > checkpoint.max_context:
+        raise SystemExit("chat prompt plus generation exceeds the checkpoint context window")
+
     # The source weights are BF16, but converting them to FP32 in the reference
     # keeps operator arithmetic comparable to SIFO's FP32 CPU graph.
     reference_tokenizer = AutoTokenizer.from_pretrained(
@@ -111,7 +131,7 @@ def main() -> int:
         model,
         context_tokens=max(
             len(prompt_ids) + 1,
-            args.generation_max_new_tokens + 8,
+            len(sifo_prompt_ids) + args.generation_max_new_tokens,
         ),
         kv_dtype=np.float32,
     )
@@ -222,16 +242,6 @@ def main() -> int:
         # the model-owned template through SIFO, then independently ask the
         # official tokenizer to render the same messages. Token IDs must agree
         # before either runtime is allowed to generate.
-        from sifo.runtime.chat_template import render_model_chat_template
-
-        generation_messages = [{
-            "role": "user",
-            "content": args.generation_prompt,
-        }]
-        rendered_prompt = render_model_chat_template(
-            checkpoint.store, args.model_id, generation_messages
-        )
-        sifo_prompt_ids = checkpoint.encode(rendered_prompt)
         official_prompt_ids = reference_tokenizer.apply_chat_template(
             generation_messages,
             tokenize=True,
