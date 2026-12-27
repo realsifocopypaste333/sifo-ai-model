@@ -12,6 +12,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   doom3-linux-x86-all-targets:
     name: Full id Tech 4 runtime targets (Linux x86)
