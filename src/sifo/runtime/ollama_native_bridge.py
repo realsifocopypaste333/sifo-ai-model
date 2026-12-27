@@ -1766,32 +1766,39 @@ def _detect_direct_search_request(message: str) -> dict[str, str] | None:
         return None
 
     lower = text.casefold()
-    if kind == "web" and re.search(r"\b(?:wikipedia|wiki)\b", lower):
-        language = "id" if re.search(
-            r"\b(?:bahasa indonesia|indonesian wikipedia|id wikipedia)\b", lower
-        ) else "en"
-        subject += f" site:{language}.wikipedia.org"
-    elif kind == "web" and re.search(r"\b(?:fandom|wikia)\b", lower):
-        subject += " (site:fandom.com OR site:wikia.com)"
-    elif kind == "web" and "grokipedia" in lower:
-        subject += " site:grokipedia.com"
-    elif kind == "web" and re.search(
-        r"\b(?:official website|official site|official source|situs resmi|sumber resmi)\b",
-        lower,
-    ):
-        subject += ' ("official website" OR "official source")'
+    requested_sources = sum(bool(re.search(pattern, lower)) for pattern in (
+        r"\b(?:wikipedia|wiki)\b", r"\b(?:fandom|wikia)\b",
+        r"\bgrokipedia\b", r"\b(?:official website|official site|official source|situs resmi|sumber resmi)\b",
+    ))
+    # A request naming multiple source families should fan out to all five
+    # research angles; focused single-source requests retain their site/API route.
+    if kind == "web" and requested_sources <= 1:
+        if re.search(r"\b(?:wikipedia|wiki)\b", lower):
+            language = "id" if re.search(
+                r"\b(?:bahasa indonesia|indonesian wikipedia|id wikipedia)\b", lower
+            ) else "en"
+            subject += f" site:{language}.wikipedia.org"
+        elif re.search(r"\b(?:fandom|wikia)\b", lower):
+            subject += " (site:fandom.com OR site:wikia.com)"
+        elif "grokipedia" in lower:
+            subject += " site:grokipedia.com"
+        elif re.search(
+            r"\b(?:official website|official site|official source|situs resmi|sumber resmi)\b",
+            lower,
+        ):
+            subject += ' ("official website" OR "official source")'
     return {"kind": kind, "query": subject[:600]}
 
 
 def _search_direct_web_research(query: str) -> dict[str, Any]:
     """Search the subject from five independent angles, without involving the model."""
-    subject = re.sub(r"\\s+", " ", str(query or "")).strip()
+    subject = re.sub(r"\s+", " ", str(query or "")).strip()
     if not subject:
         raise ValueError("Search query is required.")
-    # Explicit site filters are respected as a focused lookup. General web
+    # Explicit single-site filters are respected as a focused lookup. General
     # research fans out like SIFO Super Chat: exact, Wikipedia, Fandom, Grokipedia,
-    # and official sources. Every angle uses the same resilient DDGS adapter.
-    if re.search(r"\\bsite:[\\w.-]+", subject, re.IGNORECASE):
+    # and official sources. Each angle uses the resilient DDGS adapter.
+    if re.search(r"\bsite:[\w.-]+", subject, re.IGNORECASE):
         return {
             "query": query, "type": "web", "provider": "DuckDuckGo · multi-backend",
             "results": _search_duckduckgo(subject, "web"),
@@ -1813,7 +1820,7 @@ def _search_direct_web_research(query: str) -> dict[str, Any]:
                 grouped.append((label, future.result()))
             except Exception as exc:
                 errors.append(f"{label}: {exc.__class__.__name__}")
-    terms = [token.casefold() for token in re.findall(r"[\\w'-]{2,}", subject)]
+    terms = [token.casefold() for token in re.findall(r"[\w'-]{2,}", subject)]
     combined: list[dict[str, str]] = []
     seen: set[tuple[str, str, str, str]] = set()
     for angle, records in grouped:
@@ -1827,7 +1834,8 @@ def _search_direct_web_research(query: str) -> dict[str, Any]:
             seen.add(key)
             title = str(record.get("title") or "")
             snippet = str(record.get("snippet") or "")
-            title_lower, searchable = title.casefold(), (title + " " + snippet + " " + url).casefold()
+            title_lower = title.casefold()
+            searchable = (title + " " + snippet + " " + url).casefold()
             score = sum(3 if token in title_lower else 1 for token in terms if token in searchable)
             combined.append({**record, "research_angle": angle, "_relevance": str(score)})
     combined.sort(key=lambda item: int(item.get("_relevance") or 0), reverse=True)
