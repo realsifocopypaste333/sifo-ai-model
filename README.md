@@ -11,7 +11,7 @@
 - Architecture: `Olmo3ForCausalLM`, not legacy `hf_olmo`.
 - Source checkpoint: BF16 Safetensors, pinned immutable Hugging Face revision, stored losslessly in SQLite.
 - Attention: 3 sliding-window layers followed by 1 full-attention layer; 4,096-token SWA; original RoPE on SWA layers and YaRN only on full-attention layers.
-- Minimum target to validate: 2 GB system RAM + 2 GB VRAM with Vulkan. This is a test target, not a performance guarantee.
+- Primary hardware qualification target: 4 GB system RAM + 4 GB VRAM with Vulkan. This is an engineering target, not a claim of current qualification or a performance guarantee.
 - Debian Testing / GNU/Linux first; FLOSS-first.
 - Do not modify the user's existing Ollama service, configuration, Vulkan stack or models.
 
@@ -26,6 +26,69 @@
 7. **Agent orchestration:** persistent SQLite sessions, memory, task plans, permissioned tools, Git workflows, audit trail and approval gates.
 
 The universal import/Model IR/architecture-adapter contract is in [docs/UNIVERSAL-MODEL-FACTORY.md](docs/UNIVERSAL-MODEL-FACTORY.md). The native `.sifomodel` package and Ollama client bridge contract is in [docs/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md](docs/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md). OLMo 3 is the first adapter implementation target, not a hard-coded platform boundary. The authoritative product and engineering plan is in [ROADMAP.md](ROADMAP.md). The federated multi-SQLite/multi-Git architecture and Python auxiliary pretrained Model Council are specified in [docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md](docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md). The extensible, sandboxed skill/plugin contract is specified in [docs/SKILL-PLUGIN-SYSTEM.md](docs/SKILL-PLUGIN-SYSTEM.md).
+
+## Debian quick start (recommended)
+
+Supported first target: Debian 12/13 x86-64 with Python 3.11+, a C++17
+compiler and SQLite. The basic CLI and native primitive tests run locally;
+the complete OLMo 3 inference and Vulkan runtime are still experimental.
+
+Clone the integration branch with its pinned upstream submodule:
+
+```bash
+git clone --branch idtech4-sifo-adaptation --recurse-submodules \
+  https://github.com/realsifocopypaste333/sifo-ai-model.git
+cd sifo-ai-model
+./scripts/install-debian-deps.sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e '.[dev,import,inference]'
+```
+
+Compile and execute the clean-room C++17 runtime primitive tests:
+
+```bash
+./scripts/build-native-debian.sh
+```
+
+Initialize and inspect the local SIFO orchestrator:
+
+```bash
+sifo init
+sifo doctor
+sifo db-check
+sifo orch repo add "$PWD"
+sifo orch repo inspect "$PWD"
+```
+
+For the complete Debian guide—including Vulkan driver checks, optional OLMo 3
+checkpoint import, experimental generation, testing, data locations and
+troubleshooting—read [docs/DEBIAN-INSTALL.md](docs/DEBIAN-INSTALL.md).
+
+**Current scope:** the C++ memory-budget and bounded task-scheduler primitives
+are compiled and tested in CI. They are not yet wired into SQLite tensor I/O,
+the OLMo 3 graph or Vulkan command submission. Do not interpret the primitive
+test or a successful checkpoint import as proof of production inference or
+4 GB RAM / 4 GB VRAM qualification.
+
+## id Tech 4 upstream build (optional)
+
+The branch pins the official id Software Doom 3 source in
+`third_party/idtech4`. It is the id Tech 4 family Doom 3 codebase, not the
+Quake 4 source tree. The upstream build is legacy 32-bit code and uses Python
+2.7/SCons 2.5.1; do not install those obsolete tools into Debian's system
+Python. Use the reproducible Ubuntu 20.04 container workflow:
+
+1. Open the repository's **Actions** tab.
+2. Select **id Tech 4 maximum native build**.
+3. Inspect the run for the branch commit.
+4. Download the artifact only after all targets and SHA-256 checks pass.
+
+The workflow targets the client, dedicated server, base game, D3XP, monolithic
+runtime and demo. It is independent of the SIFO-native AI runtime. Exact build
+status is shown by GitHub Actions; never assume a queued or failed run produced
+binaries. See [docs/IDTECH4-PORTING.md](docs/IDTECH4-PORTING.md).
 
 ## Development setup
 
