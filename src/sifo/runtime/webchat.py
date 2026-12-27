@@ -455,6 +455,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    if(!["http:","https:"].includes(parsed.protocol))return;
    const card=document.createElement("article");card.className="web-chat-result";
    const source=document.createElement("div");source.className="web-chat-source";source.textContent=String(result.source||result.domain||parsed.hostname);if(result.source&&result.domain&&String(result.source).toLowerCase()!==String(result.domain).toLowerCase()){const host=document.createElement("span");host.className="web-chat-date";host.textContent=String(result.domain);source.append(host)}
+   if(result.research_angle){const angle=document.createElement("span");angle.className="web-chat-date";angle.textContent="Research angle: "+String(result.research_angle);source.append(angle)}
    if(result.date){const published=document.createElement("span");published.className="web-chat-date";published.textContent="Published: "+String(result.date);source.append(published)}
    const link=document.createElement("a");link.className="web-chat-link";link.href=parsed.href;link.target="_blank";link.rel="noopener noreferrer";link.textContent=String(result.title||parsed.hostname);
    const snippet=document.createElement("p");snippet.className="web-chat-snippet";snippet.textContent=String(result.snippet||"No description is available for this result.");
