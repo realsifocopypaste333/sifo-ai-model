@@ -104,7 +104,35 @@ python3 -m venv "$SIFO_HOME/venv"
 # Reinstall the local project even when its version is unchanged, so rerunning
 # this installer after a git pull actually refreshes the installed SIFO code.
 "$SIFO_HOME/venv/bin/python" -m pip install --no-cache-dir --no-deps --force-reinstall "$ROOT"
-ok "SIFO package installed/refreshed in private virtualenv."
+# Fail early if any direct-search runtime component is missing. In particular,
+# yt-dlp's Deno extra supplies the JS runtime needed for current YouTube search.
+"$SIFO_HOME/venv/bin/python" - <<'PY'
+from importlib.metadata import PackageNotFoundError, version
+from ddgs import DDGS
+import py7zr
+import requests
+import yt_dlp
+
+required = ("ddgs", "yt-dlp", "yt-dlp-ejs", "deno", "py7zr", "requests")
+missing = []
+for package in required:
+    try:
+        installed = version(package)
+    except PackageNotFoundError:
+        missing.append(package)
+    else:
+        print(f"  search dependency: {package} {installed}")
+if missing:
+    raise SystemExit("Missing direct-search dependencies: " + ", ".join(missing)
+                     + ". Re-run install.sh to repair the isolated environment.")
+# Import the provider and archive modules as an additional runtime smoke check.
+assert callable(DDGS)
+assert hasattr(yt_dlp, "YoutubeDL")
+assert hasattr(py7zr, "SevenZipFile")
+assert callable(requests.get)
+print("  direct web/media search dependency check: PASS")
+PY
+ok "SIFO package and all direct web/media search dependencies installed/refreshed in private virtualenv."
 
 say "3/6 · Download and assemble the SIFO SQLite release (resumable)"
 if [[ ! -s "$DB" ]]; then
