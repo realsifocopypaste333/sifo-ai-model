@@ -82,19 +82,21 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                                "generated_tokens": 0})
         with lock:
             try:
-                return graph.generate(
-                    prompt,
-                    max_new_tokens=max_new_tokens,
-                    temperature=temperature,
-                    top_k=top_k,
-                    top_p=top_p,
-                    seed=seed,
-                    repeat_penalty=repeat_penalty,
-                    repeat_last_n=repeat_last_n,
-                    stop=stop,
-                    cancel_event=cancel_event,
-                    progress_callback=progress_callback,
-                )
+                generation_options = {
+                    "max_new_tokens": max_new_tokens,
+                    "temperature": temperature,
+                    "top_k": top_k,
+                    "top_p": top_p,
+                    "seed": seed,
+                    "repeat_penalty": repeat_penalty,
+                    "repeat_last_n": repeat_last_n,
+                    "stop": stop,
+                }
+                if cancel_event is not None:
+                    generation_options["cancel_event"] = cancel_event
+                if callable(progress_callback):
+                    generation_options["progress_callback"] = progress_callback
+                return graph.generate(prompt, **generation_options)
             except Exception as exc:
                 from sifo.runtime.olmo3_graph import GenerationCancelledError
                 if isinstance(exc, GenerationCancelledError):
