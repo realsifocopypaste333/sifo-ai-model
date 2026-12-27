@@ -481,8 +481,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    const startsMedia=/^\s*(?:(?:a|an|all|some|the|beberapa|semua|kumpulan)\s+)?(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto|gambar|potret|videos?|clips?|klip|audio|lagu|musik|music|songs?|tracks?|podcasts?|suara)\b/i.test(text);
    const endsMedia=/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|potret|videos?|clips?|klip(?:-klip)?|audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara)\s*[?.!,]*$/i.test(text);
    const action=/^\s*(?:(?:please|tolong|can you|could you|bisakah kamu)\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|lihat|find|search|show|display|look\s+(?:for|up)|get|collect|fetch|download|play|listen(?:\s+to)?|putar|dengarkan|dengerin)\b/i.test(text);
-   const question=/^\s*(?:how|why|what|where|when|who|explain|describe|tell me|siapa(?:kah)?|apa(?:kah)?|bagaimana|mengapa|kenapa|kapan|di\s+mana|dimana)\b/i.test(text);
-   if((action||startsMedia||endsMedia)&&!(question&&!startsMedia)){
+   const question=/^\s*(?:(?:please|tolong)\s+)?(?:how|why|what|where|when|who|explain|describe|jelaskan|terangkan|tell me|siapa(?:kah)?|apa(?:kah)?|bagaimana|mengapa|kenapa|kapan|di\s+mana|dimana)\b/i.test(text)
+    ||/^\s*(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:explain|describe|tell me about|clarify)\b/i.test(text);
+   const conversationalStatement=/^\s*(?:i|we|you|he|she|they|it|aku|saya|kami|kita|kamu|dia)\s+(?:love|like|enjoy|prefer|hate|remember|watch|watching|listen(?:ing)?\s+to|suka|gemar|menyukai|menonton|mendengarkan)\b/i.test(text);
+   if((action||startsMedia||endsMedia)&&!(question&&!startsMedia)&&!(conversationalStatement&&!action&&!startsMedia)){
     const kind=matches[0].kind;
     let query=text
      .replace(/^\s*(?:(?:please|tolong|can you|could you|bisakah kamu)\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|lihat|find|search|show|display|look\s+(?:for|up)|get|collect|fetch|download|play|listen(?:\s+to)?|putar|dengarkan|dengerin)\s*/i,"")
