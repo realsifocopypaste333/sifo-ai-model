@@ -331,13 +331,14 @@ The web app sends chat requests to the same-origin `/api/chat` endpoint, which i
 
 Included features:
 
-- Responsive desktop and mobile layout.
-- Multiple conversation threads, with recent chat history stored in that browser's local storage.
-- New conversation control and suggested prompts.
+- Responsive desktop and mobile layout with searchable active and hidden conversations.
+- Hide a conversation from the active list without deleting its messages; hidden conversations can be restored.
+- Export a JSON backup containing both active and hidden conversations.
+- Dark, light and system themes; selectable accent color, font family and font size.
 - Temperature, top-p and maximum-new-token settings.
-- Markdown-style response rendering and a loading indicator.
+- Markdown-style response rendering, copy-message controls and a loading indicator.
 
-Conversation history is kept in the browser's local storage; it is not currently synchronized to the SQLite database or shared between browsers. The current native executor completes a response before returning it, so the web interface shows a loading indicator rather than true token-by-token streaming.
+Conversation data and display preferences are stored in that browser's local storage. Hiding a conversation only sets a hidden flag; it does not remove the messages from local storage or from JSON backups. The data is still browser-local, is not synchronized to the SQLite model database or shared between browsers, and can be lost if the browser's site data is cleared. The server does not yet use stored conversations as cross-chat AI memory. The current native executor completes a response before returning it, so the web interface shows a loading indicator rather than true token-by-token streaming. Web search is not yet integrated into the native chat.
 
 **Security:** the server currently has no user authentication. Keep the default `127.0.0.1` binding. Do not expose port 11435 directly to the public internet. Remote/LAN access should only be configured behind an authenticated, appropriately secured reverse proxy.
 
