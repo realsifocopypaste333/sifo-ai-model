@@ -1,5 +1,7 @@
 # Kontrak Pipeline Inferensi OLMo
 
+**Catatan status implementasi:** kontrak ini ditulis sebelum graf CPU OLMo 3 native dan jalur generasi token ditambahkan. Branch saat ini menyertakan jalur eksekusi CPU native SIFO untuk model OLMo 3 terpilih. Halaman ini menjelaskan perilaku prefill/decode dan persyaratan penerimaan; halaman ini bukan pernyataan bahwa setiap checkpoint, backend, atau target perangkat keras telah lulus kualifikasi produksi. Akselerasi Vulkan tetap terbatas pada perkalian matriks padat. Lihat Wiki dan referensi model khusus untuk bukti penerimaan terbaru.
+
 Dokumen ini menjelaskan kontrak graf inferensi untuk implementasi native. Beberapa pernyataan pada dokumen sumber lama perlu dibaca bersama status runtime terkini di wiki.
 
 ## Prefill
