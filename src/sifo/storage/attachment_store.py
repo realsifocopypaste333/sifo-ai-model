@@ -420,6 +420,7 @@ class SQLiteAttachmentStore:
         return "".join(parts)
 
     def iter_chunks(self, attachment_id: str, conversation_id: str):
+        """Yield a small batch of stored chunks at a time."""
         conversation_id = self._conversation_id(conversation_id)
         with self._connect() as conn:
             exists = conn.execute(
@@ -428,12 +429,13 @@ class SQLiteAttachmentStore:
             ).fetchone()
             if exists is None:
                 return
-            rows = conn.execute(
+            cursor = conn.execute(
                 "SELECT data FROM attachment_chunks WHERE attachment_id=? ORDER BY sequence",
                 (attachment_id,),
-            ).fetchall()
-        for (payload,) in rows:
-            yield bytes(payload)
+            )
+            while batch := cursor.fetchmany(8):
+                for (payload,) in batch:
+                    yield bytes(payload)
 
     def delete(self, attachment_id: str, conversation_id: str) -> bool:
         conversation_id = self._conversation_id(conversation_id)
