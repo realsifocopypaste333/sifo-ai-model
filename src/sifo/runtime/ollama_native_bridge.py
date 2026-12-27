@@ -1856,6 +1856,16 @@ def _execute_direct_search(query: str, search_kind: str) -> dict[str, Any]:
         wiki_request = _wikipedia_search_request(query)
         if wiki_request is None:
             return _search_direct_web_research(query)
+        # The browser sends one combined OR filter when the user names several
+        # source families. Do not collapse that request to Wikipedia-only API
+        # results; recover the subject and run the full five-angle research.
+        combined_source_filter = bool(re.search(
+            r"\bsite:(?:fandom|wikia|grokipedia)\.com\b|"
+            r"\b(?:official website|official source)\b",
+            query, re.IGNORECASE,
+        ))
+        if combined_source_filter:
+            return _search_direct_web_research(wiki_request[1])
         language, _subject = wiki_request
         wiki_results: list[dict[str, str]] = []
         web_results: list[dict[str, str]] = []
