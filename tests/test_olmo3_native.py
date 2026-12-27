@@ -4,8 +4,10 @@ import pytest
 from sifo.runtime.olmo3_native import (
     NativeRuntimeError,
     OLMo3Profile,
+    SQLiteNativeOLMo3Model,
     SQLiteTensorStager,
     expected_tensor_names,
+    expected_tensor_shapes,
 )
 
 
@@ -81,3 +83,196 @@ def test_tensor_stager_does_not_cache_oversized_tensor():
     cache.get("large")
     assert cache.cached_bytes == 0
     assert checkpoint.calls == ["large", "large"]
+
+
+
+def test_native_projection_streams_bounded_sqlite_row_tiles_and_matches_numpy():
+    from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+
+    matrix = np.arange(36, dtype=np.float32).reshape(9, 4) / 10.0
+    calls = []
+
+    class Store:
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape": list(matrix.shape), "dtype": "F32"}
+
+    class Checkpoint:
+        model_id = "fixture"
+        store = Store()
+
+        def tensor_array_range(self, tensor_name, start, stop, *, output_dtype, max_bytes):
+            calls.append((start, stop, max_bytes))
+            return matrix[start:stop].astype(output_dtype, copy=False)
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint = Checkpoint()
+    model.projection_tile_bytes = 32
+    inputs = np.array([[1.0, -2.0, 0.5, 3.0]], dtype=np.float32)
+
+    actual = model.linear("model.layers.0.mlp.gate_proj.weight", inputs)
+    np.testing.assert_allclose(actual, inputs @ matrix.T, rtol=1e-6, atol=1e-6)
+    assert calls == [(0, 2, 32), (2, 4, 32), (4, 6, 32), (6, 8, 32), (8, 9, 32)]
+    assert all((stop - start) * matrix.shape[1] * 4 <= max_bytes
+               for start, stop, max_bytes in calls)
+
+
+def test_native_projection_dispatches_each_bounded_tile_to_backend():
+    from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+
+    matrix = np.arange(20, dtype=np.float32).reshape(5, 4)
+    calls = []
+
+    class Store:
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape": list(matrix.shape), "dtype": "F32"}
+
+    class Checkpoint:
+        model_id = "fixture"
+        store = Store()
+
+        def tensor_array_range(self, tensor_name, start, stop, *, output_dtype, max_bytes):
+            return matrix[start:stop].astype(output_dtype, copy=False)
+
+    class Backend:
+        def matmul(self, left, right):
+            calls.append((left.shape, right.shape))
+            return left @ right
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint = Checkpoint()
+    model.projection_tile_bytes = 32
+    inputs = np.ones((1, 4), dtype=np.float32)
+    actual = model.linear("model.layers.0.self_attn.q_proj.weight", inputs, backend=Backend())
+    np.testing.assert_allclose(actual, inputs @ matrix.T)
+    assert len(calls) == 3
+    assert all(right_shape[1] <= 2 for _, right_shape in calls)
+
+
+def test_expected_tensor_shapes_cover_official_projection_dimensions():
+    profile = OLMo3Profile.from_config(profile_config())
+    shapes = expected_tensor_shapes(profile, 100278)
+    assert shapes["model.embed_tokens.weight"] == (100278, 2048)
+    assert shapes["lm_head.weight"] == (100278, 2048)
+    assert shapes["model.layers.0.self_attn.q_proj.weight"] == (2048, 2048)
+    assert shapes["model.layers.0.self_attn.k_proj.weight"] == (2048, 2048)
+    assert shapes["model.layers.0.self_attn.o_proj.weight"] == (2048, 2048)
+    assert shapes["model.layers.0.mlp.gate_proj.weight"] == (8192, 2048)
+    assert shapes["model.layers.0.mlp.down_proj.weight"] == (2048, 8192)
+
+
+def _small_native_config():
+    return {
+        "model_type": "olmo3",
+        "architectures": ["Olmo3ForCausalLM"],
+        "num_hidden_layers": 4,
+        "hidden_size": 4,
+        "intermediate_size": 8,
+        "num_attention_heads": 2,
+        "num_key_value_heads": 2,
+        "head_dim": 2,
+        "sliding_window": 3,
+        "max_position_embeddings": 16,
+        "rms_norm_eps": 1e-6,
+        "qk_norm": True,
+        "qk_norm_mode": "full_projection",
+        "tie_word_embeddings": False,
+        "vocab_size": 8,
+        "layer_types": [
+            "sliding_attention", "sliding_attention",
+            "sliding_attention", "full_attention",
+        ],
+    }
+
+
+class _ContractStore:
+    def __init__(self, rows):
+        self.rows = rows
+
+    def list_tensors(self, model_id):
+        return list(self.rows)
+
+
+class _ContractCheckpoint:
+    model_id = "fixture"
+
+    def __init__(self, config, rows):
+        self.config = config
+        self.store = _ContractStore(rows)
+
+
+def _complete_native_rows(config):
+    profile = OLMo3Profile.from_config(config)
+    shapes = expected_tensor_shapes(profile, config["vocab_size"])
+    return [
+        {"tensor_name": name, "shape": list(shape), "dtype": "BF16"}
+        for name, shape in shapes.items()
+    ]
+
+
+def test_native_model_rejects_incorrect_checkpoint_tensor_shape():
+    config = _small_native_config()
+    rows = _complete_native_rows(config)
+    q_name = "model.layers.0.self_attn.q_proj.weight"
+    rows = [
+        {**row, "shape": [3, 4]} if row["tensor_name"] == q_name else row
+        for row in rows
+    ]
+    with pytest.raises(NativeRuntimeError, match="tensor shape mismatch"):
+        SQLiteNativeOLMo3Model(_ContractCheckpoint(config, rows))
+
+
+def test_native_model_rejects_non_bfloat16_checkpoint_weights():
+    config = _small_native_config()
+    rows = _complete_native_rows(config)
+    q_name = "model.layers.0.self_attn.q_proj.weight"
+    rows = [
+        {**row, "dtype": "F16"} if row["tensor_name"] == q_name else row
+        for row in rows
+    ]
+    with pytest.raises(NativeRuntimeError, match="requires BF16"):
+        SQLiteNativeOLMo3Model(_ContractCheckpoint(config, rows))
+
+
+def test_expected_tensor_shapes_support_tied_embeddings_and_attention_bias():
+    profile = OLMo3Profile.from_config(_small_native_config())
+    shapes = expected_tensor_shapes(
+        profile, 8, attention_bias=True, tie_word_embeddings=True,
+    )
+    assert "lm_head.weight" not in shapes
+    assert shapes["model.embed_tokens.weight"] == (8, 4)
+    assert shapes["model.layers.0.self_attn.q_proj.bias"] == (4,)
+    assert shapes["model.layers.0.self_attn.k_proj.bias"] == (4,)
+    assert shapes["model.layers.0.self_attn.o_proj.bias"] == (4,)
+
+
+def test_native_projection_uses_full_eight_mib_tile_budget():
+    from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+
+    output_rows = 1000
+    input_columns = 2048
+    row_bytes = input_columns * 4
+    calls = []
+
+    class Store:
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape": [output_rows, input_columns], "dtype": "BF16"}
+
+    class Checkpoint:
+        model_id = "fixture"
+        store = Store()
+
+        def tensor_array_range(self, tensor_name, start, stop, *, output_dtype, max_bytes):
+            calls.append((start, stop, max_bytes))
+            return np.zeros((stop - start, input_columns), dtype=output_dtype)
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint = Checkpoint()
+    model.projection_tile_bytes = 8 * 1024 * 1024
+    result = model.linear(
+        "model.layers.0.mlp.gate_proj.weight",
+        np.ones((1, input_columns), dtype=np.float32),
+    )
+    assert result.shape == (1, output_rows)
+    # 8 MiB / (2048 FP32 columns) = 1024 rows, so this fixture fits
+    # in one full tile instead of dozens of 64-row reads.
+    assert calls == [(0, 1000, 8 * 1024 * 1024)]

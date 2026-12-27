@@ -36,8 +36,86 @@ class SQLiteModelStore:
         conn.execute("PRAGMA busy_timeout=30000")
         return conn
 
+    @staticmethod
+    def _validate_schema(conn: sqlite3.Connection) -> bool:
+        """Validate existing model-store metadata without changing the database.
+
+        A database with no application objects is eligible for first-time
+        initialization. Once application objects exist, an exact schema
+        version marker is mandatory; this store never migrates unknown schemas.
+        """
+        try:
+            app_objects = conn.execute(
+                "SELECT type, name FROM sqlite_master "
+                "WHERE name NOT LIKE 'sqlite_%' "
+                "AND type IN ('table', 'view', 'trigger')"
+            ).fetchall()
+            if not app_objects:
+                return False
+
+            tables = {name for kind, name in app_objects if kind == "table"}
+            if "model_store_meta" not in tables:
+                raise ModelStoreError(
+                    "existing SQLite database has application objects "
+                    "but no schema version metadata"
+                )
+
+            metadata_columns = {
+                row[1] for row in conn.execute(
+                    "PRAGMA table_info(model_store_meta)"
+                )
+            }
+            if not {"key", "value"}.issubset(metadata_columns):
+                raise ModelStoreError(
+                    "existing SQLite model-store metadata table is incompatible"
+                )
+
+            versions = conn.execute(
+                "SELECT value FROM model_store_meta WHERE key='schema_version'"
+            ).fetchall()
+            if len(versions) != 1:
+                raise ModelStoreError(
+                    "existing SQLite model-store database has missing or "
+                    "ambiguous schema version metadata"
+                )
+
+            version = str(versions[0][0])
+            if version != str(SCHEMA_VERSION):
+                raise ModelStoreError(
+                    f"unsupported SQLite model-store schema version {version!r}; "
+                    f"supported version is {SCHEMA_VERSION}"
+                )
+            return True
+        except sqlite3.DatabaseError as exc:
+            raise ModelStoreError(
+                f"cannot inspect SQLite model-store schema: {exc}"
+            ) from exc
+
+    def _preflight_existing_database(self) -> None:
+        """Inspect a non-empty existing database through a read-only connection.
+
+        This runs before a writable connection, WAL mode, or DDL so an
+        incompatible database is rejected without modifying its contents.
+        """
+        if not self.path.exists() or self.path.stat().st_size == 0:
+            return
+
+        uri = f"{self.path.resolve().as_uri()}?mode=ro"
+        try:
+            conn = sqlite3.connect(uri, uri=True, timeout=30)
+            try:
+                self._validate_schema(conn)
+            finally:
+                conn.close()
+        except sqlite3.DatabaseError as exc:
+            raise ModelStoreError(
+                f"cannot open existing SQLite model-store database read-only: {exc}"
+            ) from exc
+
     def _initialize(self) -> None:
+        self._preflight_existing_database()
         with self._connect() as conn:
+            self._validate_schema(conn)
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(
                 """
@@ -375,6 +453,28 @@ class SQLiteModelStore:
             raise ModelStoreError(f"tensor integrity failure: {tensor_name}")
         return True
 
+    def verify_database_integrity(self) -> dict[str, Any]:
+        """Run SQLite page and foreign-key checks without loading model blobs into RAM."""
+        with self._connect() as conn:
+            integrity_rows = [str(row[0]) for row in conn.execute("PRAGMA integrity_check")]
+            foreign_key_violations = [
+                tuple(row) for row in conn.execute("PRAGMA foreign_key_check")
+            ]
+        if integrity_rows != ["ok"]:
+            raise ModelStoreError(
+                "SQLite database integrity_check failed: " + "; ".join(integrity_rows[:10])
+            )
+        if foreign_key_violations:
+            raise ModelStoreError(
+                "SQLite database foreign_key_check failed: "
+                + repr(foreign_key_violations[:10])
+            )
+        return {
+            "ok": True,
+            "integrity_check": integrity_rows,
+            "foreign_key_violations": 0,
+        }
+
     def model_info(self, model_id: str) -> dict[str, Any]:
         """Return immutable model provenance and its parsed manifest."""
         with self._connect() as conn:
@@ -400,7 +500,9 @@ class SQLiteModelStore:
             cursor = conn.execute("DELETE FROM models WHERE model_id=?", (model_id,))
             return cursor.rowcount > 0
 
-    def promote_model(self, staging_model_id: str, model_id: str) -> None:
+    def promote_model(
+        self, staging_model_id: str, model_id: str, *, replace: bool = False
+    ) -> None:
         """Atomically replace a canonical model with a fully imported staging model.
 
         Tensor BLOBs are reassigned inside SQLite; no model payload is copied
@@ -418,7 +520,15 @@ class SQLiteModelStore:
             ).fetchone()
             if staged is None:
                 raise ModelStoreError(f"staging model not found: {staging_model_id}")
-            conn.execute("DELETE FROM models WHERE model_id=?", (model_id,))
+            existing = conn.execute(
+                "SELECT 1 FROM models WHERE model_id=?", (model_id,)
+            ).fetchone()
+            if existing is not None and not replace:
+                raise ModelStoreError(
+                    f"canonical model already exists: {model_id}; pass replace=True to replace it"
+                )
+            if existing is not None:
+                conn.execute("DELETE FROM models WHERE model_id=?", (model_id,))
             conn.execute(
                 """INSERT INTO models(model_id, upstream_name, upstream_revision, license, manifest_json)
                    VALUES(?, ?, ?, ?, ?)""",

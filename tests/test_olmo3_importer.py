@@ -10,6 +10,12 @@ np = pytest.importorskip("numpy")
 from sifo.importers.olmo3_safetensors import OLMo3ImportError, import_olmo3_stage4_sft
 from sifo.storage.model_store import SQLiteModelStore
 
+def _import_fixture(*args, **kwargs):
+    """Import intentionally incomplete synthetic fixtures without native qualification."""
+    kwargs.setdefault("require_complete", False)
+    return import_olmo3_stage4_sft(*args, **kwargs)
+
+
 REVISION = "0123456789abcdef0123456789abcdef01234567"
 
 
@@ -68,8 +74,8 @@ def test_imports_olmo3_stage4_tensors_and_assets(tmp_path):
         "olmo3-1b-stage4-instruct", "stale.old.weight", b"stale",
         dtype="U8", shape=(5,), compression=False,
     )
-    result = import_olmo3_stage4_sft(
-        store, source, upstream_revision=REVISION, read_bytes=32,
+    result = _import_fixture(
+        store, source, upstream_revision=REVISION, read_bytes=32, replace=True,
     )
     assert result["model_id"] == "olmo3-1b-stage4-instruct"
     assert result["tensor_count"] == 2
@@ -82,7 +88,13 @@ def test_imports_olmo3_stage4_tensors_and_assets(tmp_path):
     imported_names = {item["tensor_name"] for item in store.list_tensors("olmo3-1b-stage4-instruct")}
     assert "stale.old.weight" not in imported_names
     assert not store.model_info("olmo3-1b-stage4-instruct")["upstream_name"] == "old-checkpoint"
-    assert not store.list_tensors("olmo3-1b-stage4-instruct.__import_staging__")
+    with store._connect() as conn:
+        staged = conn.execute(
+            "SELECT model_id FROM models WHERE model_id LIKE ?",
+            ("olmo3-1b-stage4-instruct.__import_staging__.%",),
+        ).fetchall()
+    assert staged == []
+    assert result["verification"]["complete"] is False
     assert store.tensor_info(
         "olmo3-1b-stage4-instruct", "model.layers.0.self_attn.q_proj.weight"
     )["layer_index"] == 0
@@ -111,7 +123,7 @@ def test_imports_bfloat16_as_opaque_bytes_without_numpy_conversion(tmp_path):
         "model.layers.0.self_attn.q_proj.weight": ("BF16", (2,), expected),
     })
     store = SQLiteModelStore(tmp_path / "bf16.sqlite3", chunk_bytes=2)
-    result = import_olmo3_stage4_sft(
+    result = _import_fixture(
         store, source, upstream_revision=REVISION, read_bytes=2,
     )
     assert result["tensor_count"] == 1
@@ -183,7 +195,7 @@ def test_rejects_conversion_manifest_tensor_hash_mismatch(tmp_path):
         },
     }
     (source / "conversion_manifest.json").write_text(json.dumps(manifest))
-    valid = import_olmo3_stage4_sft(
+    valid = _import_fixture(
         SQLiteModelStore(tmp_path / "manifest-valid.sqlite3"), source,
         upstream_revision=REVISION, read_bytes=16,
     )
@@ -192,7 +204,77 @@ def test_rejects_conversion_manifest_tensor_hash_mismatch(tmp_path):
     manifest["target"]["tensor_sha256"][name] = "0" * 64
     (source / "conversion_manifest.json").write_text(json.dumps(manifest))
     with pytest.raises(OLMo3ImportError, match="tensor SHA256"):
-        import_olmo3_stage4_sft(
+        _import_fixture(
             SQLiteModelStore(tmp_path / "manifest-invalid.sqlite3"), source,
             upstream_revision=REVISION, read_bytes=16,
         )
+
+
+def test_import_refuses_existing_model_without_explicit_replace(tmp_path):
+    store = SQLiteModelStore(tmp_path / "no-replace.sqlite3")
+    store.register_model(
+        "olmo3-1b-stage4-instruct",
+        upstream_name="preserved-source",
+        upstream_revision=REVISION,
+        manifest={"preserve": True},
+    )
+    store.put_tensor(
+        "olmo3-1b-stage4-instruct", "preserved.weight",
+        b"keep-this-model", dtype="U8", shape=(15,), compression=False,
+    )
+
+    with pytest.raises(OLMo3ImportError, match="pass replace=True"):
+        import_olmo3_stage4_sft(
+            store, tmp_path / "does-not-need-to-exist",
+            upstream_revision=REVISION,
+        )
+
+    assert store.model_info("olmo3-1b-stage4-instruct")["upstream_name"] == "preserved-source"
+    assert store.get_tensor_bytes("olmo3-1b-stage4-instruct", "preserved.weight") == b"keep-this-model"
+
+
+def test_import_rejects_upstream_sha256sum_mismatch(tmp_path):
+    source = tmp_path / "bad-sums"
+    source.mkdir()
+    (source / "config.json").write_text(json.dumps(_config()))
+    tensor_name = "model.layers.0.self_attn.q_proj.weight"
+    raw = np.arange(8, dtype=np.uint16).tobytes()
+    _write_safetensors(source / "model.safetensors", {
+        tensor_name: ("BF16", (2, 4), raw),
+    })
+    (source / "tokenizer.json").write_text('{"model": {}}')
+    (source / "SHA256SUMS").write_text(
+        "0" * 64 + "  model.safetensors\n"
+    )
+
+    with pytest.raises(OLMo3ImportError, match="SHA256SUMS mismatch"):
+        _import_fixture(
+            SQLiteModelStore(tmp_path / "bad-sums.sqlite3"),
+            source,
+            upstream_revision=REVISION,
+            read_bytes=16,
+        )
+
+
+def test_complete_import_requires_upstream_sha256sums(tmp_path):
+    source = tmp_path / "missing-sums"
+    source.mkdir()
+    (source / "config.json").write_text(json.dumps(_config()))
+    _write_safetensors(source / "model.safetensors", {
+        "model.layers.0.self_attn.q_proj.weight": (
+            "BF16", (2, 4), np.arange(8, dtype=np.uint16).tobytes()
+        ),
+    })
+    store = SQLiteModelStore(tmp_path / "missing-sums.sqlite3")
+
+    with pytest.raises(OLMo3ImportError, match="require the upstream SHA256SUMS"):
+        import_olmo3_stage4_sft(
+            store, source, upstream_revision=REVISION, require_complete=True,
+        )
+
+    with store._connect() as conn:
+        staged = conn.execute(
+            "SELECT model_id FROM models WHERE model_id LIKE ?",
+            ("olmo3-1b-stage4-instruct.__import_staging__.%",),
+        ).fetchall()
+    assert staged == []

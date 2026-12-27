@@ -1,125 +1,85 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+REPO="realsifocopypaste333/sifo-ai-model"
+SIFO_HOME="$HOME/.local/share/sifo"
+BIN_DIR="$HOME/.local/bin"
+SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
+ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
+C=$'\033[1;36m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; R=$'\033[1;31m'; N=$'\033[0m'
+[[ -t 1 ]] || { C=""; G=""; Y=""; R=""; N=""; }
+say(){ printf '\n%s▶ %s%s\n' "$C" "$1" "$N"; }
+ok(){ printf '  %s✓%s %s\n' "$G" "$N" "$1"; }
+die(){ printf '\n%s✗ %s%s\n' "$R" "$1" "$N" >&2; exit 1; }
+[[ "$EUID" -ne 0 ]] || die "Run as normal user; do not use sudo."
+[[ "$SIFO_HOME" != "/" && "$SIFO_HOME" != "$HOME" ]] || die "Unsafe SIFO_HOME."
+[[ -f "$ROOT/pyproject.toml" && -d "$ROOT/src/sifo" ]] || die "Run from the SIFO repository checkout."
+python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || die "Python 3.11+ required."
+for x in python3 curl wget; do command -v "$x" >/dev/null || die "$x missing. Install with: sudo apt install python3 python3-venv curl wget"; done
+printf '\n%s╔══════════════════════════════════════════════════════════╗%s\n' "$C" "$N"
+printf '%s║             S I F O   N A T I V E   I N S T A L L       ║%s\n' "$C" "$N"
+printf '%s╚══════════════════════════════════════════════════════════╝%s\n' "$C" "$N"
+printf '  Local install: %s\n  Model:         %s/models/olmo3-native.sqlite3\n' "$SIFO_HOME" "$SIFO_HOME"
+printf '  %sNo systemd · No daemon · No autorun · Manual start only%s\n' "$Y" "$N"
+mkdir -p "$SIFO_HOME"/{models,downloads,bin,logs,run} "$BIN_DIR"
 
-ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-if [[ "${EUID}" -eq 0 ]]; then
-  echo "Jalankan sebagai user biasa, jangan pakai sudo." >&2
-  exit 1
-fi
-case "$(uname -m)" in x86_64|amd64) ;; *) echo "Paket ini khusus Linux x86_64." >&2; exit 1 ;; esac
+say "1/5 · Create isolated Python environment"
+python3 -m venv "$SIFO_HOME/venv"
+"$SIFO_HOME/venv/bin/python" -m pip install --upgrade pip
+"$SIFO_HOME/venv/bin/python" -m pip install "$ROOT[import,inference]"
+ok "SIFO package installed in private virtualenv."
 
-SIFO_HOME="${SIFO_HOME:-$HOME/.local/share/sifo}"
-MODEL_NAME="olmo3-1b-stage4-instruct.sqlite3"
-PYTHON="${SIFO_PYTHON:-python3}"
-command -v "$PYTHON" >/dev/null || { echo "Python 3 tidak ditemukan." >&2; exit 1; }
-command -v sudo >/dev/null || { echo "sudo diperlukan untuk dependency OS." >&2; exit 1; }
-command -v apt-get >/dev/null || { echo "Paket ini menargetkan Debian Testing/Ubuntu." >&2; exit 1; }
-
-echo "[1/6] Dependency Vulkan dan FUSE"
-sudo apt-get update
-PKGS=(python3-venv libvulkan1 libstdc++6 libgomp1 fuse3 libfuse2t64)
-if apt-cache show libcurl4t64 >/dev/null 2>&1; then PKGS+=(libcurl4t64); else PKGS+=(libcurl4); fi
-sudo apt-get install -y "${PKGS[@]}"
-
-echo "[2/6] Validasi arsip dan checksum"
-for f in bin/llama-server bin/llama-quantize models/$MODEL_NAME source/pyproject.toml wheels; do
-  [[ -e "$ROOT/$f" ]] || { echo "File paket hilang: $f" >&2; exit 1; }
-done
-[[ -x "$ROOT/bin/llama-server" && -x "$ROOT/bin/llama-quantize" ]] || { echo "Binary tidak executable." >&2; exit 1; }
-[[ -s "$ROOT/models/$MODEL_NAME" ]] || { echo "SQLite model kosong." >&2; exit 1; }
-(cd "$ROOT" && sha256sum --check SHA256SUMS)
-
-echo "[3/6] Salin runtime ke $SIFO_HOME"
-mkdir -p "$SIFO_HOME"/{bin,lib,models,source,mnt,logs}
-install -m 0755 "$ROOT/bin/llama-server" "$SIFO_HOME/bin/llama-server"
-install -m 0755 "$ROOT/bin/llama-quantize" "$SIFO_HOME/bin/llama-quantize"
-if compgen -G "$ROOT/lib/*.so*" >/dev/null; then cp -a "$ROOT"/lib/*.so* "$SIFO_HOME/lib/"; fi
-if [[ ! -s "$SIFO_HOME/models/$MODEL_NAME" ]]; then
-  install -m 0644 "$ROOT/models/$MODEL_NAME" "$SIFO_HOME/models/$MODEL_NAME"
+say "2/5 · Download latest SIFO SQLite release (resumable)"
+DB="$SIFO_HOME/models/olmo3-native.sqlite3"
+if [[ ! -s "$DB" ]]; then
+  curl -fL --retry 5 --retry-delay 2 "https://api.github.com/repos/$REPO/releases/latest" -o "$SIFO_HOME/downloads/release.json"
+  python3 - "$SIFO_HOME/downloads/release.json" "$SIFO_HOME/downloads" "$DB" <<'PY'
+import hashlib,json,pathlib,shutil,subprocess,sys,os
+meta,base,out=map(pathlib.Path,sys.argv[1:]); rel=json.loads(meta.read_text()); tag=rel["tag_name"]
+assets=sorted((a for a in rel["assets"] if a["name"].startswith("olmo3-1b-stage4-instruct.sqlite3.part-")),key=lambda a:a["name"])
+if not assets: raise SystemExit("No SIFO SQLite parts in latest release.")
+for i,a in enumerate(assets):
+ if a["name"].rsplit("-",1)[-1]!=f"{i:04d}": raise SystemExit("SQLite parts are not contiguous.")
+folder=base/tag; folder.mkdir(parents=True,exist_ok=True)
+print(f"Release {tag} · {len(assets)} parts · wget -c resume enabled",flush=True)
+for i,a in enumerate(assets,1):
+ p=folder/a["name"]; subprocess.run(["wget","-c","--tries=10","--timeout=30","--show-progress",a["browser_download_url"]],cwd=folder,check=True)
+ if p.stat().st_size!=int(a["size"]): raise SystemExit(f"Wrong size: {a['name']}")
+ expected=(a.get("digest") or "").removeprefix("sha256:")
+ if not expected: raise SystemExit("Missing published SHA-256 digest.")
+ h=hashlib.sha256()
+ with p.open("rb") as f:
+  for b in iter(lambda:f.read(8*1024*1024),b""): h.update(b)
+ if h.hexdigest()!=expected: raise SystemExit(f"SHA-256 mismatch: {a['name']}")
+ print(f"  verified {i}/{len(assets)} · {a['name']}",flush=True)
+tmp=out.with_suffix(".assembling")
+with tmp.open("wb") as dst:
+ for a in assets:
+  with (folder/a["name"]).open("rb") as src: shutil.copyfileobj(src,dst,8*1024*1024)
+ dst.flush(); os.fsync(dst.fileno())
+tmp.replace(out)
+print(f"SQLite ready: {out}",flush=True)
+PY
 else
-  echo "Database yang ada dipertahankan: $SIFO_HOME/models/$MODEL_NAME"
-fi
-cp -a "$ROOT/source/." "$SIFO_HOME/source/"
-cp "$ROOT/SHA256SUMS" "$SIFO_HOME/SHA256SUMS"
-
-echo "[4/6] Instal Python sepenuhnya offline"
-"$PYTHON" -m venv "$SIFO_HOME/venv"
-PY_ABI="$("$PYTHON" -c 'import sys; print(f"{sys.version_info.major}{sys.version_info.minor}")')"
-WHEEL_DIR="$ROOT/wheels/cp$PY_ABI"
-shopt -s nullglob
-SIFO_WHEELS=("$ROOT"/wheels/sifo_ai_model-*.whl)
-[[ -d "$WHEEL_DIR" && "${#SIFO_WHEELS[@]}" -eq 1 ]] || {
-  echo "Wheelhouse SIFO untuk CPython $PY_ABI tidak lengkap." >&2; exit 1;
-}
-"$SIFO_HOME/venv/bin/python" -m pip install --no-index \
-  --find-links "$ROOT/wheels" --find-links "$WHEEL_DIR" "${SIFO_WHEELS[0]}" \
-  "numpy>=1.26" "tokenizers>=0.19" "zstandard>=0.22" "fusepy>=3.0.1"
-"$SIFO_HOME/venv/bin/python" -m pip check
-
-cat > "$SIFO_HOME/start-sifo-ollama.sh" <<'START'
-#!/usr/bin/env bash
-set -Eeuo pipefail
-H="${SIFO_HOME:-$HOME/.local/share/sifo}"
-export SIFO_HOME="$H"
-export LD_LIBRARY_PATH="$H/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$H/venv/bin/sifo" model-serve-gguf \
-  --db "$H/models/olmo3-1b-stage4-instruct.sqlite3" \
-  --llama-server "$H/bin/llama-server" \
-  --mountpoint "$H/mnt/olmo3" --host 127.0.0.1 --port 11435 \
-  --ctx-size "${SIFO_CONTEXT_SIZE:-2048}" \
-  --gpu-layers "${SIFO_GPU_LAYERS:-auto}" --threads "${SIFO_THREADS:-2}" \
-  --batch-size "${SIFO_BATCH_SIZE:-128}" --ubatch-size "${SIFO_UBATCH_SIZE:-32}" \
-  --cache-type "${SIFO_CACHE_TYPE:-q8_0}" --ollama-compat --model-name sifo-olmo3
-START
-chmod 0755 "$SIFO_HOME/start-sifo-ollama.sh"
-
-cat > "$SIFO_HOME/stop-sifo-ollama.sh" <<'STOP'
-#!/usr/bin/env bash
-set -u
-systemctl --user stop sifo-ollama.service 2>/dev/null || true
-H="${SIFO_HOME:-$HOME/.local/share/sifo}"
-if command -v fusermount3 >/dev/null 2>&1; then fusermount3 -u "$H/mnt/olmo3" 2>/dev/null || true; fi
-STOP
-chmod 0755 "$SIFO_HOME/stop-sifo-ollama.sh"
-install -m 0755 "$ROOT/uninstall.sh" "$SIFO_HOME/uninstall.sh"
-
-mkdir -p "$HOME/.local/bin" "$HOME/.config/systemd/user"
-ln -sfn "$SIFO_HOME/start-sifo-ollama.sh" "$HOME/.local/bin/sifo-ollama"
-ln -sfn "$SIFO_HOME/stop-sifo-ollama.sh" "$HOME/.local/bin/sifo-ollama-stop"
-ln -sfn "$SIFO_HOME/uninstall.sh" "$HOME/.local/bin/sifo-uninstall"
-
-echo "[5/6] Verifikasi database dan binary"
-"$SIFO_HOME/venv/bin/sifo" model-verify-gguf --db "$SIFO_HOME/models/$MODEL_NAME"
-LD_LIBRARY_PATH="$SIFO_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ldd "$SIFO_HOME/bin/llama-server" | tee "$SIFO_HOME/logs/llama-server-ldd.txt"
-if grep -q "not found" "$SIFO_HOME/logs/llama-server-ldd.txt"; then
-  echo "Shared library belum lengkap; instalasi dibatalkan." >&2; exit 1
-fi
-LD_LIBRARY_PATH="$SIFO_HOME/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$SIFO_HOME/bin/llama-server" --help >/dev/null
-
-echo "[6/6] Pasang service user SIFO"
-cat > "$HOME/.config/systemd/user/sifo-ollama.service" <<SERVICE
-[Unit]
-Description=SIFO OLMo 3 SQLite Vulkan endpoint
-After=default.target
-[Service]
-Type=simple
-Environment=SIFO_HOME=$SIFO_HOME
-Environment=LD_LIBRARY_PATH=$SIFO_HOME/lib
-ExecStart=$SIFO_HOME/start-sifo-ollama.sh
-Restart=on-failure
-RestartSec=5
-TimeoutStopSec=30
-KillMode=control-group
-[Install]
-WantedBy=default.target
-SERVICE
-if systemctl --user daemon-reload >/dev/null 2>&1; then
-  systemctl --user enable --now sifo-ollama.service || echo "Mulai manual: $SIFO_HOME/start-sifo-ollama.sh"
-else
-  echo "User systemd tidak tersedia; mulai manual: $SIFO_HOME/start-sifo-ollama.sh"
+  ok "Existing model found; it will not be overwritten."
 fi
 
-echo "SIFO terpasang: $SIFO_HOME"
-echo "Endpoint: http://127.0.0.1:11435"
-echo "OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo-olmo3"
-echo "Ollama sistem tidak disentuh."
+say "3/5 · Verify native SQLite model"
+VERIFY="$("$SIFO_HOME/venv/bin/sifo" model-verify-olmo3 --db "$DB")" || { printf '%s\n' "$VERIFY"; die "Model verification failed."; }
+printf '%s\n' "$VERIFY"
+python3 -c 'import json,sys; raise SystemExit(0 if json.load(sys.stdin).get("ok") is True else 1)' <<<"$VERIFY" || die "Expected integrity result ok=true."
+ok "SQLite model integrity passed."
+
+say "4/5 · Install native terminal controls"
+for name in start stop status logs; do install -m 0755 "$SCRIPT_DIR/$name.sh" "$SIFO_HOME/bin/$name.sh"; done
+make_shortcut(){ printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$2" > "$BIN_DIR/$1"; chmod 0755 "$BIN_DIR/$1"; }
+make_shortcut sifo-start "$SIFO_HOME/bin/start.sh"
+make_shortcut sifo-stop "$SIFO_HOME/bin/stop.sh"
+make_shortcut sifo-status "$SIFO_HOME/bin/status.sh"
+make_shortcut sifo-logs "$SIFO_HOME/bin/logs.sh"
+make_shortcut sifo "$SIFO_HOME/venv/bin/sifo"
+ok "sifo · sifo-start · sifo-stop · sifo-status · sifo-logs"
+
+say "5/5 · Installation complete"
+printf '  %sSTART%s   sifo-start\n  %sWEB%s     http://127.0.0.1:11435/\n  %sSTOP%s    sifo-stop\n  STATUS   sifo-status\n  LOGS     sifo-logs\n' "$G" "$N" "$C" "$N" "$Y" "$N"
+printf '\n%sNo systemd unit, background autorun, login hook, or boot startup was created.%s\n' "$Y" "$N"
+[[ ":$PATH:" == *":$BIN_DIR:"* ]] || printf 'Add shortcut directory to PATH: export PATH="$HOME/.local/bin:$PATH"\n'

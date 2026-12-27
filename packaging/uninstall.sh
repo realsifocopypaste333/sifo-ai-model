@@ -1,51 +1,34 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
-
-SCRIPT_REAL="$(readlink -f -- "${BASH_SOURCE[0]}")"
-SCRIPT_DIR="$(cd -- "$(dirname -- "$SCRIPT_REAL")" && pwd -P)"
-SIFO_HOME="${SIFO_HOME:-$HOME/.local/share/sifo}"
-if [[ -d "$SCRIPT_DIR/models" && ( -d "$SCRIPT_DIR/venv" || -f "$SCRIPT_DIR/start-sifo-ollama.sh" ) ]]; then
-  SIFO_HOME="$SCRIPT_DIR"
-fi
-SIFO_HOME="$(realpath -m -- "$SIFO_HOME")"
-
-case "${1:-}" in
-  ""|--purge) ;;
-  -h|--help)
-    echo "Usage: $0"
-    echo "Menghapus seluruh instalasi SIFO, termasuk database model SQLite."
-    exit 0
-    ;;
-  *)
-    echo "Usage: $0" >&2
-    exit 2
-    ;;
+HOME_SIFO="$HOME/.local/share/sifo"; BIN_DIR="$HOME/.local/bin"
+C=$'\033[1;36m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; R=$'\033[1;31m'; N=$'\033[0m'; [[ -t 1 ]] || { C=""; G=""; Y=""; R=""; N=""; }
+MODE="keep-model"
+case "$#" in
+  0) ;;
+  1) [[ "$1" == "--purge" ]] && MODE="purge" || { echo "Usage: uninstall.sh [--purge]"; exit 2; } ;;
+  *) echo "Usage: uninstall.sh [--purge]"; exit 2 ;;
 esac
-
-[[ "$EUID" -ne 0 ]] || { echo "Jalankan sebagai user biasa, jangan sudo." >&2; exit 1; }
-[[ -n "$SIFO_HOME" && "$SIFO_HOME" != "/" && "$SIFO_HOME" != "$HOME" ]] || {
-  echo "Lokasi SIFO_HOME tidak aman untuk dihapus: $SIFO_HOME" >&2
-  exit 1
-}
-
-# Stop only the isolated SIFO user service; never touch the system Ollama service.
-systemctl --user disable --now sifo-ollama.service 2>/dev/null || true
-
-if command -v fusermount3 >/dev/null 2>&1; then
-  fusermount3 -u "$SIFO_HOME/mnt/olmo3" 2>/dev/null || fusermount3 -uz "$SIFO_HOME/mnt/olmo3" 2>/dev/null || true
-elif command -v fusermount >/dev/null 2>&1; then
-  fusermount -u "$SIFO_HOME/mnt/olmo3" 2>/dev/null || fusermount -uz "$SIFO_HOME/mnt/olmo3" 2>/dev/null || true
+[[ "$EUID" -ne 0 ]] || { echo "Run as normal user, not sudo." >&2; exit 1; }
+[[ "$HOME_SIFO" != "/" && "$HOME_SIFO" != "$HOME" ]] || { echo "Unsafe SIFO home path." >&2; exit 1; }
+printf '\n%sSIFO NATIVE · UNINSTALL%s\n' "$C" "$N"
+if [[ "$MODE" == "purge" ]]; then
+ printf '%sThis removes the application AND the SQLite model database.%s\n' "$R" "$N"
+else
+ printf '%sThis removes the application but preserves the downloaded SQLite model.%s\n' "$G" "$N"
 fi
-
-rm -f -- "$HOME/.config/systemd/user/sifo-ollama.service"
-systemctl --user daemon-reload 2>/dev/null || true
-rm -f -- "$HOME/.local/bin/sifo-ollama" "$HOME/.local/bin/sifo-ollama-stop" \
-  "$HOME/.local/bin/sifo-chat" "$HOME/.local/bin/sifo-uninstall"
-
-# Full uninstall is the default: remove runtime, SQLite model database,
-# downloaded model data, logs, virtual environment and local configuration.
-rm -rf -- "$SIFO_HOME"
-
-echo "Seluruh instalasi SIFO telah dihapus, termasuk database model SQLite."
-echo "Shortcut dan service user SIFO telah dihapus."
-echo "Service, konfigurasi, dan model Ollama utama tidak disentuh."
+printf 'Target: %s\nContinue? [y/N] ' "$HOME_SIFO"
+read -r answer
+[[ "$answer" == "y" || "$answer" == "Y" || "$answer" == "yes" || "$answer" == "YES" ]] || { echo "Cancelled."; exit 0; }
+if [[ -x "$HOME_SIFO/bin/stop.sh" ]]; then "$HOME_SIFO/bin/stop.sh" || { echo "Could not safely stop SIFO; aborting uninstall." >&2; exit 1; }; fi
+rm -f "$BIN_DIR/sifo" "$BIN_DIR/sifo-start" "$BIN_DIR/sifo-stop" "$BIN_DIR/sifo-status" "$BIN_DIR/sifo-logs"
+if [[ "$MODE" == "purge" ]]; then
+ rm -rf -- "$HOME_SIFO"
+ printf '%s✓ SIFO application and model data removed.%s\n' "$G" "$N"
+else
+ rm -rf -- "$HOME_SIFO/venv" "$HOME_SIFO/bin" "$HOME_SIFO/logs" "$HOME_SIFO/run" "$HOME_SIFO/downloads"
+ rm -f -- "$HOME_SIFO/state.sqlite3" "$HOME_SIFO/orchestration.sqlite3"
+ rmdir "$HOME_SIFO" 2>/dev/null || true
+ printf '%s✓ SIFO application removed. SQLite model preserved at:%s\n  %s/models/olmo3-native.sqlite3\n' "$G" "$N" "$HOME_SIFO"
+ printf '  To remove model data later: %s/uninstall.sh --purge\n' "$HOME_SIFO"
+fi
+printf '\nNo systemd service, login autorun, boot hook, or other Ollama service was changed.\n'

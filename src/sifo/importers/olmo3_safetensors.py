@@ -9,8 +9,9 @@ import hashlib
 import json
 import math
 import re
-from pathlib import Path
-from typing import Iterator
+import uuid
+from pathlib import Path, PurePosixPath
+from typing import Any, Iterator
 
 from sifo.storage.model_store import SQLiteModelStore
 
@@ -53,6 +54,87 @@ def _source_inventory(root: Path, shard_paths: list[Path], read_bytes: int):
         if role == "asset":
             assets.append((relative, path, size, digest))
     return inventory, assets
+
+
+def _verify_source_sha256sums(
+    root: Path,
+    source_files: list[dict[str, Any]],
+    *,
+    required: bool,
+) -> dict[str, str]:
+    """Verify the upstream SHA256SUMS file against the streamed source inventory."""
+    sums_path = root / "SHA256SUMS"
+    if not sums_path.is_file():
+        if required:
+            raise OLMo3ImportError(
+                "complete OLMo 3 imports require the upstream SHA256SUMS file"
+            )
+        return {}
+
+    actual_hashes = {item["path"]: item["sha256"] for item in source_files}
+    verified: dict[str, str] = {}
+    try:
+        lines = sums_path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError) as exc:
+        raise OLMo3ImportError(f"cannot read upstream SHA256SUMS: {exc}") from exc
+
+    for line_number, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        parts = line.split(maxsplit=1)
+        if len(parts) != 2:
+            raise OLMo3ImportError(
+                f"malformed SHA256SUMS entry at line {line_number}"
+            )
+        digest, filename = parts
+        filename = filename.strip()
+        if filename.startswith("*"):
+            filename = filename[1:]
+        if (
+            not re.fullmatch(r"[0-9a-fA-F]{64}", digest)
+            or not filename
+            or "\\" in filename
+        ):
+            raise OLMo3ImportError(
+                f"invalid SHA256SUMS entry at line {line_number}"
+            )
+        relative = PurePosixPath(filename)
+        if relative.is_absolute() or any(part in {"", ".", ".."} for part in relative.parts):
+            raise OLMo3ImportError(
+                f"unsafe path in SHA256SUMS entry at line {line_number}: {filename}"
+            )
+        if filename in verified:
+            raise OLMo3ImportError(f"duplicate SHA256SUMS path: {filename}")
+        candidate = (root / relative.as_posix()).resolve()
+        try:
+            candidate.relative_to(root.resolve())
+        except ValueError as exc:
+            raise OLMo3ImportError(
+                f"SHA256SUMS path escapes checkpoint directory: {filename}"
+            ) from exc
+        if not candidate.is_file():
+            raise OLMo3ImportError(f"SHA256SUMS file is missing: {filename}")
+        expected = digest.lower()
+        actual = actual_hashes.get(filename)
+        if actual is None or actual != expected:
+            raise OLMo3ImportError(
+                f"SHA256SUMS mismatch for {filename}: expected {expected}, found {actual}"
+            )
+        verified[filename] = expected
+
+    if not verified:
+        raise OLMo3ImportError("upstream SHA256SUMS contains no file entries")
+    if required:
+        required_files = {"config.json", "model.safetensors", "tokenizer.json"}
+        missing = sorted(required_files - set(verified))
+        if missing:
+            raise OLMo3ImportError(
+                "upstream SHA256SUMS does not cover required checkpoint files: "
+                + ", ".join(missing)
+            )
+    return verified
+
+
 _DTYPE_BYTES = {
     "BOOL": 1, "U8": 1, "I8": 1, "F8_E4M3": 1, "F8_E5M2": 1,
     "F16": 2, "BF16": 2, "I16": 2, "U16": 2,
@@ -192,12 +274,26 @@ def import_olmo3_stage4_sft(
     upstream_revision: str,
     license_id: str | None = None,
     read_bytes: int = 4 * 1024 * 1024,
-) -> dict[str, int | str]:
+    replace: bool = False,
+    require_complete: bool = True,
+) -> dict[str, Any]:
     """Import a pinned local OLMo 3 1B Stage 4 Instruct SFT snapshot."""
     if not _REVISION_RE.fullmatch(upstream_revision):
         raise ValueError("upstream_revision must be an immutable 40-character HF commit SHA")
     if read_bytes < 1:
         raise ValueError("read_bytes must be positive")
+    if not isinstance(replace, bool) or not isinstance(require_complete, bool):
+        raise TypeError("replace and require_complete must be boolean values")
+    try:
+        store.model_info(model_id)
+    except KeyError:
+        canonical_exists = False
+    else:
+        canonical_exists = True
+    if canonical_exists and not replace:
+        raise OLMo3ImportError(
+            f"model already exists in SQLite: {model_id}; pass replace=True to replace it"
+        )
 
     root = Path(source_dir).resolve()
     config_path = root / "config.json"
@@ -310,8 +406,10 @@ def import_olmo3_stage4_sft(
     source_files, asset_paths = _source_inventory(root, shard_paths, read_bytes)
     if not source_files:
         raise OLMo3ImportError("checkpoint snapshot contains no source files")
-    staging_model_id = f"{model_id}.__import_staging__"
-    store.delete_model(staging_model_id)
+    source_checksums = _verify_source_sha256sums(
+        root, source_files, required=require_complete,
+    )
+    staging_model_id = f"{model_id}.__import_staging__.{uuid.uuid4().hex}"
     store.register_model(
         staging_model_id,
         upstream_name=MODEL_REPO,
@@ -400,19 +498,43 @@ def import_olmo3_stage4_sft(
         "asset_count": asset_count,
         "weight_bytes": total_bytes,
         "integrity_manifest_version": 1,
+        "verified_upstream_sha256sum_count": len(source_checksums),
     })
     store.register_model(
         staging_model_id, upstream_name=MODEL_REPO,
         upstream_revision=upstream_revision, license=license_id, manifest=manifest,
     )
-    store.promote_model(staging_model_id, model_id)
+
+    verification: dict[str, Any] = {
+        "complete": False,
+        "native_parameter_contract": False,
+    }
+    if require_complete:
+        # Validate before promotion so a partial or incompatible import can
+        # never replace an existing canonical checkpoint.
+        from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+        from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
+
+        staged_checkpoint = SQLiteOLMo3Checkpoint(store, staging_model_id)
+        integrity = staged_checkpoint.verify_integrity(require_all_layers=True)
+        staged_model = SQLiteNativeOLMo3Model(staged_checkpoint)
+        staged_model.close()
+        verification = {
+            "complete": True,
+            "integrity": integrity,
+            "native_parameter_contract": True,
+        }
+
+    store.promote_model(staging_model_id, model_id, replace=replace)
     return {
         "model_id": model_id,
+        "verification": verification,
         "model": MODEL_REPO,
         "tensor_count": tensor_count,
         "asset_count": asset_count,
         "weight_bytes": total_bytes,
         "source_file_count": len(source_files),
         "source_bytes": manifest["source_bytes"],
+        "verified_upstream_sha256sum_count": len(source_checksums),
         "revision": upstream_revision,
     }

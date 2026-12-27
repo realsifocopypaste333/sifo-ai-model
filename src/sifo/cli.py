@@ -15,6 +15,18 @@ from pathlib import Path
 
 DEFAULT_HOME = Path(os.environ.get("SIFO_HOME", Path.home() / ".local" / "share" / "sifo"))
 OLMO3_MODEL_ID = "olmo3-1b-stage4-instruct"
+OLMO3_NATIVE_DB = DEFAULT_HOME / "models" / "olmo3-native.sqlite3"
+OLMO3_DEFAULT_REVISION = "927c7e727f830e647007195de7c3cdb6508b5d87"
+RETIRED_LEGACY_COMMANDS = {
+    "model-import-gguf",
+    "model-verify-gguf",
+    "model-build-virtual-gguf",
+    "model-mount-gguf",
+    "model-serve-gguf",
+    "model-export-ollama-olmo3",
+    "model-setup-ollama-olmo3",
+    "model-setup-virtual-gguf",
+}
 
 
 def ollama_status(url: str) -> dict[str, object]:
@@ -91,32 +103,46 @@ def main() -> None:
     )
     model_import_olmo3.add_argument("--source-dir", required=True)
     model_import_olmo3.add_argument("--revision", required=True, help="immutable 40-character HF commit SHA")
-    model_import_olmo3.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
-    )
+    model_import_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     model_import_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     model_import_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
     model_import_olmo3.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
+    model_import_olmo3.add_argument(
+        "--replace", action="store_true",
+        help="explicitly replace an existing canonical SQLite model after full staging verification",
+    )
+
+    native_setup_olmo3 = sub.add_parser(
+        "model-setup-native-olmo3",
+        help="download a pinned OLMo 3 snapshot and import it directly into SIFO-native SQLite",
+    )
+    native_setup_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
+    native_setup_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
+    native_setup_olmo3.add_argument(
+        "--revision", default=OLMO3_DEFAULT_REVISION,
+        help="immutable 40-character Hugging Face commit SHA (defaults to the verified model pin)",
+    )
+    native_setup_olmo3.add_argument(
+        "--download-cache", default=str(DEFAULT_HOME / "downloads" / "huggingface")
+    )
+    native_setup_olmo3.add_argument("--chunk-bytes", type=int, default=4 * 1024 * 1024)
+    native_setup_olmo3.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
 
     model_info_olmo3 = sub.add_parser(
         "model-info-olmo3", help="inspect an imported OLMo 3 checkpoint without running inference"
     )
-    model_info_olmo3.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
-    )
+    model_info_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     model_info_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
 
     model_verify_olmo3 = sub.add_parser(
         "model-verify-olmo3",
         help="stream-verify all OLMo 3 SQLite tensors, assets, layers and tokenizer",
     )
-    model_verify_olmo3.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
-    )
+    model_verify_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     model_verify_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
 
     model_import_gguf = sub.add_parser(
-        "model-import-gguf", help="stream a GGUF file into SQLite as a virtual model file"
+        "model-import-gguf", help="RETIRED and disabled: legacy GGUF import"
     )
     model_import_gguf.add_argument("--source", required=True)
     model_import_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
@@ -125,14 +151,14 @@ def main() -> None:
     model_import_gguf.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
 
     model_verify_gguf = sub.add_parser(
-        "model-verify-gguf", help="verify the complete SQLite-resident virtual GGUF"
+        "model-verify-gguf", help="RETIRED and disabled: virtual GGUF verification"
     )
     model_verify_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
     model_verify_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
 
     model_build_virtual_gguf = sub.add_parser(
         "model-build-virtual-gguf",
-        help="convert SQLite OLMo 3 weights to GGUF, re-import it into SQLite, and remove temporary files",
+        help="RETIRED and disabled: legacy GGUF conversion",
     )
     model_build_virtual_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
     model_build_virtual_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
@@ -141,7 +167,7 @@ def main() -> None:
     model_build_virtual_gguf.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
 
     model_mount_gguf = sub.add_parser(
-        "model-mount-gguf", help="mount the SQLite-resident GGUF as a read-only FUSE file"
+        "model-mount-gguf", help="RETIRED and disabled: legacy FUSE mount"
     )
     model_mount_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
     model_mount_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
@@ -150,7 +176,7 @@ def main() -> None:
 
     model_serve_gguf = sub.add_parser(
         "model-serve-gguf",
-        help="serve the SQLite virtual GGUF through an isolated llama-server process",
+        help="RETIRED and disabled: legacy llama-server",
     )
     model_serve_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
     model_serve_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
@@ -169,7 +195,7 @@ def main() -> None:
 
     model_export_olmo3 = sub.add_parser(
         "model-export-ollama-olmo3",
-        help="export OLMo 3 SQLite weights; optionally convert to GGUF and create an Ollama model",
+        help="RETIRED and disabled: legacy GGUF/Ollama export",
     )
     model_export_olmo3.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
     model_export_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
@@ -184,7 +210,7 @@ def main() -> None:
 
     model_setup_olmo3 = sub.add_parser(
         "model-setup-ollama-olmo3",
-        help="download pinned OLMo 3, import to SQLite, convert with llama.cpp and create an Ollama GGUF model",
+        help="RETIRED and disabled: legacy llama.cpp/Ollama setup",
     )
     model_setup_olmo3.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
     model_setup_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
@@ -203,7 +229,7 @@ def main() -> None:
 
     model_setup_virtual_gguf = sub.add_parser(
         "model-setup-virtual-gguf",
-        help="download/import OLMo 3, build per-tensor SQLite GGUF, and remove temporary GGUF files",
+        help="RETIRED and disabled: legacy virtual-GGUF setup",
     )
     model_setup_virtual_gguf.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3"))
     model_setup_virtual_gguf.add_argument("--model-id", default=OLMO3_MODEL_ID)
@@ -217,9 +243,7 @@ def main() -> None:
         "model-generate-olmo3",
         help="experimental native CPU generation from the SQLite OLMo 3 checkpoint (no Ollama)",
     )
-    generate_olmo3.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
-    )
+    generate_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     generate_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     generate_olmo3.add_argument("--prompt", required=True)
     generate_olmo3.add_argument("--max-tokens", type=int, default=128)
@@ -235,9 +259,7 @@ def main() -> None:
         "ollama-native-serve",
         help="serve SIFO-native OLMo 3 through an Ollama-compatible API; does not start or modify Ollama",
     )
-    ollama_native_serve.add_argument(
-        "--db", default=str(DEFAULT_HOME / "models" / "olmo3-1b-stage4-instruct.sqlite3")
-    )
+    ollama_native_serve.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     ollama_native_serve.add_argument("--model-id", default=OLMO3_MODEL_ID)
     ollama_native_serve.add_argument("--name", default="sifo/olmo3:stage4")
     ollama_native_serve.add_argument("--host", default="127.0.0.1")
@@ -284,6 +306,14 @@ def main() -> None:
     run_approve.add_argument("run_id")
 
     args = parser.parse_args()
+
+    if args.command in RETIRED_LEGACY_COMMANDS:
+        raise SystemExit(
+            f"{args.command} is retired and disabled. This path used legacy GGUF, FUSE, "
+            "llama.cpp or stock-Ollama integration. Use sifo model-setup-native-olmo3 "
+            "for native SQLite checkpoint import; native generation remains experimental "
+            "until full-checkpoint and target-hardware gates pass."
+        )
 
     if args.command == "ollama-native-serve":
         import hashlib
@@ -494,6 +524,15 @@ def main() -> None:
             upstream_revision=args.revision, read_bytes=args.read_bytes,
         )
         print(json.dumps(result, indent=2))
+    elif args.command == "model-setup-native-olmo3":
+        from sifo.model_setup_native import setup_native_olmo3
+
+        result = setup_native_olmo3(
+            args.db, args.download_cache, model_id=args.model_id,
+            revision=args.revision, chunk_bytes=args.chunk_bytes,
+            read_bytes=args.read_bytes,
+        )
+        print(json.dumps(result, indent=2))
     elif args.command == "model-import-olmo3":
         from sifo.importers.olmo3_safetensors import import_olmo3_stage4_sft
         from sifo.storage.model_store import SQLiteModelStore
@@ -502,6 +541,7 @@ def main() -> None:
         result = import_olmo3_stage4_sft(
             store, args.source_dir, model_id=args.model_id,
             upstream_revision=args.revision, read_bytes=args.read_bytes,
+            replace=args.replace, require_complete=True,
         )
         print(json.dumps(result, indent=2))
     elif args.command == "model-verify-olmo3":
