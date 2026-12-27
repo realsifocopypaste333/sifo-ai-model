@@ -5,6 +5,17 @@ the native HTTP search endpoints. These requests do not enter the OLMo model
 prompt or call the native inference executor. Normal conversation and
 explanation questions still use the AI chat path.
 
+
+## Installation of search components
+
+Run the repository's top-level `./install.sh`; it delegates to
+`packaging/install.sh`, which installs the `websearch` extra into SIFO's
+private virtual environment and checks the required packages before finishing.
+The extra includes DDGS, `yt-dlp[default,deno]`, requests, and py7zr.
+The yt-dlp default extra supplies `yt-dlp-ejs`; its Deno extra supplies the
+JavaScript runtime required for current YouTube extraction. The installer
+checks DDGS, yt-dlp, yt-dlp-ejs, Deno, requests, and py7zr explicitly.
+
 ## Supported direct search types
 
 | Request | Route | Providers / behavior |
