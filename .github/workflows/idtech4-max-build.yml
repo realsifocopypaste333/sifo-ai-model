@@ -54,10 +54,10 @@ jobs:
             https://bootstrap.pypa.io/pip/2.7/get-pip.py \
             --output /tmp/get-pip.py
           python2.7 /tmp/get-pip.py 'pip<21' 'setuptools<45'
-          python2.7 -m pip install 'SCons==2.5.1'
+          python2.7 -m pip install --no-deps --target=/opt/scons 'SCons==2.5.1'
           gcc -m32 -v
           g++ -m32 -v
-          python2.7 -c 'import SCons; print("SCons", SCons.__version__)'
+          PYTHONPATH=/opt/scons python2.7 -c 'import SCons; print("SCons", SCons.__version__)'
 
       - name: Check out id Tech 4 source and pinned submodules
         uses: actions/checkout@v4
