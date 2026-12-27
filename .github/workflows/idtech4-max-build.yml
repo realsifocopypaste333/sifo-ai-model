@@ -1,0 +1,97 @@
+name: id Tech 4 maximum native build
+
+on:
+  push:
+    branches:
+      - idtech4-sifo-adaptation
+  pull_request:
+    branches:
+      - idtech4-sifo-adaptation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  doom3-linux-x86-all-targets:
+    name: Full id Tech 4 runtime targets (Linux x86)
+    runs-on: ubuntu-22.04
+    container: ubuntu:20.04
+    timeout-minutes: 120
+    steps:
+      - name: Install legacy toolchain and 32-bit engine dependencies
+        run: |
+          set -euxo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          dpkg --add-architecture i386
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates git build-essential gcc-multilib g++-multilib libc6-dev-i386 \
+            python2.7 python2.7-dev python-pip \
+            libx11-dev:i386 libxext-dev:i386 libxxf86vm-dev:i386 \
+            libxrandr-dev:i386 libxrender-dev:i386 libgl1-mesa-dev:i386 \
+            libglu1-mesa-dev:i386 libasound2-dev:i386 libpulse-dev:i386 \
+            zlib1g-dev:i386
+          python2.7 -m pip install --upgrade 'pip<21' 'setuptools<45'
+          python2.7 -m pip install 'SCons==2.5.1'
+          gcc -m32 -v
+          g++ -m32 -v
+          python2.7 -c 'import SCons; print("SCons", SCons.__version__)'
+
+      - name: Check out id Tech 4 source and pinned submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Verify exact upstream source pin
+        run: |
+          set -euxo pipefail
+          test "$(git -C third_party/idtech4 rev-parse HEAD)" = "a9c49da5afb18201d31e3f0a429a037e56ce2b9a"
+          test -f third_party/idtech4/neo/SConstruct
+          grep -q 'Doom 3 GPL source release' third_party/idtech4/README.txt
+
+      - name: Compile all Linux runtime targets at maximum release optimization
+        working-directory: third_party/idtech4/neo
+        env:
+          MAKEFLAGS: -j2
+        run: |
+          set -euxo pipefail
+          python2.7 -m SCons \
+            BUILD=release \
+            JOBS=2 \
+            DEDICATED=2 \
+            TARGET_CORE=1 \
+            TARGET_GAME=1 \
+            TARGET_D3XP=1 \
+            TARGET_MONO=1 \
+            TARGET_DEMO=0 \
+            NOCURL=1 \
+            ALSA=0 \
+            NOCONF=1
+
+      - name: Verify every expected engine binary and game module
+        working-directory: third_party/idtech4/neo
+        run: |
+          set -euxo pipefail
+          test -s doom.cpu
+          test -s doomded.cpu
+          test -s game-base.so
+          test -s game-d3xp.so
+          test -s doom-mon.cpu
+          file doom.cpu doomded.cpu game-base.so game-d3xp.so doom-mon.cpu
+          sha256sum doom.cpu doomded.cpu game-base.so game-d3xp.so doom-mon.cpu | tee idtech4-build-sha256.txt
+
+      - name: Upload complete native build outputs and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: idtech4-linux-x86-release-all-targets
+          path: |
+            third_party/idtech4/neo/doom.cpu
+            third_party/idtech4/neo/doomded.cpu
+            third_party/idtech4/neo/game-base.so
+            third_party/idtech4/neo/game-d3xp.so
+            third_party/idtech4/neo/doom-mon.cpu
+            third_party/idtech4/neo/idtech4-build-sha256.txt
+          if-no-files-found: error
+          retention-days: 14
