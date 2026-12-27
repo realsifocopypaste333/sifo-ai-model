@@ -25,6 +25,22 @@ def test_text_attachment_is_chunked_extracted_and_scoped(tmp_path):
         store.context_for([item["id"]], "other_chat")
 
 
+
+def test_utf16_text_attachment_is_extracted_and_scoped(tmp_path):
+    store = SQLiteAttachmentStore(tmp_path / "attachments.sqlite3")
+    original = "SIFO can read this document.\nSecond line.".encode("utf-16")
+    item = store.store("chat_1", "notes.txt", original)
+
+    assert item["extraction_status"] == "ready"
+    assert "SIFO can read this document." in store.context_for([item["id"]], "chat_1")
+    assert "Second line." in store.context_for([item["id"]], "chat_1")
+
+
+def test_invalid_text_encoding_is_reported_as_attachment_error(tmp_path):
+    store = SQLiteAttachmentStore(tmp_path / "attachments.sqlite3")
+    with pytest.raises(AttachmentError, match="UTF-8, UTF-16 or UTF-32"):
+        store.store("chat_1", "broken.txt", b"\xff\xfe\x00")
+
 def test_delete_removes_original_chunks(tmp_path):
     store = SQLiteAttachmentStore(tmp_path / "attachments.sqlite3", chunk_bytes=4)
     item = store.store("chat_1", "code.py", b"print('hello')")
