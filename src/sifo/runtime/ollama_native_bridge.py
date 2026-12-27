@@ -285,7 +285,7 @@ def create_native_ollama_server(
                                         "message": {"role": "assistant", "content": chunk}, "done": False}
                             self._write_chunk(_json_bytes(item) + b"\n")
                         _set_state(request_id, phase="cancelled" if cancel_event.is_set() else "complete",
-                                   detail="Generation stopped" if cancel_event.is_set() else "Jawaban selesai",
+                                   detail="Generation stopped" if cancel_event.is_set() else "Response complete",
                                    cancelled=cancel_event.is_set())
                         final = {"model": public["name"], "created_at": public["modified_at"],
                                  "done": True, "cancelled": cancel_event.is_set(),
