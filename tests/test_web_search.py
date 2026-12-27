@@ -251,3 +251,79 @@ def test_youtube_id_parser_rejects_non_youtube_hosts():
     assert _youtube_video_id("https://www.youtube.com/embed/abcde123456") == "abcde123456"
     assert _youtube_video_id("https://youtube.com.evil.example/watch?v=abcde123456") == ""
     assert _youtube_video_id("https://example.org/watch?v=abcde123456") == ""
+
+
+def test_audio_search_combines_supported_platforms(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    youtube = {
+        "title": "Anime soundtrack",
+        "href": "https://www.youtube.com/watch?v=abcde123456",
+        "description": "Anime music",
+    }
+    odysee = {
+        "title": "Public audio track",
+        "href": "https://odysee.com/@artist:0123456789abcdef/track:abcdef0123456789abcdef0123456789",
+        "description": "Anime music",
+    }
+    peertube = {
+        "title": "PeerTube recording",
+        "href": "https://peertube.example.org/videos/watch/12345678-1234-1234-1234-123456789abc",
+        "description": "Anime music",
+    }
+    bilibili = {
+        "title": "Bilibili audio video",
+        "href": "https://www.bilibili.com/video/BV1ab411c7xy",
+        "description": "Anime music",
+    }
+    vimeo = {
+        "title": "Vimeo soundtrack",
+        "href": "https://vimeo.com/12345678",
+        "description": "Anime music",
+    }
+    dailymotion = {
+        "title": "Dailymotion music",
+        "href": "https://www.dailymotion.com/video/x8example",
+        "description": "Anime music",
+    }
+
+    monkeypatch.setattr(bridge, "_safe_media_result_url", lambda value, https_only=True: value)
+    monkeypatch.setattr(bridge, "_search_youtube_candidates", lambda query, limit: [youtube])
+    monkeypatch.setattr(bridge, "_search_odysee_candidates", lambda query, media_kind, limit: [odysee])
+    monkeypatch.setattr(bridge, "_search_peertube_candidates", lambda query, limit: [peertube])
+
+    class FakeDDGS:
+        def text(self, query, *, max_results):
+            if "bilibili" in query:
+                return [bilibili]
+            if "vimeo" in query:
+                return [vimeo]
+            if "dailymotion" in query:
+                return [dailymotion]
+            return []
+
+    monkeypatch.setitem(sys.modules, "ddgs", SimpleNamespace(DDGS=FakeDDGS))
+    results = bridge._search_audio_candidates("anime music")
+
+    assert {item["source"] for item in results} == {
+        "YouTube", "Odysee", "Bilibili", "PeerTube", "Vimeo", "Dailymotion",
+    }
+    assert all(item["embed_url"].startswith("https://") for item in results)
+
+
+def test_media_embed_allowlist_accepts_provider_players_and_rejects_fake_hosts(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setattr(bridge, "_safe_media_result_url", lambda value, https_only=True: value)
+    assert bridge._safe_media_embed("https://www.youtube.com/watch?v=abcde123456")[0] == "YouTube"
+    assert bridge._safe_media_embed("https://www.bilibili.com/video/BV1ab411c7xy")[0] == "Bilibili"
+    assert bridge._safe_media_embed(
+        "https://odysee.com/@artist:0123456789abcdef/track:abcdef0123456789abcdef0123456789"
+    )[0] == "Odysee"
+    assert bridge._safe_media_embed(
+        "https://peertube.example.org/videos/watch/12345678-1234-1234-1234-123456789abc"
+    )[0] == "PeerTube"
+    assert bridge._safe_media_embed("https://vimeo.com/12345678")[0] == "Vimeo"
+    assert bridge._safe_media_embed("https://www.dailymotion.com/video/x8example")[0] == "Dailymotion"
+    assert bridge._safe_media_embed("https://youtube.com.evil.example/watch?v=abcde123456") is None
+    assert bridge._safe_media_embed("https://example.org/videos/watch/12345678-1234-1234-1234-123456789abc") is None
