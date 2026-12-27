@@ -1677,7 +1677,17 @@ def _detect_direct_search_request(message: str) -> dict[str, str] | None:
         text,
         flags=re.IGNORECASE,
     )
-    has_action = action is not None
+    source_prefix = re.match(
+        r"^(wikipedia|wiki|fandom|wikia|grokipedia)\s*[:\-]\s*(.+)$",
+        text, flags=re.IGNORECASE
+    )
+    source_suffix = re.search(
+        r"\b(?:on|in|from|di|dari)\s+(?:the\s+)?"
+        r"(wikipedia|wiki|fandom|wikia|grokipedia)\s*[?.!,]*$",
+        text, flags=re.IGNORECASE
+    )
+    source_intent = source_prefix is not None or source_suffix is not None
+    has_action = action is not None or source_intent
     question = bool(re.match(
         r"^(?:(?:please|tolong)\s+)?(?:how|why|what|where|when|who|explain|describe|"
         r"tell me|jelaskan|terangkan|siapa(?:kah)?|apa(?:kah)?|bagaimana|mengapa|"
@@ -1692,10 +1702,17 @@ def _detect_direct_search_request(message: str) -> dict[str, str] | None:
         text,
         flags=re.IGNORECASE,
     ))
-    if not has_action or question or conversation:
+    if not has_action or (question and not source_intent) or conversation:
         return None
 
-    subject = text[action.end():].strip(" \t\r\n:,-")
+    if source_prefix is not None:
+        subject = source_prefix.group(2).strip()
+    elif source_suffix is not None and action is None:
+        subject = text[:source_suffix.start()].strip()
+    elif action is not None:
+        subject = text[action.end():].strip(" \t\r\n:,-")
+    else:
+        return None
     if not subject:
         return None
 
@@ -1738,7 +1755,9 @@ def _detect_direct_search_request(message: str) -> dict[str, str] | None:
         " ", subject, flags=re.IGNORECASE
     )
     subject = re.sub(
-        r"\b(?:news|berita|headlines?|latest|terbaru|terkini)\b",
+        r"\b(?:news|berita|headlines?|latest|terbaru|terkini|wikipedia|wiki|"
+        r"fandom|wikia|grokipedia|bahasa\s+indonesia|official|website|site|source|"
+        r"situs|resmi)\b",
         " ", subject, flags=re.IGNORECASE
     )
     subject = re.sub(r"\s+", " ", subject).strip(" \t\r\n,.;:!?-")

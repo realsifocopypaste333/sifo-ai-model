@@ -889,3 +889,21 @@ def test_backend_direct_search_classifier_does_not_capture_normal_conversation()
     assert _detect_direct_search_request("I love Ayumi Hamasaki music") is None
     assert _detect_direct_search_request("Can you explain videos?") is None
     assert _detect_direct_search_request("tolong jelaskan foto Sakura") is None
+
+
+def test_backend_direct_search_classifier_accepts_source_suffix_and_prefix_without_search_verb():
+    from sifo.runtime.ollama_native_bridge import _detect_direct_search_request
+
+    assert _detect_direct_search_request("Ayumi Hamasaki on Wikipedia") == {
+        "kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"
+    }
+    assert _detect_direct_search_request("Wikipedia: Ayumi Hamasaki") == {
+        "kind": "web", "query": "Ayumi Hamasaki site:en.wikipedia.org"
+    }
+    assert _detect_direct_search_request("Ayumi Hamasaki di Wikipedia bahasa Indonesia") == {
+        "kind": "web", "query": "Ayumi Hamasaki site:id.wikipedia.org"
+    }
+    assert _detect_direct_search_request("Ayumi Hamasaki on Fandom") == {
+        "kind": "web", "query": "Ayumi Hamasaki (site:fandom.com OR site:wikia.com)"
+    }
+    assert _detect_direct_search_request("I like Ayumi Hamasaki on Wikipedia") is None

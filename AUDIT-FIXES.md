@@ -1,4 +1,16 @@
 
+### Guard hardening after first server-side review
+
+- Added source-prefix and source-suffix routing ("Wikipedia: Ayumi Hamasaki",
+  "Ayumi Hamasaki on Wikipedia") as direct lookups, alongside action-prefixed
+  requests. Conversational statements mentioning a source remain normal chat.
+- Removed source labels from the actual search subject before adding fixed
+  domain restrictions, preventing "wikipedia", "Fandom", or "official website"
+  from being accidentally searched as part of the artist/entity name.
+- Added tests for source-only phrasing and Indonesian Wikipedia language
+  selection. Server-side guard CI remains pending.
+
+
 
 ## 2026-12-28 — Server-side enforcement: search requests cannot fall through to AI
 
