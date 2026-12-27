@@ -99,6 +99,7 @@ jobs:
           SIFO_HOME: ${{ runner.temp }}/sifo-native-acceptance
           MODEL_DB: ${{ runner.temp }}/sifo-native-acceptance/models/olmo3.sqlite3
         run: |
+          set -euo pipefail
           sifo model-generate-olmo3 \
             --db "$MODEL_DB" \
             --model-id olmo3-1b-stage4-instruct \
@@ -108,7 +109,7 @@ jobs:
             --top-k 1 \
             --top-p 1 \
             --seed 7 \
-            --context-tokens 32 \
+            --context-tokens 64 \
             --tensor-cache-mib 48 \
             --backend cpu \
             | tee "$SIFO_HOME/logs/generation.txt"
