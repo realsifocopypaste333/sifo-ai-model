@@ -524,16 +524,27 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   if(!response.ok)throw new Error(data.error||("Media search failed with HTTP "+response.status));
   return {role:"media_search",media:{kind:direct.kind,query:direct.query,provider:data.provider||"SIFO media search",results:Array.isArray(data.results)?data.results:[],page:Number(data.page)||1,has_more:Boolean(data.has_more),image_count:Number(data.image_count)||0,archive_url:typeof data.archive_url==="string"?data.archive_url:"",asset_id:typeof data.asset_id==="string"?data.asset_id:"",searchedAt:data.searched_at||new Date().toISOString()}};
  }
+ const VIDEO_SEARCH_MAX_PER_CHAT=2000;
+ function countConversationVideos(conversation){
+  return (conversation?.messages||[]).reduce((total,message)=>{
+   if(message.role!=="media_search"||message.media?.kind!=="video")return total;
+   return total+(Array.isArray(message.media.results)?message.media.results.length:0);
+  },0);
+ }
  async function loadMoreMediaSearch(conversationId,query,kind,page,button){
+  const conversation=chats.find(item=>item.id===conversationId);
+  const remaining=VIDEO_SEARCH_MAX_PER_CHAT-countConversationVideos(conversation);
+  if(remaining<=0){notify("This conversation reached its 2,000-video limit. Start a new conversation to search for more.");return}
   if(button){button.disabled=true;button.textContent="Loading…"}
   try{
    const params=new URLSearchParams({q:query,type:kind,page:String(page)});
    const response=await fetch("/api/media-search?"+params.toString(),{cache:"no-store"});
    const data=await response.json();
    if(!response.ok)throw new Error(data.error||("Media search failed with HTTP "+response.status));
-   const conversation=chats.find(item=>item.id===conversationId);
    if(!conversation)throw new Error("The source conversation no longer exists.");
-   conversation.messages.push({role:"media_search",media:{kind,query,provider:data.provider||"SIFO media search",results:Array.isArray(data.results)?data.results:[],page:Number(data.page)||page,has_more:Boolean(data.has_more),searchedAt:data.searched_at||new Date().toISOString()}});
+   const pageResults=Array.isArray(data.results)?data.results.slice(0,remaining):[];
+   const hasRoom=remaining>pageResults.length;
+   conversation.messages.push({role:"media_search",media:{kind,query,provider:data.provider||"SIFO media search",results:pageResults,page:Number(data.page)||page,has_more:Boolean(data.has_more)&&hasRoom,searchedAt:data.searched_at||new Date().toISOString()}});
    save();
    if(active===conversationId)render();
    notify("More media results added to the conversation.");
@@ -632,10 +643,16 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     body.append(archiveMeta);
    }
   }
-  if(kind==="video"&&media.has_more){
+  const conversation=chats.find(chat=>chat.id===(item.conversationId||active));
+  const remainingVideos=VIDEO_SEARCH_MAX_PER_CHAT-countConversationVideos(conversation);
+  if(kind==="video"&&media.has_more&&remainingVideos>0){
    const next=document.createElement("button");next.type="button";next.className="media-next";next.textContent="Load next 50 videos";
    next.onclick=()=>loadMoreMediaSearch(item.conversationId||active,media.query,kind,(Number(media.page)||1)+1,next);
    body.append(next);
+  }else if(kind==="video"&&remainingVideos<=0){
+   const limit=document.createElement("div");limit.className="media-archive-meta";
+   limit.textContent="This conversation has reached its 2,000-video limit. Start a new chat to search for more.";
+   body.append(limit);
   }
   const note=document.createElement("div");note.className="web-chat-footer";
   note.textContent=kind==="image"
@@ -663,6 +680,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   if(!active)fresh();let c=current();if(!c)return;
   if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}
   const direct=detectDirectSearch(value);
+  if(direct?.kind==="video"&&countConversationVideos(c)>=VIDEO_SEARCH_MAX_PER_CHAT){
+   notify("This conversation reached its 2,000-video limit. Start a new conversation to search for more.");
+   return;
+  }
   c.messages.push({role:"user",content:value,...(direct?{directSearch:true}:{})});
   save();$("prompt").value="";resize();busy=true;stopRequested=false;busyLabel=direct?"SEARCH":"SIFO";
   activeRequestId=id();requestController=new AbortController();setBusyUI(true);if(!direct)startActivity();else{
