@@ -471,6 +471,7 @@ def test_wikipedia_api_search_normalizes_results_from_the_official_mediawiki_end
     assert query["action"] == ["query"]
     assert query["generator"] == ["search"]
     assert query["gsrsearch"] == ["Ayumi Hamasaki"]
+    assert query["gsrnamespace"] == ["0"]
     assert calls[0][1] == 12
     assert "SIFO-Native-WebResearch" in calls[0][2]
 
