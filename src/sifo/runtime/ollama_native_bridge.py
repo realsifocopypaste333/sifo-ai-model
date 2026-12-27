@@ -27,6 +27,8 @@ from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import threading
 import uuid
+from email.parser import BytesParser
+from email.policy import default as email_policy
 
 from sifo.runtime.webchat import WEB_CHAT_HTML
 
@@ -2150,6 +2152,17 @@ def create_native_ollama_server(
     request_events: dict[str, threading.Event] = {}
     pending_cancel_expiry: dict[str, float] = {}
     request_lock = threading.Lock()
+    attachment_store_instance = None
+    attachment_store_lock = threading.Lock()
+
+    def _get_attachment_store():
+        nonlocal attachment_store_instance
+        if attachment_store_instance is None:
+            with attachment_store_lock:
+                if attachment_store_instance is None:
+                    from sifo.storage.attachment_store import SQLiteAttachmentStore
+                    attachment_store_instance = SQLiteAttachmentStore()
+        return attachment_store_instance
 
     def _set_state(request_id: str, **updates: Any) -> None:
         with request_lock:
@@ -2466,8 +2479,101 @@ def create_native_ollama_server(
                     return
             self._send(200, page)
 
+        def _serve_attachment_upload(self) -> None:
+            from sifo.storage.attachment_store import AttachmentError, MAX_FILE_BYTES
+
+            try:
+                raw_length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send(400, {"error": "Invalid Content-Length."})
+                return
+            if raw_length <= 0 or raw_length > 64 * 1024 * 1024:
+                self._send(413, {"error": "The upload request must be between 1 byte and 64 MiB."})
+                return
+            content_type = self.headers.get("Content-Type", "")
+            if not content_type.lower().startswith("multipart/form-data;") or "boundary=" not in content_type.lower():
+                self._send(400, {"error": "Uploads must use multipart/form-data."})
+                return
+            try:
+                raw_body = self.rfile.read(raw_length)
+                envelope = (
+                    f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("ascii", "replace")
+                    + raw_body
+                )
+                message = BytesParser(policy=email_policy).parsebytes(envelope)
+                if not message.is_multipart():
+                    raise AttachmentError("The upload body is not a valid multipart message.")
+                conversation_id = ""
+                files = []
+                for part in message.iter_parts():
+                    name = part.get_param("name", header="content-disposition")
+                    payload = part.get_payload(decode=True) or b""
+                    if name == "conversation_id":
+                        conversation_id = payload.decode("utf-8", "strict").strip()
+                    elif name == "files" and part.get_filename():
+                        if len(payload) > MAX_FILE_BYTES:
+                            raise AttachmentError("Each file must be 32 MiB or smaller.")
+                        files.append((str(part.get_filename()), payload))
+                if not conversation_id:
+                    raise AttachmentError("conversation_id is required.")
+                if not files:
+                    raise AttachmentError("Select at least one file to upload.")
+                if len(files) > 8:
+                    raise AttachmentError("Upload up to 8 files per request.")
+                store = _get_attachment_store()
+                saved = []
+                try:
+                    for filename, payload in files:
+                        saved.append(store.store(conversation_id, filename, payload))
+                except Exception:
+                    for entry in saved:
+                        store.delete(entry["id"], conversation_id)
+                    raise
+                public = [{
+                    **entry,
+                    "download_url": f"/api/attachments/{entry['id']}?conversation_id={quote(conversation_id)}",
+                } for entry in saved]
+                self._send(201, {"conversation_id": conversation_id, "attachments": public})
+            except (AttachmentError, UnicodeDecodeError, ValueError, TypeError) as exc:
+                self._send(400, {"error": str(exc)[:500]})
+            except Exception as exc:
+                self._send(500, {"error": f"Attachment upload failed: {exc.__class__.__name__}"})
+
+        def _serve_attachment_item(self, attachment_id: str) -> None:
+            params = parse_qs(urlsplit(self.path).query)
+            conversation_id = (params.get("conversation_id") or [""])[0]
+            try:
+                store = _get_attachment_store()
+                metadata = store.get(attachment_id, conversation_id)
+                if metadata is None:
+                    self._send(404, {"error": "Attachment not found in this conversation."})
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", metadata["media_type"])
+                self.send_header("Content-Length", str(metadata["size_bytes"]))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(metadata["filename"]))
+                self.end_headers()
+                for chunk in store.iter_chunks(attachment_id, conversation_id):
+                    self.wfile.write(chunk)
+            except (ValueError, TypeError) as exc:
+                self._send(400, {"error": str(exc)[:300]})
+
+        def _serve_attachment_list(self) -> None:
+            params = parse_qs(urlsplit(self.path).query)
+            conversation_id = (params.get("conversation_id") or [""])[0]
+            try:
+                self._send(200, {"attachments": _get_attachment_store().list(conversation_id)})
+            except (ValueError, TypeError) as exc:
+                self._send(400, {"error": str(exc)[:300]})
+
         def do_GET(self) -> None:
-            if self.path == "/":
+            if urlsplit(self.path).path == "/api/attachments":
+                self._serve_attachment_list()
+            elif urlsplit(self.path).path.startswith("/api/attachments/"):
+                self._serve_attachment_item(urlsplit(self.path).path.rsplit("/", 1)[-1])
+            elif self.path == "/":
                 body = WEB_CHAT_HTML.encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -2518,6 +2624,9 @@ def create_native_ollama_server(
                 self._send(404, {"error": "endpoint not found"})
 
         def do_POST(self) -> None:
+            if urlsplit(self.path).path == "/api/attachments":
+                self._serve_attachment_upload()
+                return
             try:
                 payload = self._read()
                 if self.path == "/api/cancel":
@@ -2602,7 +2711,20 @@ def create_native_ollama_server(
                         if role not in {"system", "user", "assistant"} or not isinstance(text, str):
                             raise ValueError("only system/user/assistant text messages are supported")
                         if item.get("images") or item.get("tool_calls"):
-                            raise ValueError("this native executor currently accepts text messages only")
+                            raise ValueError("raw image input and tool calls are not supported by this native model adapter yet")
+                        attachment_ids = item.get("attachment_ids") or []
+                        if not isinstance(attachment_ids, list) or len(attachment_ids) > 12:
+                            raise ValueError("attachment_ids must be an array with at most 12 entries")
+                        if attachment_ids:
+                            if role != "user":
+                                raise ValueError("attachments can only be added to user messages")
+                            conversation_id = payload.get("conversation_id")
+                            if not isinstance(conversation_id, str) or not conversation_id:
+                                raise ValueError("conversation_id is required when a message has attachments")
+                            attachment_context = _get_attachment_store().context_for(
+                                attachment_ids, conversation_id
+                            )
+                            text = text + "\n\n" + attachment_context
                         normalised.append({"role": role, "content": text})
                 else:
                     prompt = payload.get("prompt")
@@ -2717,6 +2839,23 @@ def create_native_ollama_server(
                     self._send(500, {"error": f"SIFO native inference failed: {exc}"})
                 except OSError:
                     pass
+
+        def do_DELETE(self) -> None:
+            path = urlsplit(self.path).path
+            if not path.startswith("/api/attachments/"):
+                self._send(404, {"error": "endpoint not found"})
+                return
+            attachment_id = path.rsplit("/", 1)[-1]
+            params = parse_qs(urlsplit(self.path).query)
+            conversation_id = (params.get("conversation_id") or [""])[0]
+            try:
+                deleted = _get_attachment_store().delete(attachment_id, conversation_id)
+                if not deleted:
+                    self._send(404, {"error": "Attachment not found in this conversation."})
+                    return
+                self._send(200, {"deleted": True, "id": attachment_id})
+            except (ValueError, TypeError) as exc:
+                self._send(400, {"error": str(exc)[:300]})
 
         def _write_chunk(self, payload: bytes) -> None:
             self.wfile.write(f"{len(payload):X}\r\n".encode("ascii"))
