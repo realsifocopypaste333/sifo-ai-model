@@ -134,34 +134,78 @@ def test_readable_page_parser_excludes_script_and_style_content():
     assert ".secret" not in content
 
 
-def test_image_search_returns_safe_inline_image_cards(monkeypatch):
+def test_image_search_downloads_201_unique_images_and_publishes_verified_archive(monkeypatch, tmp_path):
     import sifo.runtime.ollama_native_bridge as bridge
 
     class FakeDDGS:
         def images(self, query, *, max_results):
-            assert query == "red panda"
-            assert max_results == 30
-            return [{
-                "title": "Red panda photo",
-                "image": "https://images.example.org/red-panda.jpg",
-                "thumbnail": "https://images.example.org/red-panda-thumb.jpg",
-                "url": "https://photos.example.org/red-panda",
-                "source": "Example Photos",
-            }]
+            assert max_results == 400
+            return [
+                {
+                    "title": f"Red panda photo {index}",
+                    "image": f"https://images.example.org/red-panda-{index}.jpg",
+                    "url": f"https://photos.example.org/red-panda-{index}",
+                    "source": "Example Photos",
+                }
+                for index in range(bridge.MEDIA_SEARCH_TARGET_IMAGES)
+            ]
 
     monkeypatch.setitem(sys.modules, "ddgs", SimpleNamespace(DDGS=FakeDDGS))
+    monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", tmp_path / "media-search")
     monkeypatch.setattr(
         bridge,
         "_safe_media_result_url",
         lambda value, https_only=True: value if str(value).startswith("https://") else "",
     )
+
+    def fake_download(url):
+        sequence = int(url.rsplit("-", 1)[1].split(".", 1)[0])
+        return b"GIF89a" + sequence.to_bytes(4, "big"), ".gif", "image/gif"
+
+    monkeypatch.setattr(bridge, "_download_public_image", fake_download)
+
+    def fake_archive(folder, filenames):
+        archive = folder / "photos.7z"
+        archive.write_bytes(b"verified test archive")
+        assert len(filenames) == bridge.MEDIA_SEARCH_TARGET_IMAGES
+        return archive
+
+    monkeypatch.setattr(bridge, "_create_verified_7z", fake_archive)
     payload = bridge._search_media_results("red panda", "image")
 
     assert payload["type"] == "image"
-    assert payload["provider"] == "DuckDuckGo Images"
-    assert payload["results"][0]["image_url"] == "https://images.example.org/red-panda.jpg"
-    assert payload["results"][0]["url"] == "https://photos.example.org/red-panda"
-    assert payload["results"][0]["source"] == "Example Photos"
+    assert payload["image_count"] == bridge.MEDIA_SEARCH_TARGET_IMAGES
+    assert len(payload["results"]) == bridge.MEDIA_SEARCH_TARGET_IMAGES
+    assert payload["results"][0]["image_url"].startswith("/api/media-search/")
+    assert payload["results"][0]["filename"] == "photo-00001.gif"
+    assert payload["archive_url"].endswith("/archive")
+    asset_id = payload["asset_id"]
+    assert (tmp_path / "media-search" / asset_id / "photos.7z").is_file()
+    assert (tmp_path / "media-search" / asset_id / "sources.txt").is_file()
+
+
+def test_image_search_does_not_publish_a_partial_gallery(monkeypatch, tmp_path):
+    import pytest
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    class FakeDDGS:
+        def images(self, query, *, max_results):
+            return [{
+                "title": "Only one image",
+                "image": "https://images.example.org/only-one.gif",
+                "url": "https://photos.example.org/source",
+            }]
+
+    monkeypatch.setitem(sys.modules, "ddgs", SimpleNamespace(DDGS=FakeDDGS))
+    monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", tmp_path / "media-search")
+    monkeypatch.setattr(bridge, "_safe_media_result_url", lambda value, https_only=True: value)
+    monkeypatch.setattr(
+        bridge, "_download_public_image",
+        lambda url: (b"GIF89a-one", ".gif", "image/gif"),
+    )
+    with pytest.raises(RuntimeError, match="unique, valid images"):
+        bridge._search_media_results("red panda", "image")
+    assert not list((tmp_path / "media-search").glob("*/photos.7z"))
 
 
 def test_youtube_video_search_uses_official_video_ids_and_paginates(monkeypatch):
@@ -190,7 +234,7 @@ def test_youtube_video_search_uses_official_video_ids_and_paginates(monkeypatch)
     monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=FakeYoutubeDL))
     payload = bridge._search_media_results("anime music", "video", page=1)
 
-    assert payload["provider"] == "YouTube · yt-dlp"
+    assert payload["provider"].startswith("YouTube · yt-dlp")
     assert len(payload["results"]) == 50
     assert payload["has_more"] is True
     assert payload["results"][0]["url"] == "https://www.youtube.com/watch?v=vid00000000"
