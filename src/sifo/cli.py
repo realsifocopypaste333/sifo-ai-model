@@ -246,6 +246,10 @@ def main() -> None:
     generate_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     generate_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     generate_olmo3.add_argument("--prompt", required=True)
+    generate_olmo3.add_argument(
+        "--raw-prompt", action="store_true",
+        help="bypass the model chat template and tokenize --prompt verbatim",
+    )
     generate_olmo3.add_argument("--max-tokens", type=int, default=128)
     generate_olmo3.add_argument("--temperature", type=float, default=0.7)
     generate_olmo3.add_argument("--top-k", type=int, default=50)
@@ -405,8 +409,22 @@ def main() -> None:
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
+            prompt = args.prompt
+            if not args.raw_prompt:
+                from sifo.runtime.chat_template import render_model_chat_template
+                try:
+                    prompt = render_model_chat_template(
+                        checkpoint.store,
+                        args.model_id,
+                        [{"role": "user", "content": args.prompt}],
+                    )
+                except Exception as exc:
+                    raise SystemExit(
+                        f"Could not render the model chat template; use --raw-prompt "
+                        f"only for deliberate raw-token inference: {exc}"
+                    ) from exc
             result = graph.generate(
-                args.prompt, max_new_tokens=args.max_tokens,
+                prompt, max_new_tokens=args.max_tokens,
                 temperature=args.temperature, top_k=args.top_k,
                 top_p=args.top_p, seed=args.seed,
             )
