@@ -83,3 +83,25 @@ def test_docx_text_is_extracted_without_running_document_content(tmp_path):
 
     assert item["extraction_status"] == "ready"
     assert "Project notes" in store.context_for([item["id"]], "chat_1")
+
+def test_streaming_store_accepts_files_larger_than_32_mib(tmp_path):
+    store = SQLiteAttachmentStore(tmp_path / "attachments.sqlite3", chunk_bytes=256 * 1024)
+    expected_size = 32 * 1024 * 1024 + 1
+    header = b"\\x00\\x00\\x00\\x18ftypisom"
+
+    def source():
+        yield header
+        remaining = expected_size - len(header)
+        while remaining:
+            size = min(128 * 1024, remaining)
+            yield b"x" * size
+            remaining -= size
+
+    item = store.store_stream("chat_large", "large.mp4", source())
+
+    assert item["size_bytes"] == expected_size
+    assert item["category"] == "video"
+    assert item["extraction_status"] == "stored_only"
+    chunks = list(store.iter_chunks(item["id"], "chat_large"))
+    assert sum(map(len, chunks)) == expected_size
+    assert max(map(len, chunks)) <= 256 * 1024
