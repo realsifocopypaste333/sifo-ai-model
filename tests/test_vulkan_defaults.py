@@ -13,7 +13,7 @@ def test_native_launcher_defaults_to_auto_backend():
     assert 'BACKEND="auto"' in startup
     assert 'SIFO_BACKEND || true' in startup
     assert 'START_TIMEOUT="${SIFO_START_TIMEOUT:-120}"' in startup
-    assert '$ROOT[import,inference,vulkan,websearch]' in installer
+    assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
 
 
 def test_native_auto_backend_falls_back_to_cpu_only_when_requested():
