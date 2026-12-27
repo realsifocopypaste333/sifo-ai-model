@@ -92,6 +92,14 @@ def test_direct_search_user_requests_and_results_never_enter_the_native_ai_promp
     assert 'if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}' in WEB_CHAT_HTML
 
 
+def test_video_search_has_a_2000_card_per_conversation_cap():
+    assert "const VIDEO_SEARCH_MAX_PER_CHAT=2000" in WEB_CHAT_HTML
+    assert "function countConversationVideos(conversation)" in WEB_CHAT_HTML
+    assert 'direct?.kind==="video"&&countConversationVideos(c)>=VIDEO_SEARCH_MAX_PER_CHAT' in WEB_CHAT_HTML
+    assert "const pageResults=Array.isArray(data.results)?data.results.slice(0,remaining):[]" in WEB_CHAT_HTML
+    assert "media.has_more&&remainingVideos>0" in WEB_CHAT_HTML
+
+
 
 def test_web_search_can_add_readable_source_pages_to_chat():
     assert 'fetch("/api/web-page?"' in WEB_CHAT_HTML
