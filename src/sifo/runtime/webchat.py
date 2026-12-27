@@ -261,6 +261,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .media-title{display:block;color:var(--text);font-size:11px;line-height:1.5;font-weight:800;text-decoration:none;overflow-wrap:anywhere}
 .media-title:hover{color:var(--accent)}
 .media-source{margin-top:5px;color:var(--subtle);font-size:9px;overflow-wrap:anywhere}
+.media-open{display:inline-block;margin-top:7px;color:var(--accent);font-size:9px;font-weight:800;text-decoration:none}
+.media-open:hover{text-decoration:underline}
 .media-snippet{margin:6px 0 0;color:var(--muted);font-size:10px;line-height:1.55}
 .media-next,.media-download{display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-top:12px;border:1px solid var(--line);border-radius:9px;padding:9px 12px;background:var(--panel);color:var(--text);font-size:10px;font-weight:850;text-decoration:none}
 .media-next:hover,.media-download:hover{border-color:var(--accent);color:var(--accent)}
@@ -626,7 +628,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     const info=document.createElement("div");info.className="media-info";
     const title=document.createElement("a");title.className="media-title";title.href=pageUrl.href;title.target="_blank";title.rel="noopener noreferrer";title.textContent=String(result.title||"Open "+platform);
     const source=document.createElement("div");source.className="media-source";source.textContent=platform+(result.duration?" · "+String(result.duration):"");
-    info.append(title,source);
+    const open=document.createElement("a");open.className="media-open";open.href=pageUrl.href;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Open on "+platform+" ↗";
+    info.append(title,source,open);
     if(result.snippet){const snippet=document.createElement("p");snippet.className="media-snippet";snippet.textContent=String(result.snippet);info.append(snippet)}
     card.append(preview,info);
    }
