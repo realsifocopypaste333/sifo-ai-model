@@ -1377,6 +1377,33 @@ def create_native_ollama_server(
                 return
             self._send(200, payload)
 
+        def _serve_media_asset(self, asset_id: str, asset_kind: str, filename: str) -> None:
+            resolved = _resolve_media_search_file(
+                asset_id, filename, archive=(asset_kind == "archive")
+            )
+            if resolved is None:
+                self._send(404, {"error": "The requested media-search file does not exist or has expired."})
+                return
+            path, content_type = resolved
+            size = path.stat().st_size
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(size))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cache-Control", "private, max-age=3600" if asset_kind == "image" else "no-store")
+            if asset_kind == "archive":
+                self.send_header(
+                    "Content-Disposition",
+                    f'attachment; filename="SIFO-photos-{asset_id[:8]}.7z"',
+                )
+            self.end_headers()
+            with path.open("rb") as handle:
+                while True:
+                    chunk = handle.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+
         def _serve_web_page(self) -> None:
             params = parse_qs(urlsplit(self.path).query)
             source_url = (params.get("url") or [""])[0].strip()
@@ -1416,6 +1443,14 @@ def create_native_ollama_server(
                 self._serve_web_page()
             elif urlsplit(self.path).path == "/api/media-search":
                 self._serve_media_search()
+            elif urlsplit(self.path).path.startswith("/api/media-search/"):
+                parts = urlsplit(self.path).path.strip("/").split("/")
+                if len(parts) == 5 and parts[3] == "images":
+                    self._serve_media_asset(parts[2], "image", parts[4])
+                elif len(parts) == 4 and parts[3] == "archive":
+                    self._serve_media_asset(parts[2], "archive", "photos.7z")
+                else:
+                    self._send(404, {"error": "Media-search file endpoint not found."})
             elif urlsplit(self.path).path == "/api/status":
                 query = parse_qs(urlsplit(self.path).query)
                 request_id = (query.get("request_id") or [None])[0]
