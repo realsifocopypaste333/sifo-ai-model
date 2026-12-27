@@ -224,3 +224,72 @@ def test_native_bridge_reports_status_and_accepts_stop_request():
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_native_web_search_is_independent_from_the_ai_executor(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    calls = []
+    executor_calls = []
+
+    def fake_search(query, search_type):
+        calls.append((query, search_type))
+        return [{
+            "title": "OLMo 3 release notes",
+            "url": "https://example.org/olmo3",
+            "domain": "example.org",
+            "snippet": "A test result.",
+            "date": "2026-12-01",
+        }]
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", fake_search)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/web-search?q=OLMo+3&type=news"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert content_type.startswith("application/json")
+        assert payload["provider"].startswith("DuckDuckGo")
+        assert payload["query"] == "OLMo 3"
+        assert payload["type"] == "news"
+        assert payload["results"][0]["url"] == "https://example.org/olmo3"
+        assert calls == [("OLMo 3", "news")]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_web_search_validates_query_and_type():
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "must not be called",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(f"http://{host}:{port}/api/web-search?type=web")
+        assert status == 400
+        assert "query is required" in json.loads(raw)["error"].lower()
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/web-search?q=hello&type=images"
+        )
+        assert status == 400
+        assert "search type" in json.loads(raw)["error"].lower()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
