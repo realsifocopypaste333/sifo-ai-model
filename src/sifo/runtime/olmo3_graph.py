@@ -9,13 +9,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 import numpy as np
 
 
 class OLMo3OperatorError(RuntimeError):
     """Invalid tensor layout or unsupported OLMo 3 operator configuration."""
+
+
+class GenerationCancelledError(RuntimeError):
+    """Raised when a caller asks an active generation to stop."""
 
 
 def rms_norm(x: np.ndarray, weight: np.ndarray, eps: float) -> np.ndarray:
@@ -403,8 +407,18 @@ class OLMo3CPUReferenceGraph:
         repeat_penalty: float = 1.0,
         repeat_last_n: int = 64,
         stop: list[str] | None = None,
+        cancel_event: Any | None = None,
+        progress_callback: Callable[[Mapping[str, Any]], None] | None = None,
     ) -> str:
-        """Generate text through this SIFO CPU graph; no external runtime is used."""
+        """Generate text with cooperative cancellation and detailed progress updates."""
+        def report(phase: str, detail: str, **metrics: int) -> None:
+            if progress_callback is not None:
+                progress_callback({"phase": phase, "detail": detail, **metrics})
+
+        def check_cancelled() -> None:
+            if cancel_event is not None and cancel_event.is_set():
+                raise GenerationCancelledError("generation cancelled by caller")
+
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("prompt must be a non-empty string")
         if max_new_tokens < 0:
@@ -413,7 +427,12 @@ class OLMo3CPUReferenceGraph:
             raise ValueError("repeat_penalty must be positive and repeat_last_n must be -1 or non-negative")
         stop_sequences = [item for item in (stop or []) if isinstance(item, str) and item]
         if max_new_tokens == 0:
+            report("complete", "Tidak ada token yang diminta", prompt_tokens=0,
+                   processed_prompt_tokens=0, generated_tokens=0)
             return ""
+        report("tokenizing", "Menghitung token prompt", prompt_tokens=0,
+               processed_prompt_tokens=0, generated_tokens=0)
+        check_cancelled()
         prompt_ids = self.model.checkpoint.encode(prompt)
         if not prompt_ids:
             raise OLMo3OperatorError("tokenizer produced an empty prompt")
@@ -423,35 +442,56 @@ class OLMo3CPUReferenceGraph:
                 f"the configured context budget ({self.context_tokens})"
             )
         self.reset()
+        report("prefill", "Memproses konteks percakapan", prompt_tokens=len(prompt_ids),
+               processed_prompt_tokens=0, generated_tokens=0)
         rng = np.random.default_rng(seed)
         logits = None
-        for position, token_id in enumerate(prompt_ids):
-            hidden = self.forward_token(int(token_id), position)
-            logits = self.logits(hidden)
-        eos_value = self.model.checkpoint.config.get("eos_token_id")
-        eos_ids = set(eos_value if isinstance(eos_value, list) else [eos_value])
-        generated: list[int] = []
-        for index in range(max_new_tokens):
-            assert logits is not None
-            history = prompt_ids + generated
-            repeated = history if repeat_last_n == -1 else history[-repeat_last_n:] if repeat_last_n else []
-            token_id = self._sample(
-                logits, temperature=temperature, top_k=top_k, top_p=top_p, rng=rng,
-                repeat_token_ids=repeated, repeat_penalty=repeat_penalty,
-            )
-            generated.append(token_id)
-            decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
-            if token_id in eos_ids or any(marker in decoded for marker in stop_sequences):
-                break
-            if index + 1 < max_new_tokens:
-                position = len(prompt_ids) + index
-                hidden = self.forward_token(token_id, position)
+        try:
+            for position, token_id in enumerate(prompt_ids):
+                check_cancelled()
+                hidden = self.forward_token(int(token_id), position)
                 logits = self.logits(hidden)
-        decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
-        stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
-        if stop_positions:
-            decoded = decoded[:min(stop_positions)]
-        return decoded
+                report("prefill", "Membaca konteks dan membangun KV cache",
+                       prompt_tokens=len(prompt_ids), processed_prompt_tokens=position + 1,
+                       generated_tokens=0)
+            eos_value = self.model.checkpoint.config.get("eos_token_id")
+            eos_ids = set(eos_value if isinstance(eos_value, list) else [eos_value])
+            generated: list[int] = []
+            for index in range(max_new_tokens):
+                check_cancelled()
+                assert logits is not None
+                history = prompt_ids + generated
+                repeated = history if repeat_last_n == -1 else history[-repeat_last_n:] if repeat_last_n else []
+                token_id = self._sample(
+                    logits, temperature=temperature, top_k=top_k, top_p=top_p, rng=rng,
+                    repeat_token_ids=repeated, repeat_penalty=repeat_penalty,
+                )
+                generated.append(token_id)
+                decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
+                report("generating", "Menghasilkan token jawaban",
+                       prompt_tokens=len(prompt_ids), processed_prompt_tokens=len(prompt_ids),
+                       generated_tokens=len(generated))
+                if token_id in eos_ids or any(marker in decoded for marker in stop_sequences):
+                    break
+                if index + 1 < max_new_tokens:
+                    check_cancelled()
+                    position = len(prompt_ids) + index
+                    hidden = self.forward_token(token_id, position)
+                    logits = self.logits(hidden)
+            check_cancelled()
+            decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
+            stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
+            if stop_positions:
+                decoded = decoded[:min(stop_positions)]
+            report("complete", "Jawaban selesai",
+                   prompt_tokens=len(prompt_ids), processed_prompt_tokens=len(prompt_ids),
+                   generated_tokens=len(generated))
+            return decoded
+        except GenerationCancelledError:
+            self.reset()
+            report("cancelled", "Generasi dihentikan",
+                   prompt_tokens=len(prompt_ids), processed_prompt_tokens=0, generated_tokens=0)
+            raise
 
     def reset(self):
         self.kv = OLMo3KVCache(
