@@ -22,7 +22,7 @@ checks DDGS, yt-dlp, yt-dlp-ejs, Deno, requests, and py7zr explicitly.
 |---|---|---|
 | Web search | \`/api/web-search?type=web\` | Five parallel angles: exact subject, English Wikipedia, Fandom/Wikia, Grokipedia, and official sources; each uses DDGS automatic backend then Bing/Brave/Google combined fallback |
 | News | \`/api/web-search?type=news\` | DDGS news index with published/source metadata when available |
-| Wikipedia (English/Indonesian) | \`/api/web-search\` with a fixed \`site:*.wikipedia.org\` query | Official MediaWiki search API plus DDGS in parallel; either can supply results |
+| Wikipedia (English/Indonesian) | \`/api/web-search\` with a fixed \`site:*.wikipedia.org\` query | Official MediaWiki API directly; all namespaces, up to 50 results; no third-party index dependency |
 | Fandom/Wikia, Grokipedia, official references | \`/api/web-search\` with site/source filters | Independent web index results; a source may be unavailable or return no match |
 | Images | \`/api/media-search?type=image\` | Validated public image downloads; target 201 unique files; 7z archive is verified before publication |
 | Music/audio/podcasts | \`/api/media-search?type=audio\` | YouTube, Odysee, Bilibili, PeerTube, Vimeo and Dailymotion discovery with supported official players |
