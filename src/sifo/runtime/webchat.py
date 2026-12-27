@@ -485,7 +485,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    if((action||startsMedia||endsMedia)&&!(question&&!startsMedia)){
     const kind=matches[0].kind;
     let query=text
-     .replace(/^\s*(?:(?:please|tolong|can you|could you|bisakah kamu)\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|lihat|find|search|show|display|look\s+for|get|collect|fetch|play|listen(?:\s+to)?|putar|dengarkan|dengerin)\s*/i,"")
+     .replace(/^\s*(?:(?:please|tolong|can you|could you|bisakah kamu)\s+)?(?:cari(?:kan)?|temukan|tampilkan|perlihatkan|lihat|find|search|show|display|look\s+(?:for|up)|get|collect|fetch|play|listen(?:\s+to)?|putar|dengarkan|dengerin)\s*/i,"")
      .replace(/^\s*(?:all|some|the|beberapa|semua|kumpulan)\s+/i,"")
      .replace(/\b(?:photos?|photographs?|pictures?|pics?|images?|wallpapers?|foto(?:-foto|nya)?|gambar(?:nya)?|gambara|gambarr|potret|videos?|clips?|klip(?:-klip)?|audio|lagu(?:-lagu)?|musik|music|songs?|tracks?|soundtracks?|podcasts?|suara|rekaman suara|youtube|you\s*tube|youtu\.be|odysee|peer\s*tube|peertube|bilibili|bili\s*bili|b23\.tv|vimeo|daily\s*motion|dailymotion|please|tolong|only|just|saja|only)\b/gi," ")
      .replace(/^\s*(?:search\s+for|search|find|show\s+me|me|the)\s+/i,"")
