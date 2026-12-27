@@ -30,7 +30,7 @@ jobs:
         run: |
           find . -type f -name '*.sh' -not -path './.git/*' -print0 |
             while IFS= read -r -d '' script; do
-              printf 'Checking %s\\n' "$script"
+              echo "Checking $script"
               bash -n "$script"
             done
       - name: Compile source and training scripts
