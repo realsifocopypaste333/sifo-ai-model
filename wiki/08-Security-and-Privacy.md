@@ -34,11 +34,17 @@ That means:
 
 The server does not currently use browser-local conversations as cross-chat AI memory. The local model database stores model data and runtime records; it is not the same thing as browser conversation history.
 
-## Direct search and model prompts
+## Attachments and uploaded content
 
-Explicit direct-search commands are routed to search providers. Their results appear as separate chat entries and are excluded from prompts sent to the SIFO model.
+Uploaded originals are stored locally in a dedicated SQLite attachment database, separate from the model tensor database. Files are stored in bounded chunks and linked to the conversation ID. The browser keeps attachment metadata in the conversation record; the binary file remains in SIFO's local SQLite store.
 
-This is a routing guarantee within the current direct-search path, not a statement that external search providers never receive query text. Search requests must be sent to those providers to obtain results.
+Supported text/document parsers extract text locally. The attachment content is treated as untrusted input and is included in the model prompt only when its attachment ID is explicitly referenced by the user message. The current text model receives extracted text; it does not automatically receive raw media bytes as a multimodal input.
+
+Files are not sent to a cloud AI provider by the attachment subsystem. Web/media search is a separate feature and sends search queries to external providers when requested.
+
+The upload route checks the browser Origin when one is present, validates accepted file extensions and binary signatures, enforces request/file/conversation limits and scopes downloads/deletion to a conversation ID. The service still has no user authentication; keep the server bound to localhost and do not expose it directly to an untrusted network.
+
+Uploaded content is untrusted. Do not execute attached programs, macros or scripts. File parsers are not a malware scanner, and accepted files should still be treated cautiously. See [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md) for parser, quota and modality boundaries.
 
 ## Source previews and media
 
