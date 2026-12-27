@@ -62,7 +62,7 @@ The processing path should be modality-aware:
 
 Original files and derived artifacts should be tracked by hashes and provenance in a SQLite-managed attachment subsystem. Large media should use bounded chunk storage and strict quotas; uploaded content must remain separate from model tensor records. Parsing should run in restricted workers and must never execute an attachment's code or macros.
 
-The implementation sequence is defined in [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md). General upload and multimodal analysis are not implemented in the current chat. This roadmap must not be interpreted as current feature availability.
+The first attachment foundation is now implemented: multi-file upload, drag-and-drop, a local upload API, SQLite chunk storage, text extraction for supported documents, attachment references in chat, media previews and deletion. The remaining roadmap covers upload progress/cancellation, OCR and vision, audio transcription and understanding, video keyframes and timestamp-aware multimodal responses. The current OLMo 3 model is still text-focused. See [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md) for the exact status.
 
 ## Completing the native runtime
 
