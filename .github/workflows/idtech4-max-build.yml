@@ -86,7 +86,7 @@ jobs:
             TARGET_GAME=1 \
             TARGET_D3XP=1 \
             TARGET_MONO=1 \
-            TARGET_DEMO=0 \
+            TARGET_DEMO=1 \
             NOCURL=1 \
             ALSA=0 \
             NOCONF=1
@@ -95,24 +95,28 @@ jobs:
         working-directory: third_party/idtech4/neo
         run: |
           set -euxo pipefail
-          test -s doom.cpu
-          test -s doomded.cpu
-          test -s gamecpu-base.so
-          test -s gamecpu-d3xp.so
-          test -s doom-mon.cpu
-          file doom.cpu doomded.cpu gamecpu-base.so gamecpu-d3xp.so doom-mon.cpu
-          sha256sum doom.cpu doomded.cpu gamecpu-base.so gamecpu-d3xp.so doom-mon.cpu | tee idtech4-build-sha256.txt
+          test -s doom.x86
+          test -s doomded.x86
+          test -s gamex86-base.so
+          test -s gamex86-d3xp.so
+          test -s doom-mon.x86
+          test -s doom-demo.x86
+          test -s gamex86-demo.so
+          file doom.x86 doomded.x86 gamex86-base.so gamex86-d3xp.so doom-mon.x86 doom-demo.x86 gamex86-demo.so
+          sha256sum doom.x86 doomded.x86 gamex86-base.so gamex86-d3xp.so doom-mon.x86 doom-demo.x86 gamex86-demo.so | tee idtech4-build-sha256.txt
 
       - name: Upload complete native build outputs and checksums
         uses: actions/upload-artifact@v4
         with:
           name: idtech4-linux-x86-release-all-targets
           path: |
-            third_party/idtech4/neo/doom.cpu
-            third_party/idtech4/neo/doomded.cpu
-            third_party/idtech4/neo/gamecpu-base.so
-            third_party/idtech4/neo/gamecpu-d3xp.so
-            third_party/idtech4/neo/doom-mon.cpu
+            third_party/idtech4/neo/doom.x86
+            third_party/idtech4/neo/doomded.x86
+            third_party/idtech4/neo/gamex86-base.so
+            third_party/idtech4/neo/gamex86-d3xp.so
+            third_party/idtech4/neo/doom-mon.x86
+            third_party/idtech4/neo/doom-demo.x86
+            third_party/idtech4/neo/gamex86-demo.so
             third_party/idtech4/neo/idtech4-build-sha256.txt
           if-no-files-found: error
           retention-days: 14
