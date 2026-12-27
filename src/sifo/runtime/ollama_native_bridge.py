@@ -2347,6 +2347,9 @@ def create_native_ollama_server(
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Referrer-Policy", "no-referrer")
+            final_source_url = str(page.get("url") or source_url)
+            if "\\r" not in final_source_url and "\\n" not in final_source_url:
+                self.send_header("X-SIFO-Source-URL", final_source_url)
             self.send_header("X-Frame-Options", "DENY")
             self.send_header(
                 "Content-Security-Policy",
