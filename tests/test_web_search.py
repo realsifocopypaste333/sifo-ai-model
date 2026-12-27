@@ -198,7 +198,16 @@ def test_image_search_does_not_publish_a_partial_gallery(monkeypatch, tmp_path):
 
     monkeypatch.setitem(sys.modules, "ddgs", SimpleNamespace(DDGS=FakeDDGS))
     monkeypatch.setattr(bridge, "_MEDIA_SEARCH_ROOT", tmp_path / "media-search")
-    monkeypatch.setattr(bridge, "_safe_media_result_url", lambda value, https_only=True: value)
+    monkeypatch.setattr(
+        bridge,
+        "_safe_media_result_url",
+        lambda value, https_only=True: (
+            value if isinstance(value, str)
+            and value.startswith("https://")
+            and not any(host in value for host in ("localhost", ".local/", ".internal/"))
+            else ""
+        ),
+    )
     monkeypatch.setattr(
         bridge, "_download_public_image",
         lambda url: (b"GIF89a-one", ".gif", "image/gif"),
@@ -326,4 +335,4 @@ def test_media_embed_allowlist_accepts_provider_players_and_rejects_fake_hosts(m
     assert bridge._safe_media_embed("https://vimeo.com/12345678")[0] == "Vimeo"
     assert bridge._safe_media_embed("https://www.dailymotion.com/video/x8example")[0] == "Dailymotion"
     assert bridge._safe_media_embed("https://youtube.com.evil.example/watch?v=abcde123456") is None
-    assert bridge._safe_media_embed("https://example.org/videos/watch/12345678-1234-1234-1234-123456789abc") is None
+    assert bridge._safe_media_embed("https://private.local/videos/watch/12345678-1234-1234-1234-123456789abc") is None
