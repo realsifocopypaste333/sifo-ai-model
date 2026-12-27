@@ -67,6 +67,16 @@ def test_web_and_media_search_use_the_chat_composer_not_a_separate_workspace():
     assert "WEB SEARCH · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
 
 
+def test_web_and_media_search_expose_prev_next_pagination():
+    assert "async function navigateWebSearchPage(item,page,button)" in WEB_CHAT_HTML
+    assert 'params.set("page",String(page))' in WEB_CHAT_HTML
+    assert "function navigateMediaSearchPage(item,page,button)" in WEB_CHAT_HTML
+    assert "search-pagination" in WEB_CHAT_HTML
+    assert "Page "+(kind==="image"?imagePage:mediaPage)" in WEB_CHAT_HTML
+    assert "media.view_page=imagePage+1" in WEB_CHAT_HTML
+    assert "media.view_page=imagePage-1" in WEB_CHAT_HTML
+
+
 def test_media_search_renders_201_photo_gallery_and_verified_archive_download():
     assert 'role:"media_search"' in WEB_CHAT_HTML
     assert "function renderMediaSearchMessage(item)" in WEB_CHAT_HTML
@@ -77,7 +87,11 @@ def test_media_search_renders_201_photo_gallery_and_verified_archive_download():
 
 
 def test_media_search_renders_lazy_official_players_for_multiple_platforms():
-    assert "Load next 50 videos" in WEB_CHAT_HTML
+    assert "navigateMediaSearchPage(item,mediaPage+1,next)" in WEB_CHAT_HTML
+    assert "navigateMediaSearchPage(item,mediaPage-1,previous)" in WEB_CHAT_HTML
+    assert '"← Prev"' in WEB_CHAT_HTML
+    assert '"Next →"' in WEB_CHAT_HTML
+    assert "imagePageSize=24" in WEB_CHAT_HTML
     assert "function safeMediaEmbed(platform,value)" in WEB_CHAT_HTML
     for provider in ("YouTube", "Bilibili", "Odysee", "PeerTube", "Vimeo", "Dailymotion"):
         assert f'platform==="{provider}"' in WEB_CHAT_HTML
@@ -98,8 +112,8 @@ def test_video_search_has_a_2000_card_per_conversation_cap():
     assert "const VIDEO_SEARCH_MAX_PER_CHAT=2000" in WEB_CHAT_HTML
     assert "function countConversationVideos(conversation)" in WEB_CHAT_HTML
     assert 'direct?.kind==="video"&&countConversationVideos(c)>=VIDEO_SEARCH_MAX_PER_CHAT' in WEB_CHAT_HTML
-    assert "const pageResults=Array.isArray(data.results)?data.results.slice(0,remaining):[]" in WEB_CHAT_HTML
-    assert "media.has_more&&remainingVideos>0" in WEB_CHAT_HTML
+    assert "seen_pages" in WEB_CHAT_HTML
+    assert 'kind==="video"&&remainingVideos<=0' in WEB_CHAT_HTML
 
 
 
