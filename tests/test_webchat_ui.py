@@ -76,3 +76,24 @@ def test_web_search_can_add_readable_source_pages_to_chat():
     assert "SOURCE PAGE · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
     assert 'if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}' in WEB_CHAT_HTML
     assert 'messages:c.messages.filter(m=>m.role==="user"||m.role==="assistant").map' in WEB_CHAT_HTML
+
+
+
+def test_embedded_webchat_javascript_parses_when_node_is_available(tmp_path):
+    import shutil
+    import subprocess
+
+    node = shutil.which("node")
+    if not node:
+        import pytest
+        pytest.skip("Node.js is unavailable; Python UI checks still run.")
+    script = WEB_CHAT_HTML.split("<script>", 1)[1].split("</script>", 1)[0]
+    path = tmp_path / "sifo-webchat.js"
+    path.write_text(script, encoding="utf-8")
+    result = subprocess.run(
+        [node, "--check", str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
