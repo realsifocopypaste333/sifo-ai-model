@@ -323,7 +323,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   </section>
   <div class="composer-wrap">
    <form class="composer" id="form">
-    <textarea id="prompt" rows="1" placeholder="Message SIFO..." aria-label="Message SIFO"></textarea>
+    <textarea id="prompt" rows="1" placeholder="Message SIFO or search the web, images, and videos..." aria-label="Message SIFO"></textarea>
     <div class="compose-foot"><span class="hint" id="composerHint">Enter to send · Shift + Enter for a new line</span><button class="stop" id="stop" type="button" hidden>■　Stop</button><button class="send" id="send" type="submit" aria-label="Send message">↑</button></div>
    </form>
    <div class="fine">SIFO can make mistakes. Verify important information.</div>
