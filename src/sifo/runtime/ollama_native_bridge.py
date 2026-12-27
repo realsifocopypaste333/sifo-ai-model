@@ -1000,25 +1000,29 @@ def _search_audio_candidates(query: str) -> list[dict[str, Any]]:
         tasks.append(pool.submit(_search_odysee_candidates, query, "audio", 40))
         tasks.append(pool.submit(_search_bilibili_candidates, query, 40))
         tasks.append(pool.submit(_search_peertube_candidates, query, 30))
-        def ddgs_text(platform_query: str):
-            from ddgs import DDGS
-            return DDGS().text(platform_query, max_results=30) or []
-
-        try:
-            from ddgs import DDGS as _DDGS  # verify the optional provider is installed
-            del _DDGS
-            for platform_query in (
-                f"site:bilibili.com/video {query}",
-                f"site:vimeo.com {query}",
-                f"site:dailymotion.com/video {query}",
-                f"site:youtube.com {query}",
-            ):
-                tasks.append(pool.submit(ddgs_text, platform_query))
-        except Exception:
-            pass
         for future in tasks:
             try:
                 candidates.extend(future.result() or [])
+            except Exception:
+                continue
+
+    # Run the generic web-index lookups after the dedicated provider calls.
+    # This avoids racing shared DDGS state across worker threads and gives
+    # each platform query its own bounded, independently handled failure path.
+    try:
+        from ddgs import DDGS
+        web_search = DDGS()
+    except ImportError:
+        web_search = None
+    if web_search is not None:
+        for platform_query in (
+            f"site:bilibili.com/video {query}",
+            f"site:vimeo.com {query}",
+            f"site:dailymotion.com/video {query}",
+            f"site:youtube.com {query}",
+        ):
+            try:
+                candidates.extend(web_search.text(platform_query, max_results=30) or [])
             except Exception:
                 continue
 
