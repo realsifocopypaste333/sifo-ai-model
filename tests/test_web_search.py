@@ -296,7 +296,18 @@ def test_audio_search_combines_supported_platforms(monkeypatch):
         "description": "Anime music",
     }
 
-    monkeypatch.setattr(bridge, "_safe_media_result_url", lambda value, https_only=True: value)
+    monkeypatch.setattr(
+        bridge,
+        "_safe_media_result_url",
+        lambda value, https_only=True: (
+            value if isinstance(value, str)
+            and value.startswith("https://")
+            and ".local" not in value
+            and ".internal" not in value
+            and "localhost" not in value
+            else ""
+        ),
+    )
     monkeypatch.setattr(bridge, "_search_youtube_candidates", lambda query, limit: [youtube])
     monkeypatch.setattr(bridge, "_search_odysee_candidates", lambda query, media_kind, limit: [odysee])
     monkeypatch.setattr(bridge, "_search_peertube_candidates", lambda query, limit: [peertube])
