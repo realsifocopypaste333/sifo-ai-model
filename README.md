@@ -58,7 +58,7 @@ Vulkan is the required default backend for SIFO startup. The installer installs 
 For a complete Debian/Linux user install, use the repository installer. Before installing Python packages or downloading model parts, it checks free space on the actual filesystem containing `~/.local/share/sifo`. It obtains the exact SQLite artifact size from the SIFO GitHub Release asset metadata, accounts for already-downloaded partial files, calculates peak working space, and stops early with the shortfall if the disk is insufficient. It then creates an isolated Python environment, resumes and verifies each part, assembles SQLite, runs SIFO's model integrity check, and removes the temporary part files after successful verification to reclaim disk space.
 
 ```bash
-git clone --branch olmo3-1b-stage4-sft --single-branch \
+git clone --branch sifo-native-ai-002 --single-branch \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
 chmod +x install.sh uninstall.sh
@@ -92,7 +92,7 @@ Stop it when finished:
 sifo-stop
 ```
 
-The default backend is required Vulkan (`SIFO_BACKEND=vulkan`): startup fails rather than silently falling back to CPU when Vulkan is unavailable. To explicitly use the CPU reference backend, run `SIFO_BACKEND=cpu sifo-start`. To try Vulkan with an explicit CPU fallback, run `SIFO_BACKEND=auto sifo-start`. You can also override the port, for example `SIFO_BACKEND=vulkan SIFO_PORT=11436 sifo-start`. The default bind address is `127.0.0.1`.
+The default backend is `auto`: SIFO tries Vulkan and automatically falls back to its CPU reference backend when Vulkan is unavailable. To force CPU, run `SIFO_BACKEND=cpu sifo-start`; to require Vulkan with no fallback, run `SIFO_BACKEND=vulkan sifo-start`. Startup waits up to 120 seconds for the HTTP UI to become ready; override this with `SIFO_START_TIMEOUT=180 sifo-start` on slower systems. You can also override the port, for example `SIFO_BACKEND=auto SIFO_PORT=11436 sifo-start`. The default bind address is `127.0.0.1`.
 
 **Process lifecycle is intentionally manual.** These scripts use a PID file, `nohup`, a log file and direct process signals. They do not create or enable systemd units, cron jobs, desktop autostart entries, login hooks, boot startup tasks, or any other autorun mechanism. SIFO starts only when you run `sifo-start` and stops with `sifo-stop` (or Ctrl+C if run in the foreground).
 
