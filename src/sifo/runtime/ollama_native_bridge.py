@@ -5,17 +5,24 @@ registry and native executor. The adapter fails closed when either is absent.
 """
 from __future__ import annotations
 
+import hashlib
 import ipaddress
 import json
+import os
 import re
+import shutil
 import socket
+import subprocess
+import tempfile
 import time
 from datetime import datetime, timezone
 from html.parser import HTMLParser
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import threading
 import uuid
@@ -259,8 +266,44 @@ def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, s
     return []
 
 
+
+MEDIA_SEARCH_TARGET_IMAGES = 201
+MEDIA_SEARCH_MAX_IMAGES = 500
+MEDIA_SEARCH_MAX_IMAGE_BYTES = 4 * 1024 * 1024
+MEDIA_SEARCH_MAX_TOTAL_BYTES = 1024 * 1024 * 1024
+MEDIA_SEARCH_CACHE_TTL_SECONDS = 24 * 60 * 60
+MEDIA_SEARCH_MAX_CACHE_BYTES = 12 * 1024 * 1024 * 1024
+MEDIA_SEARCH_MAX_CACHE_ITEMS = 12
+VIDEO_SEARCH_BATCH_SIZE = 50
+VIDEO_SEARCH_MAX_RESULTS = 2000
+VIDEO_SEARCH_MAX_PAGES = VIDEO_SEARCH_MAX_RESULTS // VIDEO_SEARCH_BATCH_SIZE
+_MEDIA_IMAGE_EXTENSIONS = {".jpg", ".png", ".gif", ".webp", ".avif", ".bmp", ".tif"}
+_MEDIA_SEARCH_ROOT = (
+    Path(os.environ.get("SIFO_HOME", str(Path.home() / ".local" / "share" / "sifo")))
+    / "media-search"
+)
+_MEDIA_SEARCH_STOP_WORDS = frozenset({
+    "a", "an", "the", "and", "or", "of", "for", "to", "from", "with", "in", "on", "at", "by",
+    "di", "ke", "dari", "dan", "yang", "untuk", "tentang",
+})
+_MEDIA_SEARCH_VARIANTS = ("", " photos", " images", " gallery", " pictures", " portrait",
+                          " event", " collection", " wallpapers")
+_INVIDIOUS_SEARCH_INSTANCES = (
+    "https://inv.nadeko.net",
+    "https://invidious.nerdvpn.de",
+    "https://yt.chocolatemoo53.com",
+    "https://invidious.tiekoetter.com",
+)
+_PIPED_SEARCH_APIS = (
+    "https://pipedapi.kavin.rocks",
+    "https://pipedapi.adminforge.de",
+    "https://pipedapi.leptons.xyz",
+    "https://api.piped.private.coffee",
+)
+
+
 def _safe_media_result_url(raw_url: Any, *, https_only: bool = True) -> str:
-    """Validate a public media/source URL before exposing it to the browser."""
+    """Only expose public HTTP(S) links without credentials or private destinations."""
     if not isinstance(raw_url, str) or not raw_url.strip():
         return ""
     try:
@@ -273,8 +316,37 @@ def _safe_media_result_url(raw_url: Any, *, https_only: bool = True) -> str:
     return normalized
 
 
+def _media_search_tokens(value: Any) -> list[str]:
+    import unicodedata
+
+    normalized = unicodedata.normalize("NFKD", str(value or "").casefold())
+    normalized = "".join(ch for ch in normalized if not unicodedata.combining(ch))
+    return [
+        token for token in re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
+        if token not in _MEDIA_SEARCH_STOP_WORDS
+    ]
+
+
+def _media_relevance_score(query: str, title: str, description: str = "") -> float:
+    terms = set(_media_search_tokens(query))
+    if not terms:
+        return 1.0
+    title_terms = set(_media_search_tokens(title))
+    desc_terms = set(_media_search_tokens(description))
+    title_hits = len(terms & title_terms)
+    desc_hits = len(terms & desc_terms)
+    if not title_hits and not desc_hits:
+        return 0.0
+    score = title_hits * 10.0 / len(terms) + desc_hits * 3.0 / len(terms)
+    if terms.issubset(title_terms):
+        score += 5.0
+    if " ".join(_media_search_tokens(query)) in " ".join(_media_search_tokens(title)):
+        score += 8.0
+    return round(score, 3)
+
+
 def _youtube_video_id(raw_url: Any) -> str:
-    """Extract only canonical 11-character YouTube IDs from official watch URLs."""
+    """Extract only canonical 11-character IDs from recognized YouTube URLs."""
     if not isinstance(raw_url, str) or not raw_url.strip():
         return ""
     try:
@@ -282,9 +354,12 @@ def _youtube_video_id(raw_url: Any) -> str:
     except ValueError:
         return ""
     host = (parsed.hostname or "").casefold().rstrip(".")
-    if host == "youtu.be":
+    if host in {"youtu.be", "www.youtu.be"}:
         candidate = parsed.path.strip("/").split("/", 1)[0]
-    elif host == "youtube.com" or host.endswith(".youtube.com"):
+    elif host in {
+        "youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com",
+        "youtube-nocookie.com", "www.youtube-nocookie.com",
+    }:
         if parsed.path == "/watch":
             candidate = (parse_qs(parsed.query).get("v") or [""])[0]
         else:
@@ -295,183 +370,841 @@ def _youtube_video_id(raw_url: Any) -> str:
     return candidate if re.fullmatch(r"[A-Za-z0-9_-]{11}", candidate or "") else ""
 
 
-def _search_youtube_media(query: str, *, page: int, kind: str) -> tuple[list[dict[str, str]], bool, str]:
-    """Search YouTube with yt-dlp first; use DDGS videos as a bounded fallback."""
-    page_size = 50 if kind == "video" else 12
-    page = max(1, min(int(page), 40 if kind == "video" else 1))
-    offset = (page - 1) * page_size if kind == "video" else 0
-    cumulative_limit = min(2000, offset + page_size + (1 if kind == "video" else 0))
-    raw_entries: list[Mapping[str, Any]] = []
-    provider = "YouTube · yt-dlp"
+def _safe_media_embed(raw_url: Any) -> tuple[str, str] | None:
+    """Normalize a supported source URL into its official provider embed player."""
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return None
+    try:
+        parsed = urlsplit(raw_url.strip())
+        if parsed.scheme.casefold() != "https" or not parsed.hostname or parsed.username or parsed.password:
+            return None
+        host = parsed.hostname.casefold().rstrip(".")
+        path = parsed.path or ""
+        query = parsed.query or ""
 
+        video_id = _youtube_video_id(raw_url)
+        if video_id:
+            return "YouTube", f"https://www.youtube-nocookie.com/embed/{video_id}?rel=0"
+
+        if host in {"bilibili.com", "www.bilibili.com", "m.bilibili.com", "b23.tv",
+                    "player.bilibili.com"}:
+            match = re.match(r"^/video/(BV[0-9A-Za-z]{10}|av[0-9]+)(?:/|$)", path, re.I)
+            if host == "b23.tv":
+                match = re.match(r"^/(BV[0-9A-Za-z]{10}|av[0-9]+)(?:/|$)", path, re.I)
+            if match:
+                video_id = match.group(1)
+                if video_id.casefold().startswith("bv"):
+                    return "Bilibili", "https://player.bilibili.com/player.html?bvid=" + quote(video_id, safe="")
+                return "Bilibili", "https://player.bilibili.com/player.html?aid=" + video_id[2:]
+            if host == "player.bilibili.com" and path == "/player.html":
+                bvid = (parse_qs(query).get("bvid") or [""])[0]
+                aid = (parse_qs(query).get("aid") or [""])[0]
+                episode = (parse_qs(query).get("episodeId") or [""])[0]
+                if re.fullmatch(r"BV[0-9A-Za-z]{10}", bvid, re.I):
+                    return "Bilibili", "https://player.bilibili.com/player.html?bvid=" + quote(bvid, safe="")
+                if aid.isdigit():
+                    return "Bilibili", "https://player.bilibili.com/player.html?aid=" + aid
+                if episode.isdigit():
+                    return "Bilibili", "https://player.bilibili.com/player.html?episodeId=" + episode
+            episode_match = re.match(r"^/bangumi/play/ep([0-9]+)(?:/|$)", path, re.I)
+            if episode_match:
+                return "Bilibili", "https://player.bilibili.com/player.html?episodeId=" + episode_match.group(1)
+
+        if host in {"odysee.com", "www.odysee.com"}:
+            segments = [part for part in path.split("/") if part]
+            if len(segments) >= 3 and segments[:2] == ["$", "embed"]:
+                segments = segments[2:]
+            if (
+                len(segments) in {1, 2, 3}
+                and all(re.fullmatch(r"[A-Za-z0-9_:@.-]{1,180}", part) for part in segments)
+                and (
+                    len(segments) > 1
+                    or re.fullmatch(r"[A-Za-z0-9_@.-]{1,150}:[0-9a-fA-F]{16,64}", segments[0])
+                )
+            ):
+                return "Odysee", "https://odysee.com/$/embed/" + "/".join(segments)
+
+        peer_id = (
+            r"(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+            r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|[A-Za-z0-9_-]{22})"
+        )
+        peer_match = re.fullmatch(rf"/(?:videos/(?:watch|embed)/|w/)({peer_id})/?", path, re.I)
+        if peer_match and _safe_media_result_url(raw_url):
+            return "PeerTube", f"https://{parsed.netloc}/videos/embed/{peer_match.group(1)}"
+
+        if host in {"vimeo.com", "www.vimeo.com", "player.vimeo.com"}:
+            match = re.search(r"/(?:video/)?([0-9]{6,12})(?:/|$)", path)
+            if match:
+                return "Vimeo", "https://player.vimeo.com/video/" + match.group(1)
+
+        if host in {"dailymotion.com", "www.dailymotion.com", "dai.ly"}:
+            match = re.match(r"^/(?:video/)?([A-Za-z0-9]+)(?:_|/|$)", path)
+            if match:
+                return "Dailymotion", "https://www.dailymotion.com/embed/video/" + match.group(1)
+    except (TypeError, ValueError, OSError):
+        return None
+    return None
+
+
+def _media_source_page_url(platform: str, embed_url: str, source_url: str = "") -> str:
+    source = _safe_media_result_url(source_url)
+    if source:
+        source_path = urlsplit(source).path
+        is_embed = (
+            (platform == "YouTube" and source_path.startswith("/embed/"))
+            or (platform == "Bilibili" and urlsplit(source).hostname == "player.bilibili.com")
+            or (platform == "PeerTube" and "/videos/embed/" in source_path)
+            or (platform == "Odysee" and source_path.startswith("/$/embed/"))
+            or (platform == "Vimeo" and urlsplit(source).hostname == "player.vimeo.com")
+            or (platform == "Dailymotion" and "/embed/video/" in source_path)
+        )
+        if not is_embed:
+            return source
+
+    parsed = urlsplit(embed_url)
+    if platform == "YouTube":
+        match = re.fullmatch(r"/embed/([A-Za-z0-9_-]{11})", parsed.path)
+        if match:
+            return "https://www.youtube.com/watch?v=" + match.group(1)
+    elif platform == "Bilibili":
+        values = parse_qs(parsed.query)
+        bvid = (values.get("bvid") or [""])[0]
+        aid = (values.get("aid") or [""])[0]
+        episode = (values.get("episodeId") or [""])[0]
+        if re.fullmatch(r"BV[0-9A-Za-z]{10}", bvid, re.I):
+            return "https://www.bilibili.com/video/" + bvid
+        if aid.isdigit():
+            return "https://www.bilibili.com/video/av" + aid
+        if episode.isdigit():
+            return "https://www.bilibili.com/bangumi/play/ep" + episode
+    elif platform == "Odysee" and parsed.path.startswith("/$/embed/"):
+        return "https://odysee.com/" + parsed.path[len("/$/embed/"):]
+    elif platform == "PeerTube" and "/videos/embed/" in parsed.path:
+        return "https://" + parsed.netloc + parsed.path.replace("/videos/embed/", "/videos/watch/", 1)
+    elif platform == "Vimeo":
+        match = re.fullmatch(r"/video/([0-9]{6,12})", parsed.path)
+        if match:
+            return "https://vimeo.com/" + match.group(1)
+    elif platform == "Dailymotion":
+        match = re.fullmatch(r"/embed/video/([A-Za-z0-9]+)", parsed.path)
+        if match:
+            return "https://www.dailymotion.com/video/" + match.group(1)
+    return ""
+
+
+def _media_candidate_result(item: Mapping[str, Any], *, youtube_only: bool = False) -> dict[str, str] | None:
+    source_url = ""
+    resolved = None
+    for key in ("href", "url", "watch_url", "watchUrl", "webpage_url", "original_url",
+                "embed_url", "embedUrl", "content_url", "contentUrl", "iframe_src", "player_url"):
+        candidate = item.get(key)
+        if not isinstance(candidate, str) or not candidate.strip():
+            continue
+        candidate = candidate.strip()
+        if re.fullmatch(r"[A-Za-z0-9_-]{11}", candidate):
+            candidate = "https://www.youtube.com/watch?v=" + candidate
+        resolved = _safe_media_embed(candidate)
+        if resolved:
+            source_url = candidate
+            break
+    if not resolved:
+        return None
+    platform, embed_url = resolved
+    if youtube_only and platform != "YouTube":
+        return None
+    source_page = _media_source_page_url(platform, embed_url, source_url)
+    if not source_page:
+        return None
+    parsed_page = urlsplit(source_page)
+    raw_title = item.get("title") or item.get("name") or item.get("display_title") or "Media result"
+    title = re.sub(r"\s+", " ", str(raw_title)).strip().replace("|", "—")[:300] or "Media result"
+    description = item.get("description") or item.get("snippet") or item.get("text") or ""
+    if isinstance(description, Mapping):
+        description = description.get("text") or description.get("description") or ""
+    thumbnail = ""
+    for key in ("thumbnail", "thumbnail_url", "thumbnailUrl", "thumbnailPath", "previewPath", "image"):
+        candidate = item.get(key)
+        if isinstance(candidate, Mapping):
+            candidate = candidate.get("url") or candidate.get("path")
+        if isinstance(candidate, str) and candidate.strip():
+            raw = candidate.strip()
+            if raw.startswith("//"):
+                raw = "https:" + raw
+            if raw.startswith("/"):
+                raw = urljoin(source_page, raw)
+            thumbnail = _safe_media_result_url(raw)
+            if thumbnail:
+                break
+    if platform == "YouTube" and not thumbnail:
+        match = re.search(r"/embed/([A-Za-z0-9_-]{11})", urlsplit(embed_url).path)
+        if match:
+            thumbnail = f"https://i.ytimg.com/vi/{match.group(1)}/hqdefault.jpg"
+    duration = str(item.get("duration_string") or item.get("duration") or item.get("length") or "")[:40]
+    return {
+        "title": title,
+        "url": source_page[:2048],
+        "embed_url": embed_url[:2048],
+        "thumbnail": thumbnail[:2048],
+        "domain": (parsed_page.hostname or "")[:180],
+        "source": platform,
+        "snippet": str(description or "")[:1200],
+        "duration": duration,
+        "platform": platform,
+    }
+
+
+def _search_youtube_candidates(query: str, limit: int) -> list[dict[str, Any]]:
+    """Use yt-dlp first and fall back to public YouTube-only indexes."""
+    limit = max(1, min(int(limit), VIDEO_SEARCH_MAX_RESULTS))
+    candidates: list[dict[str, Any]] = []
+    seen: set[str] = set()
     try:
         import yt_dlp
 
-        options = {
-            "quiet": True,
-            "no_warnings": True,
-            "skip_download": True,
-            "extract_flat": "in_playlist",
-            "playlistend": cumulative_limit,
-            "ignoreerrors": True,
-            "socket_timeout": 10,
-            "retries": 1,
-            "extractor_retries": 1,
-        }
-        with yt_dlp.YoutubeDL(options) as extractor:
-            payload = extractor.extract_info(
-                f"ytsearch{cumulative_limit}:{query}",
-                download=False,
-            )
-        entries = payload.get("entries", []) if isinstance(payload, Mapping) else []
-        raw_entries = [item for item in entries or [] if isinstance(item, Mapping)]
-    except Exception:
-        raw_entries = []
+        attempts = (
+            ("ytsearch", ["tv", "web_safari", "ios", "android"]),
+            ("ytsearch", ["tv"]),
+            ("ytsearchdate", ["tv", "web_safari", "ios", "android"]),
+            ("ytsearchdate", ["web_safari"]),
+        )
+        for prefix, clients in attempts:
+            if len(candidates) >= limit:
+                break
+            options = {
+                "quiet": True, "no_warnings": True, "skip_download": True,
+                "extract_flat": "in_playlist", "playlistend": limit,
+                "ignoreerrors": True, "socket_timeout": 10, "retries": 1,
+                "extractor_retries": 1,
+                "extractor_args": {"youtube": {"player_client": clients}},
+            }
+            try:
+                with yt_dlp.YoutubeDL(options) as extractor:
+                    payload = extractor.extract_info(f"{prefix}{limit}:{query}", download=False)
+                entries = payload.get("entries", []) if isinstance(payload, Mapping) else []
+                for entry in entries or []:
+                    if not isinstance(entry, Mapping):
+                        continue
+                    result = _media_candidate_result({
+                        **entry,
+                        "url": entry.get("webpage_url") or entry.get("url") or entry.get("id"),
+                    }, youtube_only=True)
+                    if not result:
+                        continue
+                    video_id = _youtube_video_id(result["url"])
+                    if not video_id or video_id in seen:
+                        continue
+                    if str(entry.get("availability") or "").casefold() == "private":
+                        continue
+                    seen.add(video_id)
+                    candidates.append({**entry, "href": result["url"], "title": result["title"],
+                                       "description": result["snippet"], "thumbnail": result["thumbnail"]})
+                    if len(candidates) >= limit:
+                        break
+            except Exception:
+                continue
+            if candidates and limit <= 1000:
+                break
+    except ImportError:
+        pass
 
-    # Supplement short yt-dlp result pages with DDGS video discovery. The
-    # canonical YouTube-ID parser below discards non-YouTube providers.
-    if len(raw_entries) < cumulative_limit:
+    if len(candidates) < limit:
         try:
             from ddgs import DDGS
             client = DDGS()
-            discovered = [
-                item for item in (
-                    client.videos(query, max_results=min(2000, cumulative_limit)) or []
-                )
-                if isinstance(item, Mapping)
-            ]
-            if discovered:
-                if not raw_entries:
-                    provider = "DuckDuckGo video index · YouTube results"
-                else:
-                    provider = "YouTube · yt-dlp + DDGS fallback"
-                raw_entries.extend(discovered)
-        except Exception as exc:
-            if not raw_entries:
-                raise RuntimeError(
-                    "Video search requires yt-dlp or the installed DDGS websearch extra."
-                ) from exc
+            for method_name, search_query in (
+                ("videos", query),
+                ("text", f"site:youtube.com {query}"),
+            ):
+                try:
+                    method = getattr(client, method_name)
+                    records = method(search_query, max_results=min(limit, 1000)) or []
+                except Exception:
+                    continue
+                for item in records:
+                    if not isinstance(item, Mapping):
+                        continue
+                    result = _media_candidate_result(item, youtube_only=True)
+                    if not result:
+                        continue
+                    video_id = _youtube_video_id(result["url"])
+                    if video_id and video_id not in seen:
+                        seen.add(video_id)
+                        candidates.append({**item, "href": result["url"], "title": result["title"],
+                                           "description": result["snippet"], "thumbnail": result["thumbnail"]})
+                    if len(candidates) >= limit:
+                        break
+                if len(candidates) >= limit:
+                    break
+        except Exception:
+            pass
 
+    # Invidious instances are fallback indexes only: every returned ID is
+    # converted back to the official YouTube watch page and player.
+    if len(candidates) < limit:
+        def invidious_one(instance: str, page: int) -> list[Mapping[str, Any]]:
+            try:
+                import requests
+                response = requests.get(
+                    instance.rstrip("/") + "/api/v1/search",
+                    params={"q": query, "type": "video", "page": page},
+                    headers={"Accept": "application/json", "User-Agent": "SIFO-Native-MediaSearch/1.0"},
+                    timeout=(3, 7),
+                )
+                response.raise_for_status()
+                payload = response.json()
+                return payload if isinstance(payload, list) else []
+            except Exception:
+                return []
+
+        with ThreadPoolExecutor(max_workers=8, thread_name_prefix="sifo-invidious") as pool:
+            futures = [pool.submit(invidious_one, host, page)
+                       for host in _INVIDIOUS_SEARCH_INSTANCES for page in (1, 2)]
+            for future in futures:
+                for item in future.result() or []:
+                    if not isinstance(item, Mapping):
+                        continue
+                    video_id = str(item.get("videoId") or item.get("video_id") or item.get("id") or "")
+                    result = _media_candidate_result({
+                        "title": item.get("title") or item.get("name"),
+                        "url": "https://www.youtube.com/watch?v=" + video_id,
+                        "thumbnail": item.get("videoThumbnails")[-1].get("url")
+                                     if isinstance(item.get("videoThumbnails"), list)
+                                     and item.get("videoThumbnails") else item.get("thumbnail"),
+                        "description": item.get("description") or "",
+                    }, youtube_only=True)
+                    if result and video_id and video_id not in seen:
+                        seen.add(video_id)
+                        candidates.append({"href": result["url"], "title": result["title"],
+                                           "description": result["snippet"], "thumbnail": result["thumbnail"]})
+                if len(candidates) >= limit:
+                    break
+    return candidates[:limit]
+
+
+def _search_odysee_candidates(query: str, media_kind: str, limit: int) -> list[dict[str, Any]]:
+    try:
+        import requests
+        response = requests.get(
+            "https://lighthouse.odysee.tv/search",
+            params={"s": query, "size": max(1, min(limit, 100)), "from": 0, "claimType": "file",
+                    "mediaType": "audio" if media_kind == "audio" else "video",
+                    "nsfw": "false", "free_only": "true"},
+            headers={"Accept": "application/json", "User-Agent": "SIFO-Native-MediaSearch/1.0",
+                     "Referer": "https://odysee.com/"},
+            timeout=(4, 12),
+        )
+        response.raise_for_status()
+        payload = response.json()
+        records = payload if isinstance(payload, list) else []
+        if isinstance(payload, Mapping):
+            records = payload.get("data") or payload.get("results") or payload.get("items") or []
+            if isinstance(records, Mapping):
+                records = records.get("items") or records.get("results") or records.get("claims") or []
+        output = []
+        for item in records or []:
+            if not isinstance(item, Mapping):
+                continue
+            page_url = (item.get("permanent_url") or item.get("canonical_url") or item.get("short_url")
+                        or item.get("url") or item.get("permanentUrl") or item.get("canonicalUrl"))
+            if not isinstance(page_url, str) or not page_url.strip():
+                claim_name = str(item.get("name") or "").strip()
+                claim_id = str(item.get("claimId") or item.get("claim_id") or "").strip()
+                channel = str(item.get("channelName") or item.get("channel_name") or "").strip()
+                channel_id = str(item.get("channelClaimId") or item.get("channel_claim_id") or "")
+                if not claim_name or not re.fullmatch(r"[0-9a-fA-F]{16,64}", claim_id):
+                    continue
+                claim = quote(claim_name, safe="@_-.") + ":" + claim_id
+                if channel.startswith("@") and re.fullmatch(r"[0-9a-fA-F]{16,64}", channel_id):
+                    claim = quote(channel, safe="@_-.") + ":" + channel_id + "/" + claim
+                page_url = "https://odysee.com/" + claim
+            elif page_url.startswith("lbry://"):
+                page_url = "https://odysee.com/" + page_url[len("lbry://"):].lstrip("/")
+            elif page_url.startswith("/"):
+                page_url = "https://odysee.com" + page_url
+            elif not page_url.startswith(("https://", "http://")):
+                page_url = "https://odysee.com/" + page_url.lstrip("/")
+            metadata = item.get("meta") if isinstance(item.get("meta"), Mapping) else {}
+            value = item.get("value") if isinstance(item.get("value"), Mapping) else {}
+            output.append({
+                "title": item.get("title") or item.get("display_title") or metadata.get("title")
+                         or value.get("title") or item.get("name") or "Odysee audio",
+                "href": page_url,
+                "description": item.get("description") or item.get("snippet") or metadata.get("description")
+                               or value.get("description") or query,
+                "thumbnail": item.get("thumbnail") or item.get("thumbnail_url")
+                             or item.get("thumbnailUrl") or metadata.get("thumbnail")
+                             or value.get("thumbnail") or "",
+            })
+        return output[:limit]
+    except Exception:
+        return []
+
+
+def _search_peertube_candidates(query: str, limit: int) -> list[dict[str, Any]]:
+    try:
+        import requests
+        response = requests.get(
+            "https://sepiasearch.org/api/v1/search/videos",
+            params={"search": query, "count": max(1, min(limit, 100)),
+                    "sort": "-match", "nsfw": "false"},
+            headers={"Accept": "application/json", "User-Agent": "SIFO-Native-MediaSearch/1.0"},
+            timeout=(4, 12),
+        )
+        response.raise_for_status()
+        payload = response.json()
+        records = payload.get("data", []) if isinstance(payload, Mapping) else []
+        output = []
+        for item in records:
+            if not isinstance(item, Mapping):
+                continue
+            page_url = item.get("url") or item.get("watchUrl") or item.get("watch_url") \
+                       or item.get("embedUrl") or item.get("embed_url")
+            if not page_url:
+                host = item.get("host")
+                if not isinstance(host, str) or not host.strip():
+                    for key in ("account", "channel"):
+                        nested = item.get(key)
+                        if isinstance(nested, Mapping) and nested.get("host"):
+                            host = nested.get("host")
+                            break
+                video_id = item.get("uuid") or item.get("shortUUID") or item.get("shortUuid")
+                if isinstance(host, str) and isinstance(video_id, str) and re.fullmatch(
+                    r"(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+                    r"[0-9a-fA-F]{12}|[A-Za-z0-9_-]{22})", video_id
+                ):
+                    host = host.strip()
+                    if "://" not in host:
+                        host = "https://" + host
+                    parsed = urlsplit(host)
+                    if parsed.scheme == "https" and parsed.netloc and not parsed.username and not parsed.password:
+                        page_url = f"https://{parsed.netloc}/videos/watch/{video_id}"
+            if page_url:
+                output.append({**dict(item), "href": str(page_url)})
+        return output[:limit]
+    except Exception:
+        return []
+
+
+def _search_audio_candidates(query: str) -> list[dict[str, Any]]:
+    """Search public audio/music on YouTube, Odysee, PeerTube, Bilibili and web indexes."""
+    candidates: list[Mapping[str, Any]] = []
+    tasks = []
+    with ThreadPoolExecutor(max_workers=8, thread_name_prefix="sifo-audio-search") as pool:
+        tasks.append(pool.submit(_search_youtube_candidates, query, 24))
+        tasks.append(pool.submit(_search_odysee_candidates, query, "audio", 40))
+        tasks.append(pool.submit(_search_peertube_candidates, query, 30))
+        try:
+            from ddgs import DDGS
+            client = DDGS()
+            for platform_query in (
+                f"site:bilibili.com/video {query}",
+                f"site:vimeo.com {query}",
+                f"site:dailymotion.com/video {query}",
+                f"site:youtube.com {query}",
+            ):
+                tasks.append(pool.submit(client.text, platform_query, max_results=30))
+        except Exception:
+            pass
+        for future in tasks:
+            try:
+                candidates.extend(future.result() or [])
+            except Exception:
+                continue
+
+    output: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in candidates:
+        if not isinstance(item, Mapping):
+            continue
+        result = _media_candidate_result(item)
+        if not result:
+            continue
+        key = result["embed_url"].casefold()
+        if key in seen:
+            continue
+        relevance = _media_relevance_score(query, result["title"], result["snippet"])
+        if relevance <= 0 and result["source"] != "YouTube":
+            continue
+        seen.add(key)
+        result["relevance"] = str(relevance)
+        output.append(result)
+    platform_order = {"YouTube": 0, "Odysee": 1, "Bilibili": 2, "PeerTube": 3, "Vimeo": 4, "Dailymotion": 5}
+    output.sort(key=lambda item: (platform_order.get(item["source"], 9), -float(item["relevance"])))
+    return output[:12]
+
+
+def _search_youtube_media(query: str, *, page: int, kind: str) -> tuple[list[dict[str, str]], bool, str]:
+    page_size = VIDEO_SEARCH_BATCH_SIZE if kind == "video" else 12
+    page = max(1, min(int(page), VIDEO_SEARCH_MAX_PAGES if kind == "video" else 1))
+    offset = (page - 1) * page_size if kind == "video" else 0
+    candidate_limit = min(VIDEO_SEARCH_MAX_RESULTS, offset + page_size + 1)
+    candidates = _search_youtube_candidates(query, candidate_limit)
     results: list[dict[str, str]] = []
     seen: set[str] = set()
-    for entry in raw_entries:
-        video_id = ""
-        for key in ("id", "url", "webpage_url", "original_url", "href", "content"):
-            value = entry.get(key)
-            if isinstance(value, str):
-                video_id = _youtube_video_id(
-                    value if "://" in value else "https://www.youtube.com/watch?v=" + value
-                )
-                if video_id:
-                    break
-        if not video_id or video_id in seen:
+    for item in candidates:
+        result = _media_candidate_result(item, youtube_only=True)
+        if not result:
             continue
-        availability = str(entry.get("availability") or "").casefold()
-        if availability == "private":
-            continue
-        seen.add(video_id)
-        thumbnail = str(entry.get("thumbnail") or "").strip()
-        try:
-            parsed_thumbnail = urlsplit(thumbnail)
-            thumbnail_scheme = parsed_thumbnail.scheme
-            thumbnail_host = (parsed_thumbnail.hostname or "").casefold().rstrip(".")
-        except ValueError:
-            thumbnail_scheme = ""
-            thumbnail_host = ""
-        if (
-            thumbnail_scheme != "https"
-            or not (thumbnail_host == "i.ytimg.com" or thumbnail_host.endswith(".ytimg.com"))
-        ):
-            thumbnail = f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
-        watch_url = f"https://www.youtube.com/watch?v={video_id}"
-        results.append({
-            "title": str(entry.get("title") or entry.get("name") or "YouTube video")[:300],
-            "url": watch_url,
-            "embed_url": f"https://www.youtube-nocookie.com/embed/{video_id}?rel=0",
-            "thumbnail": thumbnail[:2048],
-            "domain": "youtube.com",
-            "source": "YouTube",
-            "snippet": str(entry.get("description") or entry.get("descriptionSnippet") or "")[:1200],
-            "duration": str(entry.get("duration_string") or entry.get("duration") or "")[:40],
-            "video_id": video_id,
-        })
+        video_id = _youtube_video_id(result["url"])
+        if video_id and video_id not in seen:
+            seen.add(video_id)
+            result["video_id"] = video_id
+            results.append(result)
+    page_results = results[offset:offset + page_size]
+    has_more = kind == "video" and len(results) > offset + page_size
+    return page_results, has_more, "YouTube · yt-dlp + independent search indexes"
 
-    has_more = False
-    if kind == "video":
-        page_results = results[offset:offset + page_size]
-        has_more = page < 40 and len(results) >= offset + page_size
+
+def _media_search_folder(asset_id: str) -> Path | None:
+    import uuid as uuid_module
+    try:
+        token = str(uuid_module.UUID(str(asset_id)))
+    except (TypeError, ValueError, AttributeError):
+        return None
+    if token != str(asset_id).lower():
+        return None
+    try:
+        root = _MEDIA_SEARCH_ROOT.resolve()
+        folder = (root / token).resolve()
+        folder.relative_to(root)
+        if folder.is_symlink() or not folder.is_dir():
+            return None
+        return folder
+    except (OSError, ValueError):
+        return None
+
+
+def _resolve_media_search_file(asset_id: str, filename: str, *, archive: bool = False) -> tuple[Path, str] | None:
+    folder = _media_search_folder(asset_id)
+    if folder is None:
+        return None
+    if archive:
+        if filename != "photos.7z":
+            return None
+        path = (folder / filename).resolve()
+        mime = "application/x-7z-compressed"
     else:
-        page_results = results[:page_size]
-    return page_results, has_more, provider
+        if not re.fullmatch(r"photo-[0-9]{5}\.(?:jpg|png|gif|webp|avif|bmp|tif)", filename):
+            return None
+        images = (folder / "images").resolve()
+        try:
+            images.relative_to(folder)
+        except ValueError:
+            return None
+        path = (images / filename).resolve()
+        try:
+            path.relative_to(images)
+        except ValueError:
+            return None
+        mime = {
+            ".jpg": "image/jpeg", ".png": "image/png", ".gif": "image/gif",
+            ".webp": "image/webp", ".avif": "image/avif", ".bmp": "image/bmp",
+            ".tif": "image/tiff",
+        }.get(path.suffix.lower(), "application/octet-stream")
+    try:
+        if path.is_symlink() or not path.is_file() or path.stat().st_size <= 0:
+            return None
+    except OSError:
+        return None
+    return path, mime
+
+
+def _image_signature(payload: bytes) -> tuple[str, str] | None:
+    if payload.startswith(b"\xff\xd8\xff"):
+        return ".jpg", "image/jpeg"
+    if payload.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png", "image/png"
+    if payload.startswith((b"GIF87a", b"GIF89a")):
+        return ".gif", "image/gif"
+    if len(payload) >= 12 and payload[:4] == b"RIFF" and payload[8:12] == b"WEBP":
+        return ".webp", "image/webp"
+    if payload.startswith(b"BM"):
+        return ".bmp", "image/bmp"
+    if payload.startswith((b"II*\x00", b"MM\x00*")):
+        return ".tif", "image/tiff"
+    if len(payload) >= 12 and payload[4:8] == b"ftyp" and payload[8:12] in {b"avif", b"avis"}:
+        return ".avif", "image/avif"
+    return None
+
+
+def _download_public_image(raw_url: str) -> tuple[bytes, str, str] | None:
+    """Download a small public raster image; validate every redirect and its magic bytes."""
+    try:
+        import requests
+    except ImportError:
+        return None
+    current = _safe_media_result_url(raw_url)
+    if not current:
+        return None
+    for _ in range(4):
+        try:
+            current = _validate_public_web_url(current)
+            response = requests.get(
+                current,
+                headers={"User-Agent": "SIFO-Native-MediaSearch/1.0",
+                         "Accept": "image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8"},
+                stream=True,
+                allow_redirects=False,
+                timeout=(6, 18),
+            )
+        except Exception:
+            return None
+        try:
+            if response.status_code in {301, 302, 303, 307, 308}:
+                location = str(response.headers.get("Location") or "").strip()
+                if not location:
+                    return None
+                current = urljoin(current, location)
+                continue
+            if response.status_code != 200:
+                return None
+            length = response.headers.get("Content-Length")
+            if length:
+                try:
+                    if int(length) > MEDIA_SEARCH_MAX_IMAGE_BYTES:
+                        return None
+                except ValueError:
+                    return None
+            content_type = str(response.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if content_type and not (content_type.startswith("image/") or content_type == "application/octet-stream"):
+                return None
+            payload = bytearray()
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if chunk:
+                    payload.extend(chunk)
+                    if len(payload) > MEDIA_SEARCH_MAX_IMAGE_BYTES:
+                        return None
+        except Exception:
+            return None
+        finally:
+            response.close()
+        signature = _image_signature(bytes(payload))
+        if not signature:
+            return None
+        extension, detected_type = signature
+        if content_type.startswith("image/") and content_type not in {
+            detected_type, "image/jpg" if detected_type == "image/jpeg" else detected_type
+        }:
+            return None
+        return bytes(payload), extension, detected_type
+    return None
+
+
+def _cleanup_media_search_cache() -> None:
+    """Expire only SIFO media-search artifacts; never touch model DB files."""
+    try:
+        _MEDIA_SEARCH_ROOT.mkdir(parents=True, exist_ok=True, mode=0o700)
+        entries = []
+        for folder in _MEDIA_SEARCH_ROOT.iterdir():
+            if folder.is_symlink() or not folder.is_dir():
+                continue
+            try:
+                size = sum(
+                    child.stat().st_size for child in folder.rglob("*")
+                    if child.is_file() and not child.is_symlink()
+                )
+                entries.append((folder.stat().st_mtime, folder, size))
+            except OSError:
+                continue
+        entries.sort(key=lambda item: item[0])
+        total = sum(item[2] for item in entries)
+        while entries and (
+            time.time() - entries[0][0] > MEDIA_SEARCH_CACHE_TTL_SECONDS
+            or len(entries) > MEDIA_SEARCH_MAX_CACHE_ITEMS
+            or total > MEDIA_SEARCH_MAX_CACHE_BYTES
+        ):
+            _, folder, size = entries.pop(0)
+            shutil.rmtree(folder, ignore_errors=True)
+            total = max(0, total - size)
+    except OSError:
+        return
+
+
+def _create_verified_7z(folder: Path, filenames: list[str]) -> Path:
+    archive_path = folder / "photos.7z"
+    names = [*(f"images/{filename}" for filename in filenames), "sources.txt"]
+    try:
+        import py7zr
+        with py7zr.SevenZipFile(archive_path, mode="w") as archive:
+            for filename in filenames:
+                archive.write(folder / "images" / filename, arcname=f"images/{filename}")
+            archive.write(folder / "sources.txt", arcname="sources.txt")
+        with py7zr.SevenZipFile(archive_path, mode="r") as archive:
+            if set(archive.getnames()) != set(names) or archive.test() is not True:
+                raise RuntimeError("The generated 7z archive failed its CRC or member verification.")
+    except ImportError:
+        executable = shutil.which("7zz") or shutil.which("7z")
+        if not executable:
+            raise RuntimeError("The 7z writer is unavailable. Re-run the installer to add py7zr.")
+        result = subprocess.run(
+            [executable, "a", "-t7z", "-mx=1", "-y", str(archive_path), *names],
+            cwd=str(folder), capture_output=True, text=True, timeout=1800, check=False,
+        )
+        if result.returncode != 0:
+            raise RuntimeError((result.stderr or result.stdout or "7z archive creation failed")[:500])
+        verified = subprocess.run(
+            [executable, "t", str(archive_path)], cwd=str(folder),
+            capture_output=True, text=True, timeout=900, check=False,
+        )
+        if verified.returncode != 0:
+            raise RuntimeError("The generated 7z archive failed its integrity test.")
+    if not archive_path.is_file() or archive_path.stat().st_size <= 0:
+        raise RuntimeError("The generated .7z archive is empty.")
+    try:
+        os.chmod(archive_path, 0o600)
+    except OSError:
+        pass
+    return archive_path
+
+
+def _search_image_archive(query: str) -> dict[str, Any]:
+    """Collect 201 unique, validated images and publish a CRC-tested 7z archive."""
+    try:
+        from ddgs import DDGS
+    except ImportError as exc:
+        raise RuntimeError("Image search requires the websearch extra. Re-run the SIFO installer.") from exc
+    query = str(query or "").strip()
+    if not query or len(query) > 400:
+        raise ValueError("Image search query must be 1-400 characters.")
+    _cleanup_media_search_cache()
+    import uuid as uuid_module
+    asset_id = str(uuid_module.uuid4())
+    folder = _MEDIA_SEARCH_ROOT / asset_id
+    images_dir = folder / "images"
+    images_dir.mkdir(parents=True, exist_ok=False, mode=0o700)
+    source_rows = ["SIFO Native direct image search", f"Query: {query}",
+                   f"Required unique images: {MEDIA_SEARCH_TARGET_IMAGES}", ""]
+    filenames: list[str] = []
+    results: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    seen_hashes: set[str] = set()
+    total_bytes = 0
+    variants = []
+    for suffix in _MEDIA_SEARCH_VARIANTS:
+        variant = (query + suffix).strip()
+        if variant.casefold() not in {value.casefold() for value in variants}:
+            variants.append(variant)
+    try:
+        with ThreadPoolExecutor(max_workers=12, thread_name_prefix="sifo-image-download") as pool:
+            for variant in variants:
+                if len(results) >= MEDIA_SEARCH_TARGET_IMAGES:
+                    break
+                try:
+                    raw_items = DDGS().images(variant, max_results=400) or []
+                except Exception:
+                    continue
+                candidates = []
+                for item in raw_items:
+                    if not isinstance(item, Mapping):
+                        continue
+                    title = str(item.get("title") or item.get("source") or "Photo").strip()[:300]
+                    source_url = _safe_media_result_url(item.get("url") or "")
+                    for image_url in (item.get("image"), item.get("thumbnail")):
+                        safe_image = _safe_media_result_url(image_url)
+                        if not safe_image or safe_image in seen_urls:
+                            continue
+                        seen_urls.add(safe_image)
+                        candidates.append({
+                            "image_url": safe_image,
+                            "source_url": source_url or safe_image,
+                            "title": title or "Photo",
+                            "source": str(item.get("source") or urlsplit(source_url or safe_image).hostname or "Web")[:180],
+                            "query": variant,
+                        })
+                for start_at in range(0, len(candidates), 36):
+                    if len(results) >= MEDIA_SEARCH_TARGET_IMAGES:
+                        break
+                    batch = candidates[start_at:start_at + 36]
+                    downloaded = list(pool.map(
+                        lambda candidate: (candidate, _download_public_image(candidate["image_url"])),
+                        batch,
+                    ))
+                    for candidate, download in downloaded:
+                        if not download:
+                            continue
+                        payload, extension, mime = download
+                        digest = hashlib.sha256(payload).hexdigest()
+                        if digest in seen_hashes or total_bytes + len(payload) > MEDIA_SEARCH_MAX_TOTAL_BYTES:
+                            continue
+                        seen_hashes.add(digest)
+                        total_bytes += len(payload)
+                        number = len(results) + 1
+                        filename = f"photo-{number:05d}{extension}"
+                        target = images_dir / filename
+                        target.write_bytes(payload)
+                        try:
+                            os.chmod(target, 0o600)
+                        except OSError:
+                            pass
+                        filenames.append(filename)
+                        local_url = f"/api/media-search/{asset_id}/images/{filename}"
+                        results.append({
+                            "title": candidate["title"],
+                            "url": candidate["source_url"],
+                            "image_url": local_url,
+                            "thumbnail": local_url,
+                            "domain": (urlsplit(candidate["source_url"]).hostname or "")[:180],
+                            "source": candidate["source"],
+                            "filename": filename,
+                            "mime": mime,
+                        })
+                        source_rows.append(
+                            f"{filename}\t{candidate['title']}\t{candidate['source_url']}\t"
+                            f"{candidate['image_url']}\t{candidate['query']}"
+                        )
+                        if len(results) >= MEDIA_SEARCH_TARGET_IMAGES:
+                            break
+        if len(results) < MEDIA_SEARCH_TARGET_IMAGES:
+            raise RuntimeError(
+                f"Only {len(results)} unique, valid images were found; "
+                f"{MEDIA_SEARCH_TARGET_IMAGES} are required. No partial archive was published."
+            )
+        manifest = folder / "sources.txt"
+        manifest.write_text("\n".join(source_rows) + "\n", encoding="utf-8")
+        try:
+            os.chmod(manifest, 0o600)
+        except OSError:
+            pass
+        _create_verified_7z(folder, filenames)
+        return {
+            "query": query,
+            "type": "image",
+            "provider": "DuckDuckGo Images · 9 query variants",
+            "results": results,
+            "page": 1,
+            "has_more": False,
+            "image_count": len(results),
+            "archive_url": f"/api/media-search/{asset_id}/archive",
+            "asset_id": asset_id,
+            "searched_at": datetime.now(timezone.utc).isoformat(),
+        }
+    except Exception:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
 
 
 def _search_media_results(query: str, media_type: str, page: int = 1) -> dict[str, Any]:
-    """Run media discovery independently of the model; return safe inline chat cards."""
+    """Search independently of the native model and return inline, structured chat cards."""
     query = str(query or "").strip()
     if not query or len(query) > 400:
         raise ValueError("A media search query is required and must be 400 characters or fewer.")
     if media_type not in {"image", "video", "audio"}:
         raise ValueError("Media type must be image, video, or audio.")
-
-    if media_type in {"video", "audio"}:
-        results, has_more, provider = _search_youtube_media(
-            query, page=page, kind=media_type,
-        )
+    if media_type == "image":
+        return _search_image_archive(query)
+    page = max(1, min(int(page), VIDEO_SEARCH_MAX_PAGES if media_type == "video" else 1))
+    if media_type == "video":
+        results, has_more, provider = _search_youtube_media(query, page=page, kind="video")
     else:
-        try:
-            from ddgs import DDGS
-        except ImportError as exc:
-            raise RuntimeError(
-                "Image search requires the 'websearch' extra. Re-run the SIFO installer."
-            ) from exc
-        try:
-            candidates = DDGS().images(query, max_results=30) or []
-        except Exception as exc:
-            raise RuntimeError("The image-search provider could not complete the request.") from exc
-
-        results = []
-        seen_images: set[str] = set()
-        for item in candidates:
-            if not isinstance(item, Mapping):
-                continue
-            image_url = _safe_media_result_url(item.get("image") or item.get("thumbnail"))
-            if not image_url or image_url in seen_images:
-                continue
-            source_url = _safe_media_result_url(item.get("url") or "")
-            thumbnail_url = _safe_media_result_url(item.get("thumbnail") or "")
-            if not thumbnail_url:
-                thumbnail_url = image_url
-            parsed = urlsplit(source_url or image_url)
-            seen_images.add(image_url)
-            results.append({
-                "title": str(item.get("title") or item.get("source") or "Web image")[:300],
-                "url": source_url or image_url,
-                "image_url": image_url,
-                "thumbnail": thumbnail_url,
-                "domain": (parsed.hostname or "Image source")[:180],
-                "source": str(item.get("source") or parsed.hostname or "Web")[:180],
-                "snippet": str(item.get("description") or item.get("title") or "")[:1000],
-            })
-            if len(results) >= 24:
-                break
-        provider = "DuckDuckGo Images"
-
-        return {
-            "query": query,
-            "type": media_type,
-            "provider": provider,
-            "results": results,
-            "page": 1,
-            "has_more": False,
-            "searched_at": datetime.now(timezone.utc).isoformat(),
-        }
-
+        results = _search_audio_candidates(query)
+        has_more = False
+        provider = "YouTube · Odysee · Bilibili · PeerTube · web indexes"
     return {
         "query": query,
         "type": media_type,
         "provider": provider,
         "results": results,
-        "page": max(1, min(int(page), 40 if media_type == "video" else 1)),
+        "page": page,
         "has_more": has_more,
         "searched_at": datetime.now(timezone.utc).isoformat(),
     }
