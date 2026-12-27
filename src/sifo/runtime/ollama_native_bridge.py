@@ -2490,8 +2490,17 @@ def create_native_ollama_server(
             if raw_length <= 0 or raw_length > 64 * 1024 * 1024:
                 self._send(413, {"error": "The upload request must be between 1 byte and 64 MiB."})
                 return
+            origin = self.headers.get("Origin")
+            if origin:
+                parsed_origin = urlsplit(origin)
+                if (
+                    parsed_origin.scheme not in {"http", "https"}
+                    or parsed_origin.netloc.lower() != self.headers.get("Host", "").lower()
+                ):
+                    self._send(403, {"error": "Cross-origin attachment uploads are not allowed."})
+                    return
             content_type = self.headers.get("Content-Type", "")
-            if not content_type.lower().startswith("multipart/form-data;") or "boundary=" not in content_type.lower():
+            if "\r" in content_type or "\n" in content_type or not content_type.lower().startswith("multipart/form-data;") or "boundary=" not in content_type.lower():
                 self._send(400, {"error": "Uploads must use multipart/form-data."})
                 return
             try:
