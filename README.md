@@ -51,7 +51,7 @@ The native web and media search features use outbound internet access from the S
 
 ### Vulkan runtime requirements
 
-Vulkan is the required default backend for SIFO startup. The installer installs the Python `wgpu` package, but the operating system must still provide a working Vulkan loader and GPU driver. On Debian, install `libvulkan1`, `mesa-vulkan-drivers`, and `vulkan-tools` for supported Intel/AMD GPUs. NVIDIA systems may require the appropriate proprietary driver and Vulkan ICD. Verify the adapter with `vulkaninfo --summary` before starting SIFO.
+The default startup backend is `auto`: SIFO tries Vulkan and falls back to the CPU reference backend if Vulkan cannot initialize. The installer installs the Python `wgpu` package, but the operating system still needs a working Vulkan loader and GPU driver for acceleration. On Debian, install `libvulkan1`, `mesa-vulkan-drivers`, and `vulkan-tools` for supported Intel/AMD GPUs. NVIDIA systems may require the appropriate proprietary driver and Vulkan ICD. Verify an adapter with `vulkaninfo --summary`; use `SIFO_BACKEND=vulkan sifo-start` only when Vulkan is intentionally required.
 
 ## Quick install and terminal controls
 
@@ -184,7 +184,7 @@ vulkaninfo --summary
 
 The Python Vulkan backend was installed with the `vulkan` extra in step 3; this step verifies the system driver and adapter.
 
-SIFO now requires Vulkan by default for native serving. If `vulkaninfo --summary` cannot find a compatible adapter, fix the system driver/ICD first. For a deliberate CPU-only run, pass `--backend cpu` or start the service with `SIFO_BACKEND=cpu`. The explicit `auto` mode attempts Vulkan and falls back to CPU when initialization fails.
+SIFO defaults to `auto` for native serving: it attempts Vulkan and falls back to the CPU reference backend when Vulkan is unavailable. Use `SIFO_BACKEND=cpu sifo-start` to force CPU, or `SIFO_BACKEND=vulkan sifo-start` to require Vulkan and fail clearly if the adapter is unavailable.
 
 ## Model download size, disk-space preflight and SQLite parts
 
