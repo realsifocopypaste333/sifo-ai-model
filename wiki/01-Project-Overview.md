@@ -47,6 +47,7 @@ See [Why SIFO Is Different](14-Why-SIFO-Is-Different.md) for a detailed explanat
 | Capability | Current description |
 |---|---|
 | Local AI chat | Browser interface served by SIFO's local HTTP process. |
+| Generation controls | Browser settings for temperature, top-p and maximum new tokens (1–1,024). |
 | SQLite model store | Model tensors, assets, metadata and integrity records are stored in SQLite for the selected reference model. |
 | Native CPU generation | SIFO-owned OLMo 3 CPU generation path with a repository acceptance workflow. |
 | Vulkan compute | Dense matrix multiplication acceleration; the complete OLMo 3 graph is not yet GPU-executed. |
@@ -73,7 +74,7 @@ External search requires internet access. Provider availability, rate limits, re
 - A complete federated multi-database, multi-repository Model Council or universal model-conversion service.
 - OCR and image understanding, audio transcription, video keyframe analysis and full multimodal model support.
 
-Some of these items appear in design documents and the roadmap. They are not current working features merely because their architecture is described. The attachment specification defines the intended file-upload roadmap, not an available upload feature.
+Some of these items appear in design documents and the roadmap. They are not current working features merely because their architecture is described. The first attachment implementation is already available: users can upload supported documents and media, store originals in SQLite chunks, extract text from supported document formats, preview media, download attachments and delete them. Raw image understanding and OCR, audio transcription, and video analysis remain future work.
 
 ## Project maturity
 
