@@ -1,45 +1,89 @@
-# SIFO — Your AI, Running on Your Own Machine
-
-**SIFO is an experimental, local-first AI platform built around open tools and transparent storage.** It brings a locally hosted AI chat experience together with direct web and media search, while keeping model storage and inference under SIFO's control.
-
-> **Project status: experimental preview.** SIFO is actively being built and tested. It is not yet a production-qualified AI product, and some advanced features remain incomplete. The documentation explains what works today and what is still being developed.
+# SIFO — A Native AI Platform Built Around SQLite
 
 <p align="center">
-  <a href="https://github.com/realsifocopypaste333/sifo-ai-model/tree/sifo-native-ai-002/wiki"><strong>Explore the SIFO Wiki</strong></a> ·
-  <a href="https://github.com/realsifocopypaste333/sifo-ai-model/issues"><strong>Ask a Question</strong></a> ·
-  <a href="https://github.com/realsifocopypaste333/sifo-ai-model/actions"><strong>Build & Test Status</strong></a>
+  <strong>One platform. One SQLite-first model store. SIFO's own inference runtime.</strong>
+</p>
+
+<p align="center">
+  <em>Bring AI models into a system you can inspect, manage and run yourself — without making Ollama or llama.cpp the engine underneath.</em>
+</p>
+
+SIFO is an experimental, local-first AI platform built around a different idea: **the AI platform should own the model lifecycle, not just provide a chat window in front of someone else's runtime.**
+
+SIFO brings together SQLite-backed model storage, durable SQLite-Git orchestration, a SIFO-native inference path, and a local web interface with direct web and media search. Its long-term direction is a common way to import, validate, manage and execute many kinds of AI models through one coherent platform.
+
+> **Current status:** experimental engineering preview. The current native reference model is OLMo 3 1B Stage 4 Instruct. Native CPU generation and the repository's full-checkpoint acceptance workflow are implemented; Vulkan currently accelerates dense matrix multiplication, not the entire model graph. Future multi-model support is a design goal, not a claim that every model already runs.
+
+<p align="center">
+  <a href="wiki/Home.md"><strong>Explore the SIFO Wiki</strong></a> ·
+  <a href="wiki/14-Why-SIFO-Is-Different.md"><strong>Why SIFO Is Different</strong></a> ·
+  <a href="wiki/02-Getting-Started.md"><strong>Get Started</strong></a> ·
+  <a href="https://github.com/realsifocopypaste333/sifo-ai-model/issues"><strong>Contribute / Report an Issue</strong></a>
 </p>
 
 ---
 
-## Meet SIFO
+## The idea behind SIFO
 
-SIFO explores a different way to build and run AI software: keep the model and its runtime under your control, use open formats and tools where practical, and make the system understandable rather than hiding everything behind a remote service.
+Many AI deployments rely on a separate inference server to load and execute a model. SIFO is exploring a more integrated alternative: **model data, model identity, orchestration and execution are managed as parts of one SIFO-owned system.**
 
-With the current experimental build, you can:
+Instead of treating SQLite as a place to keep chat history, SIFO uses it as a structured model-data foundation. Model tensors and supporting assets can be stored in SQLite, verified with integrity metadata, and read by the native runtime in bounded pieces. A separate SQLite-backed orchestration engine persists plans, task state and audit records. Git versions the code, schemas, manifests and policies that define how the system works.
 
-- **Chat with a locally hosted AI model** through a browser-based interface.
-- **Search the web and news directly** from the chat window.
-- **Find images, videos, music and audio** without mixing search results into the AI model's conversation prompt.
-- **Keep model data in SQLite** while Git tracks the software, schemas, manifests and engineering history.
-- **Connect compatible clients** to SIFO's own experimental HTTP service.
-- **Try optional Vulkan acceleration** for part of the native compute workload on supported systems.
+The result is not simply a new interface for an existing model server. It is a different architecture for building and operating a local AI platform.
 
-SIFO's built-in search needs an internet connection. Local model inference is designed to run on your own machine; SIFO does not need a cloud AI API for that local inference path.
+## What makes SIFO different
 
-## Why SIFO is different
+### 1. SQLite is part of the model architecture
 
-| Principle | What it means |
+SQLite is not just a conversation database in SIFO. It is the structured store for model tensors, tensor metadata, tokenizer/configuration assets and integrity information.
+
+The native runtime can read selected tensor chunks and matrix tiles from SQLite instead of requiring the entire model to be eagerly loaded into memory. This gives SIFO a foundation for controlled storage, verification and out-of-core access.
+
+### 2. Native inference — not an Ollama or llama.cpp wrapper
+
+The current OLMo 3 path is executed by SIFO's own native runtime. The runtime reads the SQLite checkpoint and performs model execution through SIFO's CPU graph, with limited Vulkan acceleration for dense matrix multiplication.
+
+**SIFO does not need the stock Ollama daemon, `ollama serve`, llama.cpp or `llama-server` to perform this native inference path.** An Ollama-compatible HTTP interface exists so compatible client applications can talk to SIFO; that protocol adapter is a doorway into SIFO, not the engine running the model.
+
+### 3. SQLite-Git orchestration
+
+SIFO uses SQLite for durable orchestration records — registered repositories, plans, task status, results and audit events — while Git performs scoped repository operations.
+
+The orchestration layer validates typed actions rather than handing a model unrestricted shell access. Read-only inspection is separated from changes that require explicit approval. This is a foundation for transparent, recoverable and reviewable AI-assisted workflows.
+
+### 4. A path toward many model families
+
+OLMo 3 is the current reference implementation, not the intended limit of SIFO. The long-term Model Factory design aims to bring many kinds of pretrained models into a common SIFO-managed lifecycle: inspect the source, validate its provenance and license, import its tensors and assets, select an architecture adapter, verify the stored model, and execute it through SIFO's native runtime.
+
+The ambition includes language, embedding, reranking, vision, speech, audio and multimodal model families. Each family needs its own validated importer, tokenizer or processor support, native operators and compatibility tests. **This is the future direction — broad universal model support is not yet implemented.**
+
+### 5. One coherent platform, with inspectable boundaries
+
+| Component | SIFO's responsibility |
 |---|---|
-| **Local-first AI** | The model runs through the SIFO service on your computer instead of requiring a remote AI API. |
-| **Open and inspectable storage** | SQLite stores model tensors and runtime metadata; Git versions source code and operational definitions. |
-| **Separate search from chat** | Direct search results are displayed as their own results, not silently passed to the model as trusted facts. |
-| **No takeover of Ollama** | SIFO runs its own service. Ollama-compatible clients can be pointed to SIFO explicitly; the installed Ollama service is not modified. |
-| **Honest capability boundaries** | Experimental, planned and production-ready features are labelled separately. |
+| **SQLite model store** | Model tensors, metadata, assets and integrity records. |
+| **SQLite orchestration** | Durable plans, task state, results and audit history. |
+| **Git** | Versioned source code, schemas, manifests, policies and workflows. |
+| **Native runtime** | Executes supported models without delegating inference to Ollama or llama.cpp. |
+| **SIFO service and UI** | Local chat, API access and separate direct-search results. |
 
-## Try it on Linux
+This separation is intentional: model weights do not belong in Git, and the native runtime is not confused with a client-compatibility protocol.
 
-The current installer targets 64-bit Debian-based Linux systems and requires Python 3.11 or newer. It checks the actual free space needed for the model download and SQLite assembly before installing dependencies.
+## What you can try today
+
+- **Local AI chat** through SIFO's browser interface.
+- **SQLite-backed OLMo 3 inference** through SIFO's native CPU execution path.
+- **Limited Vulkan acceleration** for dense matrix multiplication on supported systems.
+- **Direct web, news and Wikipedia search** from the chat interface.
+- **Image, video, music and audio discovery** with separate result views and pagination.
+- **A SIFO-owned HTTP service** with an experimental Ollama-compatible subset for client applications.
+- **Portable `.sifomodel` import/export** for SIFO-managed model packages.
+
+SIFO's local inference path is designed to run on your machine. Web and media search, source previews, installation downloads and model acquisition require internet access.
+
+## Try SIFO on Linux
+
+The current installer targets 64-bit Debian-based Linux systems and requires Python 3.11 or newer. It checks required disk space before installing dependencies or downloading the model database.
 
 ~~~bash
 git clone --branch sifo-native-ai-002 --single-branch \
@@ -48,57 +92,75 @@ cd sifo-ai-model
 ./install.sh
 ~~~
 
-After successful model verification, the installer starts SIFO and asks your desktop's default browser to open the local chat page:
+After successful model verification, the installer starts SIFO and asks your desktop's default browser to open:
 
 **http://127.0.0.1:11435/**
 
-To manage SIFO later:
+Everyday controls:
 
 ~~~bash
 sifo-start
 sifo-status
+sifo-logs
 sifo-stop
 ~~~
 
-The installer does not enable automatic startup at login or boot. On a headless machine, it prints the local URL instead of opening a browser.
+The installer starts SIFO once after installation. It does not configure automatic startup at login or boot. On a headless machine, it prints the URL instead of opening a browser.
 
-**New to SIFO?** Start with the [Getting Started guide](wiki/02-Getting-Started.md). For installation details, system requirements and recovery steps, see the [Wiki home](wiki/Home.md).
+Start with the [Getting Started guide](wiki/02-Getting-Started.md), then read the [Installation and Operations guide](wiki/03-Installation-and-Operations.md).
 
-## What works today — and what is still experimental
+## Current capabilities and honest boundaries
 
-The current branch focuses on the OLMo 3 1B Stage 4 Instruct model stored in SQLite and executed by SIFO's native runtime. The repository includes a native CPU generation path and a full-checkpoint acceptance workflow. Vulkan currently accelerates dense matrix multiplication; it does **not** yet run the complete model graph on the GPU.
+SIFO's current native reference target is **OLMo 3 1B Stage 4 Instruct**. Its native CPU generation path reads the SQLite-backed checkpoint. The full-checkpoint acceptance workflow tests the configured import, integrity and generation path.
 
-The web interface, direct search routes, media result paging, model package tools and an Ollama-compatible HTTP subset are implemented as experimental capabilities. This does not mean every Ollama endpoint is supported, every hardware configuration is qualified, or every feature is ready for production.
+Vulkan currently accelerates dense matrix multiplication only. Attention, positional encoding, normalization, KV-cache operations and other model graph work are not yet fully executed on the GPU. The project has not published a verified minimum RAM/VRAM requirement or a universal performance guarantee.
 
-Before using SIFO, please read:
+The SQLite-Git orchestration engine persists and validates workflow actions. Its deterministic planning path does not need an external model; a separate optional model-planning adapter can connect to an Ollama-compatible endpoint when explicitly selected. That optional integration is distinct from, and is not required by, SIFO-native OLMo inference.
 
-- [Current capabilities and limitations](wiki/01-Project-Overview.md)
-- [Security and privacy notes](wiki/08-Security-and-Privacy.md)
-- [Runtime and model status](wiki/05-Inference-and-Architecture.md)
+The current Ollama-compatible interface is an experimental protocol subset. It does not mean that the stock Ollama daemon runs SIFO models, or that every Ollama API endpoint is supported.
+
+See [Why SIFO Is Different](wiki/14-Why-SIFO-Is-Different.md) and [Current Project Overview](wiki/01-Project-Overview.md) for the full capability breakdown.
+
+## The future: a common home for many AI models
+
+SIFO's long-term goal is to make model conversion and execution more systematic. Rather than building a completely separate storage and orchestration stack for every model, SIFO aims to provide:
+
+1. **A common model manifest** for identity, architecture, provenance, license, tensor inventory and runtime requirements.
+2. **Import adapters** that convert supported upstream checkpoint formats into SIFO-managed storage.
+3. **Architecture adapters** that implement the correct tokenizer/processor, model graph and operators for each model family.
+4. **A shared SQLite-Git foundation** for integrity, versioning, orchestration and lifecycle management.
+5. **Native execution backends** that are validated against trusted reference outputs and measured on real hardware.
+
+This could eventually cover far more than text chat: embeddings, reranking, vision, speech, audio and multimodal workloads are all potential adapter families. SIFO will only call a model supported when its importer, execution path and tests prove that it works.
+
+Read the [Future Designs and Roadmap](wiki/10-Future-Designs-and-Roadmap.md) and the [Universal Model Factory reference](docs/UNIVERSAL-MODEL-FACTORY.md).
 
 ## Documentation
 
-The technical documentation is organised as a browsable project wiki in this branch:
+The [SIFO Wiki](wiki/Home.md) contains beginner guides and detailed engineering references:
 
-- [Wiki home and page index](wiki/Home.md)
+- [Why SIFO Is Different](wiki/14-Why-SIFO-Is-Different.md)
+- [SQLite-Git Orchestration](wiki/15-SQLite-Git-Orchestration.md)
+- [Project Overview](wiki/01-Project-Overview.md)
 - [Getting Started](wiki/02-Getting-Started.md)
-- [Installation and operations](wiki/03-Installation-and-Operations.md)
-- [Architecture and inference](wiki/05-Inference-and-Architecture.md)
-- [Web and media search](wiki/06-Web-and-Media-Search.md)
-- [HTTP API and client compatibility](wiki/07-HTTP-API-and-Client-Compatibility.md)
-- [Security and privacy](wiki/08-Security-and-Privacy.md)
-- [Developer guide](wiki/09-Developer-Guide.md)
+- [Installation and Operations](wiki/03-Installation-and-Operations.md)
+- [Model Storage and Packages](wiki/04-Model-Storage-and-Packages.md)
+- [Inference and Architecture](wiki/05-Inference-and-Architecture.md)
+- [Web and Media Search](wiki/06-Web-and-Media-Search.md)
+- [HTTP API and Client Compatibility](wiki/07-HTTP-API-and-Client-Compatibility.md)
+- [Security and Privacy](wiki/08-Security-and-Privacy.md)
+- [Developer Guide](wiki/09-Developer-Guide.md)
+- [Future Designs and Roadmap](wiki/10-Future-Designs-and-Roadmap.md)
 - [Troubleshooting](wiki/11-Troubleshooting.md)
-- [Glossary](wiki/12-Glossary.md)\n- [Engineering Reference Index](wiki/13-Engineering-Reference-Index.md)
-
-> **About the Wiki:** GitHub's separate Wiki feature is enabled for this repository, but its standalone Wiki repository has not yet been initialised. The pages above are therefore maintained as a version-controlled wiki in the `wiki/` directory on this branch. This keeps the documentation browsable and reviewable without pretending that the separate GitHub Wiki has already been published.
+- [Glossary](wiki/12-Glossary.md)
+- [Engineering Reference Index](wiki/13-Engineering-Reference-Index.md)
 
 ## Contributing
 
-SIFO is an evolving engineering project. Clear bug reports, reproducible test cases, documentation improvements and careful code reviews are welcome. Please include your Linux distribution, Python version, the command you ran and the relevant error output. Do not include passwords, access tokens, private keys or personal data.
+SIFO is an evolving open-source engineering project. Reproducible bug reports, tests, documentation improvements and carefully reviewed code contributions are welcome. Include your operating system, Python version, exact command and relevant error output. Never include passwords, access tokens, private keys or personal data.
 
-See [Security Policy](SECURITY.md) for responsible vulnerability reporting.
+See the repository [Security Policy](SECURITY.md) for responsible vulnerability reporting.
 
 ## License
 
-The project metadata declares **AGPL-3.0-or-later**. The selected model checkpoint and third-party components retain their own licenses and terms; check them separately before redistribution.
+The project metadata declares **AGPL-3.0-or-later**. The selected model checkpoint and third-party components retain their own licenses and terms; review them separately before redistribution.
