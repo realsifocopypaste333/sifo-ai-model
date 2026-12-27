@@ -4,7 +4,7 @@ This guide explains how to reproduce the current SIFO engineering baseline from 
 
 It is written for developers who want to understand **how SIFO is built**, not only how to install the finished application.
 
-> **Scope and status:** SIFO is an experimental engineering preview. The current native reference path is OLMo 3 1B Stage 4 Instruct. This guide describes the code and commands in the repository branch named \`sifo-native-ai-002\`. It does not claim that every model family, full-GPU inference, or raw image/audio/video understanding is already implemented.
+> **Scope and status:** SIFO is an experimental engineering preview. The current native reference path is OLMo 3 1B Stage 4 Instruct. This guide describes the code and commands in the repository branch named `sifo-native-ai-002`. It does not claim that every model family, full-GPU inference, or raw image/audio/video understanding is already implemented.
 
 ## 1. What you are building
 
