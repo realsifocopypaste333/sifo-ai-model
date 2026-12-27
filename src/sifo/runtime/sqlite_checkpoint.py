@@ -273,8 +273,13 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         try:
             from tokenizers import Tokenizer
             tokenizer_bytes = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
-            tokenizer = Tokenizer.from_str(tokenizer_bytes.decode("utf-8"))
-            if not tokenizer.get_vocab():
+            tokenizer_text = tokenizer_bytes.decode("utf-8")
+            Tokenizer.from_str(tokenizer_text)  # Validate the serialized tokenizer schema.
+            import json
+            tokenizer_data = json.loads(tokenizer_text)
+            model_data = tokenizer_data.get("model")
+            vocabulary = model_data.get("vocab") if isinstance(model_data, dict) else None
+            if not vocabulary:
                 raise ValueError("tokenizer vocabulary is empty")
         except ImportError as exc:
             raise CheckpointError("full checkpoint verification requires tokenizers") from exc
