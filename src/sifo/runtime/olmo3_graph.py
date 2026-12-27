@@ -427,10 +427,10 @@ class OLMo3CPUReferenceGraph:
             raise ValueError("repeat_penalty must be positive and repeat_last_n must be -1 or non-negative")
         stop_sequences = [item for item in (stop or []) if isinstance(item, str) and item]
         if max_new_tokens == 0:
-            report("complete", "Tidak ada token yang diminta", prompt_tokens=0,
+            report("complete", "No output tokens requested", prompt_tokens=0,
                    processed_prompt_tokens=0, generated_tokens=0)
             return ""
-        report("tokenizing", "Menghitung token prompt", prompt_tokens=0,
+        report("tokenizing", "Counting prompt tokens", prompt_tokens=0,
                processed_prompt_tokens=0, generated_tokens=0)
         check_cancelled()
         prompt_ids = self.model.checkpoint.encode(prompt)
@@ -442,7 +442,7 @@ class OLMo3CPUReferenceGraph:
                 f"the configured context budget ({self.context_tokens})"
             )
         self.reset()
-        report("prefill", "Memproses konteks percakapan", prompt_tokens=len(prompt_ids),
+        report("prefill", "Processing conversation context", prompt_tokens=len(prompt_ids),
                processed_prompt_tokens=0, generated_tokens=0)
         rng = np.random.default_rng(seed)
         logits = None
@@ -451,7 +451,7 @@ class OLMo3CPUReferenceGraph:
                 check_cancelled()
                 hidden = self.forward_token(int(token_id), position)
                 logits = self.logits(hidden)
-                report("prefill", "Membaca konteks dan membangun KV cache",
+                report("prefill", "Reading context and building the KV cache",
                        prompt_tokens=len(prompt_ids), processed_prompt_tokens=position + 1,
                        generated_tokens=0)
             eos_value = self.model.checkpoint.config.get("eos_token_id")
@@ -468,7 +468,7 @@ class OLMo3CPUReferenceGraph:
                 )
                 generated.append(token_id)
                 decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
-                report("generating", "Menghasilkan token jawaban",
+                report("generating", "Generating response tokens",
                        prompt_tokens=len(prompt_ids), processed_prompt_tokens=len(prompt_ids),
                        generated_tokens=len(generated))
                 if token_id in eos_ids or any(marker in decoded for marker in stop_sequences):
@@ -483,13 +483,13 @@ class OLMo3CPUReferenceGraph:
             stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
             if stop_positions:
                 decoded = decoded[:min(stop_positions)]
-            report("complete", "Jawaban selesai",
+            report("complete", "Response complete",
                    prompt_tokens=len(prompt_ids), processed_prompt_tokens=len(prompt_ids),
                    generated_tokens=len(generated))
             return decoded
         except GenerationCancelledError:
             self.reset()
-            report("cancelled", "Generasi dihentikan",
+            report("cancelled", "Generation stopped",
                    prompt_tokens=len(prompt_ids), processed_prompt_tokens=0, generated_tokens=0)
             raise
 
