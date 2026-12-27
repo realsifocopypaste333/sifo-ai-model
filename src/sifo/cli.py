@@ -266,7 +266,7 @@ def main() -> None:
     ollama_native_serve.add_argument("--port", type=int, default=11435)
     ollama_native_serve.add_argument("--context-tokens", type=int, default=2048)
     ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=192)
-    ollama_native_serve.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="vulkan")
+    ollama_native_serve.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
 
     package_export = sub.add_parser(
         "model-export-sifo", help="export a registered SQLite model as a portable .sifomodel package"
