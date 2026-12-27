@@ -104,53 +104,121 @@ def main() -> int:
         kv_dtype=np.float32,
     )
     try:
-        sifo_hidden = np.concatenate(
-            [
-                graph.forward_token(int(token_id), position)
-                for position, token_id in enumerate(prompt_ids)
-            ],
-            axis=0,
-        )
+        stage_count = graph.profile.layers + 2  # embedding + every block + final norm
+        sifo_stage_positions: list[list[np.ndarray]] = [
+            [] for _ in range(stage_count)
+        ]
+        for position, token_id in enumerate(prompt_ids):
+            _, stages = graph.forward_token_with_intermediates(
+                int(token_id), position
+            )
+            if len(stages) != stage_count:
+                raise RuntimeError(
+                    f"SIFO returned {len(stages)} activation stages; expected {stage_count}"
+                )
+            for stage_index, activation in enumerate(stages):
+                sifo_stage_positions[stage_index].append(activation[0].copy())
+        sifo_stages = [
+            np.stack(position_values, axis=0)
+            for position_values in sifo_stage_positions
+        ]
+        sifo_hidden = sifo_stages[-1]
         sifo_logits = graph.logits(sifo_hidden[-1:])
 
-        input_ids = torch.tensor([prompt_ids], dtype=torch.long, device="cpu")
-        with torch.inference_mode():
-            output = reference.model(
-                input_ids=input_ids,
-                use_cache=False,
-                return_dict=True,
-            )
-            reference_hidden = output.last_hidden_state[0].cpu().numpy()
-            reference_logits = (
-                reference.lm_head(output.last_hidden_state[:, -1:, :])
-                .squeeze(0)
-                .squeeze(0)
-                .cpu()
-                .numpy()
-            )
+        # Capture the official Transformers module boundaries directly. This
+        # avoids relying on output_hidden_states semantics that can omit the
+        # final decoder block's pre-norm output.
+        reference_stages: dict[str, np.ndarray] = {}
+        hook_handles = []
 
-        hidden_metrics = _metrics(sifo_hidden, reference_hidden)
+        def capture_hook(name: str):
+            def _capture(_module, _inputs, output):
+                tensor = output[0] if isinstance(output, tuple) else output
+                reference_stages[name] = (
+                    tensor.detach().to(dtype=torch.float32, device="cpu")
+                    .numpy()[0].copy()
+                )
+            return _capture
+
+        hook_handles.append(
+            reference.model.embed_tokens.register_forward_hook(
+                capture_hook("embedding")
+            )
+        )
+        for layer_index, layer in enumerate(reference.model.layers):
+            hook_handles.append(
+                layer.register_forward_hook(capture_hook(f"layer_{layer_index}"))
+            )
+        hook_handles.append(
+            reference.model.norm.register_forward_hook(capture_hook("final_norm"))
+        )
+
+        input_ids = torch.tensor([prompt_ids], dtype=torch.long, device="cpu")
+        try:
+            with torch.inference_mode():
+                output = reference.model(
+                    input_ids=input_ids,
+                    use_cache=False,
+                    return_dict=True,
+                )
+                reference_logits = (
+                    reference.lm_head(output.last_hidden_state[:, -1:, :])
+                    .squeeze(0)
+                    .squeeze(0)
+                    .cpu()
+                    .numpy()
+                )
+        finally:
+            for handle in hook_handles:
+                handle.remove()
+
+        stage_names = ["embedding"] + [
+            f"layer_{index}" for index in range(graph.profile.layers)
+        ] + ["final_norm"]
+        stage_reports = []
+        all_stages_match = True
+        for stage_index, stage_name in enumerate(stage_names):
+            if stage_name not in reference_stages:
+                raise RuntimeError(
+                    f"Transformers did not expose expected activation stage {stage_name}"
+                )
+            actual = sifo_stages[stage_index]
+            expected = reference_stages[stage_name]
+            if actual.shape != expected.shape:
+                raise RuntimeError(
+                    f"activation shape mismatch at {stage_name}: "
+                    f"SIFO {actual.shape}, Transformers {expected.shape}"
+                )
+            metrics = _metrics(actual, expected)
+            matches = bool(np.allclose(
+                actual, expected, rtol=args.rtol, atol=args.atol
+            ))
+            all_stages_match = all_stages_match and matches
+            stage_reports.append({
+                "name": stage_name,
+                "shape": list(actual.shape),
+                **metrics,
+                "matches": matches,
+            })
+
         logits_metrics = _metrics(sifo_logits, reference_logits)
-        hidden_ok = np.allclose(
-            sifo_hidden, reference_hidden, rtol=args.rtol, atol=args.atol
-        )
-        logits_ok = np.allclose(
+        logits_ok = bool(np.allclose(
             sifo_logits, reference_logits, rtol=args.rtol, atol=args.atol
-        )
+        ))
         report = {
-            "ok": bool(hidden_ok and logits_ok),
+            "ok": bool(all_stages_match and logits_ok),
             "model_id": args.model_id,
             "upstream_revision": checkpoint.provenance["upstream_revision"],
             "prompt": args.prompt,
             "prompt_token_ids": prompt_ids,
             "prompt_token_count": len(prompt_ids),
-            "hidden_state_shape": list(sifo_hidden.shape),
+            "activation_stage_count": len(stage_reports),
+            "activation_stages": stage_reports,
             "logits_shape": list(sifo_logits.shape),
             "tolerance": {"rtol": args.rtol, "atol": args.atol},
-            "hidden_states": hidden_metrics,
             "logits": logits_metrics,
-            "hidden_states_match": bool(hidden_ok),
-            "logits_match": bool(logits_ok),
+            "all_activation_stages_match": all_stages_match,
+            "logits_match": logits_ok,
             "torch_version": torch.__version__,
             "transformers_version": __import__("transformers").__version__,
             "elapsed_seconds": time.perf_counter() - started,
