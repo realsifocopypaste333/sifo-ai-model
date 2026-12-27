@@ -47,7 +47,7 @@ The native model target is the **SIFO Stage 4 OLMo 3 1B Instruct checkpoint** pu
 - Git and an internet connection for cloning the repository and downloading the model snapshot.
 - Disk space is checked by `install.sh` on the filesystem that contains `~/.local/share/sifo` before Python dependencies or model parts are installed. The installer reads the published SIFO GitHub Release asset sizes and calculates the required free space for the remaining downloads, full SQLite assembly, a 2 GiB Python/temp reserve, and a 10% safety margin (minimum 512 MiB). Do not use the 2.97 GB source-weight figure as the SQLite database size; the installer measures the actual release artifact.
 
-The project has not yet published a verified minimum RAM/VRAM requirement for end-user hardware. Do not interpret the small-device engineering target as a guarantee that this full checkpoint will fit or run at a useful speed on every 2 GB or 4 GB device.
+The native web-search feature uses outbound internet access from the SIFO server. It searches with DDGS using the automatic backend first and a Bing/Brave/Google fallback where available; results are displayed directly in chat as independent source cards and are not sent to the model. Search availability depends on network and external provider access.\n\nThe project has not yet published a verified minimum RAM/VRAM requirement for end-user hardware. Do not interpret the small-device engineering target as a guarantee that this full checkpoint will fit or run at a useful speed on every 2 GB or 4 GB device.
 
 ### Vulkan runtime requirements
 
@@ -157,10 +157,10 @@ git status --short
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -e '.[import,inference,vulkan]'
+python -m pip install -e '.[import,inference,vulkan,websearch]'
 ```
 
-The `import` extra provides Safetensors, NumPy, tokenizer and Hugging Face download support. The `inference` extra provides the native inference dependencies, including the model chat-template renderer. The `vulkan` extra installs the Python GPU-compute backend. PyTorch and Transformers are **not required** for normal SIFO-native inference.
+The `import` extra provides Safetensors, NumPy, tokenizer and Hugging Face download support. The `inference` extra provides the native inference dependencies, including the model chat-template renderer. The `vulkan` extra installs the Python GPU-compute backend. The `websearch` extra installs DDGS for standalone web and news search. Web results appear as separate cards in chat and are never included in prompts sent to the SIFO model. PyTorch and Transformers are **not required** for normal SIFO-native inference.
 
 Check that the CLI is available:
 
