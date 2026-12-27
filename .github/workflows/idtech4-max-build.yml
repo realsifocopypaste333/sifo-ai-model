@@ -26,7 +26,7 @@ jobs:
       - name: Compile and test C++17 runtime primitives
         run: |
           set -euxo pipefail
-          ./scripts/build-native-debian.sh
+          bash ./scripts/build-native-debian.sh
 
   doom3-linux-x86-all-targets:
     name: Full id Tech 4 runtime targets (Linux x86)
