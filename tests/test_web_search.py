@@ -494,3 +494,51 @@ def test_wikipedia_api_search_rejects_unknown_language():
 
     with pytest.raises(ValueError, match="language"):
         _search_wikipedia_api("Ayumi", "fr")
+
+
+
+def test_direct_web_research_fans_out_to_five_source_angles_without_ai(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    calls = []
+
+    def fake_search(query, search_type):
+        calls.append((query, search_type))
+        return [{
+            "title": query,
+            "url": "https://example.org/" + str(len(calls)),
+            "domain": "example.org",
+            "source": "Example",
+            "snippet": "Ayumi Hamasaki source result",
+            "date": "",
+        }]
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", fake_search)
+    result = bridge._search_direct_web_research("Ayumi Hamasaki")
+
+    assert len(calls) == 5
+    assert all(search_type == "web" for _, search_type in calls)
+    queries = {query for query, _ in calls}
+    assert "Ayumi Hamasaki" in queries
+    assert any("site:en.wikipedia.org" in query for query in queries)
+    assert any("site:fandom.com" in query for query in queries)
+    assert any("site:grokipedia.com" in query for query in queries)
+    assert any("official website" in query for query in queries)
+    assert len(result["results"]) == 5
+    assert {item["research_angle"] for item in result["results"]} == {
+        "Exact subject", "English Wikipedia", "Fandom / Wikia",
+        "Grokipedia", "Official sources",
+    }
+    assert result["provider"].startswith("DuckDuckGo · five-angle research")
+
+
+def test_multi_source_wikipedia_fandom_grokipedia_request_is_not_reduced_to_one_site():
+    from sifo.runtime.ollama_native_bridge import _detect_direct_search_request
+
+    routed = _detect_direct_search_request(
+        "Search Ayumi Hamasaki on Wikipedia, Fandom/Wikia, Grokipedia, and official sources"
+    )
+    assert routed is not None
+    assert routed["kind"] == "web"
+    assert "site:" not in routed["query"]
+    assert "Ayumi Hamasaki" in routed["query"]
