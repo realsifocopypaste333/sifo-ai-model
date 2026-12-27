@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 import threading
 import uuid
@@ -776,6 +776,116 @@ def _search_youtube_candidates(query: str, limit: int) -> list[dict[str, Any]]:
     return candidates[:limit]
 
 
+_BILIBILI_WBI_MIXIN_KEY_TABLE = (
+    46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
+    27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
+    37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
+    22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52,
+)
+
+
+def _bilibili_wbi_signed_params(params: Mapping[str, Any], img_key: str, sub_key: str, now: int | None = None) -> dict[str, Any]:
+    """Create the current anonymous Bilibili WBI signature for a search request."""
+    key_source = str(img_key or "") + str(sub_key or "")
+    if len(key_source) < 64 or not key_source[:64].isalnum():
+        raise ValueError("Invalid Bilibili WBI key material.")
+    mixin_key = "".join(key_source[index] for index in _BILIBILI_WBI_MIXIN_KEY_TABLE)[:32]
+    signed: dict[str, Any] = {
+        str(key): re.sub(r"[!'()*]", "", str(value))
+        for key, value in params.items()
+    }
+    signed["wts"] = int(time.time() if now is None else now)
+    canonical_query = urlencode(sorted(signed.items()))
+    signed["w_rid"] = hashlib.md5((canonical_query + mixin_key).encode("utf-8")).hexdigest()
+    return signed
+
+
+def _search_bilibili_candidates(query: str, limit: int = 40) -> list[dict[str, Any]]:
+    """Use Bilibili's current public web search and WBI signature when available."""
+    try:
+        import requests
+        session = requests.Session()
+        session.headers.update({
+            "Accept": "application/json, text/plain, */*",
+            "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "Referer": "https://www.bilibili.com/",
+            "Origin": "https://www.bilibili.com",
+        })
+        session.get("https://www.bilibili.com/", timeout=(4, 10))
+        finger_response = session.get(
+            "https://api.bilibili.com/x/frontend/finger/spi", timeout=(4, 10)
+        )
+        finger_response.raise_for_status()
+        finger_payload = finger_response.json()
+        finger_data = finger_payload.get("data") if isinstance(finger_payload, Mapping) else None
+        buvid3 = str(finger_data.get("b_3") or "") if isinstance(finger_data, Mapping) else ""
+        buvid4 = str(finger_data.get("b_4") or "") if isinstance(finger_data, Mapping) else ""
+        if not buvid3:
+            return []
+        session.cookies.set("buvid3", buvid3, domain=".bilibili.com", path="/")
+        if buvid4:
+            session.cookies.set("buvid4", buvid4, domain=".bilibili.com", path="/")
+
+        nav_response = session.get("https://api.bilibili.com/x/web-interface/nav", timeout=(4, 10))
+        nav_response.raise_for_status()
+        nav_payload = nav_response.json()
+        nav_data = nav_payload.get("data") if isinstance(nav_payload, Mapping) else None
+        wbi_img = nav_data.get("wbi_img") if isinstance(nav_data, Mapping) else None
+        if not isinstance(wbi_img, Mapping):
+            return []
+        img_url = str(wbi_img.get("img_url") or "")
+        sub_url = str(wbi_img.get("sub_url") or "")
+        img_key = urlsplit(img_url).path.rsplit("/", 1)[-1].split(".", 1)[0]
+        sub_key = urlsplit(sub_url).path.rsplit("/", 1)[-1].split(".", 1)[0]
+        signed = _bilibili_wbi_signed_params(
+            {"search_type": "video", "keyword": query, "page": 1, "order": "totalrank"},
+            img_key, sub_key,
+        )
+        response = session.get(
+            "https://api.bilibili.com/x/web-interface/wbi/search/type",
+            params=signed, timeout=(4, 12),
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, Mapping) or payload.get("code") not in {0, None}:
+            return []
+        data = payload.get("data")
+        records = data.get("result", []) if isinstance(data, Mapping) else []
+        output = []
+        for item in records or []:
+            if not isinstance(item, Mapping):
+                continue
+            bvid = str(item.get("bvid") or "").strip()
+            aid = str(item.get("aid") or "").strip()
+            if re.fullmatch(r"BV[0-9A-Za-z]{10}", bvid, re.I):
+                page_url = "https://www.bilibili.com/video/" + bvid
+            elif aid.isdigit():
+                page_url = "https://www.bilibili.com/video/av" + aid
+            else:
+                continue
+            title = re.sub(r"<[^>]+>", "", str(item.get("title") or "Bilibili video"))
+            title = title.replace("&amp;", "&").replace("&#34;", '"').replace("&#39;", "'")
+            thumbnail = str(item.get("pic") or "").strip()
+            if thumbnail.startswith("//"):
+                thumbnail = "https:" + thumbnail
+            elif thumbnail.startswith("http://"):
+                thumbnail = "https://" + thumbnail[len("http://"):]
+            candidate = {
+                "title": title[:300],
+                "href": page_url,
+                "description": str(item.get("description") or item.get("tag") or "")[:1200],
+            }
+            if thumbnail.startswith("https://"):
+                candidate["thumbnail"] = thumbnail
+            output.append(candidate)
+            if len(output) >= max(1, min(int(limit), 100)):
+                break
+        return output
+    except Exception:
+        return []
+
+
 def _search_odysee_candidates(query: str, media_kind: str, limit: int) -> list[dict[str, Any]]:
     try:
         import requests
@@ -887,6 +997,7 @@ def _search_audio_candidates(query: str) -> list[dict[str, Any]]:
     with ThreadPoolExecutor(max_workers=8, thread_name_prefix="sifo-audio-search") as pool:
         tasks.append(pool.submit(_search_youtube_candidates, query, 24))
         tasks.append(pool.submit(_search_odysee_candidates, query, "audio", 40))
+        tasks.append(pool.submit(_search_bilibili_candidates, query, 40))
         tasks.append(pool.submit(_search_peertube_candidates, query, 30))
         def ddgs_text(platform_query: str):
             from ddgs import DDGS
