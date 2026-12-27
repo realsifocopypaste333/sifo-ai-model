@@ -39,6 +39,26 @@ SIFO may request the rendered article fragment from MediaWiki's official
 \`action=parse\` API. API-rendered text is identified as such and is not claimed
 to be byte-for-byte original page HTML or the complete Wikipedia site chrome.
 
+## Inline source reading and fallback
+
+Clicking a web-search result title or its **Show article in chat** control
+loads the readable page into the current SIFO conversation; it does not open
+a new browser tab. Original-source links inside the sanitized reader are routed
+through the same inline reader.
+
+The reader uses browser-compatible request headers and supports HTML, XHTML,
+plain text, JSON, XML, RSS and Atom responses within the existing response-size
+limits. If server-side extraction is denied, returns no text, or the page
+requires client-side JavaScript, the chat offers **Try live website inside
+chat**. That view is a sandboxed browser frame and remains inside the chat.
+
+A website may still refuse to render in an embedded frame through
+X-Frame-Options or Content-Security-Policy frame-ancestors, require
+sign-in/cookies, use a paywall, or depend on browser features unavailable in
+a sandbox. SIFO does not bypass those site controls or execute untrusted page
+scripts in the SIFO application itself. Such sources cannot be guaranteed to
+open inline.
+
 ## Media result behavior
 
 - Image search stores validated temporary copies under SIFO's media-search
