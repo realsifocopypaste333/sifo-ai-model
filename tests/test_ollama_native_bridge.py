@@ -337,3 +337,83 @@ def test_native_source_page_preview_is_independent_from_ai_executor(monkeypatch)
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_native_media_search_is_inline_and_independent_from_the_ai_executor(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    calls = []
+    executor_calls = []
+
+    def fake_search(query, media_type, page=1):
+        calls.append((query, media_type, page))
+        return {
+            "query": query,
+            "type": media_type,
+            "provider": "Test YouTube provider",
+            "results": [{
+                "title": "Native SIFO test video",
+                "url": "https://www.youtube.com/watch?v=abcde123456",
+                "embed_url": "https://www.youtube-nocookie.com/embed/abcde123456?rel=0",
+                "thumbnail": "https://i.ytimg.com/vi/abcde123456/hqdefault.jpg",
+                "source": "YouTube",
+                "domain": "youtube.com",
+            }],
+            "page": page,
+            "has_more": True,
+            "searched_at": "2026-12-27T00:00:00+00:00",
+        }
+
+    monkeypatch.setattr(bridge, "_search_media_results", fake_search)
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: executor_calls.append(messages) or "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, content_type, raw = _request(
+            f"http://{host}:{port}/api/media-search?q=Ayumi&type=video&page=2"
+        )
+        payload = json.loads(raw)
+        assert status == 200
+        assert content_type.startswith("application/json")
+        assert payload["type"] == "video"
+        assert payload["query"] == "Ayumi"
+        assert payload["page"] == 2
+        assert payload["has_more"] is True
+        assert payload["results"][0]["embed_url"].startswith("https://www.youtube-nocookie.com/")
+        assert calls == [("Ayumi", "video", 2)]
+        assert executor_calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_media_search_rejects_missing_query_and_unknown_type():
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "must not be called",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        for path, expected in (
+            ("/api/media-search?type=image", "query is required"),
+            ("/api/media-search?q=cat&type=website", "media type"),
+        ):
+            try:
+                _request(f"http://{host}:{port}{path}")
+                raise AssertionError("invalid media search unexpectedly succeeded")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 400
+                assert expected in exc.read().decode().lower()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
