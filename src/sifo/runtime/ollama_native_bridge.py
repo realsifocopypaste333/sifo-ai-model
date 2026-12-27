@@ -258,6 +258,204 @@ def _search_duckduckgo(query: str, search_type: str = "web") -> list[dict[str, s
     return []
 
 
+def _safe_media_result_url(raw_url: Any, *, https_only: bool = True) -> str:
+    """Validate a public media/source URL before exposing it to the browser."""
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return ""
+    try:
+        normalized = _validate_public_web_url(raw_url.strip())
+    except ValueError:
+        return ""
+    parsed = urlsplit(normalized)
+    if https_only and parsed.scheme != "https":
+        return ""
+    return normalized
+
+
+def _youtube_video_id(raw_url: Any) -> str:
+    """Extract only canonical 11-character YouTube IDs from official watch URLs."""
+    if not isinstance(raw_url, str) or not raw_url.strip():
+        return ""
+    try:
+        parsed = urlsplit(raw_url.strip())
+    except ValueError:
+        return ""
+    host = (parsed.hostname or "").casefold().rstrip(".")
+    if host == "youtu.be":
+        candidate = parsed.path.strip("/").split("/", 1)[0]
+    elif host == "youtube.com" or host.endswith(".youtube.com"):
+        if parsed.path == "/watch":
+            candidate = (parse_qs(parsed.query).get("v") or [""])[0]
+        else:
+            parts = [part for part in parsed.path.split("/") if part]
+            candidate = parts[1] if len(parts) >= 2 and parts[0] in {"embed", "shorts", "live", "v"} else ""
+    else:
+        return ""
+    return candidate if re.fullmatch(r"[A-Za-z0-9_-]{11}", candidate or "") else ""
+
+
+def _search_youtube_media(query: str, *, page: int, kind: str) -> tuple[list[dict[str, str]], bool, str]:
+    """Search YouTube with yt-dlp first; use DDGS videos as a bounded fallback."""
+    page_size = 50 if kind == "video" else 12
+    page = max(1, min(int(page), 40 if kind == "video" else 1))
+    offset = (page - 1) * page_size if kind == "video" else 0
+    cumulative_limit = min(2000, offset + page_size + (1 if kind == "video" else 0))
+    raw_entries: list[Mapping[str, Any]] = []
+    provider = "YouTube · yt-dlp"
+
+    try:
+        import yt_dlp
+
+        options = {
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+            "extract_flat": "in_playlist",
+            "playlistend": cumulative_limit,
+            "ignoreerrors": True,
+            "socket_timeout": 10,
+            "retries": 1,
+            "extractor_retries": 1,
+        }
+        with yt_dlp.YoutubeDL(options) as extractor:
+            payload = extractor.extract_info(
+                f"ytsearch{cumulative_limit}:{query}",
+                download=False,
+            )
+        entries = payload.get("entries", []) if isinstance(payload, Mapping) else []
+        raw_entries = [item for item in entries or [] if isinstance(item, Mapping)]
+    except Exception:
+        raw_entries = []
+
+    if not raw_entries:
+        try:
+            from ddgs import DDGS
+            client = DDGS()
+            raw_entries = [
+                item for item in (client.videos(query, max_results=min(50, page_size + offset)) or [])
+                if isinstance(item, Mapping)
+            ]
+            provider = "DuckDuckGo video index · YouTube results"
+        except Exception as exc:
+            raise RuntimeError(
+                "Video search requires yt-dlp or the installed DDGS websearch extra."
+            ) from exc
+
+    results: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for entry in raw_entries:
+        video_id = ""
+        for key in ("id", "url", "webpage_url", "original_url", "href", "content"):
+            value = entry.get(key)
+            if isinstance(value, str):
+                video_id = _youtube_video_id(
+                    value if "://" in value else "https://www.youtube.com/watch?v=" + value
+                )
+                if video_id:
+                    break
+        if not video_id or video_id in seen:
+            continue
+        availability = str(entry.get("availability") or "").casefold()
+        if availability == "private":
+            continue
+        seen.add(video_id)
+        thumbnail = str(entry.get("thumbnail") or "").strip()
+        if not thumbnail.startswith("https://") or not urlsplit(thumbnail).hostname:
+            thumbnail = f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
+        watch_url = f"https://www.youtube.com/watch?v={video_id}"
+        results.append({
+            "title": str(entry.get("title") or entry.get("name") or "YouTube video")[:300],
+            "url": watch_url,
+            "embed_url": f"https://www.youtube-nocookie.com/embed/{video_id}?rel=0",
+            "thumbnail": thumbnail[:2048],
+            "domain": "youtube.com",
+            "source": "YouTube",
+            "snippet": str(entry.get("description") or entry.get("descriptionSnippet") or "")[:1200],
+            "duration": str(entry.get("duration_string") or entry.get("duration") or "")[:40],
+            "video_id": video_id,
+        })
+
+    has_more = False
+    if kind == "video":
+        page_results = results[offset:offset + page_size]
+        has_more = page < 40 and len(results) >= offset + page_size
+    else:
+        page_results = results[:page_size]
+    return page_results, has_more, provider
+
+
+def _search_media_results(query: str, media_type: str, page: int = 1) -> dict[str, Any]:
+    """Run media discovery independently of the model; return safe inline chat cards."""
+    query = str(query or "").strip()
+    if not query or len(query) > 400:
+        raise ValueError("A media search query is required and must be 400 characters or fewer.")
+    if media_type not in {"image", "video", "audio"}:
+        raise ValueError("Media type must be image, video, or audio.")
+
+    if media_type in {"video", "audio"}:
+        results, has_more, provider = _search_youtube_media(
+            query, page=page, kind=media_type,
+        )
+    else:
+        try:
+            from ddgs import DDGS
+        except ImportError as exc:
+            raise RuntimeError(
+                "Image search requires the 'websearch' extra. Re-run the SIFO installer."
+            ) from exc
+        try:
+            candidates = DDGS().images(query, max_results=30) or []
+        except Exception as exc:
+            raise RuntimeError("The image-search provider could not complete the request.") from exc
+
+        results = []
+        seen_images: set[str] = set()
+        for item in candidates:
+            if not isinstance(item, Mapping):
+                continue
+            image_url = _safe_media_result_url(item.get("image") or item.get("thumbnail"))
+            if not image_url or image_url in seen_images:
+                continue
+            source_url = _safe_media_result_url(item.get("url") or "")
+            thumbnail_url = _safe_media_result_url(item.get("thumbnail") or "")
+            if not thumbnail_url:
+                thumbnail_url = image_url
+            parsed = urlsplit(source_url or image_url)
+            seen_images.add(image_url)
+            results.append({
+                "title": str(item.get("title") or item.get("source") or "Web image")[:300],
+                "url": source_url or image_url,
+                "image_url": image_url,
+                "thumbnail": thumbnail_url,
+                "domain": (parsed.hostname or "Image source")[:180],
+                "source": str(item.get("source") or parsed.hostname or "Web")[:180],
+                "snippet": str(item.get("description") or item.get("title") or "")[:1000],
+            })
+            if len(results) >= 24:
+                break
+        provider = "DuckDuckGo Images"
+
+        return {
+            "query": query,
+            "type": media_type,
+            "provider": provider,
+            "results": results,
+            "page": 1,
+            "has_more": False,
+            "searched_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    return {
+        "query": query,
+        "type": media_type,
+        "provider": provider,
+        "results": results,
+        "page": max(1, min(int(page), 40 if media_type == "video" else 1)),
+        "has_more": has_more,
+        "searched_at": datetime.now(timezone.utc).isoformat(),
+    }
+
+
 class NativeBridgeError(RuntimeError):
     """The native SIFO bridge cannot safely serve the requested model."""
 
@@ -395,6 +593,36 @@ def create_native_ollama_server(
                 "results": results,
             })
 
+        def _serve_media_search(self) -> None:
+            params = parse_qs(urlsplit(self.path).query)
+            query = (params.get("q") or [""])[0].strip()
+            media_type = (params.get("type") or ["image"])[0].strip().lower()
+            try:
+                page = max(1, min(int((params.get("page") or ["1"])[0]), 40))
+            except (TypeError, ValueError):
+                self._send(400, {"error": "Media search page must be a positive integer."})
+                return
+            if not query:
+                self._send(400, {"error": "A media search query is required."})
+                return
+            if len(query) > 400:
+                self._send(400, {"error": "Media search queries must be 400 characters or fewer."})
+                return
+            if media_type not in {"image", "video", "audio"}:
+                self._send(400, {"error": "Media type must be image, video, or audio."})
+                return
+            try:
+                payload = _search_media_results(query, media_type, page)
+            except ValueError as exc:
+                self._send(400, {"error": str(exc)})
+                return
+            except Exception as exc:
+                self._send(502, {
+                    "error": str(exc)[:500] or "The media-search provider could not complete the request."
+                })
+                return
+            self._send(200, payload)
+
         def _serve_web_page(self) -> None:
             params = parse_qs(urlsplit(self.path).query)
             source_url = (params.get("url") or [""])[0].strip()
@@ -432,6 +660,8 @@ def create_native_ollama_server(
                 self._serve_web_search()
             elif urlsplit(self.path).path == "/api/web-page":
                 self._serve_web_page()
+            elif urlsplit(self.path).path == "/api/media-search":
+                self._serve_media_search()
             elif urlsplit(self.path).path == "/api/status":
                 query = parse_qs(urlsplit(self.path).query)
                 request_id = (query.get("request_id") or [None])[0]
