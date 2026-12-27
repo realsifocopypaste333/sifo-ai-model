@@ -305,8 +305,9 @@ def _search_wikipedia_api(query: str, language: str) -> list[dict[str, str]]:
     params = {
         "action": "query", "generator": "search", "gsrsearch": subject,
         "gsrnamespace": 0, "gsrlimit": 12,
-        "prop": "extracts|info|revisions", "explaintext": 1, "exsentences": 6,
+        "prop": "extracts|info|revisions|pageimages", "explaintext": 1, "exsentences": 6,
         "inprop": "url", "rvprop": "timestamp", "rvlimit": 1, "redirects": 1,
+        "piprop": "thumbnail", "pithumbsize": 640,
         "format": "json", "formatversion": 2,
     }
     request = Request(
@@ -350,13 +351,22 @@ def _search_wikipedia_api(query: str, language: str) -> list[dict[str, str]]:
         timestamp = ""
         if isinstance(revisions, list) and revisions and isinstance(revisions[0], Mapping):
             timestamp = str(revisions[0].get("timestamp") or "")
-        results.append({
+        result = {
             "title": title[:400], "url": url[:2048],
             "domain": f"{language}.wikipedia.org",
             "source": "English Wikipedia" if language == "en" else "Wikipedia bahasa Indonesia",
             "snippet": str(page.get("extract") or "").strip()[:1600],
             "date": timestamp[:100],
-        })
+        }
+        thumbnail = page.get("thumbnail")
+        image_url = str(thumbnail.get("source") or "").strip() if isinstance(thumbnail, Mapping) else ""
+        image = urlsplit(image_url)
+        if (
+            image.scheme == "https" and image.hostname == "upload.wikimedia.org"
+            and not image.username and not image.password and len(image_url) <= 2048
+        ):
+            result["image_url"] = image_url
+        results.append(result)
         if len(results) >= 12:
             break
     return results
@@ -2119,6 +2129,10 @@ def create_native_ollama_server(
             params = parse_qs(urlsplit(self.path).query)
             query = (params.get("q") or [""])[0].strip()
             search_type = (params.get("type") or ["web"])[0].strip().lower()
+            requested_source = (params.get("source") or [""])[0].strip().lower()
+            if requested_source not in {"", "wikipedia"}:
+                self._send(400, {"error": "Unsupported web-search source."})
+                return
             if not query:
                 self._send(400, {"error": "A search query is required."})
                 return
@@ -2130,21 +2144,28 @@ def create_native_ollama_server(
                 return
             try:
                 wiki_request = _wikipedia_search_request(query) if search_type == "web" else None
-                if wiki_request is None:
+                languages = (
+                    ["en", "id"] if requested_source == "wikipedia"
+                    else ([wiki_request[0]] if wiki_request is not None else [])
+                )
+                if not languages:
                     results = _search_duckduckgo(query, search_type)
                     provider = "DuckDuckGo · multi-backend"
                 else:
-                    language, _subject = wiki_request
                     wiki_results: list[dict[str, str]] = []
                     web_results: list[dict[str, str]] = []
                     failures: list[str] = []
-                    with ThreadPoolExecutor(max_workers=2) as pool:
-                        wiki_future = pool.submit(_search_wikipedia_api, query, language)
+                    with ThreadPoolExecutor(max_workers=len(languages) + 1) as pool:
+                        wiki_futures = [
+                            (language, pool.submit(_search_wikipedia_api, query, language))
+                            for language in languages
+                        ]
                         web_future = pool.submit(_search_duckduckgo, query, search_type)
-                        try:
-                            wiki_results = wiki_future.result()
-                        except Exception as exc:
-                            failures.append("Wikipedia API: " + exc.__class__.__name__)
+                        for language, future in wiki_futures:
+                            try:
+                                wiki_results.extend(future.result())
+                            except Exception as exc:
+                                failures.append(f"{language}-Wikipedia API: " + exc.__class__.__name__)
                         try:
                             web_results = web_future.result()
                         except Exception as exc:
@@ -2164,14 +2185,18 @@ def create_native_ollama_server(
                             break
                     if not results and failures:
                         raise RuntimeError(
-                            "Direct Wikipedia and web-index search both failed: " + "; ".join(failures)
+                            "Direct Wikipedia and web-index search failed: " + "; ".join(failures)
                         )
+                    wiki_languages_found = {
+                        str(item.get("domain") or "").split(".", 1)[0]
+                        for item in wiki_results
+                    }
                     if wiki_results and web_results:
-                        provider = "Wikipedia MediaWiki API + DuckDuckGo"
+                        provider = "English + Indonesian Wikipedia MediaWiki API + DuckDuckGo"
                     elif wiki_results:
                         provider = "Wikipedia MediaWiki API"
                     elif web_results:
-                        provider = "DuckDuckGo · Wikipedia API fallback unavailable"
+                        provider = "DuckDuckGo · Wikipedia API unavailable"
                     else:
                         provider = "Wikipedia MediaWiki API + DuckDuckGo"
             except Exception as exc:
@@ -2183,6 +2208,7 @@ def create_native_ollama_server(
                 "query": query,
                 "type": search_type,
                 "provider": provider,
+                "source": requested_source,
                 "results": results,
             })
 
