@@ -488,11 +488,14 @@ def test_vulkan_bind_group_cache_is_cleared_when_scratch_buffer_grows(monkeypatc
         def dispatch_workgroups(self,*a): pass
         def end(self): pass
     class Encoder:
-        def begin_compute_pass(self): self.p=Pass(); return self.p
+        def begin_compute_pass(self):
+            self.p=Pass()
+            return self.p
         def finish(self): return self.p
     class Queue:
         def write_buffer(self,b,o,d):
-            raw=memoryview(d).cast("B"); b.data[o:o+len(raw)]=raw
+            raw=memoryview(d).cast("B")
+            b.data[o:o+len(raw)]=raw
         def submit(self,commands):
             for c in commands:
                 entries=[c.bind_group["entries"][i]["resource"] for i in range(4)]
@@ -510,13 +513,17 @@ def test_vulkan_bind_group_cache_is_cleared_when_scratch_buffer_grows(monkeypatc
         def create_bind_group_layout(self,entries): return entries
         def create_pipeline_layout(self,bind_group_layouts): return bind_group_layouts
         def create_compute_pipeline(self,layout,compute): return compute["entry_point"]
-        def create_buffer(self,*,size,usage,label=""): counters["buffers"]+=1; return Buffer(size,usage)
+        def create_buffer(self,*,size,usage,label=""):
+            counters["buffers"]+=1
+            return Buffer(size,usage)
         def create_buffer_with_data(self,*,data,usage,label=""):
             counters["buffers"]+=1
             b=Buffer(memoryview(data).nbytes,usage)
             b.data[:]=memoryview(data).cast("B")
             return b
-        def create_bind_group(self,*,layout,entries): counters["binds"]+=1; return {"entries":entries}
+        def create_bind_group(self,*,layout,entries):
+            counters["binds"]+=1
+            return {"entries":entries}
         def create_command_encoder(self,label=""): return Encoder()
         def destroy(self): pass
     class Adapter:
