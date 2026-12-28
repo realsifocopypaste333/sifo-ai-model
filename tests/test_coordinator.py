@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+import sqlite3
 
 import pytest
 
@@ -179,6 +180,118 @@ def test_follow_up_search_resolves_simple_entity_and_sanitises_private_payload()
     ]
     result = _safe_search_query("What did he create?", follow_up=True, history=unsafe_history)
     assert "secret-value" not in result
+
+
+def test_low_coverage_web_snippets_trigger_at_most_two_bounded_page_reads(tmp_path):
+    _router, manager = _stack(tmp_path)
+    page_calls = []
+
+    def search(query, kind, intent):
+        return {
+            "provider": "test",
+            "results": [{
+                "title": "Ada Lovelace",
+                "url": "https://example.org/ada",
+                "domain": "example.org",
+                "snippet": "Ada Lovelace was a mathematician.",
+            }],
+        }
+
+    def read_page(url):
+        page_calls.append(url)
+        return {
+            "title": "Ada Lovelace — biography",
+            "url": url,
+            "domain": "example.org",
+            "content": (
+                "Ada Lovelace was an English mathematician and writer. "
+                "She worked on Charles Babbage's Analytical Engine and wrote "
+                "notes describing a method for calculating Bernoulli numbers."
+            ),
+            "retrieved_at": "2026-12-29T00:00:00+00:00",
+        }
+
+    result = manager.coordinate(
+        "Who is Ada Lovelace?",
+        memory_search=lambda query, **kwargs: [],
+        web_search=search,
+        page_fetch=read_page,
+    )
+    assert page_calls == ["https://example.org/ada"]
+    assert result["metadata"]["page_read_count"] == 1
+    assert result["metadata"]["evidence_status"] == "web_page_extracts_available"
+    assert result["web_sources"][0]["metadata"]["evidence_level"] == "bounded_page_extract"
+    assert "bounded text extraction" in result["guidance"]
+    assert manager.stats()["web_pages_read"] == 1
+
+
+def test_web_page_reader_is_skipped_when_snippets_have_sufficient_coverage(tmp_path):
+    _router, manager = _stack(tmp_path)
+    page_calls = []
+    local = _source(
+        "Linus Torvalds",
+        "Linus Torvalds is a Finnish-American software engineer who created the Linux kernel.",
+    )
+    result = manager.coordinate(
+        "Who is Linus Torvalds?",
+        memory_search=lambda query, **kwargs: [],
+        web_search=lambda query, kind, intent: {
+            "provider": "test",
+            "results": [
+                {
+                    "title": "Linus Torvalds",
+                    "url": "https://example.org/linus",
+                    "domain": "example.org",
+                    "snippet": "Linus Torvalds is a Finnish-American software engineer who created the Linux kernel.",
+                },
+                {
+                    "title": "Linux Kernel",
+                    "url": "https://example.org/linux",
+                    "domain": "example.net",
+                    "snippet": "Linus Torvalds created and maintains the Linux kernel.",
+                },
+            ],
+        },
+        page_fetch=lambda url: page_calls.append(url) or {},
+    )
+    assert len(result["web_sources"]) == 2
+    assert result["metadata"]["page_read_count"] == 0
+    assert page_calls == []
+
+
+def test_coordinator_migrates_previous_run_table_without_page_count(tmp_path):
+    database = tmp_path / "orchestration.sqlite3"
+    router = AnswerOrchestrator(database)
+    with sqlite3.connect(database) as connection:
+        connection.execute("""
+            CREATE TABLE answer_coordinator_runs (
+                route_id INTEGER PRIMARY KEY,
+                query_sha256 TEXT NOT NULL,
+                intent TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                decision_reason TEXT NOT NULL,
+                local_enabled INTEGER NOT NULL,
+                local_source_count INTEGER NOT NULL,
+                local_coverage REAL NOT NULL,
+                web_allowed INTEGER NOT NULL,
+                web_planned INTEGER NOT NULL,
+                web_attempted INTEGER NOT NULL,
+                web_source_count INTEGER NOT NULL,
+                combined_coverage REAL NOT NULL,
+                evidence_status TEXT NOT NULL,
+                search_kind TEXT NOT NULL,
+                error_class TEXT NOT NULL DEFAULT '',
+                latency_ms INTEGER NOT NULL,
+                policy_version TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY(route_id) REFERENCES answer_route_events(id) ON DELETE CASCADE
+            )
+        """)
+    manager = SIFOCoordinator(database, router)
+    with sqlite3.connect(database) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(answer_coordinator_runs)")}
+    assert "page_read_count" in columns
+    assert manager.stats()["runs_recorded"] == 0
 
 
 def test_feedback_is_explicit_deduplicated_and_aggregated(tmp_path):
