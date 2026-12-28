@@ -293,3 +293,25 @@ def test_prefill_only_computes_logits_for_final_prompt_token():
     # One logits pass for the last prompt token and one for the first generated
     # token. The other prompt positions never need vocabulary projection.
     assert len(calls) == 2
+
+
+
+def test_attention_accumulates_fp32_directly_from_fp16_kv_spans():
+    rng = np.random.default_rng(4815)
+    query = rng.normal(size=(8, 32)).astype(np.float32)
+    keys = rng.normal(size=(2, 31, 32)).astype(np.float16)
+    values = rng.normal(size=(2, 31, 32)).astype(np.float16)
+    parts = (
+        (keys[:, :9], values[:, :9]),
+        (keys[:, 9:23], values[:, 9:23]),
+        (keys[:, 23:], values[:, 23:]),
+    )
+
+    actual = grouped_causal_attention_parts(
+        query, parts, num_query_heads=8
+    )
+    expected = grouped_causal_attention(
+        query, keys.astype(np.float32), values.astype(np.float32),
+        num_query_heads=8,
+    )
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
