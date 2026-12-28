@@ -488,3 +488,21 @@ def test_font_settings_use_installed_gnu_linux_families_and_allow_larger_text():
     assert 'root.style.setProperty("--ui-font-scale"' in WEB_CHAT_HTML
     assert "loadSystemFonts()" in WEB_CHAT_HTML
     assert "font-size:calc(" in WEB_CHAT_HTML
+
+
+
+def test_web_chat_includes_many_named_color_themes():
+    themes = {
+        "dracula", "nord", "catppuccin-mocha", "catppuccin-latte",
+        "tokyo-night", "gruvbox-dark", "gruvbox-light",
+        "solarized-dark", "solarized-light", "one-dark", "monokai",
+        "github-dark", "github-light", "rose-pine", "everforest",
+        "kanagawa", "ayu-dark", "high-contrast",
+    }
+    for theme in themes:
+        assert f'<option value="{theme}">' in WEB_CHAT_HTML
+        assert f':root[data-theme="{theme}"]' in WEB_CHAT_HTML
+    assert '<optgroup label="Popular editor themes">' in WEB_CHAT_HTML
+    assert '<optgroup label="Pastel & nature">' in WEB_CHAT_HTML
+    assert 'prefs.theme=$("theme").value' in WEB_CHAT_HTML
+    assert 'savePrefs()' in WEB_CHAT_HTML

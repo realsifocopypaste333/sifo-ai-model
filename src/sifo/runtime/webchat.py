@@ -202,6 +202,30 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 :root[data-theme="ocean"]{color-scheme:dark;--bg:#071923;--side:#0b2230;--panel:#103040;--panel2:#163b4d;--line:#285366;--text:#e8f8ff;--muted:#a4c2d0;--subtle:#7698a8;--bubble:#113144;--input:#0c2635}
 :root[data-theme="forest"]{color-scheme:dark;--bg:#101b17;--side:#17251e;--panel:#1e3027;--panel2:#263b30;--line:#3b5647;--text:#eef8f0;--muted:#b0c8b6;--subtle:#809d88;--bubble:#203329;--input:#182820}
 :root[data-theme="sakura"]{color-scheme:dark;--bg:#21151f;--side:#2b1c2a;--panel:#382536;--panel2:#452d43;--line:#61415d;--text:#fff0f7;--muted:#d8b8ca;--subtle:#aa879e;--bubble:#392637;--input:#2e202d}
+
+/* Community-inspired editor themes */
+:root[data-theme="dracula"]{color-scheme:dark;--bg:#282a36;--side:#21222c;--panel:#343746;--panel2:#3b3e50;--line:#50546b;--text:#f8f8f2;--muted:#c6c6d1;--subtle:#9da0b5;--bubble:#343746;--input:#242631;--accent:#bd93f9;--accentText:#171321}
+:root[data-theme="nord"]{color-scheme:dark;--bg:#2e3440;--side:#272d38;--panel:#3b4252;--panel2:#434c5e;--line:#4c566a;--text:#eceff4;--muted:#d8dee9;--subtle:#a3b1c6;--bubble:#343c4b;--input:#303744;--accent:#88c0d0;--accentText:#202b35}
+:root[data-theme="catppuccin-mocha"]{color-scheme:dark;--bg:#1e1e2e;--side:#181825;--panel:#242438;--panel2:#313149;--line:#45475a;--text:#cdd6f4;--muted:#bac2de;--subtle:#9399b2;--bubble:#29293f;--input:#242438;--accent:#cba6f7;--accentText:#211b2b}
+:root[data-theme="catppuccin-latte"]{color-scheme:light;--bg:#eff1f5;--side:#e6e9ef;--panel:#e6e9ef;--panel2:#dce0e8;--line:#ccd0da;--text:#4c4f69;--muted:#5c5f77;--subtle:#7c7f93;--bubble:#ffffff;--input:#f5f5f7;--accent:#8839ef;--accentText:#ffffff}
+:root[data-theme="tokyo-night"]{color-scheme:dark;--bg:#1a1b26;--side:#16161e;--panel:#24283b;--panel2:#292e42;--line:#3b4261;--text:#c0caf5;--muted:#a9b1d6;--subtle:#7982a9;--bubble:#222638;--input:#1f2335;--accent:#7aa2f7;--accentText:#151827}
+:root[data-theme="gruvbox-dark"]{color-scheme:dark;--bg:#282828;--side:#1d2021;--panel:#32302f;--panel2:#3c3836;--line:#504945;--text:#ebdbb2;--muted:#d5c4a1;--subtle:#a89984;--bubble:#32302f;--input:#292524;--accent:#fabd2f;--accentText:#282828}
+:root[data-theme="gruvbox-light"]{color-scheme:light;--bg:#fbf1c7;--side:#f2e5bc;--panel:#f2e5bc;--panel2:#ebdbb2;--line:#d5c4a1;--text:#3c3836;--muted:#504945;--subtle:#7c6f64;--bubble:#fff8dc;--input:#f8edc3;--accent:#b57614;--accentText:#fff8dc}
+:root[data-theme="solarized-dark"]{color-scheme:dark;--bg:#002b36;--side:#073642;--panel:#0b3b46;--panel2:#104651;--line:#28545d;--text:#fdf6e3;--muted:#eee8d5;--subtle:#93a1a1;--bubble:#073642;--input:#06313c;--accent:#268bd2;--accentText:#fdf6e3}
+:root[data-theme="solarized-light"]{color-scheme:light;--bg:#fdf6e3;--side:#eee8d5;--panel:#f5efdc;--panel2:#eee8d5;--line:#d8d1bd;--text:#586e75;--muted:#657b83;--subtle:#839496;--bubble:#fffaf0;--input:#f8f1df;--accent:#268bd2;--accentText:#ffffff}
+:root[data-theme="one-dark"]{color-scheme:dark;--bg:#282c34;--side:#21252b;--panel:#2c313a;--panel2:#333943;--line:#454c59;--text:#abb2bf;--muted:#9da5b4;--subtle:#777f8e;--bubble:#2c313a;--input:#252a31;--accent:#61afef;--accentText:#15202b}
+:root[data-theme="monokai"]{color-scheme:dark;--bg:#272822;--side:#202117;--panel:#303127;--panel2:#3a3b30;--line:#515247;--text:#f8f8f2;--muted:#cfcfc2;--subtle:#a6a69a;--bubble:#303127;--input:#25261f;--accent:#a6e22e;--accentText:#202117}
+:root[data-theme="github-dark"]{color-scheme:dark;--bg:#0d1117;--side:#010409;--panel:#161b22;--panel2:#21262d;--line:#30363d;--text:#e6edf3;--muted:#b1bac4;--subtle:#8b949e;--bubble:#161b22;--input:#0d1117;--accent:#2f81f7;--accentText:#ffffff}
+:root[data-theme="github-light"]{color-scheme:light;--bg:#ffffff;--side:#f6f8fa;--panel:#ffffff;--panel2:#f6f8fa;--line:#d0d7de;--text:#1f2328;--muted:#59636e;--subtle:#6e7781;--bubble:#f6f8fa;--input:#ffffff;--accent:#0969da;--accentText:#ffffff}
+:root[data-theme="rose-pine"]{color-scheme:dark;--bg:#191724;--side:#1f1d2e;--panel:#26233a;--panel2:#312e49;--line:#403d5b;--text:#e0def4;--muted:#c6c3df;--subtle:#908caa;--bubble:#26233a;--input:#1f1d2e;--accent:#ebbcba;--accentText:#2b2027}
+:root[data-theme="everforest"]{color-scheme:dark;--bg:#2d353b;--side:#272e33;--panel:#343f44;--panel2:#3d484d;--line:#4b565c;--text:#d3c6aa;--muted:#c0b9a3;--subtle:#9da99b;--bubble:#343f44;--input:#2f393e;--accent:#a7c080;--accentText:#26302b}
+:root[data-theme="kanagawa"]{color-scheme:dark;--bg:#1f1f28;--side:#16161d;--panel:#2a2a37;--panel2:#363646;--line:#49495a;--text:#dcd7ba;--muted:#c8c093;--subtle:#938aa9;--bubble:#2a2a37;--input:#22222d;--accent:#7e9cd8;--accentText:#171923}
+:root[data-theme="ayu-dark"]{color-scheme:dark;--bg:#0b0e14;--side:#0f131a;--panel:#171b24;--panel2:#202632;--line:#303744;--text:#bfbdb6;--muted:#a6a69c;--subtle:#777e8b;--bubble:#171b24;--input:#11151d;--accent:#e6b450;--accentText:#242016}
+:root[data-theme="high-contrast"]{color-scheme:dark;--bg:#000000;--side:#050505;--panel:#111111;--panel2:#1b1b1b;--line:#777777;--text:#ffffff;--muted:#e6e6e6;--subtle:#c2c2c2;--bubble:#111111;--input:#050505;--accent:#ffff00;--accentText:#000000}
+:root[data-theme="catppuccin-latte"] .stop,
+:root[data-theme="gruvbox-light"] .stop,
+:root[data-theme="solarized-light"] .stop,
+:root[data-theme="github-light"] .stop{background:#fff0f1;color:#a52d3b}
 :root[data-accent="sky"]{--accent:#7dd3fc;--accentText:#08202b}
 :root[data-accent="rose"]{--accent:#fb7185;--accentText:#300a12}
 :root[data-accent="teal"]{--accent:#2dd4bf;--accentText:#06231f}
@@ -391,7 +415,20 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  <p class="settings-intro">Customize the chat appearance and generation parameters. These preferences are saved in this browser.</p>
  <div class="setting-group">
   <div class="group-title">APPEARANCE</div>
-  <label class="setting"><span>Theme<small>Choose light, dark, or follow your system</small></span><select id="theme"><option value="midnight">Midnight</option><option value="dark">Classic dark</option><option value="graphite">Graphite</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sakura">Sakura</option><option value="light">Light</option><option value="system">System</option></select></label>
+  <label class="setting"><span>Theme<small>Choose a complete color palette</small></span><select id="theme">
+   <optgroup label="SIFO classics">
+    <option value="midnight">Midnight</option><option value="dark">Classic dark</option><option value="graphite">Graphite</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sakura">Sakura</option><option value="light">Light</option><option value="system">Follow system</option>
+   </optgroup>
+   <optgroup label="Popular editor themes">
+    <option value="dracula">Dracula</option><option value="nord">Nord</option><option value="one-dark">One Dark</option><option value="monokai">Monokai</option><option value="github-dark">GitHub Dark</option><option value="github-light">GitHub Light</option>
+   </optgroup>
+   <optgroup label="Pastel & nature">
+    <option value="catppuccin-mocha">Catppuccin Mocha</option><option value="catppuccin-latte">Catppuccin Latte</option><option value="rose-pine">Rosé Pine</option><option value="everforest">Everforest</option>
+   </optgroup>
+   <optgroup label="Night, retro & classic palettes">
+    <option value="tokyo-night">Tokyo Night</option><option value="gruvbox-dark">Gruvbox Dark</option><option value="gruvbox-light">Gruvbox Light</option><option value="solarized-dark">Solarized Dark</option><option value="solarized-light">Solarized Light</option><option value="kanagawa">Kanagawa</option><option value="ayu-dark">Ayu Dark</option><option value="high-contrast">High Contrast Black</option>
+   </optgroup>
+  </select></label>
   <div class="setting"><span>Accent color<small>Choose from thirteen UI highlight colors</small></span><div class="accent-options"><button class="accent-choice" type="button" data-value="lime" title="Lime" aria-label="Lime" aria-pressed="true"></button><button class="accent-choice" type="button" data-value="blue" title="Blue" aria-label="Blue" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="violet" title="Violet" aria-label="Violet" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="orange" title="Orange" aria-label="Orange" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="sky" title="Sky" aria-label="Sky" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="rose" title="Rose" aria-label="Rose" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="teal" title="Teal" aria-label="Teal" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="cyan" title="Cyan" aria-label="Cyan" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="pink" title="Pink" aria-label="Pink" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="red" title="Red" aria-label="Red" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="amber" title="Amber" aria-label="Amber" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="emerald" title="Emerald" aria-label="Emerald" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="indigo" title="Indigo" aria-label="Indigo" aria-pressed="false"></button></div></div>
   <label class="setting"><span>Font family<small id="fontStatus">Loading fonts from GNU/Linux fontconfig…</small></span><select id="font"><option value="system">System default (GNU/Linux)</option><option value="serif">Generic serif</option><option value="mono">Generic monospace</option></select></label>
   <label class="setting"><span>Font size <small id="fontValue">15 px</small></span><input id="fontSize" type="range" min="13" max="48" step="1" value="15"></label>
