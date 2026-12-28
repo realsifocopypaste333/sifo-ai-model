@@ -60,7 +60,7 @@ def _source_format_tag(value: str) -> str:
 # These are config.model_type identifiers, not marketing-name guesses.
 # The sets are intentionally conservative and can be extended by tests.
 _DECODER_TYPES = frozenset({
-    "apertus", "bloom", "chatglm", "cohere", "command-r", "dbrx",
+    "apertus", "bloom", "chatglm", "cohere", "command_r", "dbrx",
     "deepseek_v2", "deepseek_v3", "falcon", "gemma", "gemma2",
     "gemma3_text", "gpt2", "gpt_bigcode", "gpt_neox", "granite",
     "internlm2", "llama", "mamba", "mamba2", "minicpm", "mistral",
@@ -159,7 +159,7 @@ class ModelDescriptor:
             self, "required_operators",
             _tags(self.required_operators, field_name="operator"),
         )
-        if self.estimated_working_set_bytes < 0:
+        if isinstance(self.estimated_working_set_bytes, bool) or not isinstance(self.estimated_working_set_bytes, int) or self.estimated_working_set_bytes < 0:
             raise ModelCompatibilityError("estimated_working_set_bytes cannot be negative")
         if self.source_revision is not None and not self.source_revision.strip():
             raise ModelCompatibilityError("source_revision cannot be blank")
@@ -205,7 +205,7 @@ class AdapterCapabilities:
             raise ModelCompatibilityError(
                 "adapter must declare at least one task, modality and source format"
             )
-        if "none" not in self.quantizations and not self.quantizations:
+        if not self.quantizations:
             raise ModelCompatibilityError("adapter quantizations cannot be empty")
         if self.runtime_abi_min < 1:
             raise ModelCompatibilityError("runtime_abi_min must be positive")
@@ -524,7 +524,7 @@ def inspect_model_config(
     elif not _IMMUTABLE_REVISION.fullmatch(source_revision):
         warnings.append("source revision is mutable or not a 40-character commit SHA")
     if processor_files is not None:
-        file_names = {PathLikeName(name) for name in processor_files}
+        file_names = {_asset_basename(name) for name in processor_files}
         text_files = {"tokenizer.json", "tokenizer_config.json", "vocab.json", "spiece.model"}
         modality_files = {
             "image": {"preprocessor_config.json", "processor_config.json"},
@@ -541,7 +541,7 @@ def inspect_model_config(
     return ModelInspection(descriptor, detection, tuple(dict.fromkeys(warnings)))
 
 
-def PathLikeName(value: str) -> str:
+def _asset_basename(value: str) -> str:
     """Normalize a repo-relative filename without accepting path traversal."""
     if not isinstance(value, str) or not value or "\\" in value:
         raise ModelCompatibilityError("asset names must be non-empty POSIX-relative paths")
