@@ -1,0 +1,106 @@
+{
+  "schema_version": 1,
+  "model_id": "molmo3-4b",
+  "source": {
+    "type": "huggingface",
+    "repo_id": "allenai/Molmo3-4B",
+    "revision": "main",
+    "revision_policy": "Resolve main to an immutable 40-character Hugging Face commit SHA before downloading; never import from a moving revision."
+  },
+  "identity": {
+    "display_name": "Molmo3-4B",
+    "publisher": "Allen Institute for AI (Ai2)",
+    "architecture": "Molmo3ForConditionalGeneration",
+    "model_type": "molmo3",
+    "parameters": "4B language model plus SigLIP 2 vision encoder and Molmo3 task heads",
+    "tensor_type": "source checkpoint dtype; preserve exact source dtype on import",
+    "format": "safetensors",
+    "license": "Apache-2.0 (review Ai2 Responsible Use Guidelines and third-party dataset terms separately)",
+    "transformers_requirement": ">=5.26",
+    "pytorch_requirement": ">=2.10",
+    "remote_code_required": false
+  },
+  "architecture_profile": {
+    "language_model": {
+      "base": "Qwen3-4B-Instruct-2507",
+      "layers": 36,
+      "hidden_size": 2560,
+      "intermediate_size": 9728,
+      "attention_heads": 32,
+      "key_value_heads": 8,
+      "head_dim": 128,
+      "rope_theta": 5000000,
+      "tied_embeddings": true
+    },
+    "vision_encoder": {
+      "base": "SigLIP 2 so400m",
+      "parameters": "380M",
+      "layers": 27,
+      "hidden_size": 1152,
+      "mlp_size": 4304,
+      "attention_heads": 16,
+      "crop_size": 378,
+      "patch_size": 14,
+      "selected_feature_layers": [-3, -9]
+    },
+    "connector": {
+      "parameters": "55M",
+      "pooling": "2x2 image patches; attention pooling",
+      "projection": "MLP"
+    },
+    "grounding_heads": ["pointing", "segmentation", "depth", "surface_normals", "motion", "3d_boxes"]
+  },
+  "storage": {
+    "canonical_format": "sqlite-chunked-tensors",
+    "source_weights_are_immutable": true,
+    "quantized_derivatives_require_separate_manifest": true,
+    "keep_weights_out_of_git": true,
+    "streaming_import_required": true
+  },
+  "runtime": {
+    "target_backend": "sifo-native-vulkan",
+    "inference_ready": false,
+    "native_cpu_forward_implemented": false,
+    "native_vulkan_full_graph_implemented": false,
+    "vision_encoder_native_implemented": false,
+    "grounding_heads_native_implemented": false,
+    "ollama_compatibility": "optional-client-api-only; no external inference delegation",
+    "legacy_olmo3_runtime": "retained as a separate reference adapter until Molmo3 parity is qualified"
+  },
+  "resource_targets": {
+    "host_ram_gib": 4,
+    "vram_gib": 2,
+    "status": "experimental stretch target; not currently feasible as a fully resident configuration",
+    "strategy": [
+      "disk-backed SQLite tensor streaming",
+      "memory-mapped and bounded tensor tiles",
+      "groupwise weight-only INT4 quantization with per-group scales",
+      "CPU-first execution with bounded Vulkan layer/tile offload",
+      "small bounded KV cache and explicit context limits",
+      "single-image low-resolution path before multi-crop/video support",
+      "adaptive CPU/Vulkan scheduling from measured free memory"
+    ],
+    "acceptance_rule": "Do not claim the 4 GiB host RAM / 2 GiB VRAM target until end-to-end text and image generation, peak RSS, peak VRAM, and output parity are measured on that exact hardware class."
+  },
+  "verification": {
+    "source_revision_pinned": false,
+    "license_and_dataset_terms_reviewed": false,
+    "source_hashes_verified": false,
+    "sqlite_import_verified": false,
+    "quantized_tensor_parity_verified": false,
+    "native_cpu_forward_parity_verified": false,
+    "vulkan_operator_parity_verified": false,
+    "vision_encoder_parity_verified": false,
+    "grounding_heads_parity_verified": false,
+    "end_to_end_text_generation_verified": false,
+    "end_to_end_image_generation_verified": false,
+    "target_memory_verified": false
+  },
+  "notes": [
+    "Molmo3 is a vision-language model, not a drop-in causal-LM replacement for the current OLMo3 decoder.",
+    "A complete native port must implement the Qwen3-derived decoder, SigLIP 2 encoder, multimodal connector, image/video preprocessing, and Molmo3 pointing/segmentation/depth/3D heads.",
+    "Official model documentation recommends at least 16 GiB of GPU memory for Molmo3-4B. 2 GiB VRAM is an aggressive offload target, not an officially supported configuration.",
+    "Four GiB system RAM is also an experimental stretch target; quantized weights alone do not account for the OS, runtime, KV cache, vision activations, and SQLite page cache.",
+    "The model card states Apache-2.0 for the model while noting third-party training datasets may have academic/non-commercial restrictions; verify downstream data terms before redistribution."
+  ]
+}
