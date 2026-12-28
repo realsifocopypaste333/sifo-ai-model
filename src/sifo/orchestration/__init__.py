@@ -1,3 +1,5 @@
-"""SIFO SQLite-Git orchestration subsystem."""
+"""SIFO SQLite-Git orchestration and answer strategy subsystem."""
+from .answering import AnswerOrchestrator
 from .engine import OrchestrationError, SQLiteGitOrchestrator
-__all__ = ["OrchestrationError", "SQLiteGitOrchestrator"]
+
+__all__ = ["AnswerOrchestrator", "OrchestrationError", "SQLiteGitOrchestrator"]
