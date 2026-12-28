@@ -140,6 +140,7 @@ def test_native_chat_startup_probe_runs_template_tokenizer_and_graph_then_resets
     }
     assert graph.generate_calls[0][0] == "user=Halo;assistant="
     assert graph.generate_calls[0][1]["prompt_token_ids"] == [1, 2]
+    assert graph.generate_calls[0][1]["max_new_tokens"] == 2
     assert graph.reset_calls == 1
     assert Model.checkpoint.encode_calls == ["user=Halo;assistant="]
 
