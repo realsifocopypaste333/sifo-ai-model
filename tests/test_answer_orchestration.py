@@ -93,7 +93,7 @@ def test_route_variants_are_saved_and_reproducible_from_sqlite(tmp_path):
     result = router.route("Who is Richard Stallman?")
     with sqlite3.connect(database) as connection:
         row = connection.execute(
-            "SELECT intent, query_sha256, variation_json FROM answer_route_events WHERE id=?",
+            "SELECT intent, query_sha256, variation_json, catalogue_version FROM answer_route_events WHERE id=?",
             (result["route_id"],),
         ).fetchone()
     assert row is not None
@@ -101,6 +101,7 @@ def test_route_variants_are_saved_and_reproducible_from_sqlite(tmp_path):
     assert len(row[1]) == 64
     assert "Richard Stallman" not in row[1]
     assert '"depth"' in row[2]
+    assert row[3] == stats["catalogue_version"]
 
     stats = AnswerOrchestrator(database).stats()
     assert stats["routes_recorded"] == 1
@@ -137,4 +138,4 @@ def test_catalogue_migration_is_idempotent(tmp_path):
     stats = second.stats()
     assert stats["routes_recorded"] == 1
     assert stats["intent_counts"]["cause"] == 1
-    assert stats["schema_version"] == 1
+    assert stats["schema_version"] == 2
