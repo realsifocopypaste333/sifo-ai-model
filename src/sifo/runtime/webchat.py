@@ -464,6 +464,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    <div class="memory-search-row"><input id="memoryQuery" type="search" maxlength="300" placeholder="Search saved knowledge"><button class="memory-action" id="memorySearchButton" type="button" style="width:auto">Search</button></div>
    <div class="memory-results" id="memoryResults" aria-live="polite"></div>
   </div>
+  <div class="setting-group">
+   <div class="group-title">ANSWER ORCHESTRATION</div>
+   <p class="settings-intro">Question-specific response strategies are composed dynamically from the Git-versioned catalogue. The combination count is a theoretical design space, not a collection of prewritten answers.</p>
+   <div class="memory-status" id="answerOrchestrationStats" aria-live="polite">Checking answer strategy catalogue…</div>
+  </div>
   <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">Auto-capture is off until enabled. Each captured source is unverified; the default reviewed-only retrieval excludes it until you review it. You can disable capture, disable retrieval, or delete individual records above.</p></div>
 </aside>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -1385,6 +1390,22 @@ function safeExternalUrl(value){
     $("memoryStats").textContent=(Number(info.records)||0)+" saved records · "+(Number(info.by_trust?.unverified)||0)+" awaiting review · "+(info.fts5?"FTS5 search":"SQLite fallback search")+" · local SQLite";
    }catch(error){$("memoryStats").textContent="Memory unavailable: "+String(error.message||error)}
   }
+  async function refreshAnswerOrchestrationStats(){
+   try{
+    const response=await fetch("/api/answer-orchestration",{cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Answer orchestration status unavailable");
+    const info=data.answer_orchestration||{};
+    const combinations=Number(info.combination_space)||0;
+    const formatted=combinations>=1e9?(combinations/1e9).toFixed(1)+"B":combinations.toLocaleString();
+    $("answerOrchestrationStats").textContent=
+     (Number(info.intent_families)||0)+" question families · "+formatted+
+     " theoretical combinations · "+(Number(info.routes_recorded)||0)+
+     " routes recorded · catalogue "+String(info.catalogue_version||"unknown");
+   }catch(error){
+    $("answerOrchestrationStats").textContent="Answer orchestration unavailable: "+String(error.message||error);
+   }
+  }
   async function rememberCurrentConversation(){
    const conversation=current();
    if(!conversation){notify("There is no active conversation to save.");return}
@@ -1606,7 +1627,7 @@ function safeExternalUrl(value){
  window.addEventListener("resize",scrollToLatest,{passive:true});if(window.visualViewport)window.visualViewport.addEventListener("resize",scrollToLatest,{passive:true});
  try{const parsed=JSON.parse(localStorage.getItem(CHAT_KEY)||"[]");if(Array.isArray(parsed))chats=parsed.map(c=>({...c,hidden:Boolean(c.hidden),messages:Array.isArray(c.messages)?c.messages:[]}))}catch{chats=[]}
  try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})}}catch{prefs={...defaults}}
- applyPrefs();render();refreshMemoryStats();loadSystemFonts()
+ applyPrefs();render();refreshMemoryStats();refreshAnswerOrchestrationStats();loadSystemFonts()
 })();
 </script>
 </body>
