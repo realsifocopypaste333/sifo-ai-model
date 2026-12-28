@@ -727,3 +727,41 @@ def test_native_linear_many_preserves_per_projection_tile_budget():
     # Per-projection tile rows = 32 bytes / (4 cols * 2 bytes) = 4.
     # The shorter second matrix contributes only its first two rows in tile 2.
     assert [shape for shape,_ in calls] == [(4,8),(4,8),(4,4)]
+
+
+
+def test_checkpoint_tensor_array_rows_gathers_bf16_in_input_order():
+    from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
+
+    words=np.array([
+        [0x3F80,0x4000],[0x4040,0x4080],[0x3F00,0x3F80],[0x4100,0x4180],
+    ],dtype="<u2")
+    class Store:
+        def tensor_info(self,model_id,tensor_name):
+            return {"shape":[4,2],"dtype":"BF16"}
+        def read_tensor_rows(self,model_id,tensor_name,row_indices,row_bytes,*,max_read_bytes):
+            assert row_bytes==4
+            return b"".join(words[i].tobytes() for i in row_indices)
+    checkpoint=object.__new__(SQLiteOLMo3Checkpoint)
+    checkpoint.store=Store()
+    checkpoint.model_id="fixture"
+    result=checkpoint.tensor_array_rows(
+        "embedding",[3,1,3],output_dtype="float32"
+    )
+    expected_words=words[[3,1,3]].astype(np.uint32)
+    expected=(expected_words<<16).view(np.float32)
+    np.testing.assert_array_equal(result,expected)
+
+
+def test_native_embedding_rows_uses_checkpoint_batch_gather():
+    class Checkpoint:
+        def __init__(self): self.calls=[]
+        def tensor_array_rows(self,name,ids,*,output_dtype,max_bytes):
+            self.calls.append((name,tuple(ids),output_dtype,max_bytes))
+            return np.full((len(ids),4),0.25,dtype=np.float32)
+    model=object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint=Checkpoint()
+    model.profile=type("Profile",(),{"hidden_size":4})()
+    rows=model.embedding_rows([1,5,1])
+    assert rows.shape==(3,4)
+    assert model.checkpoint.calls[0][1]==(1,5,1)

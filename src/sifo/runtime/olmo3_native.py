@@ -684,6 +684,21 @@ class SQLiteNativeOLMo3Model:
     def embedding(self) -> np.ndarray:
         return self.stager.get("model.embed_tokens.weight")
 
+    def embedding_rows(self, token_ids: Iterable[int]) -> np.ndarray:
+        """Fetch prompt embedding rows with shared chunk reads where possible."""
+        ids = tuple(int(token_id) for token_id in token_ids)
+        if not ids:
+            return np.empty((0, self.profile.hidden_size), dtype=np.float32)
+        gather = getattr(self.checkpoint, "tensor_array_rows", None)
+        if callable(gather):
+            return gather(
+                "model.embed_tokens.weight", ids, output_dtype="float32",
+                max_bytes=max(64 * _MIB, len(ids) * self.profile.hidden_size * 4),
+            )
+        return np.stack([self.embedding_row(token_id) for token_id in ids]).astype(
+            np.float32, copy=False
+        )
+
     def embedding_row(self, token_id: int) -> np.ndarray:
         """Fetch one embedding row directly from SQLite."""
         info = self.checkpoint.tensor_info("model.embed_tokens.weight")

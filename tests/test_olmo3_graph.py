@@ -6,7 +6,9 @@ from sifo.runtime.olmo3_graph import (
     OLMo3CPUReferenceGraph,
     OLMo3KVCache,
     apply_rope,
+    apply_rope_sequence,
     grouped_causal_attention,
+    grouped_causal_attention_sequence,
     grouped_causal_attention_parts,
     rms_norm,
     rope_parameters,
@@ -514,3 +516,94 @@ def test_graph_requests_fused_qkv_and_gate_up_projection_groups():
             ),
         ])
     assert calls == expected
+
+
+
+def test_batched_rope_matches_per_position_reference():
+    rng=np.random.default_rng(828)
+    q=rng.normal(size=(7,4,16)).astype(np.float32)
+    k=rng.normal(size=(7,2,16)).astype(np.float32)
+    inv=np.arange(8,dtype=np.float32)/100.0+0.001
+    actual_q,actual_k=apply_rope_sequence(q,k,inv,1.17,start_position=9)
+    expected=[
+        apply_rope(q[i],k[i],9+i,inv,1.17)
+        for i in range(q.shape[0])
+    ]
+    np.testing.assert_allclose(actual_q,np.stack([x[0] for x in expected]),rtol=1e-6,atol=1e-6)
+    np.testing.assert_allclose(actual_k,np.stack([x[1] for x in expected]),rtol=1e-6,atol=1e-6)
+
+
+def test_sequence_online_attention_matches_single_token_gqa_with_causal_mask():
+    rng=np.random.default_rng(829)
+    query=rng.normal(size=(19,8,16)).astype(np.float32)
+    keys=rng.normal(size=(19,2,16)).astype(np.float16)
+    values=rng.normal(size=(19,2,16)).astype(np.float16)
+    for window in (None,5):
+        actual=grouped_causal_attention_sequence(
+            query,keys,values,num_query_heads=8,sliding_window=window,
+            query_tile_tokens=6,key_tile_tokens=7,
+        )
+        expected=[]
+        for position in range(query.shape[0]):
+            if window is None:
+                start=0
+            else:
+                start=max(0,position-window+1)
+            expected.append(grouped_causal_attention(
+                query[position],
+                keys[start:position+1].transpose(1,0,2),
+                values[start:position+1].transpose(1,0,2),
+                num_query_heads=8,
+            ))
+        np.testing.assert_allclose(
+            actual,np.stack(expected),rtol=2e-5,atol=2e-6
+        )
+
+
+def test_batched_kv_append_matches_sequential_ring_cache():
+    profile=OLMo3Profile.from_config(_config())
+    rng=np.random.default_rng(830)
+    keys=rng.normal(size=(8,1,2)).astype(np.float32)
+    values=rng.normal(size=(8,1,2)).astype(np.float32)
+    batch=OLMo3KVCache(profile,context_tokens=8,dtype=np.float16)
+    sequential=OLMo3KVCache(profile,context_tokens=8,dtype=np.float16)
+    for layer in (0,3):
+        batch.append_many(layer,0,keys,values)
+        for position in range(8):
+            sequential.append(layer,position,keys[position],values[position])
+        bk,bv=batch.view(layer)
+        sk,sv=sequential.view(layer)
+        np.testing.assert_array_equal(bk,sk)
+        np.testing.assert_array_equal(bv,sv)
+
+
+def test_batched_prefill_matches_sequential_token_forward_and_kv_state():
+    token_ids=[1,2,3,4,5,6]
+    batch_graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
+    reference_graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
+    actual=batch_graph.prefill_tokens(token_ids)
+    expected=np.concatenate([
+        reference_graph.forward_token(token_id,position)
+        for position,token_id in enumerate(token_ids)
+    ],axis=0)
+    np.testing.assert_allclose(actual,expected,rtol=3e-5,atol=3e-6)
+    assert batch_graph._position==len(token_ids)
+    for layer in range(batch_graph.profile.layers):
+        actual_keys,actual_values=batch_graph.kv.view(layer)
+        expected_keys,expected_values=reference_graph.kv.view(layer)
+        np.testing.assert_array_equal(actual_keys,expected_keys)
+        np.testing.assert_array_equal(actual_values,expected_values)
+
+
+def test_generate_uses_batched_prefill_once():
+    graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
+    calls=[]
+    original=graph.prefill_tokens
+    def counted(ids):
+        calls.append(tuple(ids))
+        return original(ids)
+    graph.prefill_tokens=counted
+    assert graph.generate(
+        "hello",max_new_tokens=2,temperature=0,top_k=1,top_p=1
+    )
+    assert calls==[(1,2)]
