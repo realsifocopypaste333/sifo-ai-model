@@ -74,7 +74,7 @@ def patch_scons_utils(neo: Path) -> None:
     source = re.sub(r"string\.split\(\s*s_string\s*\)", "s_string.split()", source)
     source = re.sub(
         r"""string\.split\(\s*output\s*,\s*(['"])\\n\1\s*\)""",
-        lambda _match: "output.split('\\\\n')",
+        lambda _match: "output.split('\\n')",
         source,
     )
 
@@ -112,7 +112,7 @@ def patch_scons_utils(neo: Path) -> None:
 
     if "StringIO.StringIO()" in source or "io.StringIO()" in source:
         raise RuntimeError("StringIO output capture remains in scons_utils.py")
-    if "string.split(" in source:
+    if re.search(r"\bstring\.split\s*\(", source):
         raise RuntimeError("Unconverted string.split call remains in scons_utils.py")
     path.write_text(source, encoding="utf-8")
 

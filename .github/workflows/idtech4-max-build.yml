@@ -89,7 +89,13 @@ jobs:
           from pathlib import Path
           root = Path("third_party/idtech4/neo")
           assert (root / "SConstruct").is_file()
-          assert "tempfile.TemporaryFile" in (root / "sys/scons/scons_utils.py").read_text()
+          utils = (root / "sys/scons/scons_utils.py").read_text()
+          assert "tempfile.TemporaryFile" in utils
+          assert "lines = output.split('\\n')" in utils
+          assert "s_string.split()" in utils
+          import re
+          assert re.search(r"\\bstring\\.split\\s*\\(", utils) is None
+          compile(utils, str(root / "sys/scons/scons_utils.py"), "exec")
           print("Python 3.11 port and SCons compatibility checks passed")
           PY
 
