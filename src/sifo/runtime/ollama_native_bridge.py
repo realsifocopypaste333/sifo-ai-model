@@ -3208,6 +3208,11 @@ def create_native_ollama_server(
                     self._send(503, {"error": "Local knowledge memory is temporarily unavailable."})
             elif urlsplit(self.path).path == "/api/memory/search":
                 self._serve_memory_search()
+            elif urlsplit(self.path).path == "/api/answer-orchestration":
+                try:
+                    self._send(200, {"answer_orchestration": _get_answer_orchestrator().stats()})
+                except (OSError, RuntimeError, sqlite3.Error):
+                    self._send(503, {"error": "Answer orchestration statistics are temporarily unavailable."})
             elif urlsplit(self.path).path == "/api/status":
                 query = parse_qs(urlsplit(self.path).query)
                 request_id = (query.get("request_id") or [None])[0]
