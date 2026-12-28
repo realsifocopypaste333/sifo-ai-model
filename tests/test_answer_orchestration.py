@@ -52,6 +52,16 @@ def test_answer_router_reuses_prior_intent_for_follow_up(tmp_path):
     assert "Who is Linus Torvalds?" in result["guidance"]
 
 
+def test_short_why_follow_up_inherits_previous_question_family(tmp_path):
+    router = AnswerOrchestrator(tmp_path / "orchestration.sqlite3")
+    result = router.route(
+        "Why?",
+        history=[{"role": "user", "content": "Who is Richard Stallman?"}],
+    )
+    assert result["intent"] == "person"
+    assert result["follow_up"] is True
+
+
 def test_new_cause_question_does_not_inherit_previous_person_route(tmp_path):
     router = AnswerOrchestrator(tmp_path / "orchestration.sqlite3")
     result = router.route(
