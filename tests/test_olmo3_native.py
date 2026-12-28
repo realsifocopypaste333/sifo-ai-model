@@ -572,7 +572,16 @@ def test_recommended_bf16_projection_cache_budget_adapts_to_available_ram(monkey
     tensor_cache, projection_cache = _recommended_cache_budgets()
     reserve = max(768 * mib, min(1280 * mib, (3 * 1024 * mib) // 5 + 256 * mib))
     assert tensor_cache == 32 * mib
-    assert projection_cache == min(2048 * mib, 3 * 1024 * mib - reserve - tensor_cache)
+    assert projection_cache == min(16 * 1024 * mib, 3 * 1024 * mib - reserve - tensor_cache)
+
+    # Larger hosts are allowed to cache the full BF16 projection working set;
+    # the former 2 GiB cap needlessly forced repeat SQLite reads on workstations.
+    monkeypatch.setattr(
+        adaptive, "read_linux_ram",
+        lambda: (64 * 1024 * mib, 32 * 1024 * mib),
+    )
+    _, large_host_cache = _recommended_cache_budgets()
+    assert large_host_cache == 16 * 1024 * mib
 
     monkeypatch.setattr(adaptive, "read_linux_ram", lambda: (2 * 1024 * mib, 512 * mib))
     tensor_cache, projection_cache = _recommended_cache_budgets()
