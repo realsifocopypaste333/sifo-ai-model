@@ -1459,11 +1459,14 @@ function safeExternalUrl(value){
     const formatted=combinations>=1e9?(combinations/1e9).toFixed(1)+"B":combinations.toLocaleString();
     const coordinator=info.coordinator||{};
     const feedbackStats=coordinator.feedback||{};
+    const reviewQueue=Array.isArray(coordinator.review_queue)?coordinator.review_queue:[];
     $("answerOrchestrationStats").textContent=
      (Number(info.intent_families)||0)+" question families · "+formatted+
      " theoretical combinations · "+(Number(info.routes_recorded)||0)+
      " routes · "+(Number(coordinator.web_search_attempted)||0)+
-     " web searches · "+(Number(feedbackStats.total)||0)+" answer ratings · catalogue "+
+     " web searches · "+(Number(coordinator.web_pages_read)||0)+
+     " pages read · "+(Number(feedbackStats.needs_work)||0)+
+     " needs-work ratings · "+reviewQueue.length+" families flagged for review · catalogue "+
      String(info.catalogue_version||"unknown");
    }catch(error){
     $("answerOrchestrationStats").textContent="Answer orchestration unavailable: "+String(error.message||error);
