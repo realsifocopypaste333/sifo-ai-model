@@ -68,3 +68,15 @@ FTS5 is an optional acceleration index; the records table remains the source of 
 ## Future work
 
 Possible next stages include retention controls, bulk export/import, hybrid semantic ranking, encrypted backups, per-user namespaces, a supported multimodal transcription/understanding pipeline, and an evaluated training-data curation pipeline. These are not claimed as implemented in this release.
+
+## Answer presentation and source-grounded retrieval
+
+Native Chat adds shared response guidance to chat requests. The guidance asks the model to answer in the user's language, use clean Markdown spacing, structure longer explanations with headings, and use lists, tables, quotations, and code blocks where appropriate. The browser renderer supports these block types and displays saved-source titles as links when a validated HTTP or HTTPS source URL is available.
+
+Knowledge search also performs conservative, title-derived typo matching. When a query contains a sufficiently long token that is absent from the available saved titles, the search may add a close title token as an alternate retrieval term. This helps with queries such as a misspelled person's name when a matching saved Wikipedia page exists. The matching threshold is deliberately conservative; this is a retrieval aid, not a general spell-checker or a guarantee that every ambiguous name can be resolved.
+
+For short follow-up questions containing references such as “he”, “that”, “why”, “dia”, or “bagaimana dengan itu”, retrieval may combine the latest question with the preceding user question. The full chat history is still passed to the model as usual.
+
+When source metadata contains a URL or publication date, the native bridge includes that provenance in the bounded reference context and returns the source URL to the web chat. The UI then renders the saved source as a clickable reference. A source link is shown only when the corresponding source URL is present and passes the browser's HTTP/HTTPS validation.
+
+The web chat's default maximum-new-token setting is 512 tokens, while the control can be raised up to 1,024 tokens. A user's previously saved browser preference may continue to override this default until the setting is changed in Settings.
