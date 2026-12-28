@@ -372,6 +372,7 @@ class AnswerOrchestrator:
         self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.timeout = max(0.1, float(timeout))
         self._initialize()
+        self._combination_space: int | None = None
         if os.name == "posix":
             try:
                 self.db_path.chmod(0o600)
@@ -505,13 +506,18 @@ class AnswerOrchestrator:
     def combination_count(self) -> int:
         """Return an upper bound for composed variants; templates are not prebuilt."""
         count = len(_INTENTS)
+        if self._combination_space is not None:
+            return self._combination_space
         with self._connect() as connection:
-            for axis in _VARIATION_AXES:
-                axis_count = int(connection.execute(
-                    "SELECT COUNT(*) FROM answer_variation_axes WHERE axis=? AND catalogue_version=?",
-                    (axis, CATALOGUE_VERSION),
-                ).fetchone()[0])
-                count *= max(1, axis_count)
+            rows = connection.execute(
+                "SELECT axis,COUNT(*) AS amount FROM answer_variation_axes "
+                "WHERE catalogue_version=? GROUP BY axis",
+                (CATALOGUE_VERSION,),
+            ).fetchall()
+        counts = {str(row["axis"]): int(row["amount"]) for row in rows}
+        for axis in _VARIATION_AXES:
+            count *= max(1, counts.get(axis, 0))
+        self._combination_space = count
         return count
 
     def route(
@@ -571,14 +577,16 @@ class AnswerOrchestrator:
             route_id = int(cursor.lastrowid)
             structures = json.loads(row["structures_json"])
             variation: dict[str, str] = {}
+            axis_rows = connection.execute(
+                "SELECT axis,value FROM answer_variation_axes "
+                "WHERE catalogue_version=? ORDER BY axis,ordinal",
+                (CATALOGUE_VERSION,),
+            ).fetchall()
+            axis_values: dict[str, list[str]] = {}
+            for axis_row in axis_rows:
+                axis_values.setdefault(str(axis_row["axis"]), []).append(str(axis_row["value"]))
             for axis in _VARIATION_AXES:
-                values = [
-                    str(item["value"]) for item in connection.execute(
-                        "SELECT value FROM answer_variation_axes "
-                        "WHERE axis=? AND catalogue_version=? ORDER BY ordinal",
-                        (axis, CATALOGUE_VERSION),
-                    ).fetchall()
-                ]
+                values = axis_values.get(axis, [])
                 if not values:
                     continue
                 digest = hashlib.sha256(
@@ -589,10 +597,6 @@ class AnswerOrchestrator:
             if structures:
                 digest = hashlib.sha256(f"{query_hash}:{route_id}:structure".encode()).digest()
                 variation["structure"] = structures[int.from_bytes(digest[:8], "big") % len(structures)]
-            connection.execute(
-                "UPDATE answer_route_events SET variation_json=? WHERE id=?",
-                (json.dumps(variation, ensure_ascii=False, sort_keys=True), route_id),
-            )
             if route_id % 500 == 0:
                 connection.execute(
                     "DELETE FROM answer_route_events WHERE id NOT IN ("
@@ -626,6 +630,14 @@ class AnswerOrchestrator:
         variation["reasoning_lens"] = reasoning_options[
             int.from_bytes(lens_digest[:8], "big") % len(reasoning_options)
         ]
+
+        # Persist the exact choices sent to the model, after request-specific
+        # constraints have overridden generic composition defaults.
+        with self._connect() as connection:
+            connection.execute(
+                "UPDATE answer_route_events SET variation_json=? WHERE id=?",
+                (json.dumps(variation, ensure_ascii=False, sort_keys=True), route_id),
+            )
 
         prompt = self._format_guidance(
             intent=intent,
