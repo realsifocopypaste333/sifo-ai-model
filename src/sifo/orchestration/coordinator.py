@@ -418,9 +418,12 @@ class SIFOCoordinator:
         # Fetch original pages only if search snippets leave a measurable gap.
         # At most two bounded reads run in parallel; adequate snippets skip this work.
         page_read_count = 0
+        page_read_planned = False
+        page_read_attempted = 0
         if web_sources and page_fetch is not None:
             snippet_metrics = _evidence_metrics(query, web_sources)
             if len(web_sources) < 2 or float(snippet_metrics["coverage"]) < 0.75:
+                page_read_planned = True
                 page_targets: list[tuple[dict[str, Any], str]] = []
                 for source in web_sources[:_MAX_PAGE_READS]:
                     metadata = source.get("metadata")
@@ -428,6 +431,7 @@ class SIFOCoordinator:
                     source_url = _clean(metadata.get("source_url"), 2048)
                     if source_url:
                         page_targets.append((source, source_url))
+                page_read_attempted = len(page_targets)
                 if page_targets:
                     with ThreadPoolExecutor(
                         max_workers=len(page_targets),
@@ -493,6 +497,10 @@ class SIFOCoordinator:
             decision = "search_unavailable"
         elif web_planned:
             decision = "search_returned_no_results"
+        elif reason == "web_search_disabled_by_user":
+            decision = "web_disabled_by_user"
+        elif reason == "sensitive_content_not_sent_to_web":
+            decision = "external_search_blocked_sensitive"
         else:
             decision = "no_research_needed" if not web_planned else "local_only"
 
@@ -513,8 +521,12 @@ class SIFOCoordinator:
             {"step": "question_routing", "status": "completed", "intent": route.get("intent")},
             {
                 "step": "local_memory_retrieval",
-                "status": "completed" if memory_enabled else "disabled_by_user",
+                "status": (
+                    "disabled_by_user" if not memory_enabled else
+                    "failed" if local_error else "completed"
+                ),
                 "source_count": len(local_sources),
+                "error_class": local_error,
             },
             {
                 "step": "evidence_assessment",
@@ -536,10 +548,15 @@ class SIFOCoordinator:
             },
             {
                 "step": "bounded_page_extraction",
-                "status": "completed" if page_read_count else (
-                    "skipped" if not web_sources or page_fetch is None else "not_needed"
+                "status": (
+                    "completed" if page_read_count == page_read_attempted and page_read_count else
+                    "partial" if page_read_count else
+                    "failed" if page_read_attempted else
+                    "not_needed" if web_sources and page_fetch is not None and not page_read_planned else
+                    "skipped"
                 ),
                 "page_count": page_read_count,
+                "attempted_count": page_read_attempted,
             },
             {
                 "step": "evidence_assembly",
@@ -593,6 +610,7 @@ class SIFOCoordinator:
                 "web_search_attempted": web_attempted,
                 "web_source_count": len(web_sources),
                 "page_read_count": page_read_count,
+                "page_read_attempted": page_read_attempted,
                 "local_coverage": local_metrics["coverage"],
                 "evidence_coverage": combined_metrics["coverage"],
                 "evidence_score": combined_metrics["score"],
