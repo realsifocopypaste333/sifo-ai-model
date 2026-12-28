@@ -216,7 +216,7 @@ def test_registry_never_uses_family_only_fallback_for_unregistered_architecture(
     registry = AdapterRegistry()
     registry.register(FamilyOnlyAdapter())
     descriptor = _llama_inspection().descriptor
-    with pytest.raises(ModelCompatibilityError, match="no compatible SIFO-native adapter"):
+    with pytest.raises(ModelCompatibilityError, match="no compatible SIFO adapter"):
         registry.resolve(descriptor)
 
 
