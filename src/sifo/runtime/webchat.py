@@ -1345,7 +1345,16 @@ function safeExternalUrl(value){
     const research=document.createElement("div");research.className="answer-strategy-note";
     const decision=String(x.coordinator.decision).replace(/_/g," ");
     const evidence=String(x.coordinator.evidence_status||"not assessed").replace(/_/g," ");
-    research.textContent="Research plan · "+decision+" · evidence "+evidence;
+    research.textContent="Coordinator · "+decision+" · evidence "+evidence;
+    const stepLabels={
+     question_routing:"route",local_memory_retrieval:"local",evidence_assessment:"assess",
+     web_search:"web",bounded_page_extraction:"pages",evidence_assembly:"assemble",
+     native_inference:"infer"
+    };
+    const planSteps=Array.isArray(x.coordinator.plan_steps)?x.coordinator.plan_steps:[];
+    if(planSteps.length){
+     research.textContent+=" · plan "+planSteps.map(step=>stepLabels[step.step]||String(step.step||"step")).join(" → ");
+    }
     if(x.coordinator.search_error)research.textContent+=" · search unavailable";
     body.append(research);
    }if(Array.isArray(x.webSources)&&x.webSources.length){
