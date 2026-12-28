@@ -311,6 +311,16 @@
       "source": "docs/LEARNING-PIPELINE.md",
       "translation": "docs/id/LEARNING-PIPELINE.md",
       "source_blob_sha": "45bf1b0a2d7b0910822a8bb2583a54fd5344c8e9"
+    },
+    {
+      "source": "docs/ANSWER-ORCHESTRATION.md",
+      "translation": "docs/id/ANSWER-ORCHESTRATION.md",
+      "source_blob_sha": "09e04dabd5e3a55b31deefeadbe42952143b626c"
+    },
+    {
+      "source": "wiki/22-Answer-Orchestration.md",
+      "translation": "wiki/id/22-Orkestrasi-Jawaban.md",
+      "source_blob_sha": "6d924ee560dcd3956bf32ddd4be08770c308dfb3"
     }
   ]
 }
