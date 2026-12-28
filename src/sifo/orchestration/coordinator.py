@@ -336,7 +336,7 @@ class SIFOCoordinator:
         memory_reviewed_only: bool = True,
         allow_web_search: bool = True,
         memory_search: Callable[..., list[dict[str, Any]]] | None = None,
-        web_search: Callable[[str, str], Any] | None = None,
+        web_search: Callable[[str, str, str], Any] | None = None,
     ) -> dict[str, Any]:
         started = time.monotonic()
         query = _clean(question)
@@ -369,7 +369,7 @@ class SIFOCoordinator:
         if web_planned and safe_query and web_search is not None:
             web_attempted = True
             try:
-                raw = web_search(safe_query, search_kind)
+                raw = web_search(safe_query, search_kind, str(route.get("intent") or "factual"))
                 if isinstance(raw, Mapping):
                     provider = _clean(raw.get("provider"), 120)
                     raw_results = raw.get("results")
