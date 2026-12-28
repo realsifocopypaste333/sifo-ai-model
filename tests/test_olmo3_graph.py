@@ -499,14 +499,18 @@ def test_graph_requests_fused_qkv_and_gate_up_projection_groups():
     graph._project_many=recording
     hidden=graph.forward_token(1,0)
     assert hidden.shape==(1,4)
-    assert calls==[
-        (
-            "model.layers.0.self_attn.q_proj.weight",
-            "model.layers.0.self_attn.k_proj.weight",
-            "model.layers.0.self_attn.v_proj.weight",
-        ),
-        (
-            "model.layers.0.mlp.gate_proj.weight",
-            "model.layers.0.mlp.up_proj.weight",
-        ),
-    ]*4
+    expected = []
+    for layer_index in range(4):
+        prefix = f"model.layers.{layer_index}."
+        expected.extend([
+            (
+                prefix + "self_attn.q_proj.weight",
+                prefix + "self_attn.k_proj.weight",
+                prefix + "self_attn.v_proj.weight",
+            ),
+            (
+                prefix + "mlp.gate_proj.weight",
+                prefix + "mlp.up_proj.weight",
+            ),
+        ])
+    assert calls == expected
