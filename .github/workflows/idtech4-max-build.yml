@@ -71,7 +71,10 @@ jobs:
           submodules: recursive
           fetch-depth: 0
 
-      - name: Apply SCons 2.5.1 output-capture compatibility shim
+      # SIFO CI uses Python 3.11; the pinned upstream id Tech 4 SCons
+      # scripts are Python 2.7 source and cannot run unchanged on Python 3.
+      # Keep this legacy build isolated and patch only its temporary checkout.
+      - name: Fix SCons 2.5.1 output file descriptors
         run: |
           set -euxo pipefail
           python3 scripts/patch-idtech4-scons.py third_party/idtech4/neo/sys/scons/scons_utils.py
