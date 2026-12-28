@@ -208,3 +208,19 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
     backend.close()
     assert destroyed["device"] is True
     assert backend.cache_stats()["weight_cache_bytes"] == 0
+
+
+def test_vulkan_cache_budget_distinguishes_discrete_integrated_and_software_adapters():
+    from types import SimpleNamespace
+
+    from sifo.runtime.vulkan_backend import _adapter_memory_profile
+
+    discrete = SimpleNamespace(info={"adapter_type": "DiscreteGpu"}, is_software=False)
+    integrated = SimpleNamespace(info={"adapter_type": "Integrated-GPU"}, is_software=False)
+    integrated_underscore = SimpleNamespace(info={"adapter_type": "Integrated_GPU"}, is_software=False)
+    software = SimpleNamespace(info={"adapter_type": "CPU"}, is_software=True)
+
+    assert _adapter_memory_profile(discrete) == ("DiscreteGpu", False, 384)
+    assert _adapter_memory_profile(integrated) == ("Integrated-GPU", False, 128)
+    assert _adapter_memory_profile(integrated_underscore) == ("Integrated_GPU", False, 128)
+    assert _adapter_memory_profile(software) == ("CPU", True, 0)
