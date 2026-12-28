@@ -668,6 +668,16 @@ class SIFOCoordinator:
                 "helpful_rate": round(helpful / total, 3) if total else None,
                 "review_recommended": total >= 5 and needs_work >= 3 and helpful / total < 0.6,
             }
+        review_queue = [
+            {
+                "intent": intent,
+                "rated": details["rated"],
+                "needs_work": details["needs_work"],
+                "helpful_rate": details["helpful_rate"],
+            }
+            for intent, details in intent_feedback.items()
+            if details["review_recommended"]
+        ]
         return {
             "policy_version": POLICY_VERSION,
             "runs_recorded": int(rows["runs"] or 0),
@@ -685,4 +695,5 @@ class SIFOCoordinator:
                 "needs_work": rated.get("needs_work", 0),
             },
             "by_intent": intent_feedback,
+            "review_queue": review_queue,
         }
