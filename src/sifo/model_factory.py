@@ -264,7 +264,11 @@ class RuntimeCapabilities:
         object.__setattr__(self, "supported_dtypes", tuple(sorted({
             _dtype_tag(item) for item in self.supported_dtypes
         })))
-        if self.runtime_abi < 1 or self.memory_budget_bytes < 0:
+        if (
+            isinstance(self.runtime_abi, bool) or not isinstance(self.runtime_abi, int)
+            or self.runtime_abi < 1 or isinstance(self.memory_budget_bytes, bool)
+            or not isinstance(self.memory_budget_bytes, int) or self.memory_budget_bytes < 0
+        ):
             raise ModelCompatibilityError("runtime ABI must be positive and memory budget non-negative")
 
 
@@ -505,6 +509,17 @@ def inspect_model_config(
     """Build a deterministic model descriptor from config and optional file inventory."""
     if not isinstance(config, Mapping):
         raise ModelCompatibilityError("model config must be a JSON object")
+    for name, value in (
+        ("tensor_dtypes", tensor_dtypes),
+        ("tensor_names", tensor_names),
+        ("required_operators", required_operators),
+    ):
+        if isinstance(value, (str, bytes)):
+            raise ModelCompatibilityError(f"{name} must be a sequence, not a string")
+    if requested_modalities is not None and isinstance(requested_modalities, (str, bytes)):
+        raise ModelCompatibilityError("requested_modalities must be a sequence, not a string")
+    if processor_files is not None and isinstance(processor_files, (str, bytes)):
+        raise ModelCompatibilityError("processor_files must be a sequence, not a string")
     _validate_config_dimensions(config)
     detection = detect_model_architecture(config)
     architecture = requested_architecture or (
@@ -554,10 +569,10 @@ def inspect_model_config(
             "audio": {"preprocessor_config.json", "processor_config.json"},
             "video": {"preprocessor_config.json", "processor_config.json"},
         }
-        if "text" in detection.modalities and not file_names.intersection(text_files):
+        if "text" in descriptor.modalities and not file_names.intersection(text_files):
             warnings.append("text model has no recognized tokenizer asset in the inspected file list")
         for modality, candidates in modality_files.items():
-            if modality in detection.modalities and not file_names.intersection(candidates):
+            if modality in descriptor.modalities and not file_names.intersection(candidates):
                 warnings.append(f"{modality} modality has no recognized processor config in the inspected file list")
     if isinstance(tensor_names, (str, bytes)):
         raise ModelCompatibilityError("tensor_names must be a sequence of complete tensor names")
@@ -569,6 +584,8 @@ def inspect_model_config(
         warnings.append("input/output modalities were explicitly supplied by the caller")
     if requested_architecture:
         warnings.append("architecture class was explicitly supplied by the caller")
+    if requested_task:
+        warnings.append("task was explicitly supplied by the caller")
     return ModelInspection(descriptor, detection, tuple(dict.fromkeys(warnings)))
 
 
