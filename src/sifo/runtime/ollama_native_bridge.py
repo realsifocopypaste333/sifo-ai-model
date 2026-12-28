@@ -2997,7 +2997,7 @@ def create_native_ollama_server(
             except (OSError, sqlite3.Error):
                 self._send(503, {"error": "Local knowledge memory could not store this data."})
 
-                def _serve_memory_ingest(self, payload: dict[str, Any]) -> None:
+        def _serve_memory_ingest(self, payload: dict[str, Any]) -> None:
             try:
                 _check_same_origin(self)
                 from sifo.storage.knowledge_acquisition import ingest_search_sources
@@ -3031,7 +3031,7 @@ def create_native_ollama_server(
             except (OSError, sqlite3.Error):
                 self._send(503, {"error": "Local knowledge memory could not store these sources."})
 
-def _serve_memory_review(self, payload: dict[str, Any]) -> None:
+        def _serve_memory_review(self, payload: dict[str, Any]) -> None:
             try:
                 _check_same_origin(self)
                 if payload.get("approved") is not True:
