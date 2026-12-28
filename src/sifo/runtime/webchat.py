@@ -176,6 +176,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .answer-feedback button{border:1px solid var(--line);background:var(--panel2);color:var(--muted);padding:5px 9px;border-radius:7px;font-size:inherit;cursor:pointer}
 .answer-feedback button:hover{border-color:var(--accent);color:var(--text)}
 .answer-feedback button:disabled{opacity:.55;cursor:wait}
+.answer-feedback-reason{max-width:120px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);padding:5px 7px;font-size:inherit}
 .memory-source-note{font-size:calc(10px * var(--ui-font-scale,1));line-height:1.5;color:var(--muted);margin:7px 0 0;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);overflow-wrap:anywhere}.knowledge-save{display:inline-flex;align-items:center;gap:5px;margin:7px 6px 0 0;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);padding:6px 9px;font-size:calc(10px * var(--ui-font-scale,1));font-weight:700;cursor:pointer}.knowledge-save:hover{border-color:var(--accent)}.knowledge-save:disabled{opacity:.55;cursor:wait}
 .mobile-overlay{display:none}
 .ai-status{width:min(var(--content-width),calc(100% - 36px));margin:14px auto 0;padding:14px 16px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:16px;background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 62%);box-shadow:0 12px 36px #00000012;display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:13px;animation:status-in .24s ease-out}
@@ -1382,12 +1383,12 @@ function safeExternalUrl(value){
      const label=document.createElement("span");label.textContent="Was this answer useful?";feedback.append(label);
      const helpful=document.createElement("button");helpful.type="button";helpful.textContent="Helpful";
      const needsWork=document.createElement("button");needsWork.type="button";needsWork.textContent="Needs improvement";
-     const submitFeedback=async(outcome)=>{
+     const submitFeedback=async(outcome,tag="other")=>{
       helpful.disabled=true;needsWork.disabled=true;
       try{
        const response=await fetch("/api/answer-orchestration/feedback",{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({route_id:x.answerOrchestration.route_id,outcome,tag:"other"})
+        body:JSON.stringify({route_id:x.answerOrchestration.route_id,outcome,tag})
        });
        const data=await response.json();
        if(!response.ok)throw new Error(data.error||"Feedback could not be saved");
@@ -1397,8 +1398,25 @@ function safeExternalUrl(value){
        notify(String(error.message||error));
       }
      };
-     helpful.onclick=()=>submitFeedback("helpful");
-     needsWork.onclick=()=>submitFeedback("needs_work");
+     helpful.onclick=()=>submitFeedback("helpful","other");
+     needsWork.onclick=()=>{
+      let reason=feedback.querySelector("select");
+      if(!reason){
+       reason=document.createElement("select");reason.className="answer-feedback-reason";
+       [
+        ["accuracy","Accuracy"],["sources","Sources"],["relevance","Relevance"],
+        ["clarity","Clarity"],["depth","Depth"],["format","Format"],
+        ["language","Language"],["other","Other"]
+       ].forEach(([value,label])=>{
+        const option=document.createElement("option");option.value=value;option.textContent=label;
+        reason.append(option);
+       });
+       feedback.insertBefore(reason,needsWork);
+       needsWork.textContent="Send feedback";
+       return;
+      }
+      submitFeedback("needs_work",reason.value);
+     };
      feedback.append(helpful,needsWork);
     }
     body.append(feedback);
