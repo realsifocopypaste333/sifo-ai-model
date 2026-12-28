@@ -131,7 +131,7 @@ def validate_native_chat_path(executor: Any, model_id: str, graph: Any) -> dict[
                 "temperature": 0.0,
                 "top_k": 1,
                 "top_p": 1.0,
-                "num_predict": 1,
+                "num_predict": 2,
             },
         )
         if not isinstance(result, str):
