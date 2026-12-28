@@ -274,7 +274,7 @@ def main() -> None:
     generate_olmo3.add_argument("--seed", type=int)
     generate_olmo3.add_argument("--context-tokens", type=int, default=2048)
     generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=192)
-    generate_olmo3.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="vulkan")
+    generate_olmo3.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
 
     ollama_native_serve = sub.add_parser(
         "ollama-native-serve",
