@@ -391,10 +391,13 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             vocabulary = model_data.get("vocab") if isinstance(model_data, dict) else None
             if not vocabulary:
                 raise ValueError("tokenizer vocabulary is empty")
-            probe_ids = runtime_tokenizer.encode("SIFO native tokenizer self-test").ids
+            # Cache the exact compiled tokenizer that passed the runtime self-test.
+            # The first chat request will therefore not parse or compile it again.
+            self._tokenizer_cache = runtime_tokenizer
+            probe_ids = self.encode("SIFO native tokenizer self-test")
             if not isinstance(probe_ids, list) or not probe_ids:
                 raise ValueError("tokenizer encode self-test returned no token IDs")
-            probe_text = runtime_tokenizer.decode(probe_ids)
+            probe_text = self.decode(probe_ids)
             if not isinstance(probe_text, str) or not probe_text:
                 raise ValueError("tokenizer decode self-test returned no text")
         except ImportError as exc:
