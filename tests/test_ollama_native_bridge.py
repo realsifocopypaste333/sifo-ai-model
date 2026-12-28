@@ -67,11 +67,13 @@ def test_native_bridge_calls_injected_executor_and_returns_ollama_chat_shape():
         assert status == 200
         result = json.loads(raw)
         assert result["message"]["content"] == "SIFO native response"
-        assert calls == [(
-            "olmo3-stage4",
-            [{"role": "user", "content": "hello"}],
-            {"temperature": 0.2, "_sifo_api_mode": "chat"},
-        )]
+        assert len(calls) == 1
+        model, messages, options = calls[0]
+        assert model == "olmo3-stage4"
+        assert messages[-1] == {"role": "user", "content": "hello"}
+        assert messages[0]["role"] == "system"
+        assert "well-spaced Markdown" in messages[0]["content"]
+        assert options == {"temperature": 0.2, "_sifo_api_mode": "chat"}
     finally:
         server.shutdown()
         server.server_close()
