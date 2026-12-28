@@ -5,6 +5,7 @@ import json
 import threading
 import urllib.error
 import urllib.request
+from types import SimpleNamespace
 
 from sifo.runtime.ollama_native_bridge import create_native_ollama_server
 
@@ -1864,6 +1865,44 @@ def test_memory_api_responses_are_not_cacheable_and_hide_filesystem_path(tmp_pat
         payload = json.loads(raw)
         assert "database" not in payload["memory"]
         assert str(home) not in raw.decode("utf-8")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+
+def test_native_bridge_lists_gnu_linux_fontconfig_families(monkeypatch):
+    def fake_run(args, **kwargs):
+        assert args == ["/usr/bin/fc-list", "--format", "%{family}\\n"]
+        assert kwargs["timeout"] == 5
+        return SimpleNamespace(
+            returncode=0,
+            stdout="Ubuntu, Ubuntu Regular\\nNoto Sans\\n",
+        )
+
+    monkeypatch.setattr(
+        "sifo.runtime.ollama_native_bridge.shutil.which",
+        lambda command: "/usr/bin/fc-list" if command == "fc-list" else None,
+    )
+    monkeypatch.setattr("sifo.runtime.ollama_native_bridge.subprocess.run", fake_run)
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(f"http://{host}:{port}/api/fonts")
+        payload = json.loads(raw)
+        assert status == 200
+        assert payload["available"] is True
+        assert payload["source"] == "fontconfig"
+        assert payload["families"] == ["Noto Sans", "Ubuntu", "Ubuntu Regular"]
+        assert payload["count"] == 3
     finally:
         server.shutdown()
         server.server_close()

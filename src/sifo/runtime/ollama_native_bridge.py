@@ -2851,6 +2851,44 @@ def create_native_ollama_server(
             except (ValueError, TypeError) as exc:
                 self._send(400, {"error": str(exc)[:300]})
 
+        def _serve_system_fonts(self) -> None:
+            fontconfig = shutil.which("fc-list")
+            if not fontconfig:
+                self._send(200, {
+                    "available": False, "source": "fontconfig", "families": [], "count": 0,
+                })
+                return
+            try:
+                result = subprocess.run(
+                    [fontconfig, "--format", "%{family}\\n"],
+                    capture_output=True, text=True, encoding="utf-8",
+                    errors="replace", timeout=5, check=False,
+                )
+            except (OSError, subprocess.SubprocessError):
+                self._send(200, {
+                    "available": False, "source": "fontconfig", "families": [], "count": 0,
+                })
+                return
+            if result.returncode != 0:
+                self._send(200, {
+                    "available": False, "source": "fontconfig", "families": [], "count": 0,
+                })
+                return
+            families: set[str] = set()
+            for line in result.stdout.splitlines():
+                for candidate in line.split(","):
+                    family = candidate.strip()
+                    if (
+                        family and len(family) <= 120
+                        and re.fullmatch(r"[\\w ._+()\\-]+", family, flags=re.UNICODE)
+                    ):
+                        families.add(family)
+            ordered = sorted(families, key=str.casefold)
+            self._send(200, {
+                "available": True, "source": "fontconfig",
+                "families": ordered, "count": len(ordered),
+            })
+
         def _serve_memory_search(self) -> None:
             params = parse_qs(urlsplit(self.path).query)
             query = (params.get("q") or [""])[0].strip()
@@ -3096,6 +3134,8 @@ def create_native_ollama_server(
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
+            elif urlsplit(self.path).path == "/api/fonts":
+                self._serve_system_fonts()
             elif self.path == "/api/version":
                 self._send(200, {"version": "0.1.0-sifo-native"})
             elif self.path in {"/api/tags", "/api/ps"}:

@@ -473,3 +473,18 @@ def test_chat_discloses_when_saved_knowledge_was_used():
     assert "memory-source-note" in WEB_CHAT_HTML
     assert 'note.textContent="Saved knowledge used ("+x.memorySources.length+"): "' in WEB_CHAT_HTML
     assert "liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[]" in WEB_CHAT_HTML
+
+
+
+def test_font_settings_use_installed_gnu_linux_families_and_allow_larger_text():
+    assert 'id="fontStatus"' in WEB_CHAT_HTML
+    assert 'option value="system">System default (GNU/Linux)' in WEB_CHAT_HTML
+    assert 'option value="serif">Generic serif' in WEB_CHAT_HTML
+    assert 'option value="mono">Generic monospace' in WEB_CHAT_HTML
+    assert 'fetch("/api/fonts"' in WEB_CHAT_HTML
+    assert "async function loadSystemFonts()" in WEB_CHAT_HTML
+    assert 'max="48"' in WEB_CHAT_HTML
+    assert 'root.style.setProperty("--font",selectedFontStack(prefs.font))' in WEB_CHAT_HTML
+    assert 'root.style.setProperty("--ui-font-scale"' in WEB_CHAT_HTML
+    assert "loadSystemFonts()" in WEB_CHAT_HTML
+    assert "font-size:calc(" in WEB_CHAT_HTML
