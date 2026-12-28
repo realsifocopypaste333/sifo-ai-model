@@ -81,6 +81,7 @@ class VulkanComputeBackend:
         force_fallback_adapter: bool = False,
         weight_cache_bytes: int | None = None,
         max_binding_bytes: int | None = None,
+        allow_software_adapter: bool | None = None,
     ):
         try:
             import wgpu
@@ -126,6 +127,19 @@ class VulkanComputeBackend:
             adapter_type, software_adapter, default_cache_mib = _adapter_memory_profile(
                 self.adapter
             )
+            if allow_software_adapter is None:
+                allow_software_adapter = os.environ.get(
+                    "SIFO_VULKAN_ALLOW_SOFTWARE", "0"
+                ).strip().lower() in {"1", "true", "yes"}
+            if software_adapter and not allow_software_adapter:
+                try:
+                    self.device.destroy()
+                except Exception:
+                    pass
+                raise VulkanBackendError(
+                    "wgpu selected a software/CPU Vulkan adapter; refusing to use it "
+                    "as a GPU accelerator. Set SIFO_VULKAN_ALLOW_SOFTWARE=1 only for debugging."
+                )
             self.weight_cache_limit_bytes = (
                 int(weight_cache_bytes)
                 if weight_cache_bytes is not None
