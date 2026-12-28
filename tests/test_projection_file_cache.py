@@ -125,6 +125,10 @@ def test_native_projection_uses_file_cache_after_sqlite_tile_is_warmed(tmp_path)
         tensors=_inventory(matrix),
         reserve_bytes=0,
     )
+    class Stager:
+        def clear(self):
+            return None
+    model.stager = Stager()
 
     first = model._projection_tile(name, 2, 5, max_read_bytes=1024)
     second = model._projection_tile(name, 2, 5, max_read_bytes=1024)
