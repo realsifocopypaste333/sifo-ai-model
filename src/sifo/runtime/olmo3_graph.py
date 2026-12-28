@@ -922,8 +922,9 @@ class OLMo3CPUReferenceGraph:
         stop: list[str] | None = None,
         cancel_event: Any | None = None,
         progress_callback: Callable[[Mapping[str, Any]], None] | None = None,
+        token_callback: Callable[[str], None] | None = None,
     ) -> str:
-        """Generate text with cooperative cancellation and detailed progress updates."""
+        """Generate text with cooperative cancellation, progress and incremental text output."""
         def report(phase: str, detail: str, **metrics: int) -> None:
             if progress_callback is not None:
                 progress_callback({"phase": phase, "detail": detail, **metrics})
@@ -939,6 +940,37 @@ class OLMo3CPUReferenceGraph:
         if repeat_penalty <= 0 or repeat_last_n < -1:
             raise ValueError("repeat_penalty must be positive and repeat_last_n must be -1 or non-negative")
         stop_sequences = [item for item in (stop or []) if isinstance(item, str) and item]
+        streamed_text = ""
+
+        def emit_stream_text(decoded_text: str, *, final: bool = False) -> None:
+            nonlocal streamed_text
+            if token_callback is None or not isinstance(decoded_text, str):
+                return
+            holdback = max((len(marker) for marker in stop_sequences), default=1) - 1
+            safe_end = len(decoded_text) if final else max(0, len(decoded_text) - holdback)
+            safe_text = decoded_text[:safe_end]
+            # Never send text that would revise an already emitted prefix.
+            if not safe_text.startswith(streamed_text):
+                return
+            fragment = safe_text[len(streamed_text):]
+            if fragment:
+                token_callback(fragment)
+                streamed_text = safe_text
+
+        stream_decoder = None
+        if token_callback is not None:
+            tokenizer_factory = getattr(self.model.checkpoint, "tokenizer", None)
+            if callable(tokenizer_factory):
+                try:
+                    tokenizer = tokenizer_factory()
+                    decoder_factory = getattr(tokenizer, "decode_stream", None)
+                    if callable(decoder_factory):
+                        stream_decoder = decoder_factory(skip_special_tokens=True)
+                except Exception:
+                    # Tokenizer.decode below remains the compatibility fallback.
+                    stream_decoder = None
+        stream_decoded_text = ""
+
         if max_new_tokens == 0:
             report("complete", "No output tokens requested", prompt_tokens=0,
                    processed_prompt_tokens=0, generated_tokens=0)
@@ -998,12 +1030,27 @@ class OLMo3CPUReferenceGraph:
                        generated_tokens=len(generated))
                 if token_id in eos_ids:
                     break
-                if stop_sequences:
+                if stream_decoder is not None:
+                    piece = stream_decoder.step(token_id)
+                    if isinstance(piece, str):
+                        stream_decoded_text += piece
+                    decoded_for_stop = stream_decoded_text
+                elif token_callback is not None or stop_sequences:
                     decoded_for_stop = self.model.checkpoint.decode(
                         generated, skip_special_tokens=True
                     )
-                    if any(marker in decoded_for_stop for marker in stop_sequences):
-                        break
+                    stream_decoded_text = decoded_for_stop
+                else:
+                    decoded_for_stop = ""
+                stop_positions = [
+                    decoded_for_stop.find(marker)
+                    for marker in stop_sequences if marker in decoded_for_stop
+                ]
+                if stop_positions:
+                    emit_stream_text(decoded_for_stop[:min(stop_positions)], final=True)
+                    break
+                if token_callback is not None:
+                    emit_stream_text(decoded_for_stop)
                 if index + 1 < max_new_tokens:
                     check_cancelled()
                     position = len(prompt_ids) + index
@@ -1014,6 +1061,7 @@ class OLMo3CPUReferenceGraph:
             stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
             if stop_positions:
                 decoded = decoded[:min(stop_positions)]
+            emit_stream_text(decoded, final=True)
             report("complete", "Response complete",
                    prompt_tokens=len(prompt_ids), processed_prompt_tokens=len(prompt_ids),
                    generated_tokens=len(generated))
