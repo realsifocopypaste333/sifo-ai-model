@@ -15,7 +15,7 @@ SIFO is an experimental, local-first AI platform built around a different idea: 
 
 SIFO brings together SQLite-backed model storage, durable SQLite-Git orchestration, a SIFO-native inference path, and a local web interface with direct web and media search. Its long-term direction is a common way to import, validate, manage and execute many kinds of AI models through one coherent platform.
 
-> **Current status:** experimental engineering preview. The current native reference model is OLMo 3 1B Stage 4 Instruct. Native CPU generation and the repository's full-checkpoint acceptance workflow are implemented; Vulkan currently accelerates dense matrix multiplication, not the entire model graph. Future multi-model support is a design goal, not a claim that every model already runs.
+> **Current status:** experimental engineering preview. The active model-port target on `sifo-native-ai-003` is Molmo3-4B (Qwen3-derived language decoder + SigLIP 2 vision encoder + grounding heads). The existing OLMo 3 1B code remains a separate reference implementation; it is not a drop-in Molmo3 runtime. Molmo3 native inference, vision and grounding are not yet implemented or qualified. Vulkan currently accelerates dense matrix multiplication only. See [Molmo3-4B native port plan](docs/MOLMO3-4B-PORTING.md) and [model manifest](models/molmo3-4b.json).
 
 <p align="center">
   <a href="wiki/Home.md"><strong>Explore the SIFO Wiki</strong></a> ·
