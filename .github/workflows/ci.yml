@@ -7,12 +7,14 @@ on:
       - olmo3-1b-stage4-sft
       - sifo-native-ai-002
       - sifo-native-ai-003
+      - sifo-native-ai-004
   pull_request:
     branches:
       - master
       - olmo3-1b-stage4-sft
       - sifo-native-ai-002
       - sifo-native-ai-003
+      - sifo-native-ai-004
 
 jobs:
   python:
