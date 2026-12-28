@@ -2279,6 +2279,8 @@ def create_native_ollama_server(
     attachment_store_lock = threading.Lock()
     knowledge_memory_instance = None
     knowledge_memory_lock = threading.Lock()
+    answer_orchestrator_instance = None
+    answer_orchestrator_lock = threading.Lock()
 
     def _get_attachment_store():
         nonlocal attachment_store_instance
@@ -2302,6 +2304,20 @@ def create_native_ollama_server(
                         home / "knowledge.sqlite3"
                     )
         return knowledge_memory_instance
+
+    def _get_answer_orchestrator():
+        nonlocal answer_orchestrator_instance
+        if answer_orchestrator_instance is None:
+            with answer_orchestrator_lock:
+                if answer_orchestrator_instance is None:
+                    from sifo.orchestration.answering import AnswerOrchestrator
+                    home = Path(os.environ.get(
+                        "SIFO_HOME", "~/.local/share/sifo"
+                    )).expanduser()
+                    answer_orchestrator_instance = AnswerOrchestrator(
+                        home / "orchestration.sqlite3"
+                    )
+        return answer_orchestrator_instance
 
     def _check_same_origin(handler: BaseHTTPRequestHandler) -> None:
         origin = handler.headers.get("Origin")
@@ -3347,6 +3363,7 @@ def create_native_ollama_server(
                     if payload.get("system"):
                         normalised.append({"role": "system", "content": str(payload["system"])})
                     normalised.append({"role": "user", "content": prompt})
+                answer_plan: dict[str, Any] | None = None
                 if self.path == "/api/chat":
                     if normalised and normalised[0]["role"] == "system":
                         normalised[0]["content"] = (
@@ -3356,6 +3373,16 @@ def create_native_ollama_server(
                         normalised.insert(0, {
                             "role": "system", "content": _SIFO_CHAT_SYSTEM_GUIDANCE,
                         })
+                    try:
+                        answer_plan = _get_answer_orchestrator().route(
+                            latest_user_query,
+                            history=normalised[:-1],
+                        )
+                        normalised[0]["content"] += "\n\n" + answer_plan["guidance"]
+                    except (OSError, ValueError, RuntimeError, sqlite3.Error):
+                        # Answer routing is an enhancement; a database issue
+                        # must not take down the underlying native chat endpoint.
+                        answer_plan = None
 
                 memory_sources: list[dict[str, Any]] = []
                 if self.path == "/api/chat" and payload.get("memory_enabled") is True:
@@ -3571,6 +3598,15 @@ def create_native_ollama_server(
                                      "total_duration": int((time.monotonic()-started)*1e9),
                                      "sifo": {
                                          "memory_enabled": payload.get("memory_enabled") is True,
+"answer_orchestration": ({
+                                             "route_id": answer_plan["route_id"],
+                                             "intent": answer_plan["intent"],
+                                             "label": answer_plan["label"],
+                                             "confidence": answer_plan["confidence"],
+                                             "follow_up": answer_plan["follow_up"],
+                                             "variation": answer_plan["variation"],
+                                             "combination_space": answer_plan["combination_space"],
+                                         } if answer_plan else None),
                                          "memory_sources_used": len(memory_sources),
                                          "memory_sources": [
                                              {
@@ -3600,6 +3636,15 @@ def create_native_ollama_server(
                                       "total_duration": int((time.monotonic()-started)*1e9),
                                       "sifo": {
                                           "memory_enabled": payload.get("memory_enabled") is True,
+"answer_orchestration": ({
+                                              "route_id": answer_plan["route_id"],
+                                              "intent": answer_plan["intent"],
+                                              "label": answer_plan["label"],
+                                              "confidence": answer_plan["confidence"],
+                                              "follow_up": answer_plan["follow_up"],
+                                              "variation": answer_plan["variation"],
+                                              "combination_space": answer_plan["combination_space"],
+                                          } if answer_plan else None),
                                           "memory_sources_used": len(memory_sources),
                                           "memory_sources": [
                                               {
