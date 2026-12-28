@@ -1,81 +1,142 @@
-# SIFO Universal Model Factory and Native Runtime
+# SIFO Universal Model Factory and Native Adapter System
 
 ## Product rule
 
-SIFO is a model platform, not an OLMo-only runtime. OLMo 3 Stage 4 is the first reference implementation and compatibility fixture. The same SIFO-owned import, storage, orchestration, execution, API, packaging and lifecycle must support additional pretrained model families through explicit architecture adapters.
+SIFO is a model platform, not a single-model runtime. It must be able to inspect, register, store and route many model families through SIFO-owned adapters and native CPU/Vulkan operators. No model is silently substituted and no external inference server is used as a hidden fallback.
 
-There is no mandatory stock/default model. A deployment may contain zero, one or many SIFO-converted models. The user selects the model; SIFO must never silently substitute another model or call an external inference server/API.
+"Universal" describes the extensible inspection, contract, registry and planning system. It does **not** mean every architecture shares one graph or that every model already has a native implementation.
 
-## Universal pipeline
+## Three distinct decisions
 
-`source checkpoint -> inspect -> identify architecture -> validate license/provenance -> resolve adapter -> map tensors/assets -> SIFO Model IR -> chunked SQLite-Git storage -> native CPU/Vulkan execution -> SIFO APIs`
+1. **Inspect:** identify the declared architecture, family, task and modalities from model configuration and file metadata.
+2. **Resolve:** select one explicitly registered adapter whose exact contract accepts the model.
+3. **Plan:** select a caller-supplied native CPU or Vulkan runtime that declares the required operators, dtype support, runtime ABI, streaming behavior and safe memory budget.
 
-Supported source containers are input formats only. Safetensors, PyTorch state dictionaries, GGUF, ONNX and other formats do not become runtime dependencies or inference engines. Importers decode them into SIFO's internal representation. The original source and hashes remain traceable; quantized tensors are versioned derivatives.
+A successful inspection is not adapter compatibility. Adapter compatibility is not executable inference. The factory reports these stages separately.
 
-## SIFO Model IR
+## Universal inspection
 
-Every imported model receives a versioned manifest containing:
+`sifo.model_factory.inspect_model_config()` and `UniversalModelFactory.inspect()` consume a Transformers-style JSON config plus optional source metadata. Detection uses `model_type`, `architectures`, and explicit nested sections such as `text_config`, `vision_config`, `audio_config`, `image_config` and `video_config`. It does not guess from a repository name, model card title or filename.
 
-- model identity, upstream repository and immutable revision, license and provenance;
-- model family, architecture identifier/revision, task and modality;
-- tensor names, shapes, dtypes, layouts, tied-weight rules and chunk hashes;
-- tokenizer, vocabulary, merges, special tokens and chat/prompt templates when applicable;
-- processor configuration for image/audio/video inputs when applicable;
-- graph/operator requirements, positional encoding, attention masks, cache semantics and output heads;
-- quantization recipe, calibration provenance if used, and source-to-derived tensor mapping;
-- adapter version, minimum runtime ABI, supported devices and declared unsupported features.
+The current built-in recognition catalog groups known config identifiers into:
 
-The IR is architecture-neutral for metadata, storage and orchestration. It does not pretend all architectures share one transformer graph. Execution is selected by a versioned architecture/task adapter that compiles the validated model contract into SIFO's native graph IR.
+- decoder-only language models;
+- encoder-only language models;
+- encoder-decoder models;
+- vision encoders;
+- image/text dual encoders;
+- audio models and audio-language models;
+- vision-language and other multimodal models;
+- diffusion components.
 
-## Architecture adapter families
+It infers a task only when a known architecture class or family gives sufficient evidence. Ambiguous or unknown configs remain `unknown` and carry warnings. The caller may supply an explicit architecture/family/task/modality override only after inspecting the source. The override is recorded as an inspection warning.
 
-Implement adapters incrementally, each with exact config validation, tensor mapping, tokenizer/processor integration, CPU reference graph, Vulkan kernels, parity fixtures and documented limitations:
+Inspection validates basic dimensional metadata, produces a stable SHA-256 fingerprint of the config, normalizes common source-format and dtype names, and warns when the upstream revision is not a 40-character immutable commit SHA. When a file list is supplied, it checks for recognizable tokenizer and processor assets. This stage reads metadata only; it does not load checkpoint weights or claim that tensor hashes have been verified.
 
-1. Decoder-only causal language models (OLMo, Llama-like, Mistral-like, Qwen-like, Gemma-like, Phi-like, GPT-like families).
-2. Encoder-only language models (BERT-like and embedding/reranking models).
-3. Encoder-decoder sequence-to-sequence models (T5/BART-like).
-4. Vision encoders and vision-language models (ViT/CLIP-like and multimodal chat models).
-5. Audio encoders, speech recognition and speech generation models.
-6. Diffusion and other non-autoregressive model graphs, only when their operator and memory requirements are implemented.
+Hugging Face model repositories commonly separate architecture metadata, sharded tensor indexes, tokenizer assets, generation settings and modality-specific processor files. A complete import therefore needs to inspect all relevant assets, not just `config.json`. See the [Hugging Face repository file guide](https://huggingface.co/docs/hub/transformers).
 
-Names are examples of potential compatibility targets, not a claim that they are currently supported. Each concrete model/config revision must pass its own compatibility gate. Unknown architecture, missing operator, unsupported tokenizer/processor or incompatible tensor layout must fail closed with a precise report.
+## Adapter contract and resolution
 
-## SIFO Model Council
+Every concrete SIFO adapter declares an `AdapterCapabilities` contract:
 
-The Council routes among models that have been explicitly installed and registered as SIFO models. It may select a reasoning model, embedding model, reranker, classifier, vision model or speech model based on task, language, modality, quality and measured resource budget. Specialists are optional; there is no hidden external fallback. Multiple models share one resource scheduler and are loaded on demand, not all held in RAM/VRAM.
+- exact architecture classes and, where available, exact `model_type` identifiers;
+- model family, supported tasks and modalities;
+- accepted source containers (import formats, not inference engines);
+- supported tensor dtypes and quantization schemes;
+- supported native operators;
+- streaming-weight support;
+- whether a qualified native CPU graph and/or native Vulkan graph exists;
+- compatible runtime ABI range.
 
-A specialist may be pretrained upstream, but after import it is a SIFO-managed model with its own manifest, adapter, storage, version, native execution path and evaluation record. Model provenance and license remain visible; SIFO must not falsely claim upstream weights were trained by SIFO. "SIFO model" means a model managed and executed through SIFO's format/runtime, not necessarily weights trained from scratch by SIFO.
+An adapter implements `validate()` and `build_model_ir()`. Model-specific tensor-name, shape, tied-weight, tokenizer and processor checks belong in that adapter's validation/import contract. The generic factory never invents tensor mappings.
 
-## Storage and execution invariants
+The registry rejects family-only fallback. A matching family is insufficient: the model must match an explicitly declared architecture or adapter ID, model type (when constrained), task, modalities, source format, dtype, quantization, operators and streaming requirements. If two equally specific adapters match, resolution is ambiguous and fails instead of picking one arbitrarily.
 
-- SQLite-Git federated catalogs own model manifests, tensor chunks, provenance, caches, task state and evaluations.
-- Git stores source, schemas, adapter code, policies and manifests; never commit model weights or runtime databases.
-- Live tensors are independently addressable, checksummed chunks; 7-Zip is cold archive/transport only.
-- CPU reference operators define correctness. Vulkan implementations must pass operator and end-to-end parity before being enabled.
-- Bound RAM, VRAM, page cache, decoded tensor cache, activations and KV/state caches independently.
-- No full-model eager load requirement. Streaming, demand paging, prefetch and eviction are controlled by measured budgets.
-- 2 GB RAM + 2 GB VRAM is a constrained-device validation target, not a universal guarantee. Some models/architectures will require more resources or be rejected.
-- SIFO exposes its own API. Ollama-compatible and OpenAI-compatible protocols are client interfaces only; SIFO never delegates inference to Ollama, llama.cpp or a third-party AI server.
+Use `registry.explain(descriptor)` or `UniversalModelFactory.explain(inspection)` to obtain a machine-readable report with the status, selected adapter, candidates and per-adapter rejection reasons. Typical states are:
+
+- `unrecognized-architecture`: config cannot be classified reliably;
+- `recognized-but-not-supported`: metadata is understood but no registered adapter accepts it;
+- `ambiguous`: more than one equally specific adapter matches;
+- `adapter-compatible`: one registered adapter accepts the descriptor. This is not an inference claim.
+
+## Native runtime planning
+
+`AdapterRegistry.plan_execution()` accepts fresh `RuntimeCapabilities` supplied by the runtime probe. Each target must declare:
+
+- backend (`cpu` or `vulkan`);
+- runtime ABI version;
+- available operators and supported dtypes;
+- safe remaining memory budget in bytes;
+- whether it can stream weights.
+
+The planner checks adapter qualification, ABI range, operator coverage, dtype declaration, streaming requirements and estimated working-set size. It considers targets in the order supplied by the caller; this permits a policy such as Vulkan-first with CPU fallback, but only when each candidate independently passes all checks. It cannot query or configure hardware itself. The runtime must provide fresh post-reservation memory figures, not advertised total VRAM/RAM.
+
+## Example adapter
+
+```python
+from sifo.model_factory import AdapterCapabilities, AdapterRegistry
+
+class ExampleDecoderAdapter:
+    adapter_id = "example.decoder"
+    adapter_version = "1.0.0"
+    capabilities = AdapterCapabilities(
+        family="decoder-only",
+        tasks=("text-generation",),
+        modalities=("text",),
+        source_formats=("safetensors",),
+        model_types=("example_decoder",),
+        architectures=("ExampleForCausalLM",),
+        operators=("attention", "matmul", "rmsnorm", "rope"),
+        supported_dtypes=("bfloat16", "float16"),
+        quantizations=("none", "int4"),
+        native_cpu=True,
+        native_vulkan=False,
+    )
+
+    def validate(self, descriptor):
+        # Verify every required config and tensor-shape invariant here.
+        if descriptor.config.get("hidden_size") != 2048:
+            raise ValueError("unsupported hidden_size")
+
+    def build_model_ir(self, descriptor):
+        # Return an architecture-specific SIFO graph description.
+        return {"graph": "example.decoder/v1"}
+
+registry = AdapterRegistry()
+registry.register(ExampleDecoderAdapter())
+```
+
+A production adapter must use `ModelCompatibilityError` for expected compatibility failures and must add exact config/tensor fixtures, importer tests, CPU reference parity and Vulkan parity before advertising execution. The example shows the registration contract only; it is not a bundled model implementation.
+
+## SIFO Model IR and provenance
+
+The versioned `sifo.model-ir/v1` envelope carries model identity, family, task, modalities, source format and immutable revision, license, config fingerprint, dtype and quantization metadata, adapter version, runtime ABI, tensor inventory and assets. Tensor names must be unique; declared shapes and SHA-256 hashes are validated.
+
+Importers remain responsible for safe checkpoint parsing, source hash verification, immutable revision pinning, tensor inventory validation and atomic SQLite promotion. The generic factory does not treat file extensions as proof of tensor compatibility.
 
 ## Compatibility levels
 
-Every model is labelled separately:
-- `inspected`: config, license and files parsed; no import claim.
-- `importable`: source tensors/assets validated and converted to SIFO storage.
-- `storage_verified`: tensor inventory and hashes verified after import/restore.
-- `cpu_executable`: native CPU graph runs with reference parity.
-- `vulkan_executable`: native Vulkan graph passes parity on declared device classes.
-- `api_ready`: real prompts/tasks produce correct outputs through SIFO APIs.
+Keep these levels separate and evidence-based:
+
+- `inspected`: config and available metadata parsed;
+- `adapter-compatible`: one registered adapter validates the descriptor;
+- `importable`: source tensors/assets are validated and can be imported;
+- `storage_verified`: stored tensor inventory and hashes pass verification;
+- `cpu_executable`: SIFO-native CPU inference passes reference parity;
+- `vulkan_executable`: SIFO-native Vulkan operators/graph pass parity on declared devices;
+- `api_ready`: real task inputs produce correct outputs through SIFO APIs;
 - `production_qualified`: memory, latency, cancellation, recovery, security and packaging gates pass.
 
-Never infer a higher level from a lower one. The compatibility matrix is generated from actual adapter tests and hardware evaluations, not marketing labels.
+The factory currently provides config inspection, explainable adapter selection, capability checks and runtime planning. It does not automatically create adapters for all recognized families. OLMo3 and Molmo3 remain separate architecture contracts; Molmo3 is not made executable by recognizing its config.
 
-## Implementation order
+## Safety and implementation rules
 
-1. Stabilize versioned Model IR and adapter registry; keep OLMo3 as the first adapter.
-2. Complete one decoder-only native graph end-to-end, including tokenizer, prefill/decode and Vulkan parity.
-3. Add architecture adapters one family at a time, starting with compact encoder/embedding and reranker models that can share the native operator library.
-4. Add encoder-decoder, vision, audio and multimodal graphs with dedicated processors and kernels.
-5. Expand the Council and compatibility matrix only as implementations pass acceptance gates.
+- No Ollama, llama.cpp, llama-server, vLLM or SGLang inference delegation. A compatible HTTP protocol may only be a client interface to SIFO-native execution.
+- Never use a repository/model name as the sole architecture detector.
+- Unknown, custom or composite architectures require a dedicated adapter and explicit config/tensor validation.
+- Never accept an adapter based only on broad family similarity.
+- Never claim Vulkan execution from a matmul-only kernel or claim memory qualification from a theoretical estimate.
+- Keep weights and runtime databases out of Git. Preserve source revisions, licenses and quantization provenance.
+- An architecture is supported only to the exact task, modality, dtype, quantization and operator scope covered by its tests.
 
-The factory and registry are extensible; universal support is a long-term compatibility goal, not a claim that every model on the internet already runs.
+Universal support is an extensible engineering goal. Each concrete architecture and checkpoint revision must earn its compatibility level through validation and parity evidence.
