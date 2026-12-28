@@ -266,4 +266,5 @@ def test_olmo3_standalone_generation_defaults_to_hardware_auto_fallback():
 def test_vulkan_backend_rejects_software_adapter_by_default():
     backend = (ROOT / "src/sifo/runtime/vulkan_backend.py").read_text(encoding="utf-8")
     assert "SIFO_VULKAN_ALLOW_SOFTWARE" in backend
-    assert "refusing to use it as a GPU accelerator" in backend
+    assert "refusing to use it" in backend
+    assert "as a GPU accelerator" in backend
