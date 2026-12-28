@@ -284,9 +284,11 @@ class RuntimeCapabilities:
         if (
             isinstance(self.runtime_abi, bool) or not isinstance(self.runtime_abi, int)
             or self.runtime_abi < 1 or isinstance(self.memory_budget_bytes, bool)
-            or not isinstance(self.memory_budget_bytes, int) or self.memory_budget_bytes < 0
+            or not isinstance(self.memory_budget_bytes, int) or self.memory_budget_bytes < 1
         ):
-            raise ModelCompatibilityError("runtime ABI must be positive and memory budget non-negative")
+            raise ModelCompatibilityError(
+                "runtime ABI must be positive and memory budget must be a measured positive byte count"
+            )
 
 
 @dataclass(frozen=True)
@@ -801,6 +803,10 @@ class AdapterRegistry:
             raise ModelCompatibilityError("no native runtime capabilities were supplied")
         if any(not isinstance(target, RuntimeCapabilities) for target in runtime_targets):
             raise ModelCompatibilityError("runtime_targets must contain RuntimeCapabilities objects")
+        if descriptor.estimated_working_set_bytes < 1:
+            raise ModelCompatibilityError(
+                "working-set estimate is missing; calculate a conservative positive byte estimate before planning"
+            )
         adapter = self.resolve(descriptor)
         caps = adapter.capabilities
         rejected: list[str] = []
