@@ -3049,7 +3049,7 @@ def create_native_ollama_server(
                                     "done": False,
                                 }
                             try:
-                                self._write_chunk(_json_bytes(item) + b"\\n")
+                                self._write_chunk(_json_bytes(item) + b"\n")
                                 streamed_output[0] = True
                             except OSError:
                                 stream_disconnected.set()
@@ -3063,19 +3063,20 @@ def create_native_ollama_server(
                         stream_stop.set()
                         if heartbeat_thread is not None:
                             heartbeat_thread.join(timeout=1.0)
-                        if not stream_disconnected.is_set() and not streamed_output[0]:
-                            for chunk in chunks:
-                                if not isinstance(chunk, str):
-                                    raise NativeBridgeError("native executor yielded a non-text chunk")
-                                if not chunk:
-                                    continue
-                                if self.path == "/api/generate":
-                                    item = {"model": public["name"], "created_at": public["modified_at"],
-                                            "response": chunk, "done": False}
-                                else:
-                                    item = {"model": public["name"], "created_at": public["modified_at"],
-                                            "message": {"role": "assistant", "content": chunk}, "done": False}
-                                self._write_chunk(_json_bytes(item) + b"\n")
+                        if not stream_disconnected.is_set():
+                            if not streamed_output[0]:
+                                for chunk in chunks:
+                                    if not isinstance(chunk, str):
+                                        raise NativeBridgeError("native executor yielded a non-text chunk")
+                                    if not chunk:
+                                        continue
+                                    if self.path == "/api/generate":
+                                        item = {"model": public["name"], "created_at": public["modified_at"],
+                                                "response": chunk, "done": False}
+                                    else:
+                                        item = {"model": public["name"], "created_at": public["modified_at"],
+                                                "message": {"role": "assistant", "content": chunk}, "done": False}
+                                    self._write_chunk(_json_bytes(item) + b"\n")
                             _set_state(request_id, phase="cancelled" if cancel_event.is_set() else "complete",
                                        detail="Generation stopped" if cancel_event.is_set() else "Response complete",
                                        cancelled=cancel_event.is_set())
