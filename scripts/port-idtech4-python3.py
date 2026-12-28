@@ -74,7 +74,7 @@ def patch_scons_utils(neo: Path) -> None:
     source = re.sub(r"string\.split\(\s*s_string\s*\)", "s_string.split()", source)
     source = re.sub(
         r"string\.split\(\s*output\s*,\s*(['\"])\\n\1\s*\)",
-        r"output.split('\\n')",
+        r"output.split('\n')",
         source,
     )
 
