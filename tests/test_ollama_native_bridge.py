@@ -206,6 +206,50 @@ def test_native_bridge_forwards_token_fragments_before_inference_finishes():
         thread.join(timeout=2)
 
 
+
+
+def test_native_bridge_marks_failed_inference_as_error_in_status():
+    request_id = "failed-inference-001"
+
+    def failing_executor(model, messages, options):
+        raise RuntimeError("corrupt zstd tensor model.layers.0.weight[3]")
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=failing_executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/chat",
+            {
+                "request_id": request_id,
+                "model": "sifo/fixture",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+            },
+        )
+        assert status == 200
+        frames = [json.loads(line) for line in raw.decode().splitlines() if line]
+        assert frames[-1]["done"] is True
+        assert "corrupt zstd tensor" in frames[-1]["error"]
+
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/status?request_id={request_id}"
+        )
+        snapshot = json.loads(raw)
+        assert status == 200
+        assert snapshot["active"] is False
+        assert snapshot["phase"] == "error"
+        assert "corrupt zstd tensor" in snapshot["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
 def test_native_bridge_streams_valid_ndjson_with_terminal_chunk():
     server = create_native_ollama_server(
         "127.0.0.1", 0,
