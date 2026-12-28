@@ -474,6 +474,9 @@ def test_settings_show_answer_orchestration_catalogue_stats():
     assert 'fetch("/api/answer-orchestration"' in WEB_CHAT_HTML
     assert "refreshAnswerOrchestrationStats()" in WEB_CHAT_HTML
     assert "theoretical combinations" in WEB_CHAT_HTML
+    assert "coordinator.average_latency_ms" in WEB_CHAT_HTML
+    assert "coordinator.p95_latency_ms" in WEB_CHAT_HTML
+    assert "families flagged for review" in WEB_CHAT_HTML
 
 
 def test_answer_coordinator_web_search_toggle_is_sent_to_native_chat():
@@ -485,6 +488,8 @@ def test_answer_coordinator_web_search_toggle_is_sent_to_native_chat():
 
 def test_answer_coordinator_sources_feedback_and_decision_are_rendered():
     assert "x.coordinator&&x.coordinator.decision" in WEB_CHAT_HTML
+    assert "x.coordinator.plan_steps" in WEB_CHAT_HTML
+    assert "Coordinator · " in WEB_CHAT_HTML
     assert 'strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label)' in WEB_CHAT_HTML
     assert "x.webSources" in WEB_CHAT_HTML
     assert 'fetch("/api/answer-orchestration/feedback"' in WEB_CHAT_HTML
