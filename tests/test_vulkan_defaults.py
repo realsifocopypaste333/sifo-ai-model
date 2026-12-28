@@ -190,9 +190,16 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
     left = np.array([[1.0, -2.0, 0.5, 3.0]], dtype=np.float32)
     right = np.arange(20, dtype=np.float32).reshape(4, 5)
 
-    first = backend.matmul_weighted(left, right, cache_key=("model", "layer.weight"))
+    model_weight_bytes = int(right.size * 4)
+    first = backend.matmul_weighted(
+        left, right, cache_key=("model", "layer.weight"),
+        cache_model_bytes=model_weight_bytes,
+    )
     initial_buffer_count = created["buffers"]
-    second = backend.matmul_weighted(left * 2, right, cache_key=("model", "layer.weight"))
+    second = backend.matmul_weighted(
+        left * 2, right, cache_key=("model", "layer.weight"),
+        cache_model_bytes=model_weight_bytes,
+    )
 
     np.testing.assert_allclose(first, left @ right, rtol=1e-6, atol=1e-6)
     np.testing.assert_allclose(second, (left * 2) @ right, rtol=1e-6, atol=1e-6)
@@ -203,11 +210,34 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
     assert stats["weight_uploads"] == 1
     assert stats["dispatches"] == 2
     assert stats["scratch_buffer_creations"] == 3
+    assert stats["model_cache_admissions"] == 1
+    assert stats["model_cache_bypasses"] == 0
     assert created["buffers"] == initial_buffer_count
 
     backend.close()
     assert destroyed["device"] is True
     assert backend.cache_stats()["weight_cache_bytes"] == 0
+
+    # If the full model projection set cannot fit, bypass the LRU entirely and
+    # upload through one reusable weight scratch buffer rather than churn VRAM.
+    backend_small = VulkanComputeBackend(weight_cache_bytes=64, max_binding_bytes=4096)
+    backend_small.matmul_weighted(
+        left, right, cache_key=("large-model", "layer.weight"),
+        cache_model_bytes=model_weight_bytes,
+    )
+    after_first = created["buffers"]
+    backend_small.matmul_weighted(
+        left * 2, right, cache_key=("large-model", "layer.weight"),
+        cache_model_bytes=model_weight_bytes,
+    )
+    assert created["buffers"] == after_first
+    small_stats = backend_small.cache_stats()
+    assert small_stats["model_cache_admissions"] == 0
+    assert small_stats["model_cache_bypasses"] == 1
+    assert small_stats["weight_cache_bytes"] == 0
+    assert small_stats["weight_uploads"] == 2
+    assert small_stats["scratch_buffer_creations"] == 4
+    backend_small.close()
 
 
 def test_vulkan_cache_budget_distinguishes_discrete_integrated_and_software_adapters():
