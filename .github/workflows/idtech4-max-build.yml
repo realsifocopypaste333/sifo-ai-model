@@ -33,51 +33,43 @@ jobs:
           bash ./scripts/build-native-debian.sh
 
   doom3-linux-x86-all-targets:
-    name: Full id Tech 4 runtime targets (Linux x86)
+    name: Full id Tech 4 runtime targets (Linux x86, Python 3.11)
     runs-on: ubuntu-22.04
-    container: ubuntu:20.04
     timeout-minutes: 120
     steps:
-      - name: Install legacy toolchain and 32-bit engine dependencies
-        run: |
-          set -euxo pipefail
-          export DEBIAN_FRONTEND=noninteractive
-          dpkg --add-architecture i386
-          apt-get update
-          apt-get install -y --no-install-recommends \
-            ca-certificates curl git file m4 build-essential gcc-multilib g++-multilib libc6-dev-i386 \
-            python2.7 python2.7-dev \
-            libx11-dev:i386 libxext-dev:i386 libxxf86vm-dev:i386 \
-            libxrandr-dev:i386 libxrender-dev:i386 libgl1-mesa-dev:i386 \
-            libglu1-mesa-dev:i386 libasound2-dev:i386 libpulse-dev:i386 \
-            zlib1g-dev:i386
-          curl --fail --location --retry 3 \
-            https://bootstrap.pypa.io/pip/2.7/get-pip.py \
-            --output /tmp/get-pip.py
-          python2.7 /tmp/get-pip.py 'pip<21' 'setuptools<45'
-          python2.7 -m pip install --no-deps --prefix=/opt/scons 'SCons==2.5.1'
-          gcc -m32 -v
-          g++ -m32 -v
-          SCONS_MODULE_DIR="$(find /opt/scons -type d -name SCons -print -quit)"
-          SCONS_SCRIPT="$(find /opt/scons -type f -name scons -print -quit)"
-          test -n "$SCONS_MODULE_DIR"
-          test -n "$SCONS_SCRIPT"
-          SCONS_SITE="$(dirname "$SCONS_MODULE_DIR")"
-          PYTHONPATH="$SCONS_SITE" python2.7 -c 'import SCons; import SCons.Script; print("SCons module loaded")'
-
-      - name: Check out id Tech 4 source and pinned submodules
+      - name: Check out repository and pinned submodule
         uses: actions/checkout@v4
         with:
           submodules: recursive
           fetch-depth: 0
 
-      # SIFO CI uses Python 3.11; the pinned upstream id Tech 4 SCons
-      # scripts are Python 2.7 source and cannot run unchanged on Python 3.
-      # Keep this legacy build isolated and patch only its temporary checkout.
-      - name: Fix SCons 2.5.1 output file descriptors
+      - name: Set up the same Python version as SIFO master
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install 32-bit engine dependencies
         run: |
           set -euxo pipefail
-          python3 scripts/patch-idtech4-scons.py third_party/idtech4/neo/sys/scons/scons_utils.py
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ca-certificates curl git file m4 build-essential gcc-multilib g++-multilib libc6-dev-i386 \
+            libx11-dev:i386 libxext-dev:i386 libxxf86vm-dev:i386 \
+            libxrandr-dev:i386 libxrender-dev:i386 libgl1-mesa-dev:i386 \
+            libglu1-mesa-dev:i386 libasound2-dev:i386 libpulse-dev:i386 \
+            zlib1g-dev:i386
+          gcc -m32 -v
+          g++ -m32 -v
+
+      - name: Install Python 3 SCons
+        run: |
+          set -euxo pipefail
+          python --version
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir "SCons==4.8.1"
+          python -c 'import sys, SCons; assert sys.version_info[:2] == (3, 11); print("Python", sys.version); print("SCons", SCons.__version__)'
+          scons --version
 
       - name: Verify exact upstream source pin
         run: |
@@ -86,28 +78,29 @@ jobs:
           test -f third_party/idtech4/neo/SConstruct
           grep -q 'Doom 3 GPL source release' third_party/idtech4/README.txt
 
+      - name: Port legacy id Tech 4 SCons scripts to Python 3.11
+        run: |
+          set -euxo pipefail
+          python scripts/port-idtech4-python3.py third_party/idtech4/neo
+          python -m py_compile scripts/port-idtech4-python3.py
+          python - <<'PY'
+          from pathlib import Path
+          root = Path("third_party/idtech4/neo")
+          assert (root / "SConstruct").is_file()
+          assert "tempfile.TemporaryFile" in (root / "sys/scons/scons_utils.py").read_text()
+          print("Python 3.11 port and SCons compatibility checks passed")
+          PY
+
       - name: Compile all Linux runtime targets at maximum release optimization
         working-directory: third_party/idtech4/neo
         env:
           MAKEFLAGS: -j2
         run: |
           set -euxo pipefail
-          SCONS_SITE="$(find /opt/scons -type d \( -name site-packages -o -name dist-packages \) -print -quit)"
-          SCONS_SCRIPT="$(find /opt/scons -type f -name scons -print -quit)"
-          test -n "$SCONS_SITE"
-          test -n "$SCONS_SCRIPT"
-          PYTHONPATH="$SCONS_SITE" python2.7 "$SCONS_SCRIPT" \
-            BUILD=release \
-            JOBS=2 \
-            DEDICATED=2 \
-            TARGET_CORE=1 \
-            TARGET_GAME=1 \
-            TARGET_D3XP=1 \
-            TARGET_MONO=1 \
-            TARGET_DEMO=1 \
-            NOCURL=1 \
-            ALSA=0 \
-            NOCONF=1
+          python --version
+          scons BUILD=release JOBS=2 DEDICATED=2 \
+            TARGET_CORE=1 TARGET_GAME=1 TARGET_D3XP=1 \
+            TARGET_MONO=1 TARGET_DEMO=1 NOCURL=1 ALSA=0 NOCONF=1
 
       - name: Verify every expected engine binary and game module
         working-directory: third_party/idtech4/neo
@@ -129,7 +122,7 @@ jobs:
       - name: Upload complete native build outputs and checksums
         uses: actions/upload-artifact@v4
         with:
-          name: idtech4-linux-x86-release-all-targets
+          name: idtech4-linux-x86-python311-release-all-targets
           path: |
             third_party/idtech4/neo/doom.x86
             third_party/idtech4/neo/doomded.x86
