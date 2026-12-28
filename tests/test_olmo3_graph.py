@@ -436,7 +436,7 @@ def test_sampler_repeat_penalty_does_not_mutate_input_logits():
 
 def test_generation_builds_only_the_requested_repetition_history_tail():
     model=_FakeModel()
-    model.checkpoint.encode=lambda text:[10,11,12,13,14]
+    model.checkpoint.encode=lambda text:[2,3,4,5,6]
     captured=[]
     graph=OLMo3CPUReferenceGraph(model,context_tokens=16)
 
@@ -449,4 +449,4 @@ def test_generation_builds_only_the_requested_repetition_history_tail():
         "prompt",max_new_tokens=3,temperature=0,top_k=1,top_p=1,
         repeat_last_n=3,
     )
-    assert captured == [[12,13,14],[13,14,1],[14,1,1]]
+    assert captured == [[4,5,6],[5,6,1],[6,1,1]]
