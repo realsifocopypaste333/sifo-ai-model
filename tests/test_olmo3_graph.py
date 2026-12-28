@@ -693,3 +693,26 @@ def test_sequence_attention_checks_cancellation_between_query_tiles():
             query_tile_tokens=4,key_tile_tokens=5,
             cancel_event=CancellingEvent(),
         )
+
+
+
+def test_fallback_stream_decoder_reduces_full_prefix_decode_work():
+    model = _FakeModel()
+    graph = OLMo3CPUReferenceGraph(model, context_tokens=16)
+    token_ids = iter([2, 3, 4, 5, 6, 7, 2, 3, 4])
+    decode_lengths = []
+
+    def counted_decode(ids, *, skip_special_tokens=True):
+        decode_lengths.append(len(ids))
+        return " ".join(str(token_id) for token_id in ids)
+
+    model.checkpoint.decode = counted_decode
+    graph._sample = lambda _logits, **_kwargs: next(token_ids)
+    fragments = []
+    result = graph.generate(
+        "hello", max_new_tokens=9, temperature=0, top_k=1, top_p=1,
+        prompt_token_ids=[1, 2], token_callback=fragments.append,
+    )
+
+    assert decode_lengths == [1, 4, 8, 9]
+    assert "".join(fragments) == result

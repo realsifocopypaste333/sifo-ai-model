@@ -94,7 +94,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .msg.assistant .avatar{background:var(--accent);border-color:transparent;color:var(--accentText)}
 .body{min-width:0;padding-top:3px}
 .who{font-size:10px;font-weight:900;letter-spacing:.08em;color:var(--muted);margin-bottom:8px}
-.text{font-size:var(--font-size);line-height:1.78;overflow-wrap:anywhere;word-break:break-word;max-width:100%;color:var(--text)}
+.text{font-size:var(--font-size);line-height:1.78;overflow-wrap:anywhere;word-break:break-word;max-width:100%;color:var(--text)}.text.stream-live{white-space:pre-wrap}
 .msg.user .text{display:inline-block;max-width:min(760px,100%);padding:12px 15px;background:var(--bubble);border:1px solid var(--line);border-radius:4px 15px 15px 15px}
 .text p{margin:0 0 12px}.text p:last-child{margin-bottom:0}
 .text pre{max-width:100%;max-height:60vh;background:var(--input);border:1px solid var(--line);border-radius:11px;padding:14px;overflow:auto}
@@ -1083,10 +1083,10 @@ function safeExternalUrl(value){
   return wrap;
  }
  function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;return}w.hidden=true;m.hidden=false;m.innerHTML="";
-  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";txt.innerHTML=md(x.content);body.append(who,txt);if(Array.isArray(x.attachments)&&x.attachments.length)body.append(renderAttachmentCards(x.attachments,c.id));
+  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);if(Array.isArray(x.attachments)&&x.attachments.length)body.append(renderAttachmentCards(x.attachments,c.id));
    const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Copy";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row)
   });
-  if(busy){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
+  if(busy&&!c.messages.some(x=>x.streaming)){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
  }
  function fresh(){if(busy)return;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;save();render();$("prompt").focus()}
  function hideChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=true;c.hiddenAt=new Date().toISOString();if(active===chatId)active=null;save();render();notify("Chat hidden. Its messages are still saved.")}
@@ -1096,7 +1096,7 @@ function safeExternalUrl(value){
  function exportChats(){const payload={format:"sifo-chat-backup-v1",exportedAt:new Date().toISOString(),conversations:chats};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sifo-chat-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);notify("All conversations exported successfully.")}
  function openSettings(){ $("settings").classList.add("open");$("settingsBackdrop").classList.add("open")}
  function closeSettings(){ $("settings").classList.remove("open");$("settingsBackdrop").classList.remove("open")}
- async function readChatStream(response){
+ async function readChatStream(response,onText){
   if(!response.ok){
    let detail="HTTP "+response.status;
    try{const data=await response.json();if(data.error)detail=data.error}catch{}
@@ -1106,6 +1106,8 @@ function safeExternalUrl(value){
   if(!reader){
    const data=await response.json();
    if(data.error)throw new Error(data.error);
+   const answer=data.message&&data.message.content;
+   if(typeof answer==="string"&&answer&&typeof onText==="function")onText(answer);
    return data;
   }
   const decoder=new TextDecoder();let buffer="",answer="",terminal=null;
@@ -1113,8 +1115,8 @@ function safeExternalUrl(value){
    if(!line.trim())return;
    const item=JSON.parse(line);
    if(item.error)throw new Error(item.error);
-   if(item.message&&typeof item.message.content==="string")answer+=item.message.content;
-   if(typeof item.response==="string")answer+=item.response;
+   const fragment=item.message&&typeof item.message.content==="string"?item.message.content:(typeof item.response==="string"?item.response:"");
+   if(fragment){answer+=fragment;if(typeof onText==="function")onText(answer)}
    if(item.done===true)terminal=item;
   };
   while(true){
@@ -1144,6 +1146,7 @@ function safeExternalUrl(value){
    updateActivity({phase:"searching",detail:"Searching public sources directly. The native AI model is not being called.",backend:"Direct web/media",model:"Search provider"});
   }
   render();
+  let liveDraft=null;
   try{
    if(filesToUpload.length){
     updateActivity({phase:"preparing",detail:"Uploading and extracting attachments locally in SIFO",backend:"Local SQLite storage",model:"Attachment processing"});
@@ -1162,12 +1165,19 @@ function safeExternalUrl(value){
     c.messages.push(result);
    }else{
     const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
-    const data=await readChatStream(r);
+    liveDraft={role:"assistant",content:"",streaming:true};
+    const liveIndex=c.messages.push(liveDraft)-1;save();render();
+    let pendingLiveText="",livePaint=0;
+    const paintLiveText=()=>{livePaint=0;const target=$("messages").querySelector('[data-message-index="'+liveIndex+'"] .text');if(target){target.textContent=pendingLiveText;target.classList.add("stream-live");scrollToLatest()}};
+    const data=await readChatStream(r,partial=>{liveDraft.content=partial;pendingLiveText=partial;if(!livePaint)livePaint=requestAnimationFrame(paintLiveText)});
+    if(livePaint)cancelAnimationFrame(livePaint);
     const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");
-    if(answer)c.messages.push({role:"assistant",content:answer});
-    if(data.cancelled)c.messages.push({role:"assistant",content:"Generation stopped."});
+    liveDraft.streaming=false;liveDraft.content=answer;
+    if(!answer&&!data.cancelled){const draftIndex=c.messages.indexOf(liveDraft);if(draftIndex>=0)c.messages.splice(draftIndex,1);liveDraft=null}
+    if(data.cancelled&&!answer)liveDraft.content="Generation stopped.";
    }
   }catch(e){
+   if(liveDraft){liveDraft.streaming=false;if(!liveDraft.content){const draftIndex=c.messages.indexOf(liveDraft);if(draftIndex>=0)c.messages.splice(draftIndex,1);liveDraft=null}}
    if((stopRequested&&stopAccepted)||(direct&&e.name==="AbortError"))c.messages.push({role:"assistant",content:direct?"Search stopped at your request.":"Generation stopped at your request."});
    else c.messages.push({role:"assistant",content:(direct?"Search failed: ":"Request failed: ")+String(e.message||e)});
   }

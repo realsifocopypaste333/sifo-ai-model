@@ -15,6 +15,7 @@ import numpy as np
 
 
 _ATTENTION_KV_TILE_TOKENS = 256
+_STREAM_DECODE_INTERVAL = 4
 
 
 class OLMo3OperatorError(RuntimeError):
@@ -1045,10 +1046,24 @@ class OLMo3CPUReferenceGraph:
                         stream_decoded_text += piece
                     decoded_for_stop = stream_decoded_text
                 elif token_callback is not None or stop_sequences:
-                    decoded_for_stop = self.model.checkpoint.decode(
-                        generated, skip_special_tokens=True
+                    # The compiled HF tokenizer has no incremental decoder. Re-decoding
+                    # the entire generated prefix on every token is quadratic work.
+                    # With no stop strings, decode once for the first visible token and
+                    # then in small groups; stop matching still checks every token.
+                    should_decode = bool(stop_sequences) or (
+                        token_callback is not None
+                        and (
+                            len(generated) == 1
+                            or len(generated) % _STREAM_DECODE_INTERVAL == 0
+                        )
                     )
-                    stream_decoded_text = decoded_for_stop
+                    if should_decode:
+                        decoded_for_stop = self.model.checkpoint.decode(
+                            generated, skip_special_tokens=True
+                        )
+                        stream_decoded_text = decoded_for_stop
+                    else:
+                        decoded_for_stop = stream_decoded_text
                 else:
                     decoded_for_stop = ""
                 stop_positions = [
