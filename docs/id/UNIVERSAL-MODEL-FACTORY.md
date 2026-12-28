@@ -35,6 +35,24 @@ Inspeksi memvalidasi metadata dimensi dasar, menghasilkan fingerprint SHA-256 st
 
 Repository model Hugging Face umumnya memisahkan metadata arsitektur, indeks tensor yang dipecah menjadi shard, aset tokenizer, pengaturan generasi dan file processor khusus modalitas. Karena itu proses import lengkap perlu memeriksa semua aset yang relevan, bukan hanya `config.json`. Lihat [panduan file repository Hugging Face](https://huggingface.co/docs/hub/transformers).
 
+
+## Inspeksi melalui command line
+
+Gunakan perintah metadata-only untuk memeriksa `config.json` lokal bergaya Transformers sebelum mengunduh atau mengimpor bobot checkpoint:
+
+```bash
+sifo model-inspect-config \
+  --config ./model/config.json \
+  --model-id example/model \
+  --source-format safetensors \
+  --revision <sha-commit-hugging-face-40-karakter> \
+  --license Apache-2.0 \
+  --processor-file tokenizer.json \
+  --processor-file tokenizer_config.json
+```
+
+Laporan JSON berisi keluarga/tugas/modalitas terdeteksi, fingerprint konfigurasi, peringatan, pemilihan/alasan penolakan adapter, dan cakupan metadata-only yang eksplisit. Jika belum ada adapter yang didaftarkan dalam proses saat ini, model yang dikenali akan berstatus `recognized-but-not-supported`; ini kondisi yang diharapkan dan bukan berarti konfigurasi rusak. Perintah ini tidak pernah mengunduh bobot, membaca payload tensor, mengimpor ke SQLite atau menjalankan inferensi.
+
 ## Kontrak adapter dan resolusi
 
 Setiap adapter konkret milik SIFO menyatakan kontrak `AdapterCapabilities`:
