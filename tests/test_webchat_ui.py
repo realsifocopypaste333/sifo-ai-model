@@ -469,13 +469,20 @@ def test_webchat_supports_reviewed_only_memory_and_promoting_records():
 
 
 
-def test_chat_discloses_and_links_saved_knowledge_sources():
+def test_chat_discloses_answer_strategy_and_saved_knowledge_sources():
+    assert "answer-strategy-note" in WEB_CHAT_HTML
+    assert 'strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label)' in WEB_CHAT_HTML
+    assert 'liveDraft.answerOrchestration=data.sifo?.answer_orchestration||null' in WEB_CHAT_HTML
     assert "memory-source-note" in WEB_CHAT_HTML
     assert 'lead.textContent="Saved knowledge used ("+x.memorySources.length+"): "' in WEB_CHAT_HTML
     assert 'link.href=safeUrl' in WEB_CHAT_HTML
     assert 'link.rel="noopener noreferrer"' in WEB_CHAT_HTML
     assert "liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[]" in WEB_CHAT_HTML
 
+
+def test_streaming_chat_preserves_terminal_sifo_metadata():
+    assert "sifo:terminal.sifo||{}" in WEB_CHAT_HTML
+    assert "cancelled:Boolean(terminal.cancelled)" in WEB_CHAT_HTML
 
 
 def test_font_settings_use_installed_gnu_linux_families_and_allow_larger_text():
