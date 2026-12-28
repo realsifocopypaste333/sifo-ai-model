@@ -8,6 +8,7 @@ on:
       - sifo-native-ai-002
       - sifo-native-ai-003
       - sifo-native-ai-004
+      - sifo-ai-native-004
   pull_request:
     branches:
       - master
@@ -15,6 +16,7 @@ on:
       - sifo-native-ai-002
       - sifo-native-ai-003
       - sifo-native-ai-004
+      - sifo-ai-native-004
 
 jobs:
   python:
@@ -32,8 +34,8 @@ jobs:
           python -m pip install -e ".[dev,import,inference,websearch,attachments]"
       - name: Validate every shell script
         run: |
-          find . -type f -name '*.sh' -not -path './.git/*' -print0 |
-            while IFS= read -r -d '' script; do
+          find . -type f -name "*.sh" -not -path "./.git/*" -print0 |
+            while IFS= read -r -d "" script; do
               echo "Checking $script"
               bash -n "$script"
             done
@@ -64,6 +66,10 @@ jobs:
         run: |
           python -m ruff check --select E4,E7,E9,F src/sifo/storage/knowledge_memory.py tests/test_knowledge_memory.py
           python -m pytest -q tests/test_knowledge_memory.py
+      - name: Lint continuous learning and QA training
+        run: |
+          python -m ruff check --select E4,E7,E9,F src/sifo/learning_data.py training/train_lora_qa.py training/evaluate_qa.py tests/test_sifo_data.py tests/test_qa_training_data.py
+          python -m pytest -q tests/test_sifo_data.py tests/test_qa_training_data.py
       - name: Run test suite
         run: python -m pytest -q
 

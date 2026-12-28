@@ -27,6 +27,7 @@ training = ["torch>=2.4", "transformers>=4.57.6,<5", "peft>=0.13", "accelerate>=
 
 [project.scripts]
 sifo = "sifo.cli:main"
+sifo-data = "sifo.learning_data:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/sifo"]
