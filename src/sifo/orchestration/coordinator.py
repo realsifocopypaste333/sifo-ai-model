@@ -649,9 +649,20 @@ class SIFOCoordinator:
                        SUM(web_planned) AS web_planned,
                        SUM(web_attempted) AS web_attempted,
                        SUM(web_source_count) AS web_sources,
-                       AVG(combined_coverage) AS average_coverage
+                       AVG(combined_coverage) AS average_coverage,
+                       AVG(latency_ms) AS average_latency_ms
                 FROM answer_coordinator_runs
             """).fetchone()
+            p95_latency = 0
+            run_count = int(rows["runs"] or 0)
+            if run_count:
+                percentile_index = min(run_count - 1, int((run_count - 1) * 0.95))
+                p95_row = connection.execute(
+                    "SELECT latency_ms FROM answer_coordinator_runs "
+                    "ORDER BY latency_ms LIMIT 1 OFFSET ?",
+                    (percentile_index,),
+                ).fetchone()
+                p95_latency = int(p95_row["latency_ms"]) if p95_row else 0
             decisions = connection.execute(
                 "SELECT decision,COUNT(*) AS count FROM answer_coordinator_runs "
                 "GROUP BY decision ORDER BY count DESC"
@@ -701,6 +712,8 @@ class SIFOCoordinator:
                 "SELECT COALESCE(SUM(page_read_count),0) FROM answer_coordinator_runs"
             ).fetchone()[0]),
             "average_evidence_coverage": round(float(rows["average_coverage"] or 0.0), 3),
+            "average_latency_ms": int(round(float(rows["average_latency_ms"] or 0.0))),
+            "p95_latency_ms": p95_latency,
             "decisions": {row["decision"]: int(row["count"]) for row in decisions},
             "feedback": {
                 "total": sum(rated.values()),
