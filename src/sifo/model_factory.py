@@ -278,8 +278,9 @@ class RuntimeCapabilities:
             raise ModelCompatibilityError("native backend must be 'cpu' or 'vulkan'")
         object.__setattr__(self, "backend", backend)
         object.__setattr__(self, "operators", _tags(self.operators, field_name="operator"))
+        dtype_values = _string_values(self.supported_dtypes, field_name="supported_dtypes")
         object.__setattr__(self, "supported_dtypes", tuple(sorted({
-            _dtype_tag(item) for item in self.supported_dtypes
+            _dtype_tag(item) for item in dtype_values
         })))
         if (
             isinstance(self.runtime_abi, bool) or not isinstance(self.runtime_abi, int)
@@ -304,6 +305,8 @@ class ExecutionPlan:
 def _architecture_task(architectures: tuple[str, ...], family: str, model_type: str) -> str:
     if model_type in _OMNI_TYPES:
         return "multimodal-generation"
+    if model_type in _AUDIO_TEXT_TYPES:
+        return "audio-text-to-text"
     task_suffixes = (
         ("ForImageTextToText", "image-text-to-text"),
         ("ForVideoClassification", "video-classification"),
@@ -655,6 +658,9 @@ class AdapterRegistry:
         key = adapter_id.strip().lower()
         if key in self._adapters:
             raise ModelCompatibilityError(f"invalid or duplicate adapter id: {key!r}")
+        version = getattr(adapter, "adapter_version", None)
+        if not isinstance(version, str) or not version.strip():
+            raise ModelCompatibilityError("adapter must declare a non-empty adapter_version")
         if not callable(getattr(adapter, "validate", None)) or not callable(
             getattr(adapter, "build_model_ir", None)
         ):
@@ -806,6 +812,14 @@ class AdapterRegistry:
         if descriptor.estimated_working_set_bytes < 1:
             raise ModelCompatibilityError(
                 "working-set estimate is missing; calculate a conservative positive byte estimate before planning"
+            )
+        if not descriptor.tensor_dtypes:
+            raise ModelCompatibilityError(
+                "tensor dtype inventory is missing; inspect Safetensors headers before planning"
+            )
+        if not descriptor.required_operators:
+            raise ModelCompatibilityError(
+                "required operator inventory is missing; validate the model graph before planning"
             )
         adapter = self.resolve(descriptor)
         caps = adapter.capabilities
