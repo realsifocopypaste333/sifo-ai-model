@@ -418,6 +418,7 @@ def main() -> None:
                     from sifo.runtime.vulkan_backend import VulkanComputeBackend
                     backend = VulkanComputeBackend()
                     print(f"Using Vulkan adapter: {backend.adapter_info}", flush=True)
+                    print(f"Vulkan capabilities: {backend.capability_info}", flush=True)
                 except Exception as exc:
                     if args.backend == "vulkan":
                         raise SystemExit(f"Vulkan backend requested but unavailable: {exc}") from exc
@@ -459,6 +460,9 @@ def main() -> None:
                 server.shutdown()
                 server.server_close()
         finally:
+            if backend is not None:
+                print(f"Vulkan cache stats: {backend.cache_stats()}", flush=True)
+                backend.close()
             model.close()
     elif args.command == "model-generate-olmo3":
         from sifo.runtime.olmo3_graph import OLMo3CPUReferenceGraph
@@ -495,6 +499,9 @@ def main() -> None:
             )
             print(result)
         finally:
+            if backend is not None:
+                print(f"Vulkan cache stats: {backend.cache_stats()}", flush=True)
+                backend.close()
             model.close()
     elif args.command == "model-export-sifo":
         from sifo.model_package import export_sifomodel
