@@ -704,6 +704,7 @@ class AnswerOrchestrator:
                 "FROM answer_route_events GROUP BY catalogue_version ORDER BY catalogue_version"
             ).fetchall()
         return {
+            "intent_families": len(_INTENTS),
             "routes_recorded": int(routes),
             "intent_counts": {row["intent"]: int(row["count"]) for row in intents},
             "variation_axes": {row["axis"]: int(row["values_count"]) for row in axes},
