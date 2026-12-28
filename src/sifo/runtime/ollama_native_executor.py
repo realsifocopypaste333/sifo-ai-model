@@ -109,5 +109,43 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                     return ""
                 raise NativeBridgeError(f"SIFO native OLMo 3 generation failed: {exc}") from exc
 
+
+def validate_native_chat_path(executor: Any, model_id: str, graph: Any) -> dict[str, Any]:
+    """Exercise the exact template → tokenizer → SQLite graph path before HTTP serving."""
+    progress: dict[str, Any] = {}
+
+    def capture_progress(update: Mapping[str, Any]) -> None:
+        if isinstance(update, Mapping):
+            progress.update(update)
+
+    try:
+        result = executor(
+            model_id,
+            [{"role": "user", "content": "Halo"}],
+            {
+                "_sifo_api_mode": "chat",
+                "_sifo_progress_callback": capture_progress,
+                "temperature": 0.0,
+                "top_k": 1,
+                "top_p": 1.0,
+                "num_predict": 1,
+            },
+        )
+        if not isinstance(result, str):
+            raise NativeBridgeError("native chat startup test returned a non-text result")
+        if progress.get("phase") != "complete":
+            raise NativeBridgeError(
+                "native chat startup test did not reach the completed generation phase"
+            )
+        return {
+            "ok": True,
+            "generated_tokens": int(progress.get("generated_tokens", 0)),
+            "generated_characters": len(result),
+        }
+    finally:
+        reset = getattr(graph, "reset", None)
+        if callable(reset):
+            reset()
+
     execute.supports_sifo_control = True
     return execute
