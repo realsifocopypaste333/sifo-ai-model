@@ -151,6 +151,61 @@ def test_native_bridge_streams_heartbeat_while_inference_is_running(monkeypatch)
         thread.join(timeout=2)
 
 
+
+
+
+def test_native_bridge_forwards_token_fragments_before_inference_finishes():
+    inference_started = threading.Event()
+    release_inference = threading.Event()
+
+    def streaming_executor(model, messages, options):
+        options["_sifo_token_callback"]("token ")
+        inference_started.set()
+        release_inference.wait(timeout=2)
+        options["_sifo_token_callback"]("stream")
+        return "token stream"
+
+    streaming_executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=streaming_executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        request = urllib.request.Request(
+            f"http://{host}:{port}/api/chat",
+            data=json.dumps({
+                "model": "sifo/fixture",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+            }).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=3) as response:
+            assert inference_started.wait(timeout=1)
+            first = json.loads(response.readline().decode("utf-8"))
+            assert first["message"]["content"] == "token "
+            release_inference.set()
+            remaining = [
+                json.loads(line.decode("utf-8"))
+                for line in response if line.strip()
+            ]
+        content = [
+            item["message"]["content"] for item in remaining
+            if isinstance(item.get("message"), dict)
+        ]
+        assert content == ["stream"]
+        assert any(item.get("done") is True for item in remaining)
+    finally:
+        release_inference.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_native_bridge_streams_valid_ndjson_with_terminal_chunk():
     server = create_native_ollama_server(
         "127.0.0.1", 0,
