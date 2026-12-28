@@ -11,6 +11,7 @@ coordinator never promises zero hallucinations and never grants tool authority.
 from __future__ import annotations
 
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import sqlite3
@@ -408,36 +409,48 @@ class SIFOCoordinator:
             web_error = "SearchUnavailable"
 
         # Fetch original pages only if search snippets leave a measurable gap.
-        # Two bounded reads at most; ordinary adequate snippets skip this work.
+        # At most two bounded reads run in parallel; adequate snippets skip this work.
         page_read_count = 0
         if web_sources and page_fetch is not None:
             snippet_metrics = _evidence_metrics(query, web_sources)
             if len(web_sources) < 2 or float(snippet_metrics["coverage"]) < 0.75:
+                page_targets: list[tuple[dict[str, Any], str]] = []
                 for source in web_sources[:_MAX_PAGE_READS]:
                     metadata = source.get("metadata")
                     metadata = metadata if isinstance(metadata, Mapping) else {}
                     source_url = _clean(metadata.get("source_url"), 2048)
-                    if not source_url:
-                        continue
-                    try:
-                        page = page_fetch(source_url)
-                        page_text = _clean(
-                            page.get("content") or page.get("text"), _MAX_PAGE_TEXT_CHARS
-                        ) if isinstance(page, Mapping) else ""
-                        if not page_text:
-                            continue
-                        page_read_count += 1
-                        source["content"] = page_text
-                        source["title"] = _clean(page.get("title") or source.get("title"), 400)
-                        metadata = dict(metadata)
-                        metadata["evidence_level"] = "bounded_page_extract"
-                        metadata["retrieved_at"] = _clean(page.get("retrieved_at"), 100)
-                        metadata["domain"] = _clean(page.get("domain") or metadata.get("domain"), 180)
-                        source["metadata"] = metadata
-                    except Exception:
-                        # A blocked/unsupported page is a partial-research result,
-                        # not a reason to fail the user chat.
-                        continue
+                    if source_url:
+                        page_targets.append((source, source_url))
+                if page_targets:
+                    with ThreadPoolExecutor(
+                        max_workers=len(page_targets),
+                        thread_name_prefix="sifo-page-read",
+                    ) as pool:
+                        pending_pages = {
+                            pool.submit(page_fetch, source_url): source
+                            for source, source_url in page_targets
+                        }
+                        for future, source in pending_pages.items():
+                            try:
+                                page = future.result()
+                                page_text = _clean(
+                                    page.get("content") or page.get("text"), _MAX_PAGE_TEXT_CHARS
+                                ) if isinstance(page, Mapping) else ""
+                                if not page_text:
+                                    continue
+                                page_read_count += 1
+                                source["content"] = page_text
+                                source["title"] = _clean(page.get("title") or source.get("title"), 400)
+                                metadata = source.get("metadata")
+                                metadata = dict(metadata) if isinstance(metadata, Mapping) else {}
+                                metadata["evidence_level"] = "bounded_page_extract"
+                                metadata["retrieved_at"] = _clean(page.get("retrieved_at"), 100)
+                                metadata["domain"] = _clean(page.get("domain") or metadata.get("domain"), 180)
+                                source["metadata"] = metadata
+                            except Exception:
+                                # A blocked/unsupported page is a partial-research result,
+                                # not a reason to fail the user chat.
+                                continue
 
         combined: list[dict[str, Any]] = []
         seen: set[str] = set()
