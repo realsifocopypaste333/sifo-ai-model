@@ -377,6 +377,34 @@ class OLMo3CPUReferenceGraph:
                 result = result + np.asarray(weights[bias_name], dtype=np.float32)
         return result
 
+    def _project_many(
+        self,
+        x: np.ndarray,
+        weights: Mapping[str, np.ndarray],
+        names: tuple[str, ...],
+    ) -> tuple[np.ndarray, ...]:
+        """Fuse projections with a shared input when the native model supports it."""
+        linear_many = getattr(self.model, "linear_many", None)
+        if callable(linear_many):
+            results = tuple(linear_many(names, x, backend=self.backend))
+            if len(results) != len(names):
+                raise OLMo3OperatorError(
+                    "fused projection backend returned an unexpected output count"
+                )
+            adjusted = []
+            for name, result in zip(names, results):
+                if name.startswith("model.layers.") and ".self_attn." in name:
+                    if self.model.checkpoint.config.get("attention_bias", False):
+                        bias_name = name.removesuffix(".weight") + ".bias"
+                        if bias_name not in weights:
+                            raise OLMo3OperatorError(
+                                f"checkpoint is missing attention bias: {bias_name}"
+                            )
+                        result = result + np.asarray(weights[bias_name], dtype=np.float32)
+                adjusted.append(result)
+            return tuple(adjusted)
+        return tuple(self._project(x, weights, name) for name in names)
+
     def forward_token(self, token_id: int, position: int) -> np.ndarray:
         try:
             return self._forward_token_impl(token_id, position)
@@ -396,17 +424,20 @@ class OLMo3CPUReferenceGraph:
             prefix = f"model.layers.{layer_index}."
             attn = prefix + "self_attn."
             residual = hidden
+            q_projected, k_projected, v_projected = self._project_many(
+                hidden, weights, (
+                    attn + "q_proj.weight",
+                    attn + "k_proj.weight",
+                    attn + "v_proj.weight",
+                ),
+            )
             q = rms_norm(
-                self._project(hidden, weights, attn + "q_proj.weight"),
-                weights[attn + "q_norm.weight"], profile.rms_norm_eps,
+                q_projected, weights[attn + "q_norm.weight"], profile.rms_norm_eps,
             ).reshape(profile.attention_heads, profile.head_dim)
             k = rms_norm(
-                self._project(hidden, weights, attn + "k_proj.weight"),
-                weights[attn + "k_norm.weight"], profile.rms_norm_eps,
+                k_projected, weights[attn + "k_norm.weight"], profile.rms_norm_eps,
             ).reshape(profile.kv_heads, profile.head_dim)
-            v = self._project(hidden, weights, attn + "v_proj.weight").reshape(
-                profile.kv_heads, profile.head_dim
-            )
+            v = v_projected.reshape(profile.kv_heads, profile.head_dim)
             kind = profile.layer_types[layer_index]
             inv_freq, attention_factor = self._rope[kind]
             q, k = apply_rope(q, k, position, inv_freq, attention_factor)
@@ -424,8 +455,13 @@ class OLMo3CPUReferenceGraph:
             hidden = residual + attention_output
 
             residual = hidden
-            gate = silu(self._project(hidden, weights, prefix + "mlp.gate_proj.weight"))
-            up = self._project(hidden, weights, prefix + "mlp.up_proj.weight")
+            gate_projected, up = self._project_many(
+                hidden, weights, (
+                    prefix + "mlp.gate_proj.weight",
+                    prefix + "mlp.up_proj.weight",
+                ),
+            )
+            gate = silu(gate_projected)
             mlp_output = self._project(gate * up, weights, prefix + "mlp.down_proj.weight")
             mlp_output = rms_norm(
                 mlp_output, weights[prefix + "post_feedforward_layernorm.weight"],

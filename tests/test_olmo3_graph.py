@@ -483,3 +483,30 @@ def test_online_attention_respects_sliding_window_across_multiple_spans():
         "hgt,htd->hgd",probabilities,selected_values,optimize=True
     ).reshape(4,16)
     np.testing.assert_allclose(actual,expected,rtol=2e-5,atol=2e-6)
+
+
+
+def test_graph_requests_fused_qkv_and_gate_up_projection_groups():
+    model=_FakeModel()
+    graph=OLMo3CPUReferenceGraph(model,context_tokens=8)
+    calls=[]
+    original=graph._project_many
+
+    def recording(x,weights,names):
+        calls.append(tuple(names))
+        return original(x,weights,names)
+
+    graph._project_many=recording
+    hidden=graph.forward_token(1,0)
+    assert hidden.shape==(1,4)
+    assert calls==[
+        (
+            "model.layers.0.self_attn.q_proj.weight",
+            "model.layers.0.self_attn.k_proj.weight",
+            "model.layers.0.self_attn.v_proj.weight",
+        ),
+        (
+            "model.layers.0.mlp.gate_proj.weight",
+            "model.layers.0.mlp.up_proj.weight",
+        ),
+    ]*4

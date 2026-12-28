@@ -537,6 +537,147 @@ class SQLiteNativeOLMo3Model:
             output[:, start:stop] = product
         return output.reshape(*values.shape[:-1], output_rows)
 
+    def linear_many(
+        self,
+        tensor_names: Iterable[str],
+        inputs: np.ndarray,
+        *,
+        backend: Any | None = None,
+    ) -> tuple[np.ndarray, ...]:
+        """Fuse projections sharing one input into a single matrix dispatch.
+
+        Each tensor may have a different output-row count. Corresponding row
+        tiles from every tensor are packed into one combined weight matrix,
+        multiplied once, then split back into the original projection outputs.
+        The combined tile remains within the configured host projection budget.
+        """
+        names = tuple(tensor_names)
+        if not names or any(not isinstance(name, str) or not name for name in names):
+            raise ValueError("linear_many requires non-empty tensor names")
+        if len(set(names)) != len(names):
+            raise ValueError("linear_many tensor names must be unique")
+
+        shapes: list[tuple[int, int]] = []
+        for name in names:
+            shape = getattr(self, "_tensor_shapes", {}).get(name)
+            if shape is None:
+                info = self.checkpoint.tensor_info(name)
+                shape = tuple(int(value) for value in info["shape"])
+            if len(shape) != 2:
+                raise NativeRuntimeError(f"projection weight must be a matrix: {name}")
+            shapes.append((int(shape[0]), int(shape[1])))
+
+        input_columns = shapes[0][1]
+        if any(columns != input_columns for _, columns in shapes):
+            raise NativeRuntimeError("fused projections must share the same input width")
+        values = np.asarray(inputs, dtype=np.float32)
+        if values.ndim < 1 or values.shape[-1] != input_columns:
+            raise NativeRuntimeError(
+                f"fused projection input shape {values.shape} does not match {input_columns}"
+            )
+        flattened = values.reshape(-1, input_columns)
+        source_dtype = getattr(self, "projection_tile_dtype", "float32")
+        itemsize = int(getattr(
+            self, "projection_source_itemsize",
+            2 if source_dtype == "bfloat16" else 4,
+        ))
+        row_bytes = input_columns * itemsize
+        combined_row_bytes = row_bytes * len(names)
+        tile_rows = int(self.projection_tile_bytes) // max(1, combined_row_bytes)
+        if tile_rows < 1:
+            raise NativeRuntimeError(
+                "one fused projection row set exceeds the projection tile memory budget"
+            )
+
+        outputs = [
+            np.empty((flattened.shape[0], output_rows), dtype=np.float32)
+            for output_rows, _ in shapes
+        ]
+        max_output_rows = max(output_rows for output_rows, _ in shapes)
+        full_model_bytes = int(getattr(
+            self,
+            "device_projection_bytes_bf16" if source_dtype == "bfloat16"
+            else "device_projection_bytes",
+            0,
+        ))
+        model_id = self.checkpoint.model_id
+
+        for start in range(0, max_output_rows, tile_rows):
+            parts: list[tuple[int, int, np.ndarray]] = []
+            total_rows = 0
+            for projection_index, (name, (output_rows, _)) in enumerate(zip(names, shapes)):
+                if start >= output_rows:
+                    continue
+                stop = min(output_rows, start + tile_rows)
+                max_read_bytes = (stop - start) * row_bytes
+                tile = self._projection_tile(
+                    name, start, stop, max_read_bytes=max_read_bytes,
+                )
+                if tile.shape != (stop - start, input_columns):
+                    raise NativeRuntimeError(
+                        f"SQLite returned an invalid projection tile for {name}: {tile.shape}"
+                    )
+                if source_dtype == "bfloat16" and tile.dtype != np.uint16:
+                    raise NativeRuntimeError(f"expected a BF16 source tile for {name}")
+                if source_dtype != "bfloat16" and tile.dtype == np.uint16:
+                    raise NativeRuntimeError(f"unexpected BF16 source tile for {name}")
+                parts.append((projection_index, stop, tile))
+                total_rows += stop - start
+
+            combined_dtype = np.uint16 if source_dtype == "bfloat16" else np.float32
+            combined = np.empty((total_rows, input_columns), dtype=combined_dtype)
+            cursor = 0
+            for projection_index, stop, tile in parts:
+                count = int(tile.shape[0])
+                combined[cursor:cursor + count] = tile
+                cursor += count
+
+            if combined.dtype == np.uint16:
+                bf16_matmul = (
+                    getattr(backend, "matmul_bf16_weighted", None)
+                    if backend is not None else None
+                )
+            else:
+                bf16_matmul = None
+            fused_key = (
+                model_id, "fused-projections", *names, start,
+                tuple(stop for _, stop, _ in parts),
+            )
+            if callable(bf16_matmul):
+                product = bf16_matmul(
+                    flattened, combined.T, cache_key=fused_key,
+                    cache_model_bytes=full_model_bytes,
+                )
+            else:
+                combined32 = (
+                    (combined.astype(np.uint32, copy=False) << 16).view(np.float32)
+                    if combined.dtype == np.uint16 else combined
+                )
+                weighted_matmul = (
+                    getattr(backend, "matmul_weighted", None)
+                    if backend is not None else None
+                )
+                if callable(weighted_matmul):
+                    product = weighted_matmul(
+                        flattened, combined32.T, cache_key=fused_key,
+                        cache_model_bytes=int(getattr(self, "device_projection_bytes", 0)),
+                    )
+                elif backend is None:
+                    product = np.matmul(flattened, combined32.T)
+                else:
+                    product = backend.matmul(flattened, combined32.T)
+
+            cursor = 0
+            for projection_index, stop, tile in parts:
+                count = int(tile.shape[0])
+                outputs[projection_index][:, start:stop] = product[:, cursor:cursor + count]
+                cursor += count
+
+        return tuple(
+            output.reshape(*values.shape[:-1], output.shape[-1])
+            for output in outputs
+        )
+
     def embedding(self) -> np.ndarray:
         return self.stager.get("model.embed_tokens.weight")
 

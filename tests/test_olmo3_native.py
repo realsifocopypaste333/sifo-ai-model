@@ -581,3 +581,94 @@ def test_recommended_bf16_projection_cache_budget_adapts_to_available_ram(monkey
         0, 512 * mib - max(768 * mib, min(1280 * mib, (512 * mib) // 5 + 256 * mib))
         - tensor_cache,
     )
+
+
+
+def test_native_linear_many_fuses_unequal_bf16_projection_shapes_in_one_dispatch():
+    rng=np.random.default_rng(8841)
+    matrix_a=rng.normal(size=(6,4)).astype(np.float32)
+    matrix_b=rng.normal(size=(4,4)).astype(np.float32)
+    def to_bf16(values):
+        bits=values.view(np.uint32)
+        return ((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
+    words_a,words_b=to_bf16(matrix_a),to_bf16(matrix_b)
+    calls=[]
+
+    class Store:
+        pass
+    class Checkpoint:
+        model_id="fixture-fused"
+        config={}
+        store=Store()
+        def tensor_array_range(self,name,start,stop,*,output_dtype,max_bytes):
+            assert output_dtype=="bfloat16"
+            source=words_a if name=="a.weight" else words_b
+            return source[start:stop]
+
+    class Backend:
+        def matmul_bf16_weighted(self,left,right,*,cache_key,cache_model_bytes=None):
+            calls.append((right.shape,cache_key,cache_model_bytes))
+            decoded=(right.astype(np.uint32)<<16).view(np.float32)
+            return left@decoded
+
+    model=object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint=Checkpoint()
+    model._tensor_shapes={"a.weight":matrix_a.shape,"b.weight":matrix_b.shape}
+    model.projection_tile_bytes=1024
+    model.projection_tile_dtype="bfloat16"
+    model.projection_source_itemsize=2
+    model.device_projection_bytes_bf16=123456
+    model.device_projection_bytes=246912
+    model._projection_cache=__import__("collections").OrderedDict()
+    model._projection_cache_bytes=0
+    model.projection_cache_limit=1024*1024
+    model.projection_cache_admitted=True
+    model.projection_cache_hits=0
+    model.projection_cache_misses=0
+    model.projection_cache_evictions=0
+    model.projection_cache_bypasses=0
+
+    inputs=rng.normal(size=(1,4)).astype(np.float32)
+    actual_a,actual_b=model.linear_many(
+        ("a.weight","b.weight"),inputs,backend=Backend()
+    )
+    expected_a=inputs@((words_a.astype(np.uint32)<<16).view(np.float32)).T
+    expected_b=inputs@((words_b.astype(np.uint32)<<16).view(np.float32)).T
+    np.testing.assert_allclose(actual_a,expected_a,rtol=1e-6,atol=1e-6)
+    np.testing.assert_allclose(actual_b,expected_b,rtol=1e-6,atol=1e-6)
+    assert len(calls)==1
+    assert calls[0][0]==(4,10)
+    assert calls[0][1][0]=="fixture-fused"
+    assert calls[0][2]==123456
+
+
+def test_native_linear_many_numpy_fallback_matches_separate_linear_outputs():
+    matrix_a=np.arange(24,dtype=np.float32).reshape(6,4)/8.0
+    matrix_b=np.arange(16,dtype=np.float32).reshape(4,4)/9.0
+    class Store:
+        pass
+    class Checkpoint:
+        model_id="fixture"
+        config={}
+        store=Store()
+        def tensor_array_range(self,name,start,stop,*,output_dtype,max_bytes):
+            source=matrix_a if name=="a.weight" else matrix_b
+            return source[start:stop].astype(output_dtype)
+    model=object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint=Checkpoint()
+    model._tensor_shapes={"a.weight":matrix_a.shape,"b.weight":matrix_b.shape}
+    model.projection_tile_bytes=1024
+    model.projection_tile_dtype="float32"
+    model.projection_source_itemsize=4
+    model.projection_cache_limit=0
+    model._projection_cache=__import__("collections").OrderedDict()
+    model._projection_cache_bytes=0
+    model.projection_cache_hits=0
+    model.projection_cache_misses=0
+    model.projection_cache_evictions=0
+    model.projection_cache_bypasses=0
+    model.device_projection_bytes=1000
+    inputs=np.array([[1.0,-2.0,0.5,3.0]],dtype=np.float32)
+    actual=model.linear_many(("a.weight","b.weight"),inputs)
+    np.testing.assert_allclose(actual[0],inputs@matrix_a.T)
+    np.testing.assert_allclose(actual[1],inputs@matrix_b.T)
