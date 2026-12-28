@@ -428,18 +428,55 @@ def main() -> None:
         )
         try:
             backend = None
+            cache_plan = model.cache_stats()
+            print(f"Rencana cache bobot host/SQLite: {json.dumps(cache_plan, sort_keys=True)}", flush=True)
+            if not cache_plan["projection_cache_admitted"]:
+                print(
+                    "PERINGATAN PERFORMA: seluruh bobot proyeksi BF16 belum muat dalam "
+                    "anggaran cache RAM. Jalur ini harus membaca dan mendekompresi bobot "
+                    "dari SQLite selama decode; kecepatan interaktif tidak dapat dijamin. "
+                    "Periksa MemAvailable dan kapasitas RAM.",
+                    flush=True,
+                )
             if args.backend != "cpu":
                 try:
                     from sifo.runtime.vulkan_backend import VulkanComputeBackend
                     backend = VulkanComputeBackend()
-                    print(f"Using Vulkan adapter: {backend.adapter_info}", flush=True)
+                    print(f"Vulkan adapter: {backend.adapter_info}", flush=True)
                     print(f"Vulkan capabilities: {backend.capability_info}", flush=True)
+                    if args.backend == "auto":
+                        benchmark = backend.benchmark_batch_one(
+                            hidden_size=model.profile.hidden_size,
+                            model_projection_bytes=model.device_projection_bytes_bf16,
+                        )
+                        print(
+                            "Hasil benchmark backend auto: "
+                            + json.dumps(benchmark, sort_keys=True),
+                            flush=True,
+                        )
+                        if not benchmark["selected"]:
+                            backend.close()
+                            backend = None
+                            print(
+                                "Vulkan tidak dipilih: CPU NumPy lebih cepat pada "
+                                "perangkat ini. Menggunakan backend CPU.",
+                                flush=True,
+                            )
+                        else:
+                            print("Backend auto memilih Vulkan.", flush=True)
                 except Exception as exc:
+                    if backend is not None:
+                        backend.close()
+                        backend = None
                     if args.backend == "vulkan":
                         raise SystemExit(f"Vulkan backend requested but unavailable: {exc}") from exc
-                    print(f"Vulkan unavailable; using CPU reference backend: {exc}", flush=True)
+                    print(
+                        f"Vulkan tidak lolos inisialisasi/benchmark; "
+                        f"menggunakan backend CPU: {exc}",
+                        flush=True,
+                    )
             else:
-                print("Using CPU reference backend.", flush=True)
+                print("Using CPU reference backend (requested).", flush=True)
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
@@ -488,8 +525,9 @@ def main() -> None:
                 server.shutdown()
                 server.server_close()
         finally:
+            print(f"Statistik cache bobot SQLite/RAM: {json.dumps(model.cache_stats(), sort_keys=True)}", flush=True)
             if backend is not None:
-                print(f"Vulkan cache stats: {backend.cache_stats()}", flush=True)
+                print(f"Statistik cache Vulkan: {json.dumps(backend.cache_stats(), sort_keys=True)}", flush=True)
                 backend.close()
             model.close()
     elif args.command == "model-generate-olmo3":
