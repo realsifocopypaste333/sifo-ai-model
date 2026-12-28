@@ -408,6 +408,20 @@ def main() -> None:
             raise SystemExit("--tensor-cache-mib must be positive")
         store = SQLiteModelStore(args.db)
         checkpoint = SQLiteOLMo3Checkpoint(store, args.model_id)
+        print("Memverifikasi integritas checkpoint SQLite dan tokenizer...", flush=True)
+        try:
+            integrity = checkpoint.verify_integrity(require_all_layers=True)
+        except Exception as exc:
+            raise SystemExit(
+                f"Validasi awal checkpoint gagal; server tidak dijalankan: {exc}"
+            ) from exc
+        print(
+            "Checkpoint valid: "
+            f"{integrity['verified_storage_entry_count']} entri SQLite, "
+            f"{integrity['verified_bytes']} byte terverifikasi, "
+            f"vocabulary tokenizer {integrity['tokenizer_vocab_size']} token.",
+            flush=True,
+        )
         model = SQLiteNativeOLMo3Model(
             checkpoint, tensor_cache_bytes=args.tensor_cache_mib * 1024 * 1024
         )
