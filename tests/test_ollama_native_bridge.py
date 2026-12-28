@@ -1754,6 +1754,11 @@ def test_memory_write_rejects_cross_origin_and_cross_site_requests(tmp_path, mon
         for headers in (
             {"Origin": "https://attacker.example"},
             {"Sec-Fetch-Site": "cross-site"},
+            {
+                "Host": "attacker.example",
+                "Origin": "http://attacker.example",
+                "Sec-Fetch-Site": "same-origin",
+            },
         ):
             try:
                 _request(base + "/api/memory/remember", payload, headers)
