@@ -1766,9 +1766,26 @@ def test_memory_write_rejects_cross_origin_and_cross_site_requests(tmp_path, mon
             except urllib.error.HTTPError as exc:
                 assert exc.code == 400
 
+        status, _, _ = _request(base + "/api/memory/remember", payload)
+        assert status == 200
+
+        spoofed_get = urllib.request.Request(
+            base + "/api/memory/search?q=another%20site",
+            headers={
+                "Host": "attacker.example",
+                "Origin": "http://attacker.example",
+                "Sec-Fetch-Site": "same-origin",
+            },
+        )
+        try:
+            urllib.request.urlopen(spoofed_get, timeout=3)
+            raise AssertionError("DNS-rebinding memory read unexpectedly succeeded")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+
         status, _, raw = _request(base + "/api/memory/search?q=another%20site")
         assert status == 200
-        assert json.loads(raw)["results"] == []
+        assert json.loads(raw)["results"]
     finally:
         server.shutdown()
         server.server_close()
