@@ -361,7 +361,6 @@ def detect_model_architecture(config: Mapping[str, Any]) -> ArchitectureDetectio
         family = "audio"
         evidence.append(f"known audio model_type={model_type}")
 
-    architecture_text = " ".join(architectures)
     diffusion_name = str(config.get("_class_name", "") or "")
     if family == "unknown" and (
         diffusion_name in _DIFFUSION_ARCHITECTURES
@@ -730,7 +729,7 @@ class AdapterRegistry:
             for adapter, reasons in report["blockers"].items()
         )
         raise ModelCompatibilityError(
-            f"no compatible SIFO-native adapter for {descriptor.architecture!r} "
+            f"no compatible SIFO adapter for {descriptor.architecture!r} "
             f"(family={descriptor.family}, task={descriptor.task}); "
             f"registered={report['registered_adapter_count']}"
             + (f"; rejections: {details}" if details else "")
