@@ -3423,7 +3423,7 @@ def create_native_ollama_server(
                         chunks.append("\n[END SIFO SAVED KNOWLEDGE REFERENCES]")
                         memory_block = "".join(chunks)
                         if normalised and normalised[0]["role"] == "system":
-                            normalised[0]["content"] = memory_block + "\n\n" + normalised[0]["content"]
+                            normalised[0]["content"] = normalised[0]["content"] + "\n\n" + memory_block
                         else:
                             normalised.insert(0, {"role": "system", "content": memory_block})
 
