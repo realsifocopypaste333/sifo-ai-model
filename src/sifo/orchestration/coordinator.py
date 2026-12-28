@@ -11,7 +11,6 @@ coordinator never promises zero hallucinations and never grants tool authority.
 from __future__ import annotations
 
 import hashlib
-import json
 import os
 import re
 import sqlite3
@@ -27,6 +26,7 @@ _MAX_PAGE_READS = 2
 _MAX_PAGE_TEXT_CHARS = 7_000
 _MAX_COMBINED_SOURCES = 9
 _MAX_QUERY_CHARS = 5_000
+_MAX_HISTORY_ITEMS = 12
 
 _CURRENT_CUES = re.compile(
     r"\b(latest|current|currently|today|tonight|now|recent|recently|this week|"
