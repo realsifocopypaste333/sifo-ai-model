@@ -2015,6 +2015,7 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         stats = json.loads(raw)["answer_orchestration"]
         assert status == 200
         assert stats["routes_recorded"] == 1
+        assert stats["intent_families"] == 16
         assert stats["intent_counts"]["person"] == 1
         assert stats["combination_space"] >= 1_000_000_000
         assert (tmp_path / "sifo-home" / "orchestration.sqlite3").is_file()
