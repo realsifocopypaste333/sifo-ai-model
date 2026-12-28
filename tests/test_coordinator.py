@@ -49,6 +49,10 @@ def test_local_references_prevent_unnecessary_web_search(tmp_path):
     assert result["metadata"]["decision"] == "local_only"
     assert result["metadata"]["web_search_planned"] is False
     assert result["metadata"]["evidence_status"] == "local_references_available"
+    assert [step["step"] for step in result["metadata"]["plan_steps"]] == [
+        "question_routing", "local_memory_retrieval", "evidence_assessment",
+        "web_search", "bounded_page_extraction", "evidence_assembly", "native_inference",
+    ]
     assert result["sources"][0]["title"] == "Linus Torvalds"
     assert calls == []
     assert manager.stats()["runs_recorded"] == 1
@@ -220,6 +224,7 @@ def test_low_coverage_web_snippets_trigger_at_most_two_bounded_page_reads(tmp_pa
     assert page_calls == ["https://example.org/ada"]
     assert result["metadata"]["page_read_count"] == 1
     assert result["metadata"]["evidence_status"] == "web_page_extracts_available"
+    assert result["metadata"]["plan_steps"][4]["status"] == "completed"
     assert result["web_sources"][0]["metadata"]["evidence_level"] == "bounded_page_extract"
     assert "bounded text extraction" in result["guidance"]
     assert manager.stats()["web_pages_read"] == 1
@@ -287,6 +292,7 @@ def test_coordinator_migrates_previous_run_table_without_page_count(tmp_path):
     with sqlite3.connect(database) as connection:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(answer_coordinator_runs)")}
     assert "page_read_count" in columns
+    assert "plan_json" in columns
     assert manager.stats()["runs_recorded"] == 0
 
 
