@@ -96,6 +96,7 @@ def test_route_variants_are_saved_and_reproducible_from_sqlite(tmp_path):
             "SELECT intent, query_sha256, variation_json, catalogue_version FROM answer_route_events WHERE id=?",
             (result["route_id"],),
         ).fetchone()
+    stats = AnswerOrchestrator(database).stats()
     assert row is not None
     assert row[0] == "person"
     assert len(row[1]) == 64
@@ -103,7 +104,6 @@ def test_route_variants_are_saved_and_reproducible_from_sqlite(tmp_path):
     assert '"depth"' in row[2]
     assert row[3] == stats["catalogue_version"]
 
-    stats = AnswerOrchestrator(database).stats()
     assert stats["routes_recorded"] == 1
     assert stats["intent_counts"]["person"] == 1
     assert stats["catalogue_version"]
