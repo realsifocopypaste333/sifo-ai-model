@@ -24,11 +24,17 @@ def _tag(value: str, *, field_name: str) -> str:
     return value.strip().lower().replace(" ", "_")
 
 
+def _string_values(values: Sequence[str], *, field_name: str) -> tuple[str, ...]:
+    if isinstance(values, (str, bytes)) or not isinstance(values, Sequence):
+        raise ModelCompatibilityError(f"{field_name} must be a sequence of strings")
+    if any(not isinstance(item, str) or not item.strip() for item in values):
+        raise ModelCompatibilityError(f"{field_name} must contain only non-empty strings")
+    return tuple(values)
+
+
 def _tags(values: Sequence[str], *, field_name: str) -> tuple[str, ...]:
-    if isinstance(values, (str, bytes)):
-        raise ModelCompatibilityError(f"{field_name} must be a sequence, not a string")
-    result = tuple(sorted({_tag(item, field_name=field_name) for item in values}))
-    return result
+    values = _string_values(values, field_name=field_name)
+    return tuple(sorted({_tag(item, field_name=field_name) for item in values}))
 
 
 def _dtype_tag(value: str) -> str:
@@ -91,7 +97,8 @@ _AUDIO_TYPES = frozenset({
     "speecht5", "unispeech", "unispeech_sat", "vits", "wav2vec2",
     "wavlm", "whisper",
 })
-_AUDIO_TEXT_TYPES = frozenset({"qwen2_audio", "qwen2_5_omni", "seamless_m4t"})
+_AUDIO_TEXT_TYPES = frozenset({"qwen2_audio", "seamless_m4t"})
+_OMNI_TYPES = frozenset({"qwen2_5_omni"})
 _VIDEO_TYPES = frozenset({"llama4", "qwen2_5_vl", "qwen3_vl", "qwen2_5_omni"})
 _VISION_LANGUAGE_TYPES = frozenset({
     "aria", "florence2", "fuyu", "gemma3", "idefics", "idefics2",
@@ -144,13 +151,14 @@ class ModelDescriptor:
             raise ModelCompatibilityError("config must be a mapping")
         object.__setattr__(self, "model_id", self.model_id.strip())
         object.__setattr__(self, "architecture", self.architecture.strip())
-        object.__setattr__(self, "model_type", self.model_type.strip().lower())
+        object.__setattr__(self, "model_type", self.model_type.strip().lower().replace("-", "_"))
         object.__setattr__(self, "task", _tag(self.task, field_name="task"))
         object.__setattr__(self, "family", _tag(self.family, field_name="family"))
         object.__setattr__(self, "modalities", _tags(self.modalities, field_name="modality"))
         object.__setattr__(self, "source_format", _source_format_tag(self.source_format))
+        dtype_values = _string_values(self.tensor_dtypes, field_name="tensor_dtypes")
         object.__setattr__(self, "tensor_dtypes", tuple(sorted({
-            _dtype_tag(item) for item in self.tensor_dtypes
+            _dtype_tag(item) for item in dtype_values
         })))
         object.__setattr__(
             self, "quantization", _tag(self.quantization, field_name="quantization")
@@ -192,7 +200,7 @@ class AdapterCapabilities:
             "tasks", "modalities", "source_formats", "model_types",
             "architectures", "operators", "quantizations",
         ):
-            values = getattr(self, field_name)
+            values = _string_values(getattr(self, field_name), field_name=field_name)
             if field_name == "source_formats":
                 normalized = tuple(sorted({_source_format_tag(item) for item in values}))
             elif field_name == "architectures":
@@ -200,8 +208,9 @@ class AdapterCapabilities:
             else:
                 normalized = _tags(values, field_name=field_name[:-1] or field_name) if values else ()
             object.__setattr__(self, field_name, normalized)
+        dtype_values = _string_values(self.supported_dtypes, field_name="supported_dtypes")
         object.__setattr__(self, "supported_dtypes", tuple(sorted({
-            _dtype_tag(item) for item in self.supported_dtypes
+            _dtype_tag(item) for item in dtype_values
         })))
         if not self.tasks or not self.modalities or not self.source_formats:
             raise ModelCompatibilityError(
@@ -209,9 +218,15 @@ class AdapterCapabilities:
             )
         if not self.quantizations:
             raise ModelCompatibilityError("adapter quantizations cannot be empty")
-        if self.runtime_abi_min < 1:
-            raise ModelCompatibilityError("runtime_abi_min must be positive")
-        if self.runtime_abi_max is not None and self.runtime_abi_max < self.runtime_abi_min:
+        if (
+            isinstance(self.runtime_abi_min, bool) or not isinstance(self.runtime_abi_min, int)
+            or self.runtime_abi_min < 1
+        ):
+            raise ModelCompatibilityError("runtime_abi_min must be a positive integer")
+        if self.runtime_abi_max is not None and (
+            isinstance(self.runtime_abi_max, bool) or not isinstance(self.runtime_abi_max, int)
+            or self.runtime_abi_max < self.runtime_abi_min
+        ):
             raise ModelCompatibilityError("runtime_abi_max cannot be below runtime_abi_min")
 
 
@@ -283,6 +298,8 @@ class ExecutionPlan:
 
 
 def _architecture_task(architectures: tuple[str, ...], family: str, model_type: str) -> str:
+    if model_type in _OMNI_TYPES:
+        return "multimodal-generation"
     task_suffixes = (
         ("ForImageTextToText", "image-text-to-text"),
         ("ForObjectDetection", "object-detection"),
@@ -340,7 +357,10 @@ def detect_model_architecture(config: Mapping[str, Any]) -> ArchitectureDetectio
     evidence: list[str] = []
     warnings: list[str] = []
     family = "unknown"
-    if model_type in _VISION_LANGUAGE_TYPES:
+    if model_type in _OMNI_TYPES:
+        family = "multimodal"
+        evidence.append(f"known omni model_type={model_type}")
+    elif model_type in _VISION_LANGUAGE_TYPES:
         family = "vision-language"
         evidence.append(f"known multimodal model_type={model_type}")
     elif model_type in _AUDIO_TEXT_TYPES:
@@ -428,6 +448,8 @@ def detect_model_architecture(config: Mapping[str, Any]) -> ArchitectureDetectio
         "unknown": set(),
     }
     modalities = set(modalities_by_family[family])
+    if model_type in _OMNI_TYPES:
+        modalities.update({"text", "image", "audio", "video"})
     if "text_config" in subconfigs:
         modalities.add("text")
     if has_vision:
@@ -514,12 +536,11 @@ def inspect_model_config(
         ("tensor_names", tensor_names),
         ("required_operators", required_operators),
     ):
-        if isinstance(value, (str, bytes)):
-            raise ModelCompatibilityError(f"{name} must be a sequence, not a string")
-    if requested_modalities is not None and isinstance(requested_modalities, (str, bytes)):
-        raise ModelCompatibilityError("requested_modalities must be a sequence, not a string")
-    if processor_files is not None and isinstance(processor_files, (str, bytes)):
-        raise ModelCompatibilityError("processor_files must be a sequence, not a string")
+        _string_values(value, field_name=name)
+    if requested_modalities is not None:
+        _string_values(requested_modalities, field_name="requested_modalities")
+    if processor_files is not None:
+        _string_values(processor_files, field_name="processor_files")
     _validate_config_dimensions(config)
     detection = detect_model_architecture(config)
     architecture = requested_architecture or (
@@ -561,7 +582,14 @@ def inspect_model_config(
         warnings.append("source revision is not pinned; import must resolve an immutable revision")
     elif not _IMMUTABLE_REVISION.fullmatch(source_revision):
         warnings.append("source revision is mutable or not a 40-character commit SHA")
+    if config.get("auto_map") or config.get("trust_remote_code"):
+        warnings.append(
+            "custom/remote model code is declared; SIFO inspection does not execute it"
+        )
+    if license_id is None:
+        warnings.append("license metadata was not supplied; review the upstream license before import")
     if processor_files is not None:
+        processor_files = _string_values(processor_files, field_name="processor_files")
         file_names = {_asset_basename(name) for name in processor_files}
         text_files = {"tokenizer.json", "tokenizer_config.json", "vocab.json", "spiece.model"}
         modality_files = {
