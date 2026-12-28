@@ -320,7 +320,7 @@ _VARIATION_AXES: dict[str, tuple[str, ...]] = {
 _FOLLOW_UP = re.compile(
     r"\b(?:it|he|she|they|him|her|his|this|that|these|those|there|then|what about|"
     r"tell me more|explain more|and\s+what|dia|mereka|ini|itu|tersebut|"
-    r"bagaimana dengan|kenapa|mengapa|lalu|lanjutkan|terus|"
+    r"bagaimana dengan|lalu|lanjutkan|terus|"
     r"why\s+(?:did|does|is|was|were|are)\s+(?:he|she|it|they)|"
     r"how\s+(?:did|does|is|was|were|are)\s+(?:he|she|it|they))\b",
     re.IGNORECASE,
@@ -496,7 +496,15 @@ class AnswerOrchestrator:
         if not query:
             query = "Please clarify the request."
         previous_users = self._history_users(history)
-        follow_up = bool(previous_users and _FOLLOW_UP.search(query))
+        if previous_users and previous_users[-1].casefold() == query.casefold():
+            previous_users = previous_users[:-1]
+        short_follow_up = (
+            len(query.split()) <= 3
+            and bool(re.match(r"^(?:why|how|kenapa|mengapa|bagaimana)[?!., ]*$", query, re.IGNORECASE))
+        )
+        follow_up = bool(
+            previous_users and (_FOLLOW_UP.search(query) or short_follow_up)
+        )
         base_intent: str | None = None
         confidence = 0.0
         if follow_up:
