@@ -114,13 +114,20 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
                 b_entry = group["entries"][1]["resource"]
                 c_entry = group["entries"][2]["resource"]
                 params_entry = group["entries"][3]["resource"]
-                m, n, k, _ = np.frombuffer(
+                m, n, k, weight_format = np.frombuffer(
                     params_entry["buffer"].data, dtype=np.uint32, count=4
                 )
                 a = np.frombuffer(a_entry["buffer"].data, dtype=np.float32,
                                   count=int(m * k)).reshape(int(m), int(k))
-                b = np.frombuffer(b_entry["buffer"].data, dtype=np.float32,
-                                  count=int(k * n)).reshape(int(k), int(n))
+                packed = np.frombuffer(b_entry["buffer"].data, dtype=np.uint32)
+                if int(weight_format) == 1:
+                    words = np.empty(int(k * n), dtype=np.uint16)
+                    words[0::2] = (packed[:(words.size + 1) // 2] & 0xFFFF).astype(np.uint16)
+                    if words.size > 1:
+                        words[1::2] = (packed[:words.size // 2] >> 16).astype(np.uint16)
+                    b = (words.astype(np.uint32) << 16).view(np.float32).reshape(int(k), int(n))
+                else:
+                    b = packed[:int(k * n)].view(np.float32).reshape(int(k), int(n))
                 c = a @ b
                 c_entry["buffer"].data[:c.nbytes] = c.tobytes()
 
@@ -268,3 +275,107 @@ def test_vulkan_backend_rejects_software_adapter_by_default():
     assert "SIFO_VULKAN_ALLOW_SOFTWARE" in backend
     assert "refusing to use it" in backend
     assert "as a GPU accelerator" in backend
+
+
+
+def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
+    import sys
+    import types
+
+    import numpy as np
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class FakeBuffer:
+        def __init__(self, size, usage, data=None):
+            self.data = bytearray(size)
+            if data is not None:
+                raw = memoryview(data).cast("B")
+                self.data[:len(raw)] = raw
+        def destroy(self): pass
+
+    class FakePass:
+        def set_pipeline(self, pipeline): pass
+        def set_bind_group(self, index, bind_group): self.bind_group = bind_group
+        def dispatch_workgroups(self, x, y=1, z=1): pass
+        def end(self): pass
+
+    class FakeEncoder:
+        def begin_compute_pass(self):
+            self.compute_pass = FakePass()
+            return self.compute_pass
+        def finish(self): return self.compute_pass
+
+    class FakeQueue:
+        def write_buffer(self, buffer, offset, data):
+            raw = memoryview(data).cast("B")
+            buffer.data[offset:offset+len(raw)] = raw
+        def submit(self, commands):
+            for command in commands:
+                group = command.bind_group
+                a_entry, b_entry, c_entry, p_entry = [
+                    group["entries"][i]["resource"] for i in range(4)
+                ]
+                m, n, k, fmt = np.frombuffer(p_entry["buffer"].data, dtype=np.uint32, count=4)
+                a = np.frombuffer(a_entry["buffer"].data, dtype=np.float32, count=int(m*k)).reshape(int(m),int(k))
+                packed = np.frombuffer(b_entry["buffer"].data, dtype=np.uint32)
+                if int(fmt) == 1:
+                    words = np.empty(int(k*n), dtype=np.uint16)
+                    words[0::2] = (packed[:(words.size+1)//2] & 0xFFFF).astype(np.uint16)
+                    if words.size > 1:
+                        words[1::2] = (packed[:words.size//2] >> 16).astype(np.uint16)
+                    b = (words.astype(np.uint32) << 16).view(np.float32).reshape(int(k),int(n))
+                else:
+                    b = packed[:int(k*n)].view(np.float32).reshape(int(k),int(n))
+                result = a @ b
+                c_entry["buffer"].data[:result.nbytes] = result.tobytes()
+        def read_buffer(self, buffer, offset, size):
+            return memoryview(bytes(buffer.data[offset:offset+size]))
+
+    class FakeDevice:
+        limits = {"max_buffer_size":1024*1024, "max_storage_buffer_binding_size":1024*1024,
+                  "max_compute_workgroups_per_dimension":65535}
+        def __init__(self): self.queue=FakeQueue()
+        def create_shader_module(self, code): return code
+        def create_bind_group_layout(self, entries): return entries
+        def create_pipeline_layout(self, bind_group_layouts): return bind_group_layouts
+        def create_compute_pipeline(self, layout, compute): return compute["entry_point"]
+        def create_buffer(self, *, size, usage, label=""): return FakeBuffer(size, usage)
+        def create_buffer_with_data(self, *, data, usage, label=""): return FakeBuffer(memoryview(data).nbytes,usage,data)
+        def create_bind_group(self, *, layout, entries): return {"layout":layout,"entries":entries}
+        def create_command_encoder(self, label=""): return FakeEncoder()
+        def destroy(self): pass
+
+    class FakeAdapter:
+        info={"adapter_type":"DiscreteGpu","device":"Fake BF16"}
+        is_software=False
+        def request_device_sync(self): return FakeDevice()
+    class FakeGPU:
+        def request_adapter_sync(self, *, power_preference, force_fallback_adapter):
+            return FakeAdapter()
+    fake=types.SimpleNamespace(
+        gpu=FakeGPU(), ShaderStage=types.SimpleNamespace(COMPUTE=1),
+        BufferUsage=types.SimpleNamespace(STORAGE=1,COPY_DST=2,COPY_SRC=4,UNIFORM=8),
+    )
+    monkeypatch.setitem(sys.modules,"wgpu",fake)
+
+    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096)
+    left=np.array([[1.0,-2.0,0.5,3.0]],dtype=np.float32)
+    source=np.arange(20,dtype=np.float32).reshape(4,5)/7.0
+    bits=source.view(np.uint32)
+    words=((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
+    expected=(words.astype(np.uint32)<<16).view(np.float32)
+    first=backend.matmul_bf16_weighted(
+        left,words,cache_key=("bf16-model","layer.weight"),
+        cache_model_bytes=words.nbytes,
+    )
+    second=backend.matmul_bf16_weighted(
+        left*2,words,cache_key=("bf16-model","layer.weight"),
+        cache_model_bytes=words.nbytes,
+    )
+    np.testing.assert_allclose(first,left@expected,rtol=1e-6,atol=1e-6)
+    np.testing.assert_allclose(second,(left*2)@expected,rtol=1e-6,atol=1e-6)
+    stats=backend.cache_stats()
+    assert stats["weight_cache_hits"]==1
+    assert stats["weight_uploads"]==1
+    assert stats["weight_cache_bytes"]==words.nbytes
+    backend.close()

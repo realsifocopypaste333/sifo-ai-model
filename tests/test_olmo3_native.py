@@ -497,3 +497,66 @@ def test_checkpoint_tensor_info_cache_uses_inventory_then_caches_cold_lookups():
     checkpoint.tensor_info("other.weight")
     checkpoint.tensor_info("other.weight")
     assert checkpoint.store.calls == [("fixture", "other.weight")]
+
+
+
+def test_checkpoint_range_can_return_exact_bf16_source_words():
+    from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
+
+    class Store:
+        def __init__(self, raw): self.raw=raw
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape":[2,2],"dtype":"BF16"}
+        def read_tensor_range(self, model_id, tensor_name, offset, length, *, max_read_bytes):
+            return self.raw[offset:offset+length]
+
+    words=np.array([0x3F80,0x4000,0x4040,0x4080],dtype="<u2")
+    checkpoint=object.__new__(SQLiteOLMo3Checkpoint)
+    checkpoint.store=Store(words.tobytes())
+    checkpoint.model_id="fixture"
+    result=checkpoint.tensor_array_range("weight",0,2,output_dtype="bfloat16",max_bytes=8)
+    assert result.dtype==np.uint16
+    np.testing.assert_array_equal(result.reshape(-1),words)
+
+
+def test_native_linear_keeps_bf16_tiles_packed_for_capable_backend():
+    matrix=np.arange(24,dtype=np.float32).reshape(6,4)/5.0
+    bits=matrix.view(np.uint32)
+    words=((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
+    seen=[]
+
+    class Store:
+        def tensor_info(self,model_id,tensor_name):
+            return {"shape":list(matrix.shape),"dtype":"BF16"}
+    class Checkpoint:
+        model_id="fixture"
+        store=Store()
+        supports_bfloat16_tiles=True
+        def tensor_array_range(self,tensor_name,start,stop,*,output_dtype,max_bytes):
+            assert output_dtype=="bfloat16"
+            return words[start:stop]
+    class Backend:
+        def matmul_bf16_weighted(self,left,right,*,cache_key,cache_model_bytes=None):
+            seen.append((right.dtype,right.shape,cache_model_bytes))
+            decoded=(right.astype(np.uint32)<<16).view(np.float32)
+            return left@decoded
+
+    model=object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint=Checkpoint()
+    model._tensor_shapes={"layer.weight":matrix.shape}
+    model.projection_tile_bytes=16
+    model.projection_source_itemsize=2
+    model.projection_tile_dtype="bfloat16"
+    model.device_projection_bytes_bf16=words.size*2
+    model.device_projection_bytes=words.size*4
+    model.projection_cache_limit=words.nbytes
+    model.projection_cache_admitted=False
+    model._projection_cache=__import__("collections").OrderedDict()
+    model._projection_cache_bytes=0
+    model.projection_cache_hits=0
+    model.projection_cache_misses=0
+    model.projection_cache_evictions=0
+    model.projection_cache_bypasses=0
+    model.linear("layer.weight",np.ones((1,4),dtype=np.float32),backend=Backend())
+    assert seen
+    assert all(item[0]==np.uint16 for item in seen)

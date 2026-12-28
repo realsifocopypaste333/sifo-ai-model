@@ -169,8 +169,8 @@ class SQLiteOLMoCheckpoint:
             import numpy as np
         except ImportError as exc:
             raise CheckpointError("tensor inference requires the optional numpy package") from exc
-        if output_dtype not in {"float32", "float16"}:
-            raise ValueError("output_dtype must be float32 or float16")
+        if output_dtype not in {"float32", "float16", "bfloat16"}:
+            raise ValueError("output_dtype must be float32, float16 or bfloat16")
         if max_bytes < 1:
             raise ValueError("max_bytes must be positive")
         info = self.store.tensor_info(self.model_id, tensor_name)
@@ -198,8 +198,12 @@ class SQLiteOLMoCheckpoint:
             self.model_id, tensor_name, start_row * row_bytes, byte_length,
             max_read_bytes=max_bytes,
         )
+        if output_dtype == "bfloat16" and dtype != "BF16":
+            raise CheckpointError("bfloat16 output requires a BF16 source tensor")
         if dtype == "BF16":
             words = np.frombuffer(raw, dtype="<u2")
+            if output_dtype == "bfloat16":
+                return words.reshape(stop_row - start_row, columns)
             values = (words.astype(np.uint32) << 16).view(np.float32)
         else:
             values = np.frombuffer(raw, dtype=dtypes[dtype])
@@ -223,6 +227,8 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
     from the legacy checkpoint class; no legacy OLMo graph assumptions are
     inherited or applied.
     """
+
+    supports_bfloat16_tiles = True
 
     def __init__(self, store: SQLiteModelStore, model_id: str = "olmo3-1b-stage4-instruct"):
         self.store = store

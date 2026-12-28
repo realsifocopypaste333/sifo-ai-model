@@ -17,7 +17,7 @@ _MIB = 1024 * 1024
 
 
 def _recommended_cache_budgets() -> tuple[int, int]:
-    """Choose conservative decoded-tensor/projection caches from live host RAM."""
+    """Choose cache budgets while preserving a conservative host-RAM reserve."""
     try:
         from sifo.runtime.adaptive import read_linux_ram
         _, available = read_linux_ram()
@@ -26,7 +26,8 @@ def _recommended_cache_budgets() -> tuple[int, int]:
     if available <= 0:
         return 8 * _MIB, 64 * _MIB
     tensor_cache = min(32 * _MIB, max(1 * _MIB, available // 96))
-    projection_cache = min(320 * _MIB, max(1 * _MIB, available // 10))
+    reserve = max(1536 * _MIB, available // 3)
+    projection_cache = min(2048 * _MIB, max(0, available - reserve))
     return tensor_cache, projection_cache
 
 
@@ -252,6 +253,11 @@ class SQLiteNativeOLMo3Model:
         )
         self.projection_tile_bytes = int(projection_tile_bytes)
         self.projection_cache_limit = int(projection_cache_bytes)
+        self.projection_tile_dtype = (
+            "bfloat16" if getattr(checkpoint, "supports_bfloat16_tiles", False)
+            else "float32"
+        )
+        self.projection_source_itemsize = 2 if self.projection_tile_dtype == "bfloat16" else 4
         self._projection_cache: OrderedDict[tuple[str, int, int], np.ndarray] = OrderedDict()
         self._projection_cache_bytes = 0
         self.projection_cache_hits = 0
@@ -336,19 +342,23 @@ class SQLiteNativeOLMo3Model:
         # set of dense layer projections can remain resident. Weights are
         # currently expanded from BF16 to FP32 for the shader, so budget 4
         # bytes per matrix element. Embeddings/logit tables stay CPU-side.
-        self.device_projection_bytes = sum(
-            int(np.prod(shape, dtype=np.int64)) * 4
+        projection_elements = sum(
+            int(np.prod(shape, dtype=np.int64))
             for name, shape in expected_shapes.items()
             if name.startswith("model.layers.") and len(shape) == 2
         )
-        # A partial LRU cannot produce cross-token hits when autoregressive
-        # decode touches every projection in the same order and the complete
-        # working set is larger than RAM cache capacity: each token evicts
-        # weights needed at the start of the next token. Admit the cache only
-        # when its complete FP32 projection working set fits.
+        self.device_projection_bytes = projection_elements * 4
+        self.device_projection_bytes_bf16 = projection_elements * 2
+        self.projection_cache_source_bytes = (
+            self.device_projection_bytes_bf16
+            if self.projection_tile_dtype == "bfloat16"
+            else self.device_projection_bytes
+        )
+        # A partial LRU cannot produce cross-token hits when the full
+        # autoregressive projection working set exceeds RAM cache capacity.
         self.projection_cache_admitted = (
             self.projection_cache_limit > 0
-            and self.device_projection_bytes <= self.projection_cache_limit
+            and self.projection_cache_source_bytes <= self.projection_cache_limit
         )
         self.projection_cache_bypasses = 0
 
@@ -398,7 +408,7 @@ class SQLiteNativeOLMo3Model:
 
         self.projection_cache_misses += 1
         tile = self.checkpoint.tensor_array_range(
-            tensor_name, start, stop, output_dtype="float32",
+            tensor_name, start, stop, output_dtype=self.projection_tile_dtype,
             max_bytes=max_read_bytes,
         )
         cache_admitted = bool(getattr(self, "projection_cache_admitted", True))
@@ -433,6 +443,9 @@ class SQLiteNativeOLMo3Model:
             "projection_cache_admitted": int(getattr(self, "projection_cache_admitted", True)),
             "projection_cache_bypasses": int(getattr(self, "projection_cache_bypasses", 0)),
             "device_projection_bytes": int(getattr(self, "device_projection_bytes", 0)),
+            "device_projection_bytes_bf16": int(getattr(self, "device_projection_bytes_bf16", 0)),
+            "projection_cache_source_bytes": int(getattr(self, "projection_cache_source_bytes", 0)),
+            "projection_tile_itemsize": int(getattr(self, "projection_source_itemsize", 4)),
         }
 
     def linear(
@@ -457,7 +470,8 @@ class SQLiteNativeOLMo3Model:
             )
         flattened = values.reshape(-1, input_columns)
         output = np.empty((flattened.shape[0], output_rows), dtype=np.float32)
-        bytes_per_row = input_columns * 4
+        itemsize = int(getattr(self, "projection_source_itemsize", 4))
+        bytes_per_row = input_columns * itemsize
         tile_rows = self.projection_tile_bytes // max(1, bytes_per_row)
         if tile_rows < 1:
             raise NativeRuntimeError(
@@ -473,19 +487,40 @@ class SQLiteNativeOLMo3Model:
                 raise NativeRuntimeError(
                     f"SQLite returned an invalid projection tile for {tensor_name}: {tile.shape}"
                 )
-            if backend is None:
-                product = np.matmul(flattened, tile.T)
+            is_bfloat16 = tile.dtype == np.uint16
+            bf16_matmul = (
+                getattr(backend, "matmul_bf16_weighted", None)
+                if is_bfloat16 and backend is not None else None
+            )
+            if callable(bf16_matmul):
+                product = bf16_matmul(
+                    flattened,
+                    tile.T,
+                    cache_key=(self.checkpoint.model_id, tensor_name, start, stop),
+                    cache_model_bytes=int(getattr(
+                        self, "device_projection_bytes_bf16",
+                        self.device_projection_bytes,
+                    )),
+                )
             else:
-                weighted_matmul = getattr(backend, "matmul_weighted", None)
+                tile32 = (
+                    (tile.astype(np.uint32, copy=False) << 16).view(np.float32)
+                    if is_bfloat16 else tile
+                )
+                weighted_matmul = (
+                    getattr(backend, "matmul_weighted", None)
+                    if backend is not None else None
+                )
                 if callable(weighted_matmul):
                     product = weighted_matmul(
-                        flattened,
-                        tile.T,
+                        flattened, tile32.T,
                         cache_key=(self.checkpoint.model_id, tensor_name, start, stop),
                         cache_model_bytes=int(getattr(self, "device_projection_bytes", 0)),
                     )
+                elif backend is None:
+                    product = np.matmul(flattened, tile32.T)
                 else:
-                    product = backend.matmul(flattened, tile.T)
+                    product = backend.matmul(flattened, tile32.T)
             output[:, start:stop] = product
         return output.reshape(*values.shape[:-1], output_rows)
 

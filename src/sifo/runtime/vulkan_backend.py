@@ -240,37 +240,39 @@ class VulkanComputeBackend:
         self,
         key: tuple[Any, ...] | None,
         values: np.ndarray,
-    ) -> tuple[Any, np.ndarray | None]:
-        """Return a device buffer and data to upload, or None on a cache hit.
-
-        If the complete model projection set cannot fit in the bounded cache,
-        one reusable weight scratch buffer replaces per-projection GPU
-        allocations. This avoids an LRU scan that would thrash on every token.
-        """
+        *,
+        weight_format: str,
+    ) -> tuple[Any, np.ndarray | None, int]:
+        """Return a packed device buffer, upload data on misses, and byte size."""
         values = np.asarray(values)
-        size = int(values.size * np.dtype(np.float32).itemsize)
-        cache_key = None if key is None else (*key, tuple(values.shape), "float32")
+        if weight_format == "float32":
+            packed = np.ascontiguousarray(values, dtype=np.float32).view(np.uint32)
+        elif weight_format == "bfloat16":
+            if values.dtype != np.uint16:
+                raise ValueError("BF16 Vulkan weights must be supplied as uint16 words")
+            flat = np.ascontiguousarray(values).reshape(-1)
+            if flat.size % 2:
+                padded = np.zeros(flat.size + 1, dtype=np.uint16)
+                padded[:-1] = flat
+                flat = padded
+            pairs = flat.reshape(-1, 2).astype(np.uint32)
+            packed = np.ascontiguousarray(pairs[:, 0] | (pairs[:, 1] << 16), dtype=np.uint32)
+        else:
+            raise ValueError(f"unsupported Vulkan weight format: {weight_format}")
+
+        size = int(packed.nbytes)
+        cache_key = None if key is None else (*key, tuple(values.shape), weight_format)
         if cache_key is not None:
             cached = self._weight_cache.pop(cache_key, None)
             if cached is not None:
                 self._weight_cache[cache_key] = cached
                 self._stats["weight_cache_hits"] += 1
-                return cached[0], None
+                return cached[0], None, size
             self._stats["weight_cache_misses"] += 1
 
-        # Convert/transpose only on a cold cache miss or scratch upload. Cache
-        # hits return before conversion, avoiding repeated host-side copies.
-        values = np.ascontiguousarray(values, dtype=np.float32)
         self._stats["weight_uploads"] += 1
-        if (
-            cache_key is not None
-            and self.weight_cache_limit_bytes > 0
-            and size <= self.weight_cache_limit_bytes
-        ):
-            while (
-                self._weight_cache
-                and self._weight_cache_bytes + size > self.weight_cache_limit_bytes
-            ):
+        if cache_key is not None and self.weight_cache_limit_bytes > 0 and size <= self.weight_cache_limit_bytes:
+            while self._weight_cache and self._weight_cache_bytes + size > self.weight_cache_limit_bytes:
                 _, (evicted_buffer, evicted_size) = self._weight_cache.popitem(last=False)
                 self._weight_cache_bytes -= evicted_size
                 self._stats["weight_cache_evictions"] += 1
@@ -279,24 +281,22 @@ class VulkanComputeBackend:
                 except Exception:
                     pass
             buffer = self.device.create_buffer_with_data(
-                data=values,
-                usage=self.wgpu.BufferUsage.STORAGE,
-                label="sifo-cached-weight",
+                data=packed, usage=self.wgpu.BufferUsage.STORAGE,
+                label=f"sifo-cached-{weight_format}-weight",
             )
             self._weight_cache[cache_key] = (buffer, size)
             self._weight_cache_bytes += size
-            return buffer, None
+            return buffer, None, size
 
-        # Reuse the same storage buffer when the full model cannot be cached.
         buffer = self._ensure_scratch(
             "weight", size,
             self.wgpu.BufferUsage.STORAGE | self.wgpu.BufferUsage.COPY_DST,
         )
-        return buffer, values
+        return buffer, packed, size
 
     def matmul(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
-        """Compute A @ B using reusable scratch buffers and transient B storage."""
-        return self._matmul(left, right, cache_key=None)
+        """Compute FP32 A @ B using reusable device buffers."""
+        return self._matmul(left, right, cache_key=None, weight_format="float32")
 
     def matmul_weighted(
         self,
@@ -306,12 +306,42 @@ class VulkanComputeBackend:
         cache_key: tuple[Any, ...],
         cache_model_bytes: int | None = None,
     ) -> np.ndarray:
-        """Compute A @ B and cache weights only when the complete model set fits."""
+        """Compute FP32 A @ B with whole-model cache admission."""
+        return self._matmul_weighted(
+            left, right, cache_key=cache_key,
+            cache_model_bytes=cache_model_bytes, weight_format="float32",
+        )
+
+    def matmul_bf16_weighted(
+        self,
+        left: np.ndarray,
+        right: np.ndarray,
+        *,
+        cache_key: tuple[Any, ...],
+        cache_model_bytes: int | None = None,
+    ) -> np.ndarray:
+        """Compute FP32 A @ BF16 B, unpacking BF16 on GPU and accumulating FP32."""
+        if np.asarray(right).dtype != np.uint16:
+            raise ValueError("BF16 weight matrices must be encoded as uint16 words")
+        return self._matmul_weighted(
+            left, right, cache_key=cache_key,
+            cache_model_bytes=cache_model_bytes, weight_format="bfloat16",
+        )
+
+    def _matmul_weighted(
+        self,
+        left: np.ndarray,
+        right: np.ndarray,
+        *,
+        cache_key: tuple[Any, ...],
+        cache_model_bytes: int | None,
+        weight_format: str,
+    ) -> np.ndarray:
         if not isinstance(cache_key, tuple) or not cache_key:
             raise ValueError("cache_key must be a non-empty tuple")
         if cache_model_bytes is not None and cache_model_bytes < 0:
             raise ValueError("cache_model_bytes cannot be negative")
-        model_key = cache_key[0]
+        model_key = (cache_key[0], weight_format)
         policy = self._model_cache_policy.get(model_key)
         if policy is None:
             admitted = (
@@ -326,16 +356,12 @@ class VulkanComputeBackend:
             self._stats[counter] += 1
         else:
             previous_size, admitted = policy
-            if (
-                cache_model_bytes is not None
-                and previous_size is not None
-                and cache_model_bytes != previous_size
-            ):
+            if cache_model_bytes is not None and previous_size is not None and cache_model_bytes != previous_size:
                 raise VulkanBackendError(
-                    f"projection cache size changed for model {model_key!r}"
+                    f"projection cache size changed for model {model_key[0]!r}"
                 )
         selected_key = cache_key if admitted else None
-        return self._matmul(left, right, cache_key=selected_key)
+        return self._matmul(left, right, cache_key=selected_key, weight_format=weight_format)
 
     def _matmul(
         self,
@@ -343,14 +369,19 @@ class VulkanComputeBackend:
         right: np.ndarray,
         *,
         cache_key: tuple[Any, ...] | None,
+        weight_format: str,
     ) -> np.ndarray:
-        # wgpu buffers and queue are shared by all HTTP requests. Serialize use
-        # because the scratch buffers are reused and read_buffer is synchronous.
+        # Shared scratch buffers and the wgpu queue are serialized across requests.
         with self._lock:
             if self._closed:
                 raise VulkanBackendError("Vulkan backend is closed")
             a = np.ascontiguousarray(left, dtype=np.float32)
             b = np.asarray(right)
+            expected_dtype = np.float32 if weight_format == "float32" else np.uint16
+            if b.dtype != expected_dtype:
+                raise ValueError(
+                    f"{weight_format} Vulkan weights must have dtype {np.dtype(expected_dtype)}"
+                )
             if a.ndim != 2 or b.ndim != 2 or a.shape[1] != b.shape[0]:
                 raise ValueError(f"matmul shape mismatch: {a.shape} @ {b.shape}")
             m, k = a.shape
@@ -358,40 +389,41 @@ class VulkanComputeBackend:
             if not m or not n or not k:
                 return np.zeros((m, n), dtype=np.float32)
 
-            bytes_per_input_row = k * 4
-            if bytes_per_input_row > self.safe_binding_bytes:
+            input_row_bytes = k * 4
+            if input_row_bytes > self.safe_binding_bytes:
                 raise VulkanBackendError(
-                    f"one FP32 input row requires {bytes_per_input_row} bytes, "
+                    f"one FP32 input row requires {input_row_bytes} bytes, "
                     f"binding budget is {self.safe_binding_bytes}"
                 )
-            row_tile = max(1, min(
-                m,
-                self.safe_binding_bytes // bytes_per_input_row,
-                self._max_workgroups * 16,
-            ))
+            row_tile = max(1, min(m, self.safe_binding_bytes // input_row_bytes,
+                                 self._max_workgroups * 16))
             output = np.empty((m, n), dtype=np.float32)
+            weight_item_bytes = 4 if weight_format == "float32" else 2
             for row_start in range(0, m, row_tile):
                 row_end = min(m, row_start + row_tile)
                 a_tile = np.ascontiguousarray(a[row_start:row_end])
                 row_count = row_end - row_start
-                max_columns_by_weight = self.safe_binding_bytes // bytes_per_input_row
-                max_columns_by_output = self.safe_binding_bytes // (row_count * 4)
-                max_columns_by_dispatch = self._max_workgroups * (
-                    256 if row_count == 1 else 16
-                )
-                max_cols = max(1, min(
-                    n, max_columns_by_weight, max_columns_by_output, max_columns_by_dispatch
-                ))
+                if weight_format == "float32":
+                    max_by_weight = self.safe_binding_bytes // input_row_bytes
+                else:
+                    max_by_weight = max(1, (self.safe_binding_bytes // 4) * 2 // k)
+                max_by_output = self.safe_binding_bytes // (row_count * 4)
+                max_by_dispatch = self._max_workgroups * (256 if row_count == 1 else 16)
+                max_cols = max(1, min(n, max_by_weight, max_by_output, max_by_dispatch))
                 for col_start in range(0, n, max_cols):
                     col_end = min(n, col_start + max_cols)
                     weight_view = b[:, col_start:col_end]
-                    tile_key = None
-                    if cache_key is not None:
-                        tile_key = (*cache_key, col_start, col_end)
-                    weight_buffer, upload_data = self._weight_buffer(tile_key, weight_view)
-                    tile_bytes = k * (col_end - col_start) * 4
+                    tile_key = None if cache_key is None else (*cache_key, col_start, col_end)
+                    weight_buffer, upload_data, tile_bytes = self._weight_buffer(
+                        tile_key, weight_view, weight_format=weight_format,
+                    )
+                    logical_bytes = k * (col_end - col_start) * weight_item_bytes
+                    expected_bytes = logical_bytes if weight_format == "float32" else ((logical_bytes + 3) // 4) * 4
+                    if tile_bytes != expected_bytes:
+                        raise VulkanBackendError("invalid packed weight-buffer size")
                     product = self._dispatch_tile(
-                        a_tile, weight_buffer, tile_bytes, weight_data=upload_data
+                        a_tile, weight_buffer, col_end - col_start, tile_bytes,
+                        weight_data=upload_data, weight_format=weight_format,
                     )
                     output[row_start:row_end, col_start:col_end] = product
             return output
@@ -400,13 +432,15 @@ class VulkanComputeBackend:
         self,
         a: np.ndarray,
         b_buffer: Any,
+        n: int,
         b_bytes: int,
         *,
         weight_data: np.ndarray | None = None,
+        weight_format: str = "float32",
     ) -> np.ndarray:
         m, k = a.shape
-        n = int(b_bytes // max(1, k * 4))
-        if n < 1 or b_bytes != k * n * 4:
+        expected_bytes = k * n * 4 if weight_format == "float32" else ((k * n + 1) // 2) * 4
+        if n < 1 or b_bytes != expected_bytes:
             raise VulkanBackendError("invalid Vulkan weight-buffer dimensions")
         output_bytes = m * n * 4
         wgpu = self.wgpu
@@ -426,7 +460,7 @@ class VulkanComputeBackend:
             self.queue.write_buffer(a_buffer, 0, a)
             if weight_data is not None:
                 self.queue.write_buffer(b_buffer, 0, weight_data)
-            params = np.asarray([m, n, k, 0], dtype=np.uint32)
+            params = np.asarray([m, n, k, 0 if weight_format == "float32" else 1], dtype=np.uint32)
             self.queue.write_buffer(params_buffer, 0, params)
             bind_group = self.device.create_bind_group(
                 layout=self._pipeline[0],
@@ -451,8 +485,6 @@ class VulkanComputeBackend:
             raw = self.queue.read_buffer(c_buffer, 0, output_bytes)
             self._stats["dispatches"] += 1
             self._stats["readback_bytes"] += output_bytes
-            # np.frombuffer retains the returned memoryview as its base. The
-            # caller copies this tile into its final result before next dispatch.
             return np.frombuffer(raw, dtype=np.float32).reshape(m, n)
         except VulkanBackendError:
             raise
@@ -496,14 +528,24 @@ class VulkanComputeBackend:
 
 
 _MATMUL_WGSL = r"""
-struct Params { m: u32, n: u32, k: u32, pad: u32 };
+struct Params { m: u32, n: u32, k: u32, weight_format: u32 };
 @group(0) @binding(0) var<storage, read> a: array<f32>;
-@group(0) @binding(1) var<storage, read> b: array<f32>;
+// FP32 weights are raw u32 bit patterns. BF16 weights are packed two per u32.
+@group(0) @binding(1) var<storage, read> b: array<u32>;
 @group(0) @binding(2) var<storage, read_write> c: array<f32>;
 @group(0) @binding(3) var<uniform> p: Params;
 
 var<workgroup> tile_a: array<f32, 256>;
 var<workgroup> tile_b: array<f32, 256>;
+
+fn weight_value(index: u32) -> f32 {
+    if (p.weight_format == 1u) {
+        let packed = b[index >> 1u];
+        let bits = select(packed & 0xffffu, packed >> 16u, (index & 1u) == 1u);
+        return bitcast<f32>(bits << 16u);
+    }
+    return bitcast<f32>(b[index]);
+}
 
 // Batch-1 inference: each invocation owns one output neuron.
 @compute @workgroup_size(256, 1, 1)
@@ -512,7 +554,7 @@ fn matvec(@builtin(global_invocation_id) id: vec3<u32>) {
     if (col >= p.n) { return; }
     var sum = 0.0;
     for (var index = 0u; index < p.k; index = index + 1u) {
-        sum = sum + a[index] * b[index * p.n + col];
+        sum = sum + a[index] * weight_value(index * p.n + col);
     }
     c[col] = sum;
 }
@@ -532,7 +574,7 @@ fn main(
         let bk = t * 16u + local.y;
         if (row < p.m && ak < p.k) { tile_a[local.y * 16u + local.x] = a[row * p.k + ak]; }
         else { tile_a[local.y * 16u + local.x] = 0.0; }
-        if (bk < p.k && col < p.n) { tile_b[local.y * 16u + local.x] = b[bk * p.n + col]; }
+        if (bk < p.k && col < p.n) { tile_b[local.y * 16u + local.x] = weight_value(bk * p.n + col); }
         else { tile_b[local.y * 16u + local.x] = 0.0; }
         workgroupBarrier();
         for (var j = 0u; j < 16u; j = j + 1u) {
