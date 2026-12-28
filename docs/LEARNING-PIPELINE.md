@@ -94,3 +94,12 @@ The evaluator records both answers and reports exact-match and token-F1 diagnost
 - A QA adapter is not automatically installed or made the production model.
 
 The goal is a measurable improvement on chosen tasks, not a claim that repeated chatting alone makes a small model generally intelligent.
+
+
+## Coordinator feedback and safe improvement
+
+Native Chat's coordinator stores explicit Helpful / Needs improvement ratings against an answer route. Ratings use fixed tags and a one-rating-per-route rule; they do not store an extra free-text comment or raw question in the coordinator audit. Aggregate ratings identify answer families that may deserve human review. A family is flagged only after at least five ratings, including at least three needs-work ratings and a helpful rate below 60%.
+
+These signals do not update the answer catalogue, modify system policy, or train model weights. A person must inspect representative failures, create corrected examples, and approve them through the QA review process. Only approved examples are exported to the deterministic train/evaluation split. An adapter is evaluated against held-out examples and remains separate from the canonical model unless an explicit release process promotes it.
+
+The coordinator can also retrieve local reviewed sources first and perform a bounded, sanitised web lookup when evidence is missing or time-sensitive. Web snippets and page extracts are evidence candidates, not automatic truth. This research process does not turn search results into training data or promote them to reviewed Knowledge Memory without the existing explicit consent and review controls.
