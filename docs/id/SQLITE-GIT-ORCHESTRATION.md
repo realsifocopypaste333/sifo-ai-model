@@ -137,3 +137,15 @@ Repositori saat ini mencakup subsistem orkestrasi SQLite-Git, perencanaan determ
 Planner berbasis model opsional saat ini menggunakan endpoint kompatibel Ollama ketika dipilih secara eksplisit. Planner tersebut belum sepenuhnya native SIFO. Status ini terpisah dari inferensi OLMo 3 native yang memiliki jalur eksekusi CPU berbasis SQLite sendiri.
 
 Koordinator federasi penuh lintas database/repositori dan Model Council produksi pada dokumen arsitektur masa depan belum diterapkan sebagai subsistem produksi lengkap.
+
+## Orkestrasi jawaban untuk Native Chat
+
+Repositori ini juga memiliki orkestrator jawaban terpisah yang didukung SQLite. Subsistem ini mengklasifikasikan pertanyaan pengguna ke keluarga respons (orang, tempat, sebab, pemrograman, troubleshooting, cara melakukan, perbandingan, rekomendasi, definisi, ringkasan, analisis, matematika, terjemahan, penulisan, kreatif, dan faktual umum), lalu menyusun blueprint respons yang versinya dikelola Git.
+
+Subsistem jawaban ini bukan planner tindakan Git di atas. Subsistem ini tidak membuat tindakan Git dan tidak menjalankan shell. Git mengelola versi katalog strategi dan aturan respons; SQLite menyimpan keluarga yang dipilih, pilihan variasi, estimasi confidence, dan audit route dalam database orkestrasi lokal yang sama dengan tabel khusus berawalan answer. Teks pertanyaan mentah tidak ditulis ke event route; hanya fingerprint SHA-256 yang disimpan.
+
+Katalog respons bersifat komposisional, bukan direktori jawaban siap pakai. Dimensi kompatibel seperti kedalaman, audiens, nada, struktur, contoh, gaya bukti, lensa penalaran, pembuka, penutup, interaksi, dan register bahasa membentuk ruang desain teoritis lebih dari 4,8 miliar kombinasi pada versi ini. Ini adalah batas atas, bukan miliaran template yang ditulis atau divalidasi satu per satu. Router membatasi pilihan berdasarkan keluarga pertanyaan dan permintaan pengguna.
+
+Native Chat menerima blueprint terpilih sebelum inferensi. Referensi Wiki/Wikipedia dan dokumen tersimpan tetap berasal dari fitur retrieval Knowledge Memory yang terpisah; routing jawaban dan retrieval sumber saling melengkapi.
+
+Ringkasan route tersedia melalui endpoint lokal hanya-baca `GET /api/answer-orchestration`. Lihat [Orkestrasi Jawaban SIFO](ANSWER-ORCHESTRATION.md) untuk taksonomi, skema SQLite, desain variasi, privasi, dan batasan.
