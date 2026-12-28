@@ -90,7 +90,7 @@ jobs:
           root = Path("third_party/idtech4/neo")
           assert (root / "SConstruct").is_file()
           read = (root / "sys/gllog/read.py").read_text()
-          assert "buffer.split('\\n')" in read
+          assert "lines = buffer.split('\\n')" in read
           assert "string.split(" not in read
           utils = (root / "sys/scons/scons_utils.py").read_text()
           assert "tempfile.TemporaryFile" in utils
