@@ -172,7 +172,7 @@ try:
     adapter_type = str(info.get("adapter_type", "unknown"))
     adapter_key = adapter_type.lower().replace(" ", "").replace("_", "").replace("-", "")
     software = bool(getattr(adapter, "is_software", False)) or adapter_key in {"cpu", "software"}
-    default_cache_mib = 0 if software else 128 if adapter_key == "integratedgpu" else 384
+    default_cache_mib = 0 if software else 384 if adapter_key == "discretegpu" else 128
     device = adapter.request_device_sync()
     limits = dict(getattr(device, "limits", {}) or {})
     print("Vulkan adapter:", info)
