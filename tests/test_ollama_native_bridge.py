@@ -1980,3 +1980,45 @@ def test_native_chat_uses_reviewed_wikipedia_knowledge_for_typoed_name(tmp_path,
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    received = []
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: received.append(messages) or "A structured person answer.",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        status, _, raw = _request(base + "/api/chat", {
+            "model": "sifo/fixture",
+            "messages": [{"role": "user", "content": "Who is Richard Stallman?"}],
+            "stream": False,
+        })
+        result = json.loads(raw)
+        assert status == 200
+        assert result["sifo"]["answer_orchestration"]["intent"] == "person"
+        assert result["sifo"]["answer_orchestration"]["label"] == "Person / biography"
+        system = "\\n".join(
+            message["content"] for message in received[0] if message["role"] == "system"
+        )
+        assert "[SIFO ANSWER ORCHESTRATION" in system
+        assert "Identify the person and canonical name first" in system
+        assert "Composition choices:" in system
+
+        status, _, raw = _request(base + "/api/answer-orchestration")
+        stats = json.loads(raw)["answer_orchestration"]
+        assert status == 200
+        assert stats["routes_recorded"] == 1
+        assert stats["intent_counts"]["person"] == 1
+        assert stats["combination_space"] >= 1_000_000_000
+        assert (tmp_path / "sifo-home" / "orchestration.sqlite3").is_file()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
