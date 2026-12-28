@@ -99,3 +99,71 @@ Endpoint hanya-baca **GET /api/answer-orchestration** menyediakan jumlah route, 
 Router awal ini menggunakan pola versi-terkendali dan katalog komposisi terbatas. Sistem ini belum menjadi classifier semantik yang dilatih, model confidence terkalibrasi, atau mesin kebijakan yang memperbaiki dirinya sendiri secara otomatis. Peningkatan selanjutnya perlu didorong oleh contoh yang dievaluasi dan disetujui: ukur akurasi intent, akurasi penggunaan sumber, faktualitas, kegunaan, kualitas bahasa, dan perilaku refusal/clarification per keluarga sebelum mempromosikan versi katalog.
 
 Jumlah kombinasi teoritis tidak boleh dipakai sebagai ukuran kualitas. Kualitas berasal dari strategi yang kompatibel, evaluasi, integritas sumber, serta umpan balik yang ditinjau manusia.
+
+
+## Koordinator berbasis bukti dan pengelola riset
+
+Router keluarga pertanyaan sekarang dikoordinasikan oleh subsistem terpisah bernama `SIFOCoordinator`. Komponen ini menjadi lapisan perencanaan dan pengelolaan bukti untuk Native Chat; ini bukan klaim bahwa model telah berubah menjadi pemeriksa fakta deterministik.
+
+### Siklus kerja terkoordinasi
+
+1. Arahkan permintaan terbaru dan pesan percakapan terkait melalui katalog jawaban yang versinya dikelola Git.
+2. Cari Knowledge Memory lokal terlebih dahulu ketika pengguna mengaktifkan memori. Mode hanya-sumber-tinjauan tetap menjadi default.
+3. Perkirakan cakupan leksikal record lokal terhadap pertanyaan. Ini adalah heuristik routing, bukan skor kebenaran semantik.
+4. Tentukan apakah pencarian eksternal bermanfaat:
+   - Informasi terkini, peka tanggal, atau diminta secara eksplisit dapat memicu pencarian walaupun catatan lokal yang lebih lama tersedia.
+   - Pertanyaan riset dapat memicu pencarian ketika bukti lokal tidak ada atau cakupan istilahnya lemah.
+   - Pemrograman dan troubleshooting tetap lokal secara default agar kode, stack trace, serta detail proyek privat tidak rutin dikirim ke penyedia pencarian publik.
+   - Terjemahan, penulisan, pekerjaan kreatif, dan perhitungan dasar tidak memicu web search tanpa kebutuhan informasi terkini atau permintaan bukti yang jelas.
+   - Pertanyaan terkait kredensial tidak dikirim ke web search oleh koordinator ini.
+5. Susun query pencarian singkat. Code block, inline code, URL, alamat e-mail, path file lokal, dan nilai yang menyerupai kredensial dihapus. Ekspansi pertanyaan lanjutan dibatasi pada pola sederhana pengenalan entitas sebelumnya; seluruh riwayat percakapan tidak dikirim ke pencarian eksternal.
+6. Gunakan satu query web yang dibatasi. Pencarian orang dan tempat dapat menjalankan Wikipedia API dan indeks web secara paralel; kategori lainnya menggunakan satu query indeks web. Pertanyaan berita memakai jalur berita yang sudah ada.
+7. Simpan maksimal enam hasil pencarian. Jika hasil kurang dari dua atau cakupan leksikalnya lemah, baca tidak lebih dari dua halaman asli. Setiap pembacaan halaman divalidasi sebagai URL publik HTTP(S), dibatasi 1 MB, dan memakai timeout pengambilan lima detik.
+8. Gabungkan maksimal lima record lokal dan enam sumber web, hilangkan duplikasi, lalu masukkan blok bukti terbatas ke konteks model.
+9. Model mendapat instruksi eksplisit untuk membedakan klaim bersumber, pengetahuan umum, asumsi, dan ketidakpastian. Model tidak boleh mengarang kutipan atau mengaku telah membaca halaman penuh jika yang diterima hanya cuplikan.
+10. Simpan metadata keputusan dan rating pengguna opsional di SQLite.
+
+### Tingkat bukti dan maknanya
+
+| Status bukti | Arti | Perilaku jawaban yang diperlukan |
+|---|---|---|
+| Insufficient | Tidak ada sumber relevan yang berhasil diambil | Jangan mengarang sumber; nyatakan ketidakpastian atau ajukan pertanyaan fokus |
+| Partial | Sumber hanya mencakup sebagian pertanyaan | Jawab bagian yang didukung dan tunjukkan bagian yang belum terjawab |
+| Local references | Record tersimpan yang cocok ditemukan | Gunakan secara hati-hati; status reviewed bukan bukti kebenaran |
+| Web snippets | Judul/cuplik hasil pencarian berhasil diambil | Atribusikan klaim dan jangan mengaku membaca halaman penuh |
+| Page extracts | Teks terbatas telah dibaca dari halaman asli | Atribusikan ke halaman tersebut; sebutkan kemungkinan bagian terlewat, usia informasi, dan kebutuhan cross-check |
+
+Metrik cakupan saat ini memakai tumpang tindih token. Metrik ini berguna untuk memutuskan apakah perlu mencari, tetapi **bukan** probabilitas yang terkalibrasi, bukan pemeriksa fakta, dan bukan jaminan bahwa bukti telah memadai. Sumber berstatus reviewed atau verified tetap dapat kedaluwarsa, tidak lengkap, atau salah. Klaim penting, diperdebatkan, dan terkini sebaiknya diperiksa terhadap sumber independen dan tanggal publikasi.
+
+### Batasan pencarian dan kinerja
+
+- Pencarian memori lokal mendahului pencarian jaringan.
+- Web search bersyarat, bukan dilakukan pada setiap pesan chat.
+- Secara default hanya satu query web; pencarian orang dan tempat menggunakan dua penyedia secara paralel sebagai satu operasi riset.
+- Koordinator menyimpan maksimal enam hasil web dan lima record lokal.
+- Ekstraksi halaman asli dibatasi dua halaman per giliran, masing-masing 1 MB, timeout lima detik.
+- URL duplikat dihapus sebelum bukti diberikan kepada model.
+- Kegagalan web search tidak menggagalkan inferensi native. Koordinator mencatat kegagalan dan mengarahkan model untuk menyatakan kekurangan bukti.
+- Pengguna dapat mematikan riset web otomatis melalui Settings tanpa mematikan pencarian pengetahuan lokal.
+
+Batasan ini mengendalikan beban normal dan ukuran prompt; batasan ini tidak menjamin latensi end-to-end tetap karena provider pencarian publik dan jaringan masih dapat lambat.
+
+### Umpan balik dan peningkatan terkendali
+
+Web chat menyediakan dua rating jawaban eksplisit: **Helpful** dan **Needs improvement**. SQLite mencatat route ID, hasil rating, dan tag tetap; sistem tidak menyimpan komentar bebas tambahan atau menyalin pertanyaan mentah ke audit koordinator.
+
+Umpan balik agregat dapat mengidentifikasi keluarga jawaban yang layak ditinjau manusia. Sinyal review saat ini baru muncul setelah sedikitnya lima rating, termasuk sedikitnya tiga rating "needs work" dan tingkat helpful di bawah 60%. Ini adalah sinyal operasional, bukan perubahan otomatis terhadap katalog strategi.
+
+Pembelajaran tetap memakai pipeline yang ditinjau:
+- Simpan percakapan atau sumber hanya jika kontrol persetujuan pengguna yang ada mengizinkannya.
+- Tinjau dan koreksi pengetahuan sebelum mempromosikannya.
+- Gunakan QA curation pipeline yang sudah ada untuk membuat contoh yang disetujui, split train/evaluation deterministik, serta evaluasi held-out.
+- Promosikan katalog atau adapter model baru hanya setelah hasil evaluasi ditinjau.
+
+Feedback route saja tidak melatih ulang bobot model, menulis ulang kebijakan, atau mempromosikan template. Ini mencegah satu jawaban buruk, sumber berbahaya, atau rating berkualitas rendah yang terkoordinasi mengajari SIFO perilaku yang keliru.
+
+### Pemantauan operasional
+
+`GET /api/answer-orchestration` memberikan agregat jumlah keluarga pertanyaan, keputusan route, pencarian web, halaman yang dibaca, cakupan bukti, feedback, dan versi katalog. Endpoint ini tidak mengembalikan pertanyaan mentah pengguna. Web chat menampilkan keluarga jawaban terpilih, keputusan riset, status bukti, dan tautan sumber.
+
+Koordinator bersifat best-effort: jika database atau layanan pencarian gagal, Native Chat kembali ke strategi jawaban dasar dan jalur memori lokal jika tersedia. Tidak ada tindakan koordinator yang memberikan akses shell, Git-write, SQL-write, atau filesystem tanpa batas.
