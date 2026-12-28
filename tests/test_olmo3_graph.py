@@ -318,9 +318,10 @@ def test_attention_accumulates_fp32_directly_from_fp16_kv_spans():
 
 
 
-def test_top_p_with_top_k_matches_full_vocabulary_reference_sampler():
+def test_top_p_with_top_k_compacts_to_candidates_and_matches_reference():
     rng = np.random.default_rng(7781)
     logits = rng.normal(size=4096).astype(np.float32)
+    original = logits.copy()
     temperature = 0.73
     top_k = 37
     top_p = 0.88
@@ -331,23 +332,21 @@ def test_top_p_with_top_k_matches_full_vocabulary_reference_sampler():
         rng=np.random.default_rng(seed),
     )
 
-    values = logits.copy()
-    values /= temperature
+    values = original / temperature
     keep = np.argpartition(values, -top_k)[-top_k:]
-    mask = np.ones(values.size, dtype=bool)
-    mask[keep] = False
-    values[mask] = -np.inf
-    values -= np.max(values)
-    probabilities = np.exp(values)
+    candidate_values = values[keep]
+    candidate_values = candidate_values - np.max(candidate_values)
+    probabilities = np.exp(candidate_values)
     probabilities /= probabilities.sum()
     order = np.argsort(probabilities)[::-1]
     cumulative = np.cumsum(probabilities[order])
     remove = cumulative - probabilities[order] >= top_p
     probabilities[order[remove]] = 0.0
     probabilities /= probabilities.sum()
-    expected = int(np.random.default_rng(seed).choice(values.size, p=probabilities))
-    assert actual == expected
+    expected = int(keep[np.random.default_rng(seed).choice(len(keep), p=probabilities)])
 
+    assert actual == expected
+    np.testing.assert_array_equal(logits, original)
 
 
 def test_graph_logits_keeps_bf16_vocabulary_tiles_on_capable_backend():
@@ -382,3 +381,40 @@ def test_graph_logits_keeps_bf16_vocabulary_tiles_on_capable_backend():
     assert len(seen)==3
     assert all(dtype==np.uint16 for dtype,_,_ in seen)
     assert all(key[0]=="fixture:vocab" for _,key,_ in seen)
+
+
+
+def test_generation_decodes_only_once_when_no_stop_strings_are_configured():
+    model = _FakeModel()
+    calls = []
+    original_decode = model.checkpoint.decode
+
+    def counted_decode(token_ids, *, skip_special_tokens=True):
+        calls.append(tuple(token_ids))
+        return original_decode(token_ids, skip_special_tokens=skip_special_tokens)
+
+    model.checkpoint.decode = counted_decode
+    graph = OLMo3CPUReferenceGraph(model, context_tokens=8)
+    result = graph.generate(
+        "hello", max_new_tokens=4, temperature=0, top_k=1, top_p=1,
+    )
+    assert result
+    assert len(calls) == 1
+
+
+def test_generation_checks_stop_strings_only_when_configured():
+    model = _FakeModel()
+    calls = []
+    original_decode = model.checkpoint.decode
+
+    def counted_decode(token_ids, *, skip_special_tokens=True):
+        calls.append(tuple(token_ids))
+        return original_decode(token_ids, skip_special_tokens=skip_special_tokens)
+
+    model.checkpoint.decode = counted_decode
+    graph = OLMo3CPUReferenceGraph(model, context_tokens=8)
+    result = graph.generate(
+        "hello", max_new_tokens=4, temperature=0, top_k=1, top_p=1, stop=[" "],
+    )
+    assert result
+    assert len(calls) >= 2

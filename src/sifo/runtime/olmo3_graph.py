@@ -493,38 +493,50 @@ class OLMo3CPUReferenceGraph:
         repeat_token_ids: list[int] | None = None,
         repeat_penalty: float = 1.0,
     ) -> int:
-        values = np.asarray(logits, dtype=np.float32).copy()
+        values = np.asarray(logits, dtype=np.float32)
         if values.ndim != 1 or values.size == 0:
             raise OLMo3OperatorError("sampling requires a non-empty one-dimensional logits array")
         if temperature < 0 or top_k < 0 or not 0 < top_p <= 1 or repeat_penalty <= 0:
             raise ValueError("temperature/top_k/top_p/repeat_penalty sampling parameters are invalid")
-        for token_id in set(repeat_token_ids or []):
-            if 0 <= token_id < values.size:
+
+        repeated = {
+            token_id for token_id in (repeat_token_ids or ())
+            if 0 <= token_id < values.size
+        }
+        if repeated and repeat_penalty != 1.0:
+            values = values.copy()
+            for token_id in repeated:
                 if values[token_id] < 0:
                     values[token_id] *= repeat_penalty
                 else:
                     values[token_id] /= repeat_penalty
+
         if temperature == 0:
             return int(np.argmax(values))
-        values /= temperature
+
+        # Scaling creates the working copy. Keep the original vocabulary logits
+        # intact so they can be safely reused by callers or debug telemetry.
+        values = values / temperature
+        candidate_ids = None
         if top_k and top_k < values.size:
-            keep = np.argpartition(values, -top_k)[-top_k:]
-            mask = np.ones(values.size, dtype=bool)
-            mask[keep] = False
-            values[mask] = -np.inf
+            # Compact to the K candidates instead of allocating a full-vocabulary
+            # boolean mask and retaining K-sized values in a vocabulary array.
+            candidate_ids = np.argpartition(values, -top_k)[-top_k:]
+            values = values[candidate_ids]
+
         values -= np.max(values)
         probabilities = np.exp(values)
         probabilities /= probabilities.sum()
         if top_p < 1:
-            # With top_k enabled, masked vocabulary entries are exactly zero.
-            # Sort only viable tokens rather than the full vocabulary.
-            candidates = np.flatnonzero(probabilities > 0.0)
-            order = candidates[np.argsort(probabilities[candidates])[::-1]]
+            # If Top-K is active this sort is limited to K entries, not vocab size.
+            order = np.argsort(probabilities)[::-1]
             cumulative = np.cumsum(probabilities[order])
             remove = cumulative - probabilities[order] >= top_p
             probabilities[order[remove]] = 0.0
             probabilities /= probabilities.sum()
-        return int(rng.choice(values.size, p=probabilities))
+
+        selected = int(rng.choice(values.size, p=probabilities))
+        return selected if candidate_ids is None else int(candidate_ids[selected])
 
     def generate(
         self,
@@ -601,12 +613,17 @@ class OLMo3CPUReferenceGraph:
                     repeat_token_ids=repeated, repeat_penalty=repeat_penalty,
                 )
                 generated.append(token_id)
-                decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
                 report("generating", "Generating response tokens",
                        prompt_tokens=len(prompt_ids), processed_prompt_tokens=len(prompt_ids),
                        generated_tokens=len(generated))
-                if token_id in eos_ids or any(marker in decoded for marker in stop_sequences):
+                if token_id in eos_ids:
                     break
+                if stop_sequences:
+                    decoded_for_stop = self.model.checkpoint.decode(
+                        generated, skip_special_tokens=True
+                    )
+                    if any(marker in decoded_for_stop for marker in stop_sequences):
+                        break
                 if index + 1 < max_new_tokens:
                     check_cancelled()
                     position = len(prompt_ids) + index
