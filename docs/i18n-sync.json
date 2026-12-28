@@ -30,7 +30,7 @@
     {
       "source": "wiki/_Sidebar.md",
       "translation": "wiki/id/_Sidebar.md",
-      "source_blob_sha": "df0269bf06e73c3be7160212f2710846a09cfd60"
+      "source_blob_sha": "b872a95f516640cbf3c42dddd27994098303450f"
     },
     {
       "source": "wiki/01-Project-Overview.md",
@@ -105,7 +105,7 @@
     {
       "source": "wiki/15-SQLite-Git-Orchestration.md",
       "translation": "wiki/id/15-Orkestrasi-SQLite-Git.md",
-      "source_blob_sha": "a95b3a02c8357f947959cdfac4363ac4677d3172"
+      "source_blob_sha": "faa4317d712af8fede2cc741bf248b53ba9b98c4"
     },
     {
       "source": "wiki/16-Chat-Attachments-and-Multimodal-Input.md",
@@ -200,7 +200,7 @@
     {
       "source": "docs/SQLITE-GIT-ORCHESTRATION.md",
       "translation": "docs/id/SQLITE-GIT-ORCHESTRATION.md",
-      "source_blob_sha": "cf1e624cb06e42ccc870a44326c166ffc43ee75c"
+      "source_blob_sha": "c7448b8a0b83d39e8d624f2435690b1ce1cdd35f"
     },
     {
       "source": "docs/SQLITE-OLMO-CHECKPOINT.md",
@@ -250,7 +250,7 @@
     {
       "source": "workflows/README.md",
       "translation": "workflows/README.id.md",
-      "source_blob_sha": "f5d2aac72c7d6d97f7d9d04db96e9e186ffd94e6"
+      "source_blob_sha": "f8e0888953fa0d4c4f246745f09371d2c2683ae2"
     },
     {
       "source": "docs/MOLMO3-4B-PORTING.md",
