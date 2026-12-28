@@ -311,9 +311,11 @@ _VARIATION_AXES: dict[str, tuple[str, ...]] = {
 }
 
 _FOLLOW_UP = re.compile(
-    r"\b(?:it|he|she|they|him|her|his|this|that|these|those|there|then|why|how|"
-    r"what about|tell me more|explain more|and\s+what|dia|mereka|ini|itu|tersebut|"
-    r"bagaimana dengan|kenapa|mengapa|lalu|lanjutkan|terus)\b",
+    r"\b(?:it|he|she|they|him|her|his|this|that|these|those|there|then|what about|"
+    r"tell me more|explain more|and\s+what|dia|mereka|ini|itu|tersebut|"
+    r"bagaimana dengan|kenapa|mengapa|lalu|lanjutkan|terus|"
+    r"why\s+(?:did|does|is|was|were|are)\s+(?:he|she|it|they)|"
+    r"how\s+(?:did|does|is|was|were|are)\s+(?:he|she|it|they))\b",
     re.IGNORECASE,
 )
 
