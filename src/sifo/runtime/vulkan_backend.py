@@ -192,8 +192,9 @@ class VulkanComputeBackend:
         values: np.ndarray,
     ) -> tuple[Any, bool]:
         """Return (buffer, transient); cached weights survive across token steps."""
-        size = int(values.nbytes)
-        cache_key = None if key is None else (*key, tuple(values.shape), str(values.dtype))
+        values = np.asarray(values)
+        size = int(values.size * np.dtype(np.float32).itemsize)
+        cache_key = None if key is None else (*key, tuple(values.shape), "float32")
         if cache_key is not None:
             cached = self._weight_cache.pop(cache_key, None)
             if cached is not None:
@@ -202,6 +203,9 @@ class VulkanComputeBackend:
                 return cached[0], False
             self._stats["weight_cache_misses"] += 1
 
+        # Convert/transpose only on a cold cache miss. Warm decode steps avoid
+        # both another SQLite tile decode and this host-side contiguous copy.
+        values = np.ascontiguousarray(values, dtype=np.float32)
         self._stats["weight_uploads"] += 1
         if (
             cache_key is not None
@@ -299,14 +303,14 @@ class VulkanComputeBackend:
                 for col_start in range(0, n, max_cols):
                     col_end = min(n, col_start + max_cols)
                     weight_view = b[:, col_start:col_end]
-                    weight_array = np.ascontiguousarray(weight_view, dtype=np.float32)
                     tile_key = None
                     if cache_key is not None:
                         tile_key = (*cache_key, col_start, col_end)
-                    weight_buffer, transient = self._weight_buffer(tile_key, weight_array)
+                    weight_buffer, transient = self._weight_buffer(tile_key, weight_view)
+                    tile_bytes = k * (col_end - col_start) * 4
                     try:
                         product = self._dispatch_tile(
-                            a_tile, weight_buffer, weight_array.nbytes
+                            a_tile, weight_buffer, tile_bytes
                         )
                     finally:
                         if transient:
