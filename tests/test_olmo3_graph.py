@@ -299,12 +299,12 @@ def test_prefill_only_computes_logits_for_final_prompt_token():
 def test_attention_accumulates_fp32_directly_from_fp16_kv_spans():
     rng = np.random.default_rng(4815)
     query = rng.normal(size=(8, 32)).astype(np.float32)
-    keys = rng.normal(size=(2, 31, 32)).astype(np.float16)
-    values = rng.normal(size=(2, 31, 32)).astype(np.float16)
+    keys = rng.normal(size=(2, 513, 32)).astype(np.float16)
+    values = rng.normal(size=(2, 513, 32)).astype(np.float16)
     parts = (
-        (keys[:, :9], values[:, :9]),
-        (keys[:, 9:23], values[:, 9:23]),
-        (keys[:, 23:], values[:, 23:]),
+        (keys[:, :109], values[:, :109]),
+        (keys[:, 109:377], values[:, 109:377]),
+        (keys[:, 377:], values[:, 377:]),
     )
 
     actual = grouped_causal_attention_parts(
@@ -315,3 +315,35 @@ def test_attention_accumulates_fp32_directly_from_fp16_kv_spans():
         num_query_heads=8,
     )
     np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+
+
+
+def test_top_p_with_top_k_matches_full_vocabulary_reference_sampler():
+    rng = np.random.default_rng(7781)
+    logits = rng.normal(size=4096).astype(np.float32)
+    temperature = 0.73
+    top_k = 37
+    top_p = 0.88
+    seed = 912
+
+    actual = OLMo3CPUReferenceGraph._sample(
+        logits, temperature=temperature, top_k=top_k, top_p=top_p,
+        rng=np.random.default_rng(seed),
+    )
+
+    values = logits.copy()
+    values /= temperature
+    keep = np.argpartition(values, -top_k)[-top_k:]
+    mask = np.ones(values.size, dtype=bool)
+    mask[keep] = False
+    values[mask] = -np.inf
+    values -= np.max(values)
+    probabilities = np.exp(values)
+    probabilities /= probabilities.sum()
+    order = np.argsort(probabilities)[::-1]
+    cumulative = np.cumsum(probabilities[order])
+    remove = cumulative - probabilities[order] >= top_p
+    probabilities[order[remove]] = 0.0
+    probabilities /= probabilities.sum()
+    expected = int(np.random.default_rng(seed).choice(values.size, p=probabilities))
+    assert actual == expected

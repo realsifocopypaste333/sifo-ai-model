@@ -14,6 +14,9 @@ from typing import Any, Callable, Mapping
 import numpy as np
 
 
+_ATTENTION_KV_TILE_TOKENS = 256
+
+
 class OLMo3OperatorError(RuntimeError):
     """Invalid tensor layout or unsupported OLMo 3 operator configuration."""
 
@@ -209,17 +212,21 @@ def grouped_causal_attention_parts(
         kv_heads, repeats, head_dim
     )
     score_parts: list[np.ndarray] = []
+    value_tiles: list[tuple[np.ndarray, int, int]] = []
     lengths: list[int] = []
     scale = 1.0 / math.sqrt(head_dim)
-    for keys, _ in validated:
-        # NumPy accumulates into FP32 directly from the FP16 KV ring. Avoid
-        # materializing full FP32 copies of K and V for every layer/token.
-        scores = np.einsum(
-            "hgd,htd->hgt", grouped_query, keys, optimize=True,
-            dtype=np.float32, casting="unsafe",
-        )
-        score_parts.append(scores * scale)
-        lengths.append(int(keys.shape[1]))
+    for keys, values in validated:
+        # Convert only bounded token slices. This caps temporary FP32 K/V
+        # memory even for long contexts and never expands the whole KV cache.
+        for start in range(0, int(keys.shape[1]), _ATTENTION_KV_TILE_TOKENS):
+            stop = min(int(keys.shape[1]), start + _ATTENTION_KV_TILE_TOKENS)
+            keys32 = np.asarray(keys[:, start:stop, :], dtype=np.float32)
+            scores = np.einsum(
+                "hgd,htd->hgt", grouped_query, keys32, optimize=True
+            )
+            score_parts.append(scores * scale)
+            value_tiles.append((values, start, stop))
+            lengths.append(stop - start)
 
     scores = score_parts[0] if len(score_parts) == 1 else np.concatenate(score_parts, axis=-1)
     scores -= np.max(scores, axis=-1, keepdims=True)
@@ -230,11 +237,12 @@ def grouped_causal_attention_parts(
 
     attended = np.zeros((kv_heads, repeats, head_dim), dtype=np.float32)
     offset = 0
-    for (_, values), length in zip(validated, lengths):
+    for values, start, stop in value_tiles:
+        length = stop - start
         part_probabilities = probabilities[:, :, offset:offset + length]
+        values32 = np.asarray(values[:, start:stop, :], dtype=np.float32)
         attended += np.einsum(
-            "hgt,htd->hgd", part_probabilities, values, optimize=True,
-            dtype=np.float32, casting="unsafe",
+            "hgt,htd->hgd", part_probabilities, values32, optimize=True
         )
         offset += length
     return attended.reshape(num_query_heads, head_dim)
@@ -479,7 +487,10 @@ class OLMo3CPUReferenceGraph:
         probabilities = np.exp(values)
         probabilities /= probabilities.sum()
         if top_p < 1:
-            order = np.argsort(probabilities)[::-1]
+            # With top_k enabled, masked vocabulary entries are exactly zero.
+            # Sort only viable tokens rather than the full vocabulary.
+            candidates = np.flatnonzero(probabilities > 0.0)
+            order = candidates[np.argsort(probabilities[candidates])[::-1]]
             cumulative = np.cumsum(probabilities[order])
             remove = cumulative - probabilities[order] >= top_p
             probabilities[order[remove]] = 0.0
