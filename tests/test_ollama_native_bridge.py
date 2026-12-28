@@ -2023,3 +2023,146 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_native_chat_coordinator_searches_web_for_missing_person_evidence_and_accepts_feedback(
+    tmp_path, monkeypatch
+):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    calls = []
+
+    def fake_web(query, search_type="web", page=1):
+        calls.append(("web", query, search_type))
+        return [{
+            "title": "Richard Stallman — GNU Project",
+            "url": "https://www.gnu.org/people/rms/",
+            "domain": "gnu.org",
+            "source": "GNU Project",
+            "snippet": "Richard Stallman launched the GNU Project and founded the Free Software Foundation.",
+            "date": "",
+        }]
+
+    def fake_wikipedia(query, language, page=1):
+        calls.append(("wikipedia", query, language))
+        return [{
+            "title": "Richard Stallman",
+            "url": f"https://{language}.wikipedia.org/wiki/Richard_Stallman",
+            "domain": f"{language}.wikipedia.org",
+            "source": "Wikipedia",
+            "snippet": "Richard Stallman is an American free software activist and programmer.",
+            "date": "",
+        }]
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", fake_web)
+    monkeypatch.setattr(bridge, "_search_wikipedia_api", fake_wikipedia)
+    received = []
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: received.append(messages) or (
+            "Richard Stallman founded the GNU Project and the Free Software Foundation."
+        ),
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        status, _, raw = _request(base + "/api/chat", {
+            "model": "sifo/fixture",
+            "messages": [{"role": "user", "content": "Who is Richard Stallman?"}],
+            "memory_enabled": True,
+            "memory_reviewed_only": True,
+            "auto_web_search": True,
+            "stream": False,
+        })
+        result = json.loads(raw)
+        assert status == 200
+        assert result["sifo"]["answer_orchestration"]["intent"] == "person"
+        assert result["sifo"]["coordinator"]["decision"] == "web_fallback"
+        assert result["sifo"]["coordinator"]["web_search_attempted"] is True
+        assert result["sifo"]["coordinator"]["web_source_count"] >= 1
+        assert len(result["sifo"]["web_sources"]) >= 1
+        assert {call[0] for call in calls} == {"web", "wikipedia"}
+
+        system = "\\n".join(
+            message["content"] for message in received[0] if message["role"] == "system"
+        )
+        assert "[SIFO COORDINATOR EVIDENCE" in system
+        assert "Search snippets are not full-page verification" in system
+
+        route_id = result["sifo"]["answer_orchestration"]["route_id"]
+        status, _, raw = _request(
+            base + "/api/answer-orchestration/feedback",
+            {"route_id": route_id, "outcome": "helpful", "tag": "accuracy"},
+        )
+        assert status == 201
+        assert json.loads(raw)["recorded"] is True
+
+        status, _, raw = _request(
+            base + "/api/answer-orchestration/feedback",
+            {"route_id": route_id, "outcome": "needs_work", "tag": "sources"},
+        )
+        assert status == 409
+
+        status, _, raw = _request(base + "/api/answer-orchestration")
+        stats = json.loads(raw)["answer_orchestration"]
+        assert status == 200
+        assert stats["coordinator"]["runs_recorded"] == 1
+        assert stats["coordinator"]["web_search_attempted"] == 1
+        assert stats["coordinator"]["feedback"] == {
+            "total": 1, "helpful": 1, "needs_work": 0,
+        }
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_chat_coordinator_keeps_private_code_diagnostics_off_web(
+    tmp_path, monkeypatch
+):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    calls = []
+    monkeypatch.setattr(
+        bridge, "_search_duckduckgo",
+        lambda *args, **kwargs: calls.append(args) or [],
+    )
+    monkeypatch.setattr(
+        bridge, "_search_wikipedia_api",
+        lambda *args, **kwargs: calls.append(args) or [],
+    )
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "Check the local traceback and reproduce the failure.",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(f"http://{host}:{port}/api/chat", {
+            "model": "sifo/fixture",
+            "messages": [{
+                "role": "user",
+                "content": "Fix this Python traceback in my local project: password=do-not-send",
+            }],
+            "memory_enabled": True,
+            "memory_reviewed_only": True,
+            "auto_web_search": True,
+            "stream": False,
+        })
+        result = json.loads(raw)
+        assert status == 200
+        assert result["sifo"]["coordinator"]["web_search_planned"] is False
+        assert result["sifo"]["coordinator"]["web_search_attempted"] is False
+        assert calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
