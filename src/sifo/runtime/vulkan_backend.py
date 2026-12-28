@@ -621,10 +621,13 @@ class VulkanComputeBackend:
 
         # The benchmark's matrix is temporary. Do not leave it occupying
         # device memory for the actual model session.
-        full_key = (*cache_key, tuple(bf16.shape), "bfloat16")
         with self._lock:
-            cached = self._weight_cache.pop(full_key, None)
-            if cached is not None:
+            # A narrow storage-binding limit may split this temporary matrix
+            # into multiple cached column tiles. Remove every tile by prefix.
+            for full_key in tuple(self._weight_cache):
+                if full_key[:len(cache_key)] != cache_key:
+                    continue
+                cached = self._weight_cache.pop(full_key)
                 self._weight_cache_bytes -= int(cached[1])
                 try:
                     cached[0].destroy()
