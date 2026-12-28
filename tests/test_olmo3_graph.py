@@ -7,6 +7,7 @@ from sifo.runtime.olmo3_graph import (
     OLMo3KVCache,
     apply_rope,
     grouped_causal_attention,
+    grouped_causal_attention_parts,
     rms_norm,
     rope_parameters,
 )
@@ -238,3 +239,57 @@ def test_olmo3_graph_dispatches_dense_products_to_optional_backend():
     assert hidden.shape == (1, 4)
     assert logits.shape == (8,)
     assert backend.calls > 0
+
+
+
+def test_kv_cache_exposes_zero_copy_chronological_spans_after_wrap():
+    profile = OLMo3Profile.from_config(_config())
+    cache = OLMo3KVCache(profile, context_tokens=8)
+    for position in range(8):
+        key = np.full((1, 2), position, dtype=np.float32)
+        value = key + 0.25
+        cache.append(0, position, key, value)
+
+    parts = cache.view_parts(0)
+    assert len(parts) == 2
+    assert all(np.shares_memory(keys, cache._layers[0].keys) for keys, _ in parts)
+    assert all(np.shares_memory(values, cache._layers[0].values) for _, values in parts)
+    np.testing.assert_array_equal(
+        np.concatenate([keys[0, :, 0] for keys, _ in parts]), [5, 6, 7]
+    )
+
+
+def test_attention_over_ring_spans_matches_contiguous_reference():
+    rng = np.random.default_rng(2026)
+    query = rng.normal(size=(8, 16)).astype(np.float32)
+    keys = rng.normal(size=(2, 19, 16)).astype(np.float32)
+    values = rng.normal(size=(2, 19, 16)).astype(np.float32)
+    split = 7
+    parts = ((keys[:, :split], values[:, :split]),
+             (keys[:, split:], values[:, split:]))
+
+    actual = grouped_causal_attention_parts(
+        query, parts, num_query_heads=8
+    )
+    expected = grouped_causal_attention(
+        query, keys, values, num_query_heads=8
+    )
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+
+
+def test_prefill_only_computes_logits_for_final_prompt_token():
+    model = _FakeModel()
+    model.checkpoint.encode = lambda text: [1, 2, 3, 4]
+    graph = OLMo3CPUReferenceGraph(model, context_tokens=8)
+    original_logits = graph.logits
+    calls = []
+
+    def counted_logits(hidden, **kwargs):
+        calls.append(hidden.copy())
+        return original_logits(hidden, **kwargs)
+
+    graph.logits = counted_logits
+    graph.generate("a longer prompt", max_new_tokens=2, temperature=0, top_k=1, top_p=1)
+    # One logits pass for the last prompt token and one for the first generated
+    # token. The other prompt positions never need vocabulary projection.
+    assert len(calls) == 2

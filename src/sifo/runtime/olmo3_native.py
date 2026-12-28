@@ -270,6 +270,30 @@ class SQLiteNativeOLMo3Model:
             for name, item in tensor_rows.items()
         }
         attention_bias = bool(checkpoint.config.get("attention_bias", False))
+        # Layer tensor inventory is immutable for this checkpoint. Build the
+        # small per-layer metadata index once instead of querying SQLite on
+        # every generated token.
+        selected_suffixes = (
+            "self_attn.q_norm.weight",
+            "self_attn.k_norm.weight",
+            "post_attention_layernorm.weight",
+            "post_feedforward_layernorm.weight",
+        )
+        self._layer_parameter_names = {}
+        for index in range(self.profile.layers):
+            prefix = f"model.layers.{index}."
+            self._layer_parameter_names[index] = tuple(sorted(
+                name for name in tensor_rows
+                if name.startswith(prefix)
+                and (
+                    name.removeprefix(prefix) in selected_suffixes
+                    or (
+                        attention_bias
+                        and name.startswith(prefix + "self_attn.")
+                        and name.endswith(".bias")
+                    )
+                )
+            ))
         tie_word_embeddings = bool(checkpoint.config.get("tie_word_embeddings", False))
         vocab_size = int(
             checkpoint.config.get("true_vocab_size")
@@ -314,6 +338,16 @@ class SQLiteNativeOLMo3Model:
             for name, shape in expected_shapes.items()
             if name.startswith("model.layers.") and len(shape) == 2
         )
+        # A partial LRU cannot produce cross-token hits when autoregressive
+        # decode touches every projection in the same order and the complete
+        # working set is larger than RAM cache capacity: each token evicts
+        # weights needed at the start of the next token. Admit the cache only
+        # when its complete FP32 projection working set fits.
+        self.projection_cache_admitted = (
+            self.projection_cache_limit > 0
+            and self.device_projection_bytes <= self.projection_cache_limit
+        )
+        self.projection_cache_bypasses = 0
 
     def layer(self, index: int) -> dict[str, np.ndarray]:
         """Load only normalization vectors and optional attention biases.
@@ -323,26 +357,7 @@ class SQLiteNativeOLMo3Model:
         """
         if not 0 <= index < self.profile.layers:
             raise IndexError("OLMo 3 layer index out of range")
-        prefix = f"model.layers.{index}."
-        selected_suffixes = (
-            "self_attn.q_norm.weight",
-            "self_attn.k_norm.weight",
-            "post_attention_layernorm.weight",
-            "post_feedforward_layernorm.weight",
-        )
-        names = [
-            item["tensor_name"]
-            for item in self.checkpoint.layer_tensors(index)
-            if item["tensor_name"].startswith(prefix)
-            and (
-                item["tensor_name"].removeprefix(prefix) in selected_suffixes
-                or (
-                    self.checkpoint.config.get("attention_bias", False)
-                    and item["tensor_name"].startswith(prefix + "self_attn.")
-                    and item["tensor_name"].endswith(".bias")
-                )
-            )
-        ]
+        names = self._layer_parameter_names[index]
         result = {name: self.stager.get(name) for name in names}
         missing = [prefix + suffix for suffix in selected_suffixes if prefix + suffix not in result]
         if missing:
@@ -376,7 +391,12 @@ class SQLiteNativeOLMo3Model:
             tensor_name, start, stop, output_dtype="float32",
             max_bytes=max_read_bytes,
         )
-        limit = int(getattr(self, "projection_cache_limit", 0))
+        cache_admitted = bool(getattr(self, "projection_cache_admitted", True))
+        limit = int(getattr(self, "projection_cache_limit", 0)) if cache_admitted else 0
+        if not cache_admitted:
+            self.projection_cache_bypasses = int(
+                getattr(self, "projection_cache_bypasses", 0)
+            ) + 1
         size = int(tile.nbytes)
         if limit > 0 and size <= limit:
             while cache and self._projection_cache_bytes + size > limit:
@@ -397,6 +417,9 @@ class SQLiteNativeOLMo3Model:
             "projection_cache_hits": int(getattr(self, "projection_cache_hits", 0)),
             "projection_cache_misses": int(getattr(self, "projection_cache_misses", 0)),
             "projection_cache_evictions": int(getattr(self, "projection_cache_evictions", 0)),
+            "projection_cache_admitted": int(getattr(self, "projection_cache_admitted", True)),
+            "projection_cache_bypasses": int(getattr(self, "projection_cache_bypasses", 0)),
+            "device_projection_bytes": int(getattr(self, "device_projection_bytes", 0)),
         }
 
     def linear(

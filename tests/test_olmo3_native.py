@@ -399,3 +399,71 @@ def test_native_projection_uses_weight_aware_backend_cache_key():
         ("test-model", "layer.weight", 4, 6),
     ]
     assert all(item[2] == matrix.size * 4 for item in seen)
+
+
+
+def test_native_layer_metadata_is_indexed_once_without_per_token_sql_queries():
+    config = _small_native_config()
+    rows = _complete_native_rows(config)
+
+    class Store:
+        def list_tensors(self, model_id):
+            return rows
+
+    class Checkpoint:
+        model_id = "fixture"
+        def __init__(self):
+            self.config = config
+            self.store = Store()
+            self.layer_queries = 0
+            self.tensor_reads = []
+        def layer_tensors(self, index):
+            self.layer_queries += 1
+            raise AssertionError("layer tensor inventory must be cached at model initialization")
+        def tensor_array(self, name, output_dtype="float32"):
+            self.tensor_reads.append(name)
+            shape = next(row["shape"] for row in rows if row["tensor_name"] == name)
+            return np.ones(shape, dtype=output_dtype)
+
+    checkpoint = Checkpoint()
+    model = SQLiteNativeOLMo3Model(
+        checkpoint, tensor_cache_bytes=1024 * 1024, projection_cache_bytes=1
+    )
+    layer = model.layer(0)
+    assert len(layer) == 4
+    assert checkpoint.layer_queries == 0
+    assert len(checkpoint.tensor_reads) == 4
+    assert model.projection_cache_admitted is False
+
+
+def test_native_projection_cache_bypasses_partial_working_set_cache():
+    config = _small_native_config()
+    rows = _complete_native_rows(config)
+    matrix = np.arange(32, dtype=np.float32).reshape(8, 4)
+
+    class Store:
+        def list_tensors(self, model_id):
+            return rows
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape": list(matrix.shape), "dtype": "BF16"}
+
+    class Checkpoint:
+        model_id = "fixture"
+        def __init__(self):
+            self.config = config
+            self.store = Store()
+        def tensor_array_range(self, tensor_name, start, stop, *, output_dtype, max_bytes):
+            return matrix[start:stop].astype(output_dtype, copy=True)
+
+    model = SQLiteNativeOLMo3Model(
+        Checkpoint(), tensor_cache_bytes=1024 * 1024,
+        projection_cache_bytes=1, projection_tile_bytes=32,
+    )
+    model.linear(
+        "model.layers.0.mlp.gate_proj.weight",
+        np.ones((1, 4), dtype=np.float32),
+    )
+    stats = model.cache_stats()
+    assert stats["projection_cache_admitted"] == 0
+    assert stats["projection_cache_bytes"] == 0
+    assert stats["projection_cache_bypasses"] > 0

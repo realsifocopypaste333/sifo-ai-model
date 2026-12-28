@@ -142,35 +142,99 @@ def grouped_causal_attention(
     num_query_heads: int,
     sliding_window: int | None = None,
 ) -> np.ndarray:
-    """Single-token GQA attention; keys/values are [kv_heads, seq, head_dim]."""
-    if query.ndim != 2 or keys.ndim != 3 or values.shape != keys.shape:
-        raise OLMo3OperatorError("attention tensors must have [heads,dim] and [kv_heads,seq,dim] layouts")
-    kv_heads, seq_len, head_dim = keys.shape
-    if seq_len < 1 or query.shape != (num_query_heads, head_dim):
+    """Single-token GQA attention over one contiguous K/V span."""
+    return grouped_causal_attention_parts(
+        query, ((keys, values),),
+        num_query_heads=num_query_heads,
+        sliding_window=sliding_window,
+    )
+
+
+def grouped_causal_attention_parts(
+    query: np.ndarray,
+    key_value_parts: tuple[tuple[np.ndarray, np.ndarray], ...],
+    *,
+    num_query_heads: int,
+    sliding_window: int | None = None,
+) -> np.ndarray:
+    """GQA attention over chronological K/V spans without concatenating cache data.
+
+    Only the comparatively small attention-score arrays are joined. K/V
+    payloads remain in their ring-buffer storage and are consumed span by span.
+    """
+    parts = tuple(key_value_parts)
+    if query.ndim != 2 or not parts:
+        raise OLMo3OperatorError("attention requires a query and at least one K/V span")
+    first_keys, first_values = parts[0]
+    if first_keys.ndim != 3 or first_values.shape != first_keys.shape:
+        raise OLMo3OperatorError("attention K/V spans must have [kv_heads,seq,head_dim] layout")
+    kv_heads, _, head_dim = first_keys.shape
+    if query.shape[1] != head_dim or num_query_heads < 1:
         raise OLMo3OperatorError("attention query/key dimensions do not match")
     if num_query_heads % kv_heads:
         raise OLMo3OperatorError("query heads must be divisible by key/value heads")
+    if sliding_window is not None and sliding_window < 1:
+        raise OLMo3OperatorError("sliding window must be positive")
+
+    validated: list[tuple[np.ndarray, np.ndarray]] = []
+    total_length = 0
+    for keys, values in parts:
+        if (keys.ndim != 3 or keys.shape != values.shape
+                or keys.shape[0] != kv_heads or keys.shape[2] != head_dim):
+            raise OLMo3OperatorError("attention K/V span shapes do not match")
+        if keys.shape[1]:
+            validated.append((keys, values))
+            total_length += int(keys.shape[1])
+    if total_length < 1:
+        raise OLMo3OperatorError("attention requires at least one cached token")
+
+    # Trim the oldest entries across spans while retaining chronological order.
     if sliding_window is not None:
-        if sliding_window < 1:
-            raise OLMo3OperatorError("sliding window must be positive")
-        keys = keys[:, -sliding_window:, :]
-        values = values[:, -sliding_window:, :]
-    # Keep K/V grouped by KV head. Broadcasting the query-head group avoids
-    # materializing np.repeat(K/V), which can multiply attention working memory.
+        excess = max(0, total_length - sliding_window)
+        trimmed: list[tuple[np.ndarray, np.ndarray]] = []
+        for keys, values in validated:
+            length = int(keys.shape[1])
+            if excess >= length:
+                excess -= length
+                continue
+            if excess:
+                keys = keys[:, excess:, :]
+                values = values[:, excess:, :]
+                excess = 0
+            trimmed.append((keys, values))
+        validated = trimmed
+
     repeats = num_query_heads // kv_heads
     grouped_query = np.asarray(query, dtype=np.float32).reshape(
         kv_heads, repeats, head_dim
     )
-    keys32 = np.asarray(keys, dtype=np.float32)
-    values32 = np.asarray(values, dtype=np.float32)
-    scores = np.einsum("hgd,htd->hgt", grouped_query, keys32, optimize=True)
-    scores *= 1.0 / math.sqrt(head_dim)
+    score_parts: list[np.ndarray] = []
+    value_parts: list[np.ndarray] = []
+    lengths: list[int] = []
+    scale = 1.0 / math.sqrt(head_dim)
+    for keys, values in validated:
+        keys32 = np.asarray(keys, dtype=np.float32)
+        values32 = np.asarray(values, dtype=np.float32)
+        scores = np.einsum("hgd,htd->hgt", grouped_query, keys32, optimize=True)
+        score_parts.append(scores * scale)
+        value_parts.append(values32)
+        lengths.append(int(keys32.shape[1]))
+
+    scores = score_parts[0] if len(score_parts) == 1 else np.concatenate(score_parts, axis=-1)
     scores -= np.max(scores, axis=-1, keepdims=True)
     probabilities = np.exp(scores)
     probabilities /= np.maximum(
         np.sum(probabilities, axis=-1, keepdims=True), np.finfo(np.float32).tiny
     )
-    attended = np.einsum("hgt,htd->hgd", probabilities, values32, optimize=True)
+
+    attended = np.zeros((kv_heads, repeats, head_dim), dtype=np.float32)
+    offset = 0
+    for values32, length in zip(value_parts, lengths):
+        part_probabilities = probabilities[:, :, offset:offset + length]
+        attended += np.einsum(
+            "hgt,htd->hgd", part_probabilities, values32, optimize=True
+        )
+        offset += length
     return attended.reshape(num_query_heads, head_dim)
 
 
@@ -222,24 +286,35 @@ class OLMo3KVCache:
         cache = self._layers.get(layer_index)
         return 0 if cache is None else cache.length
 
-    def view(self, layer_index: int) -> tuple[np.ndarray, np.ndarray]:
+    def view_parts(
+        self, layer_index: int
+    ) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
+        """Return chronological K/V spans without copying ring-buffer payloads."""
         cache = self._layers.get(layer_index)
         if cache is None or cache.length == 0:
             raise OLMo3OperatorError("KV cache is empty for this layer")
         capacity = cache.keys.shape[1]
         length = min(cache.length, capacity)
-        # Before the ring wraps, a simple slice is a zero-copy view. After
-        # wrapping, concatenate the two chronological spans without building
-        # an integer index array and invoking advanced-index copies.
         if cache.length <= capacity:
-            return cache.keys[:, :length, :], cache.values[:, :length, :]
+            return ((cache.keys[:, :length, :], cache.values[:, :length, :]),)
         start = cache.length % capacity
         if start == 0:
-            return cache.keys, cache.values
+            return ((cache.keys, cache.values),)
         return (
-            np.concatenate((cache.keys[:, start:, :], cache.keys[:, :start, :]), axis=1),
-            np.concatenate((cache.values[:, start:, :], cache.values[:, :start, :]), axis=1),
+            (cache.keys[:, start:, :], cache.values[:, start:, :]),
+            (cache.keys[:, :start, :], cache.values[:, :start, :]),
         )
+
+    def view(self, layer_index: int) -> tuple[np.ndarray, np.ndarray]:
+        """Return one chronological K/V array pair for compatibility callers."""
+        parts = self.view_parts(layer_index)
+        if len(parts) == 1:
+            return parts[0]
+        return (
+            np.concatenate([keys for keys, _ in parts], axis=1),
+            np.concatenate([values for _, values in parts], axis=1),
+        )
+
 
 
 class OLMo3CPUReferenceGraph:
@@ -325,9 +400,9 @@ class OLMo3CPUReferenceGraph:
             inv_freq, attention_factor = self._rope[kind]
             q, k = apply_rope(q, k, position, inv_freq, attention_factor)
             self.kv.append(layer_index, position, k, v)
-            keys, values = self.kv.view(layer_index)
-            context = grouped_causal_attention(
-                q, keys, values, num_query_heads=profile.attention_heads,
+            key_value_parts = self.kv.view_parts(layer_index)
+            context = grouped_causal_attention_parts(
+                q, key_value_parts, num_query_heads=profile.attention_heads,
                 sliding_window=profile.sliding_window if kind == "sliding_attention" else None,
             ).reshape(1, profile.hidden_size)
             attention_output = self._project(context, weights, attn + "o_proj.weight")
@@ -464,7 +539,10 @@ class OLMo3CPUReferenceGraph:
             for position, token_id in enumerate(prompt_ids):
                 check_cancelled()
                 hidden = self.forward_token(int(token_id), position)
-                logits = self.logits(hidden)
+                # Only the final prompt token supplies the first generation logits.
+                # Earlier vocabulary projections are discarded and can be very costly.
+                if position == len(prompt_ids) - 1:
+                    logits = self.logits(hidden)
                 report("prefill", "Reading context and building the KV cache",
                        prompt_tokens=len(prompt_ids), processed_prompt_tokens=position + 1,
                        generated_tokens=0)
