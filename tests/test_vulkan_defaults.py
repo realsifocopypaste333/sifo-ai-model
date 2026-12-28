@@ -256,3 +256,14 @@ def test_vulkan_cache_budget_distinguishes_discrete_integrated_and_software_adap
     assert _adapter_memory_profile(integrated_underscore) == ("Integrated_GPU", False, 128)
     assert _adapter_memory_profile(software) == ("CPU", True, 0)
     assert _adapter_memory_profile(unknown) == ("Other", False, 128)
+
+
+def test_olmo3_standalone_generation_defaults_to_hardware_auto_fallback():
+    cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
+    assert 'generate_olmo3.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")' in cli
+
+
+def test_vulkan_backend_rejects_software_adapter_by_default():
+    backend = (ROOT / "src/sifo/runtime/vulkan_backend.py").read_text(encoding="utf-8")
+    assert "SIFO_VULKAN_ALLOW_SOFTWARE" in backend
+    assert "refusing to use it as a GPU accelerator" in backend
