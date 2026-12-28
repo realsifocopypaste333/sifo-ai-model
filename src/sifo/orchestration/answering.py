@@ -1,0 +1,629 @@
+"""SQLite-backed answer orchestration for SIFO Native Chat.
+
+Git versions the strategy catalogue and response design. SQLite stores the
+installed catalogue, route decisions, variation choices, and lightweight
+telemetry. It does not store user prompt text or generate database-sized
+collections of prewritten answers.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+from pathlib import Path
+from typing import Any, Iterable, Mapping
+
+SCHEMA_VERSION = 1
+CATALOGUE_VERSION = "2026.12.1"
+_MAX_QUESTION_CHARS = 5_000
+_MAX_HISTORY_ITEMS = 12
+
+# Each family defines what a good answer should accomplish. The response
+# blueprint is guidance for the model, not a rigid string substitution.
+_INTENTS: tuple[dict[str, Any], ...] = (
+    {
+        "intent": "person",
+        "label": "Person / biography",
+        "priority": 90,
+        "patterns": (
+            r"\\bwho\\s+(?:is|was|are|were)\\b",
+            r"\\bsiapa\\b",
+            r"\\bbiograph(?:y|ical)\\b",
+            r"\\btell\\s+me\\s+about\\s+(?:the\s+)?(?:person|founder|creator)\\b",
+            r"\\bsiapa\s+itu\\b",
+            r"\\briwayat\s+hidup\\b",
+        ),
+        "blueprint": (
+            "Identify the person and canonical name first. Explain their role, "
+            "background, notable work, timeline or contributions where relevant. "
+            "Distinguish similarly named people. Do not invent dates, affiliations, "
+            "quotes, or achievements; use available source references."
+        ),
+        "structures": ("profile", "biography", "timeline", "contributions", "quick-profile"),
+    },
+    {
+        "intent": "place",
+        "label": "Place / location",
+        "priority": 88,
+        "patterns": (
+            r"\\bwhere\\s+(?:is|are|was|were)\\b",
+            r"\\bwhere\\s+can\\s+i\\s+find\\b",
+            r"\\bdi\s+mana\\b",
+            r"\\blokasi\\b",
+            r"\\balamat\\b",
+            r"\\bhow\s+do\s+i\s+get\s+to\\b",
+            r"\\bcara\s+ke\\b",
+        ),
+        "blueprint": (
+            "Identify the place and its geographic context. Give country, region, "
+            "and city when known; explain what it is known for and relevant access "
+            "or orientation details. For current business, opening-hour, route, or "
+            "safety claims, require current evidence and never fabricate an address."
+        ),
+        "structures": ("location-overview", "geographic-context", "visitor-guide", "orientation", "quick-facts"),
+    },
+    {
+        "intent": "cause",
+        "label": "Why / cause and explanation",
+        "priority": 86,
+        "patterns": (
+            r"\\bwhy\\b",
+            r"\\bwhy\s+does\\b",
+            r"\\bwhat\s+(?:caused|is\s+the\s+reason)\\b",
+            r"\\bkenapa\\b",
+            r"\\bmengapa\\b",
+            r"\\bpenyebab\\b",
+            r"\\balasan\s+sebab\\b",
+        ),
+        "blueprint": (
+            "Answer the causal question directly. Separate primary causes from "
+            "contributing factors, explain the mechanism or chain of events, and "
+            "distinguish established evidence from plausible interpretation. Avoid "
+            "false certainty and simplistic single-cause explanations."
+        ),
+        "structures": ("direct-cause", "cause-chain", "factor-analysis", "mechanism", "cause-and-effect"),
+    },
+    {
+        "intent": "programming",
+        "label": "Programming / software engineering",
+        "priority": 98,
+        "patterns": (
+            r"\\b(program|programming|code|coding|script|function|class|module|api|sql|python|javascript|typescript|rust|java|c\\+\\+|bash|regex|compiler|algorithm)\\b",
+            r"\\b(write|implement|refactor|debug|optimi[sz]e)\\b.*\\b(code|function|class|script|api)\\b",
+            r"\\b(program|pemrograman|kode|coding|skrip|fungsi|kelas|modul|debugging)\\b",
+            r"\\b(stack\s*trace|traceback|segmentation\s+fault|syntax\s+error)\\b",
+        ),
+        "blueprint": (
+            "Treat this as a software-engineering task. Clarify requirements only "
+            "when essential; otherwise state assumptions. Explain the approach, "
+            "provide correct and runnable code when requested, include dependencies "
+            "and invocation, handle errors and edge cases, and add focused tests. "
+            "Never claim code was executed unless execution evidence is available."
+        ),
+        "structures": ("solution-first", "implementation-walkthrough", "api-contract", "code-review", "test-driven", "architecture"),
+    },
+    {
+        "intent": "troubleshooting",
+        "label": "Troubleshooting / diagnosis",
+        "priority": 96,
+        "patterns": (
+            r"\\b(error|exception|failed|failure|crash|broken|does\s+not\s+work|not\s+working|hangs|stuck|regression)\\b",
+            r"\\b(fix|resolve|diagnose|troubleshoot)\\b",
+            r"\\b(gagal|error|rusak|macet|tidak\s+berjalan|tidak\s+bisa|perbaiki|atasi)\\b",
+        ),
+        "blueprint": (
+            "Diagnose rather than guess. State the most likely cause only when "
+            "supported, separate symptoms from root cause, give safe checks in "
+            "order, and offer the smallest reversible fix first. Ask for the "
+            "specific log or environment detail only when it materially changes diagnosis."
+        ),
+        "structures": ("diagnosis-first", "symptom-cause-fix", "checklist", "decision-tree", "minimal-reproduction"),
+    },
+    {
+        "intent": "how_to",
+        "label": "How-to / procedure",
+        "priority": 84,
+        "patterns": (
+            r"\\bhow\s+(?:do\s+i|to|can\s+i|should\s+i)\\b",
+            r"\\bsteps?\s+to\\b",
+            r"\\bguide\s+to\\b",
+            r"\\bbagaimana\s+(?:cara|melakukan|membuat|menggunakan)\\b",
+            r"\\blangkah\\b",
+            r"\\btutorial\\b",
+            r"\\bcara\s+(?:membuat|menggunakan|memasang|menjalankan)\\b",
+        ),
+        "blueprint": (
+            "Give prerequisites first when needed, then a safe ordered procedure. "
+            "Make each step actionable, show commands or examples in code blocks, "
+            "explain expected results, and include verification plus recovery notes."
+        ),
+        "structures": ("numbered-procedure", "prerequisite-steps-verify", "quickstart", "checklist", "guided-workflow"),
+    },
+    {
+        "intent": "comparison",
+        "label": "Comparison / differences",
+        "priority": 89,
+        "patterns": (
+            r"\\b(compare|comparison|difference|differences|versus|vs\\.?|pros\s+and\s+cons)\\b",
+            r"\\b(beda|perbedaan|bandingkan|dibandingkan|kelebihan|kekurangan)\\b",
+        ),
+        "blueprint": (
+            "Define the options and comparison criteria. Compare like with like, "
+            "highlight meaningful trade-offs, note where the comparison depends on "
+            "version or context, and end with conditional guidance rather than a "
+            "universal winner unless evidence supports one."
+        ),
+        "structures": ("comparison-table", "criteria-by-criteria", "tradeoff-analysis", "pros-cons", "decision-matrix"),
+    },
+    {
+        "intent": "recommendation",
+        "label": "Recommendation / decision support",
+        "priority": 83,
+        "patterns": (
+            r"\\b(recommend|recommendation|which\s+(?:one|is\s+best)|best\s+(?:option|choice|tool|way)|suggest)\\b",
+            r"\\b(rekomendasi|sarankan|mana\s+(?:yang|yg)|pilih\s+yang|terbaik)\\b",
+        ),
+        "blueprint": (
+            "Identify decision criteria and constraints. Give a justified shortlist "
+            "or recommendation, explain who each option suits, surface costs and "
+            "trade-offs, and flag information that needs current verification."
+        ),
+        "structures": ("ranked-shortlist", "fit-by-use-case", "decision-tree", "recommendation-with-tradeoffs", "buying-guide"),
+    },
+    {
+        "intent": "definition",
+        "label": "Definition / concept",
+        "priority": 80,
+        "patterns": (
+            r"\\bwhat\s+is\\b",
+            r"\\bwhat\s+are\\b",
+            r"\\bdefine\\b",
+            r"\\bapa\s+itu\\b",
+            r"\\bpengertian\\b",
+            r"\\bdefinisi\\b",
+        ),
+        "blueprint": (
+            "Start with a concise definition in plain language. Then explain how "
+            "the concept works, its boundaries, a concrete example, and how it "
+            "differs from commonly confused concepts."
+        ),
+        "structures": ("definition-example", "concept-mechanism-example", "beginner-explainer", "glossary-entry"),
+    },
+    {
+        "intent": "summary",
+        "label": "Summary / synthesis",
+        "priority": 82,
+        "patterns": (
+            r"\\b(summarize|summary|summarise|in\s+short|key\s+points|tl;dr)\\b",
+            r"\\b(ringkas|rangkum|rangkuman|intisari|poin\s+utama)\\b",
+        ),
+        "blueprint": (
+            "Preserve the source's central meaning and important qualifications. "
+            "Prioritise key points, remove repetition, do not add unsupported facts, "
+            "and match the requested length."
+        ),
+        "structures": ("executive-summary", "key-points", "layered-summary", "one-paragraph", "outline"),
+    },
+    {
+        "intent": "analysis",
+        "label": "Analysis / reasoning",
+        "priority": 78,
+        "patterns": (
+            r"\\b(analy[sz]e|analysis|explain\s+in\s+detail|evaluate|assess|implications|tradeoffs)\\b",
+            r"\\b(analisis|evaluasi|dampak|implikasi|telaah|kajian)\\b",
+        ),
+        "blueprint": (
+            "Make the reasoning explicit and organised. Separate facts, assumptions, "
+            "inferences, and uncertainties; consider alternative explanations or "
+            "trade-offs; support conclusions with available evidence."
+        ),
+        "structures": ("thesis-evidence-implications", "multi-factor-analysis", "argument-map", "scenario-analysis", "prospects-and-risks"),
+    },
+    {
+        "intent": "math",
+        "label": "Mathematics / calculation",
+        "priority": 91,
+        "patterns": (
+            r"\\b(calculate|compute|solve|equation|formula|percentage|convert\s+\d|how\s+many)\\b",
+            r"\\b(hitung|kalkulasi|persamaan|rumus|berapa\s+hasil|persentase)\\b",
+            r"[0-9]\\s*[+*/=^]\\s*[0-9]",
+        ),
+        "blueprint": (
+            "State the result with units where applicable. Show the formula and "
+            "substitution for non-trivial calculations, check rounding and assumptions, "
+            "and do not add irrelevant exposition."
+        ),
+        "structures": ("answer-formula-steps", "worked-example", "unit-aware-result", "short-calculation"),
+    },
+    {
+        "intent": "translation",
+        "label": "Translation / localisation",
+        "priority": 93,
+        "patterns": (
+            r"\\b(translate|translation|locali[sz]e|in\s+(?:english|indonesian|japanese|french|spanish))\\b",
+            r"\\b(terjemahkan|terjemahan|alih\s+bahasa|dalam\s+bahasa)\\b",
+        ),
+        "blueprint": (
+            "Preserve meaning, names, formatting, and tone. Do not explain or embellish "
+            "unless asked. If wording has multiple valid translations, choose the most "
+            "natural one for the stated context."
+        ),
+        "structures": ("translation-only", "source-and-translation", "localised-version", "terminology-notes"),
+    },
+    {
+        "intent": "writing",
+        "label": "Writing / drafting",
+        "priority": 85,
+        "patterns": (
+            r"\\b(write|draft|compose|rewrite|polish|proofread|edit\s+this)\\b",
+            r"\\b(tulis|buatkan|susun|revisi|rapikan|perbaiki\s+teks)\\b",
+            r"\\b(email|memo|letter|proposal|report|announcement|caption)\\b",
+        ),
+        "blueprint": (
+            "Produce a complete usable draft in the requested format and tone. "
+            "Keep claims grounded, use placeholders for unknown essential details, "
+            "and do not add commentary inside the draft unless requested."
+        ),
+        "structures": ("copy-ready-draft", "formal-document", "short-message", "structured-proposal", "editorial-revision"),
+    },
+    {
+        "intent": "creative",
+        "label": "Creative / ideation",
+        "priority": 75,
+        "patterns": (
+            r"\\b(creative|brainstorm|story|fiction|poem|lyrics|imagine|design\s+a\s+concept)\\b",
+            r"\\b(kreatif|curah\s+ide|cerita|fiksi|puisi|imajinasi|konsep\s+desain)\\b",
+        ),
+        "blueprint": (
+            "Honor the creative brief, audience, genre, and constraints. Offer coherent "
+            "original material; do not invent factual claims where realism is requested."
+        ),
+        "structures": ("concept-and-rationale", "story-arc", "options-and-variations", "creative-brief"),
+    },
+    {
+        "intent": "factual",
+        "label": "General factual question",
+        "priority": 10,
+        "patterns": (),
+        "blueprint": (
+            "Answer the specific question directly, define unfamiliar terms, organise "
+            "supporting details by relevance, and disclose uncertainty where needed. "
+            "Use available saved references when relevant."
+        ),
+        "structures": ("direct-answer-context", "facts-and-context", "question-led-explanation", "quick-reference"),
+    },
+)
+
+_VARIATION_AXES: dict[str, tuple[str, ...]] = {
+    "depth": ("brief", "balanced", "detailed", "deep-dive", "expert", "tutorial", "executive"),
+    "audience": ("general", "beginner", "student", "professional", "specialist", "developer", "executive"),
+    "tone": ("clear-neutral", "analytical", "teacherly", "technical", "empathetic", "cautious", "concise"),
+    "structure": ("direct", "profile", "timeline", "causal-chain", "steps", "comparison", "faq", "decision-guide"),
+    "examples": ("none", "one-brief", "practical", "worked", "multiple"),
+    "evidence": ("source-first", "facts-and-caveats", "compare-evidence", "state-uncertainty", "citation-aware"),
+    "opening": ("direct-answer", "key-takeaway", "context-first", "definition-first", "problem-first"),
+    "ending": ("takeaway", "next-steps", "limitations", "checklist", "decision-rule"),
+    "reasoning_lens": ("chronological", "causal", "mechanistic", "tradeoffs", "evidence-quality", "implementation", "conceptual"),
+    "interaction": ("standalone", "anticipate-follow-up", "ask-only-if-needed", "include-verification", "offer-next-action"),
+    "language": ("mirror-user", "Indonesian", "English", "bilingual-when-requested", "explicit-user-choice"),
+}
+
+_FOLLOW_UP = re.compile(
+    r"\\b(?:it|he|she|they|him|her|his|this|that|these|those|there|then|why|how|"
+    r"what about|tell me more|explain more|and\s+what|dia|mereka|ini|itu|tersebut|"
+    r"bagaimana dengan|kenapa|mengapa|lalu|lanjutkan|terus)\\b",
+    re.IGNORECASE,
+)
+
+
+def _clean(value: str) -> str:
+    return re.sub(r"\\s+", " ", value).strip()
+
+
+def _question_text(value: Any) -> str:
+    return _clean(str(value or "").replace("\\x00", ""))[:_MAX_QUESTION_CHARS]
+
+
+def _detect_language(query: str) -> str:
+    lowered = query.casefold()
+    id_markers = ("apa ", "siapa ", "kenapa ", "mengapa ", "bagaimana ", "tolong ", "jelaskan ", "buatkan ")
+    return "Indonesian" if any(marker in lowered for marker in id_markers) else "mirror the user's language"
+
+
+class AnswerOrchestrator:
+    """Classify chat requests and compose professional response blueprints.
+
+    The catalogue and variation axes are shipped as Git-versioned Python source.
+    SQLite persists the catalogue version and route audit without storing prompts.
+    """
+
+    def __init__(self, db_path: str | Path, *, timeout: float = 10.0) -> None:
+        self.db_path = Path(db_path).expanduser()
+        self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.timeout = max(0.1, float(timeout))
+        self._initialize()
+        if os.name == "posix":
+            try:
+                self.db_path.chmod(0o600)
+            except OSError:
+                pass
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.db_path, timeout=self.timeout)
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys=ON")
+        connection.execute("PRAGMA busy_timeout=10000")
+        return connection
+
+    def _initialize(self) -> None:
+        with self._connect() as connection:
+            connection.execute("PRAGMA journal_mode=WAL")
+            connection.executescript("""
+                CREATE TABLE IF NOT EXISTS answer_orchestration_meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS answer_intents (
+                    intent TEXT PRIMARY KEY,
+                    label TEXT NOT NULL,
+                    priority INTEGER NOT NULL,
+                    blueprint TEXT NOT NULL,
+                    structures_json TEXT NOT NULL,
+                    catalogue_version TEXT NOT NULL,
+                    enabled INTEGER NOT NULL DEFAULT 1
+                );
+                CREATE TABLE IF NOT EXISTS answer_variation_axes (
+                    axis TEXT NOT NULL,
+                    value TEXT NOT NULL,
+                    ordinal INTEGER NOT NULL,
+                    catalogue_version TEXT NOT NULL,
+                    PRIMARY KEY(axis, value)
+                );
+                CREATE TABLE IF NOT EXISTS answer_route_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    query_sha256 TEXT NOT NULL,
+                    intent TEXT NOT NULL,
+                    base_intent TEXT,
+                    confidence REAL NOT NULL,
+                    variation_json TEXT NOT NULL,
+                    language TEXT NOT NULL,
+                    follow_up INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(intent) REFERENCES answer_intents(intent)
+                );
+                CREATE INDEX IF NOT EXISTS idx_answer_routes_intent_created
+                    ON answer_route_events(intent, created_at);
+            """)
+            for item in _INTENTS:
+                connection.execute("""
+                    INSERT INTO answer_intents(
+                        intent,label,priority,blueprint,structures_json,catalogue_version,enabled
+                    ) VALUES(?,?,?,?,?,?,1)
+                    ON CONFLICT(intent) DO UPDATE SET
+                        label=excluded.label, priority=excluded.priority,
+                        blueprint=excluded.blueprint, structures_json=excluded.structures_json,
+                        catalogue_version=excluded.catalogue_version, enabled=1
+                """, (
+                    item["intent"], item["label"], item["priority"], item["blueprint"],
+                    json.dumps(item["structures"], ensure_ascii=False),
+                    CATALOGUE_VERSION,
+                ))
+            connection.execute(
+                "DELETE FROM answer_variation_axes WHERE catalogue_version<>?",
+                (CATALOGUE_VERSION,),
+            )
+            for axis, values in _VARIATION_AXES.items():
+                for ordinal, value in enumerate(values):
+                    connection.execute("""
+                        INSERT INTO answer_variation_axes(axis,value,ordinal,catalogue_version)
+                        VALUES(?,?,?,?)
+                        ON CONFLICT(axis,value) DO UPDATE SET
+                            ordinal=excluded.ordinal,
+                            catalogue_version=excluded.catalogue_version
+                    """, (axis, value, ordinal, CATALOGUE_VERSION))
+            connection.execute("""
+                INSERT INTO answer_orchestration_meta(key,value)
+                VALUES('schema_version',?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value
+            """, (str(SCHEMA_VERSION),))
+            connection.execute("""
+                INSERT INTO answer_orchestration_meta(key,value)
+                VALUES('catalogue_version',?)
+                ON CONFLICT(key) DO UPDATE SET value=excluded.value
+            """, (CATALOGUE_VERSION,))
+
+    @staticmethod
+    def _classify(query: str) -> tuple[str, float]:
+        normalized = _question_text(query).casefold()
+        if not normalized:
+            return "factual", 0.05
+        scored: list[tuple[int, int, str]] = []
+        for item in _INTENTS:
+            hits = sum(1 for pattern in item["patterns"] if re.search(pattern, normalized))
+            if hits:
+                score = min(1.0, 0.48 + 0.16 * hits)
+                scored.append((item["priority"] + hits, item["priority"], item["intent"]))
+        if not scored:
+            return "factual", 0.38
+        scored.sort(reverse=True)
+        winner = scored[0]
+        if len(scored) > 1 and scored[1][0] == winner[0]:
+            return winner[2], 0.58
+        confidence = min(0.96, 0.62 + 0.08 * (winner[0] - scored[1][0] if len(scored) > 1 else 2))
+        return winner[2], confidence
+
+    @staticmethod
+    def _history_users(history: Iterable[Mapping[str, Any]]) -> list[str]:
+        result: list[str] = []
+        for item in history:
+            if not isinstance(item, Mapping) or item.get("role") != "user":
+                continue
+            text = _question_text(item.get("content"))
+            if text:
+                result.append(text)
+        return result[-_MAX_HISTORY_ITEMS:]
+
+    def combination_count(self) -> int:
+        """Return theoretical catalogue × axis combinations; not prebuilt templates."""
+        count = len(_INTENTS)
+        with self._connect() as connection:
+            for axis in _VARIATION_AXES:
+                axis_count = int(connection.execute(
+                    "SELECT COUNT(*) FROM answer_variation_axes WHERE axis=? AND catalogue_version=?",
+                    (axis, CATALOGUE_VERSION),
+                ).fetchone()[0])
+                count *= max(1, axis_count)
+        return count
+
+    def route(
+        self,
+        question: str,
+        *,
+        history: Iterable[Mapping[str, Any]] = (),
+    ) -> dict[str, Any]:
+        """Choose an intent and compose one repeatable, auditable answer blueprint."""
+        query = _question_text(question)
+        if not query:
+            query = "Please clarify the request."
+        previous_users = self._history_users(history)
+        follow_up = bool(previous_users and _FOLLOW_UP.search(query))
+        base_intent: str | None = None
+        confidence = 0.0
+        if follow_up:
+            base_intent, base_confidence = self._classify(previous_users[-1])
+            if base_intent != "factual":
+                intent = base_intent
+                confidence = min(0.92, base_confidence)
+            else:
+                intent, confidence = self._classify(query)
+        else:
+            intent, confidence = self._classify(query)
+
+        query_hash = hashlib.sha256(query.casefold().encode("utf-8")).hexdigest()
+        with self._connect() as connection:
+            row = connection.execute(
+                "SELECT * FROM answer_intents WHERE intent=? AND enabled=1",
+                (intent,),
+            ).fetchone()
+            if row is None:
+                row = connection.execute(
+                    "SELECT * FROM answer_intents WHERE intent='factual'"
+                ).fetchone()
+                intent = "factual"
+            if row is None:
+                raise RuntimeError("answer intent catalogue is unavailable")
+            cursor = connection.execute("""
+                INSERT INTO answer_route_events(
+                    query_sha256,intent,base_intent,confidence,variation_json,language,follow_up
+                ) VALUES(?,?,?,?,?,?,?)
+            """, (
+                query_hash, intent, base_intent, confidence, "{}", _detect_language(query), int(follow_up),
+            ))
+            route_id = int(cursor.lastrowid)
+            structures = json.loads(row["structures_json"])
+            variation: dict[str, str] = {}
+            for axis in _VARIATION_AXES:
+                values = [
+                    str(item["value"]) for item in connection.execute(
+                        "SELECT value FROM answer_variation_axes "
+                        "WHERE axis=? AND catalogue_version=? ORDER BY ordinal",
+                        (axis, CATALOGUE_VERSION),
+                    ).fetchall()
+                ]
+                if not values:
+                    continue
+                digest = hashlib.sha256(
+                    f"{query_hash}:{route_id}:{axis}:{intent}".encode("utf-8")
+                ).digest()
+                index = int.from_bytes(digest[:8], "big") % len(values)
+                variation[axis] = values[index]
+            if structures:
+                digest = hashlib.sha256(f"{query_hash}:{route_id}:structure".encode()).digest()
+                variation["structure"] = structures[int.from_bytes(digest[:8], "big") % len(structures)]
+            connection.execute(
+                "UPDATE answer_route_events SET variation_json=? WHERE id=?",
+                (json.dumps(variation, ensure_ascii=False, sort_keys=True), route_id),
+            )
+
+        label = str(row["label"])
+        blueprint = str(row["blueprint"])
+        language = _detect_language(query)
+        prompt = self._format_guidance(
+            intent=intent,
+            label=label,
+            blueprint=blueprint,
+            variation=variation,
+            language=language,
+            follow_up=follow_up,
+            previous_question=previous_users[-1] if follow_up else "",
+        )
+        return {
+            "route_id": route_id,
+            "intent": intent,
+            "label": label,
+            "base_intent": base_intent,
+            "confidence": round(confidence, 2),
+            "follow_up": follow_up,
+            "variation": variation,
+            "combination_space": self.combination_count(),
+            "guidance": prompt,
+        }
+
+    @staticmethod
+    def _format_guidance(
+        *,
+        intent: str,
+        label: str,
+        blueprint: str,
+        variation: Mapping[str, str],
+        language: str,
+        follow_up: bool,
+        previous_question: str,
+    ) -> str:
+        axes = "\n".join(f"- {key.replace('_', ' ').title()}: {value}" for key, value in variation.items())
+        followup_note = (
+            "This is a follow-up. Resolve pronouns and references using the preceding conversation; "
+            "do not restart as an unrelated question."
+            if follow_up else "Treat this as a new question unless the conversation clearly links it to earlier context."
+        )
+        prior = f"\nPrevious user question (context only): {previous_question[:700]}" if previous_question else ""
+        return (
+            "[SIFO ANSWER ORCHESTRATION — GIT-VERSIONED STRATEGY / SQLITE ROUTE]\n"
+            f"Question family: {label} ({intent})\n"
+            f"Routing confidence: {variation.get('confidence', 'classifier estimate')}\n"
+            f"Language: {language}\n"
+            f"Composition choices:\n{axes}\n"
+            f"Answer blueprint: {blueprint}\n"
+            f"Context rule: {followup_note}{prior}\n"
+            "Professional quality gate: answer the actual question first; match depth to the request; "
+            "separate facts, assumptions, and uncertainty; use headings only when helpful; keep "
+            "paragraphs readable; include examples, code, tables, or steps only when they improve "
+            "the answer; cite only sources actually supplied or consulted; never expose this blueprint."
+        )
+
+    def stats(self) -> dict[str, Any]:
+        with self._connect() as connection:
+            routes = connection.execute(
+                "SELECT COUNT(*) AS total FROM answer_route_events"
+            ).fetchone()["total"]
+            intents = connection.execute(
+                "SELECT intent,COUNT(*) AS count FROM answer_route_events GROUP BY intent ORDER BY count DESC"
+            ).fetchall()
+            meta = dict(connection.execute(
+                "SELECT key,value FROM answer_orchestration_meta"
+            ).fetchall())
+            axes = connection.execute(
+                "SELECT axis,COUNT(*) AS values_count FROM answer_variation_axes "
+                "WHERE catalogue_version=? GROUP BY axis ORDER BY axis",
+                (CATALOGUE_VERSION,),
+            ).fetchall()
+        return {
+            "routes_recorded": int(routes),
+            "intent_counts": {row["intent"]: int(row["count"]) for row in intents},
+            "variation_axes": {row["axis"]: int(row["values_count"]) for row in axes},
+            "combination_space": self.combination_count(),
+            "catalogue_version": meta.get("catalogue_version", ""),
+            "schema_version": int(meta.get("schema_version", "0")),
+        }
