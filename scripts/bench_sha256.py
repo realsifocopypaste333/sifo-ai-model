@@ -42,11 +42,21 @@ def main() -> int:
             digest.update(view[offset:offset + chunk_bytes])
         return digest.hexdigest()
 
-    def tensor_and_chunk_hashes():
-        digest = TensorSHA256()
+    def previous_storage_path():
+        whole = hashlib.sha256()
+        chunk_checksums = []
         for offset in range(0, size, chunk_bytes):
-            digest.add_chunk(view[offset:offset + chunk_bytes])
-        return digest.hexdigest()
+            chunk = view[offset:offset + chunk_bytes]
+            whole.update(chunk)
+            chunk_checksums.append(hashlib.sha256(chunk).hexdigest())
+        return whole.hexdigest(), chunk_checksums
+
+    def optimized_storage_path():
+        digest = TensorSHA256()
+        chunk_checksums = []
+        for offset in range(0, size, chunk_bytes):
+            chunk_checksums.append(digest.add_chunk(view[offset:offset + chunk_bytes]))
+        return digest.hexdigest(), chunk_checksums
 
     print("SHA-256 backend:", sha256_backend_info())
     print(f"Input: {args.mib} MiB | storage chunk: {args.chunk_mib} MiB")
@@ -54,10 +64,23 @@ def main() -> int:
     for label, action in (
         ("one-shot whole tensor", one_shot),
         ("streamed whole tensor", streamed_whole),
-        ("whole tensor + per-chunk checksums", tensor_and_chunk_hashes),
     ):
         elapsed, result = _median_seconds(action, args.iterations)
         if result != baseline:
+            raise RuntimeError(f"digest mismatch in benchmark case: {label}")
+        throughput = args.mib / elapsed if elapsed else float("inf")
+        print(f"{label}: {elapsed:.6f}s median, {throughput:.1f} MiB/s")
+
+    previous = previous_storage_path()
+    optimized = optimized_storage_path()
+    if previous != optimized or previous[0] != baseline:
+        raise RuntimeError("old and optimized storage paths produced different SHA-256 values")
+    for label, action in (
+        ("previous storage path (tensor + chunk SHA-256)", previous_storage_path),
+        ("optimized storage path (tensor + chunk SHA-256)", optimized_storage_path),
+    ):
+        elapsed, result = _median_seconds(action, args.iterations)
+        if result != previous:
             raise RuntimeError(f"digest mismatch in benchmark case: {label}")
         throughput = args.mib / elapsed if elapsed else float("inf")
         print(f"{label}: {elapsed:.6f}s median, {throughput:.1f} MiB/s")

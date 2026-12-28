@@ -45,12 +45,13 @@ class TensorSHA256:
     def add_chunk(self, data: BytesLike) -> str:
         """Add one raw chunk and return its SHA-256 hexadecimal digest."""
         view = _byte_view(data)
-        chunk_digest = new_sha256()
-        chunk_digest.update(view)
+        # The constructor accepts the buffer directly in native code; this
+        # avoids a separate Python-level update() call for every chunk.
+        chunk_checksum = hashlib.sha256(view).hexdigest()
         self._tensor_digest.update(view)
         self.byte_length += view.nbytes
         self.chunk_count += 1
-        return chunk_digest.hexdigest()
+        return chunk_checksum
 
     def digest(self) -> bytes:
         return self._tensor_digest.digest()
