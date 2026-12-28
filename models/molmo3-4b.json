@@ -4,24 +4,36 @@
   "source": {
     "type": "huggingface",
     "repo_id": "allenai/Molmo3-4B",
-    "revision": "main",
-    "revision_policy": "Resolve main to an immutable 40-character Hugging Face commit SHA before downloading; never import from a moving revision."
+    "revision": "5df8da1a719944671ebdae201991efdde512662c",
+    "revision_policy": "Pinned to the inspected Hugging Face model commit. Any upgrade must explicitly re-inspect config.json, processor/tokenizer assets, safetensors index and tensor headers before changing this pin."
   },
   "identity": {
     "display_name": "Molmo3-4B",
     "publisher": "Allen Institute for AI (Ai2)",
     "architecture": "Molmo3ForConditionalGeneration",
     "model_type": "molmo3",
-    "parameters": "4B language model plus SigLIP 2 vision encoder and Molmo3 task heads",
-    "tensor_type": "source checkpoint dtype; preserve exact source dtype on import",
+    "parameters": "4,876,182,016 source parameters across language, vision, connector and grounding modules",
+    "tensor_type": "F32",
     "format": "safetensors",
-    "license": "Apache-2.0 (review Ai2 Responsible Use Guidelines and third-party dataset terms separately)",
+    "license": "Apache-2.0 model license; Ai2 Responsible Use Guidelines and third-party dataset terms remain applicable",
+    "python_requirement": ">=3.10 upstream; SIFO package currently requires >=3.11",
     "transformers_requirement": ">=5.26",
     "pytorch_requirement": ">=2.10",
+    "torchvision_required": true,
+    "video_torchcodec_requirement": ">=0.11 when video input is enabled",
     "remote_code_required": false
+  },
+  "checkpoint": {
+    "source_dtype": "F32",
+    "safetensors_shards": 4,
+    "total_parameters": 4876182016,
+    "total_file_size_bytes": 19504884838,
+    "tensor_inventory_verified": false,
+    "source_hashes_verified": false
   },
   "architecture_profile": {
     "language_model": {
+      "config_path": "text_config",
       "base": "Qwen3-4B-Instruct-2507",
       "layers": 36,
       "hidden_size": 2560,
@@ -29,26 +41,52 @@
       "attention_heads": 32,
       "key_value_heads": 8,
       "head_dim": 128,
+      "vocabulary_size": 152064,
+      "max_position_embeddings": 16384,
       "rope_theta": 5000000,
-      "tied_embeddings": true
+      "activation": "silu",
+      "qk_norm_type": "qwen3",
+      "tied_embeddings": false,
+      "attention_bias": false
     },
     "vision_encoder": {
-      "base": "SigLIP 2 so400m",
-      "parameters": "380M",
-      "layers": 27,
+      "config_path": "vision_config",
+      "base": "SigLIP 2 so400m patch14-384",
+      "parameters": "380M (technical report)",
+      "layers": 25,
       "hidden_size": 1152,
-      "mlp_size": 4304,
+      "intermediate_size": 4304,
       "attention_heads": 16,
-      "crop_size": 378,
+      "key_value_heads": 16,
+      "head_dim": 72,
+      "activation": "gelu_pytorch_tanh",
+      "crop_size": [378, 378],
       "patch_size": 14,
-      "selected_feature_layers": [-3, -9]
+      "selected_feature_layer_indices": [24, 18],
+      "technical_report_layer_count": 27,
+      "layer_count_discrepancy": "The pinned config.json reports vision_config.num_hidden_layers=25 while the technical report table reports 27. Preserve both observations; validate actual hidden-state indexing against the official implementation before writing the SIFO vision adapter."
     },
     "connector": {
-      "parameters": "55M",
-      "pooling": "2x2 image patches; attention pooling",
-      "projection": "MLP"
+      "parameters": "55M (technical report)",
+      "attention_heads": 16,
+      "intermediate_size": 9728,
+      "num_pooling_positions": 9,
+      "pooling": "attention pooling; technical report describes 2x2 image patch pooling and 3x3 video pooling",
+      "projection": "MLP",
+      "selected_vision_feature_indices": [24, 18]
     },
-    "grounding_heads": ["pointing", "segmentation", "depth", "surface_normals", "motion", "3d_boxes"]
+    "grounding_heads": [
+      "pointing",
+      "segmentation"
+    ],
+    "additional_spatial_outputs": [
+      "depth",
+      "surface_normals",
+      "motion_directions",
+      "3d_boxes",
+      "camera_field_of_view",
+      "multi_view_correspondence"
+    ]
   },
   "storage": {
     "canonical_format": "sqlite-chunked-tensors",
@@ -65,12 +103,13 @@
     "vision_encoder_native_implemented": false,
     "grounding_heads_native_implemented": false,
     "ollama_compatibility": "optional-client-api-only; no external inference delegation",
-    "legacy_olmo3_runtime": "retained as a separate reference adapter until Molmo3 parity is qualified"
+    "legacy_olmo3_runtime": "retained as a separate reference adapter; never reuse its architecture assumptions for Molmo3"
   },
   "resource_targets": {
     "host_ram_gib": 4,
     "vram_gib": 2,
-    "status": "experimental stretch target; not currently feasible as a fully resident configuration",
+    "status": "experimental stretch target; not supported by the upstream hardware recommendation",
+    "upstream_gpu_recommendation_gib": 16,
     "strategy": [
       "disk-backed SQLite tensor streaming",
       "memory-mapped and bounded tensor tiles",
@@ -80,12 +119,13 @@
       "single-image low-resolution path before multi-crop/video support",
       "adaptive CPU/Vulkan scheduling from measured free memory"
     ],
-    "acceptance_rule": "Do not claim the 4 GiB host RAM / 2 GiB VRAM target until end-to-end text and image generation, peak RSS, peak VRAM, and output parity are measured on that exact hardware class."
+    "acceptance_rule": "Do not claim the 4 GiB host RAM / 2 GiB VRAM target until end-to-end text and image generation, peak RSS, peak VRAM, throughput, first-token latency and output parity are measured on that exact hardware class."
   },
   "verification": {
-    "source_revision_pinned": false,
+    "source_revision_pinned": true,
     "license_and_dataset_terms_reviewed": false,
     "source_hashes_verified": false,
+    "safetensors_header_inventory_verified": false,
     "sqlite_import_verified": false,
     "quantized_tensor_parity_verified": false,
     "native_cpu_forward_parity_verified": false,
@@ -98,9 +138,11 @@
   },
   "notes": [
     "Molmo3 is a vision-language model, not a drop-in causal-LM replacement for the current OLMo3 decoder.",
-    "A complete native port must implement the Qwen3-derived decoder, SigLIP 2 encoder, multimodal connector, image/video preprocessing, and Molmo3 pointing/segmentation/depth/3D heads.",
+    "The pinned upstream config sets tie_word_embeddings=false. An importer must preserve the independent output embedding/lm_head tensor where present.",
+    "The pinned config reports 25 SigLIP vision layers and selected feature indices [24, 18], while the technical report table reports 27 layers. Do not silently normalize this discrepancy.",
+    "The upstream model repository contains four F32 Safetensors shards totaling 19,504,884,838 bytes; do not download them merely to validate metadata.",
     "Official model documentation recommends at least 16 GiB of GPU memory for Molmo3-4B. 2 GiB VRAM is an aggressive offload target, not an officially supported configuration.",
-    "Four GiB system RAM is also an experimental stretch target; quantized weights alone do not account for the OS, runtime, KV cache, vision activations, and SQLite page cache.",
-    "The model card states Apache-2.0 for the model while noting third-party training datasets may have academic/non-commercial restrictions; verify downstream data terms before redistribution."
+    "Four GiB system RAM is also experimental; quantized weights alone do not account for the OS, runtime, KV cache, vision activations and SQLite page cache.",
+    "The model card states Apache-2.0 for the model but notes third-party training datasets may have academic/non-commercial research terms. Review source terms before redistribution or commercial use."
   ]
 }
