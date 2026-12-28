@@ -203,6 +203,8 @@ class AdapterCapabilities:
             values = _string_values(getattr(self, field_name), field_name=field_name)
             if field_name == "source_formats":
                 normalized = tuple(sorted({_source_format_tag(item) for item in values}))
+            elif field_name == "model_types":
+                normalized = tuple(sorted({item.strip().lower().replace("-", "_") for item in values}))
             elif field_name == "architectures":
                 normalized = tuple(sorted({item.strip().lower() for item in values if item.strip()}))
             else:
@@ -227,7 +229,7 @@ class AdapterCapabilities:
             isinstance(self.runtime_abi_max, bool) or not isinstance(self.runtime_abi_max, int)
             or self.runtime_abi_max < self.runtime_abi_min
         ):
-            raise ModelCompatibilityError("runtime_abi_max cannot be below runtime_abi_min")
+            raise ModelCompatibilityError("runtime_abi_max must be an integer no lower than runtime_abi_min")
 
 
 class ArchitectureAdapter(Protocol):
@@ -302,7 +304,12 @@ def _architecture_task(architectures: tuple[str, ...], family: str, model_type: 
         return "multimodal-generation"
     task_suffixes = (
         ("ForImageTextToText", "image-text-to-text"),
+        ("ForVideoClassification", "video-classification"),
+        ("ForDepthEstimation", "depth-estimation"),
         ("ForObjectDetection", "object-detection"),
+        ("ForUniversalSegmentation", "image-segmentation"),
+        ("ForInstanceSegmentation", "image-segmentation"),
+        ("ForImageSegmentation", "image-segmentation"),
         ("ForSemanticSegmentation", "image-segmentation"),
         ("ForImageClassification", "image-classification"),
         ("ForAudioClassification", "audio-classification"),
@@ -503,7 +510,10 @@ def _validate_config_dimensions(config: Mapping[str, Any], prefix: str = "config
         if not valid:
             expected = "positive integer(s)" if key in vector_keys else "a positive integer"
             raise ModelCompatibilityError(f"{prefix}.{key} must contain {expected}")
-    for key in ("text_config", "vision_config", "image_config", "audio_config", "video_config"):
+    for key in (
+        "text_config", "vision_config", "image_config", "audio_config", "video_config",
+        "encoder", "decoder",
+    ):
         nested = config.get(key)
         if isinstance(nested, Mapping):
             _validate_config_dimensions(nested, f"{prefix}.{key}")
