@@ -6,6 +6,7 @@ remembering or deleting data. Retrieved text is always untrusted reference data.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 import os
@@ -314,7 +315,7 @@ class SQLiteKnowledgeMemory:
     ) -> list[dict[str, object]]:
         """Search across conversations; return only untrusted reference material."""
         query = _clean_text(query)[:_MAX_QUERY_CHARS]
-        terms = list(dict.fromkeys(re.findall(r"[\\w-]{2,}", query, flags=re.UNICODE)))[:12]
+        terms = list(dict.fromkeys(re.findall(r"[\w-]{2,}", query, flags=re.UNICODE)))[:12]
         if not terms:
             return []
         limit = min(max(int(limit), 1), 20)
@@ -333,7 +334,7 @@ class SQLiteKnowledgeMemory:
             for title_row in title_rows:
                 title_terms.update(
                     token.casefold()
-                    for token in re.findall(r"[\\w-]{4,}", str(title_row["title"]), flags=re.UNICODE)
+                    for token in re.findall(r"[\w-]{4,}", str(title_row["title"]), flags=re.UNICODE)
                 )
             aliases: dict[str, str] = {}
             for term in terms:
@@ -380,7 +381,7 @@ class SQLiteKnowledgeMemory:
             # then by BM25, then recency.
             def score(row: sqlite3.Row) -> tuple[float, float, int]:
                 haystack_tokens = set(re.findall(
-                    r"[\\w-]{2,}", (row["title"] + "\\n" + row["content"]).casefold(),
+                    r"[\w-]{2,}", (row["title"] + " " + row["content"]).casefold(),
                     flags=re.UNICODE,
                 ))
                 matched = sum(
