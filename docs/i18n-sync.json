@@ -5,7 +5,7 @@
     {
       "source": "README.md",
       "translation": "README.id.md",
-      "source_blob_sha": "d96e1989bd0c4e762d6fe82b50e7b72b7c9ec8b8"
+      "source_blob_sha": "f62f064de5c40ee3ed24dc4e1f33414a8f21acfc"
     },
     {
       "source": "ROADMAP.md",
@@ -25,12 +25,12 @@
     {
       "source": "wiki/Home.md",
       "translation": "wiki/id/Home.md",
-      "source_blob_sha": "eea0dcb0f321670ed289c42fcf8b8fdf30f3148f"
+      "source_blob_sha": "3b2f3faa8b5d8a4468b299f3a94b43e57e2a220b"
     },
     {
       "source": "wiki/_Sidebar.md",
       "translation": "wiki/id/_Sidebar.md",
-      "source_blob_sha": "27150bdb7ad57b2e64ede93e9fd94c2900755de2"
+      "source_blob_sha": "df0269bf06e73c3be7160212f2710846a09cfd60"
     },
     {
       "source": "wiki/01-Project-Overview.md",
@@ -50,7 +50,7 @@
     {
       "source": "wiki/04-Model-Storage-and-Packages.md",
       "translation": "wiki/id/04-Penyimpanan-Model-dan-Paket.md",
-      "source_blob_sha": "361af42180a6564e97be95a47fde8f8ec5b5119a"
+      "source_blob_sha": "3bdbcf17a6d01c2c5ba6750134e1833a9478cee0"
     },
     {
       "source": "wiki/05-Inference-and-Architecture.md",
@@ -280,12 +280,12 @@
     {
       "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
       "translation": "docs/id/BRANCHING-AND-CLEAN-SYNC.md",
-      "source_blob_sha": "ece512498503ac0815b2eabe2aa20fe9c36fbaee"
+      "source_blob_sha": "55cd60484a19c4152f834b822206bc4b8982c459"
     },
     {
       "source": "wiki/19-Branching-and-Clean-Synchronization.md",
       "translation": "wiki/id/19-Branch-dan-Sinkronisasi-Bersih.md",
-      "source_blob_sha": "f2727d43540014f3c62a5d573482870b55f73069"
+      "source_blob_sha": "85f9e2a8d75319dae6aa345c9edf7696c80d3b97"
     },
     {
       "source": "wiki/20-Settings-and-Configuration.md",
@@ -296,6 +296,16 @@
       "source": "docs/WEBCHAT-SETTINGS.md",
       "translation": "docs/id/WEBCHAT-SETTINGS.md",
       "source_blob_sha": "aeb3e55fdf1e215343e6a8075a26a95bd992d0ff"
+    },
+    {
+      "source": "wiki/21-Licenses-and-Third-Party-Notices.md",
+      "translation": "wiki/id/21-Lisensi-dan-Pemberitahuan-Pihak-Ketiga.md",
+      "source_blob_sha": "bb0aa4269ede429d9f285ea3fc027559dbfd7500"
+    },
+    {
+      "source": "docs/LICENSES-AND-THIRD-PARTY-NOTICES.md",
+      "translation": "docs/id/LICENSES-AND-THIRD-PARTY-NOTICES.md",
+      "source_blob_sha": "64948019e120850e53c13a71eb1baf3994d4a89f"
     }
   ]
 }

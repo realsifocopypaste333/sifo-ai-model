@@ -18,17 +18,17 @@ Snapshot verified on **29 December 2026**:
 |---|---|
 | Default branch | master |
 | Integration staging branch | integration/master-into-idtech4-current |\n| IDTech4 target branch | idtech4-sifo-adaptation |
-| Integration branch commit | 93b2619ef1284b9194302ed4772cf29692c5c9a1 |
-| master commit at that snapshot | a7c23e7aedee134db48acfaa1dd903ad86d7ccca |
-| Branch comparison at that time | 35 commits ahead, 0 behind |
-| Recorded CI run | 52386930500 |
+| Integration branch commit | live staging HEAD (see GitHub branch ref) |
+| master commit at that snapshot | cbf0bb5c799b0c32931e9fbbe27f4d040bfdcccc |
+| Branch comparison at that time | check the live comparison in PR #14; counts can change |
+| Recorded CI run | current Actions runs for the staging branch |
 | Recorded CI result | python and olmo3-reference-parity succeeded |
 
 This is a dated record, not a permanent promise that the branch will never move. Always fetch before making a new claim that a local checkout is current.
 
 - [Integration branch](https://github.com/realsifocopypaste333/sifo-ai-model/tree/integration/master-into-idtech4-current)
-- [Recorded commit](https://github.com/realsifocopypaste333/sifo-ai-model/commit/93b2619ef1284b9194302ed4772cf29692c5c9a1)
-- [Recorded CI run](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52386930500)
+- [Recorded commit](https://github.com/realsifocopypaste333/sifo-ai-model/tree/integration/master-into-idtech4-current)
+- [Recorded CI run](https://github.com/realsifocopypaste333/sifo-ai-model/actions?query=branch%3Aintegration%2Fmaster-into-idtech4-current)
 
 ## 2. master versus integration/master-into-idtech4-current
 
@@ -362,12 +362,12 @@ When requesting help, include OS version, Python version, exact command, branch,
 
 The SIFO checks workflow runs for integration/master-into-idtech4-current and idtech4-sifo-adaptation.
 
-The recorded CI run for commit 93b2619ef1284b9194302ed4772cf29692c5c9a1 completed both jobs:
+CI results are specific to a commit. Check the SIFO checks and IDTech4 maximum native build workflows for the exact current HEAD before relying on them.
 
 - **python:** shell syntax checks, installer safety-preflight smoke tests, Python compilation, documentation synchronization, lint, knowledge-memory tests, and the full suite;
 - **olmo3-reference-parity:** comparison of the native CPU graph against the Transformers OLMo 3 reference.
 
-That run reported **355 passed, 1 skipped**. CI validates automated checks in its runner; it does not install SIFO on an individual laptop, inspect that laptop's disk or GPU, or prove its local service is running. Check the latest workflow run for the commit currently fetched.
+Historical test counts are not evidence for the current HEAD; use the latest completed checks attached to the exact current HEAD. CI validates automated checks in its runner; it does not install SIFO on an individual laptop, inspect that laptop's disk or GPU, or prove its local service is running. Check the latest workflow run for the commit currently fetched.
 
 ## 13. Recommended daily workflow
 

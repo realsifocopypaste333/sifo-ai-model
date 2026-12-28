@@ -33,6 +33,7 @@ Dokumentasi teknis sumber dalam Bahasa Inggris berada di direktori [direktori do
 | [Catatan desain LiteSQL-AI](LITESQL-AI-INTEGRATION.md) | [LITESQL-AI-INTEGRATION.md](../LITESQL-AI-INTEGRATION.md) |
 | [SIFO Continuous Learning & Knowledge Memory](CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md) | [CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md](../CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md) |
 | [Pengaturan Web Chat — referensi implementasi](WEBCHAT-SETTINGS.md) | [WEBCHAT-SETTINGS.md](../WEBCHAT-SETTINGS.md) |
+| [Register Lisensi dan Pemberitahuan Pihak Ketiga](LICENSES-AND-THIRD-PARTY-NOTICES.md) | [LICENSES-AND-THIRD-PARTY-NOTICES.md](../LICENSES-AND-THIRD-PARTY-NOTICES.md) |
 | [Model OLMo 3 1B Baseline — SIFO native](models/OLMO3-1B-OLLAMA.md) | [models/OLMO3-1B-OLLAMA.md](../models/OLMO3-1B-OLLAMA.md) |
 
 ## Aturan sinkronisasi

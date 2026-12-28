@@ -9,10 +9,10 @@ Branch default repositori adalah **master**. Branch staging integrasi yang dibah
 Snapshot yang dicatat pada 29 Desember 2026:
 
 - branch integrasi: integration/master-into-idtech4-current
-- commit integrasi: 93b2619ef1284b9194302ed4772cf29692c5c9a1
-- commit master saat itu: a7c23e7aedee134db48acfaa1dd903ad86d7ccca
-- perbandingan saat itu: 35 commit lebih maju, 0 tertinggal
-- run CI: 52386930500, run CI terbaru sedang berjalan
+- commit integrasi: lihat ref branch staging secara langsung
+- commit master saat itu: cbf0bb5c799b0c32931e9fbbe27f4d040bfdcccc
+- perbandingan saat itu: periksa perbandingan langsung pada PR #14; jumlah commit dapat berubah
+- run CI: current Actions runs for the staging branch, run CI terbaru sedang berjalan
 
 Nilai tersebut merupakan snapshot bertanggal. Lakukan fetch ulang sebelum mengandalkannya di kemudian hari.
 

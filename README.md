@@ -100,7 +100,7 @@ The current implementation accepts common PDFs, DOCX/ODT/RTF documents, TXT/Mark
 The current installer targets 64-bit Debian-based Linux systems and requires Python 3.11 or newer. It checks required disk space before installing dependencies or downloading the model database.
 
 ~~~bash
-git clone --branch integration/master-into-idtech4-current --single-branch \
+git clone --branch sifo-native-ai-004 --single-branch \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
 ./install.sh
@@ -186,4 +186,6 @@ See the repository [Security Policy](SECURITY.md) for responsible vulnerability 
 
 ## License
 
-The project metadata declares **AGPL-3.0-or-later**. The selected model checkpoint and third-party components retain their own licenses and terms; review them separately before redistribution.
+The project metadata declares **AGPL-3.0-or-later**. However, the current repository tree does not yet include a root \`LICENSE\` text file or a consolidated third-party notices bundle. This is a documentation/distribution gap that must be resolved before preparing a release. See the detailed [License Register](wiki/21-Licenses-and-Third-Party-Notices.md) and [technical compliance reference](docs/LICENSES-AND-THIRD-PARTY-NOTICES.md).
+
+SIFO's software license does not re-license model checkpoints, training datasets, Python dependencies, operating-system packages, fonts, web/media content, or user uploads. The current OLMo 3 Stage 4 checkpoint manifest marks its license unverified, while the Molmo3-4B manifest records Apache-2.0 but leaves dataset/use-term review open. Check each artifact's own terms before redistribution or commercial use.

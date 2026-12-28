@@ -22,6 +22,8 @@ This SQLite-Git split keeps the model store structured while preserving a review
 
 ## Selected model and provenance
 
+> **Licensing:** model/checkpoint terms are separate from SIFO's AGPL software license. Review the [Licenses and Third-Party Notices](21-Licenses-and-Third-Party-Notices.md) register before importing, packaging, or redistributing a model.
+
 The current target is the **OLMo 3 1B Stage 4 Instruct** checkpoint published as:
 
 `ArchSpace-Collection/OLMo3-1B-stage4-instruct`

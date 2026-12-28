@@ -18,17 +18,17 @@ Snapshot yang diverifikasi pada **29 Desember 2026**:
 |---|---|
 | Branch default | master |
 | Branch staging integrasi | integration/master-into-idtech4-current |\n| Branch tujuan IDTech4 | idtech4-sifo-adaptation |
-| Commit branch integrasi | 93b2619ef1284b9194302ed4772cf29692c5c9a1 |
-| Commit master pada snapshot tersebut | a7c23e7aedee134db48acfaa1dd903ad86d7ccca |
-| Perbandingan branch saat itu | 35 commit lebih maju, 0 tertinggal |
-| Run CI yang dicatat | 52386930500 |
+| Commit branch integrasi | Lihat ref branch staging secara langsung. |
+| Commit master pada snapshot tersebut | cbf0bb5c799b0c32931e9fbbe27f4d040bfdcccc |
+| Perbandingan branch saat itu | periksa perbandingan langsung pada PR #14; jumlah commit dapat berubah |
+| Run CI yang dicatat | current Actions runs for the staging branch |
 | Hasil CI yang dicatat | Job python dan olmo3-reference-parity berhasil |
 
 Ini merupakan catatan bertanggal, bukan janji bahwa branch tidak akan berubah. Selalu fetch sebelum menyatakan checkout lokal masih terbaru.
 
 - [Branch integrasi](https://github.com/realsifocopypaste333/sifo-ai-model/tree/integration/master-into-idtech4-current)
-- [Commit yang dicatat](https://github.com/realsifocopypaste333/sifo-ai-model/commit/93b2619ef1284b9194302ed4772cf29692c5c9a1)
-- [Run CI yang dicatat](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52386930500)
+- [Commit yang dicatat](https://github.com/realsifocopypaste333/sifo-ai-model/tree/integration/master-into-idtech4-current)
+- [Run CI yang dicatat](https://github.com/realsifocopypaste333/sifo-ai-model/actions?query=branch%3Aintegration%2Fmaster-into-idtech4-current)
 
 ## 2. Perbedaan master dan integration/master-into-idtech4-current
 
@@ -362,12 +362,12 @@ Saat meminta bantuan, sertakan versi OS, versi Python, perintah persis, branch, 
 
 Workflow SIFO checks berjalan untuk integration/master-into-idtech4-current dan idtech4-sifo-adaptation.
 
-Run CI yang dicatat untuk commit 93b2619ef1284b9194302ed4772cf29692c5c9a1 menyelesaikan kedua job:
+Hasil CI terikat pada commit tertentu. Periksa workflow SIFO checks dan IDTech4 maximum native build untuk HEAD terkini sebelum mengandalkannya.
 
 - **python:** pemeriksaan sintaks shell, smoke test preflight keamanan installer, kompilasi Python, sinkronisasi dokumentasi, lint, test knowledge memory, dan seluruh test suite;
 - **olmo3-reference-parity:** perbandingan graf CPU native dengan referensi Transformers OLMo 3.
 
-Run tersebut melaporkan **355 passed, 1 skipped**. CI memvalidasi pemeriksaan otomatis di runner CI; CI tidak memasang SIFO di setiap laptop, memeriksa disk atau GPU laptop, atau membuktikan server lokal berjalan. Periksa workflow terbaru untuk commit yang sedang di-fetch.
+Jumlah tes dari run historis bukan bukti untuk HEAD terkini; gunakan hasil pemeriksaan selesai terbaru yang terikat pada HEAD tersebut. CI memvalidasi pemeriksaan otomatis di runner CI; CI tidak memasang SIFO di setiap laptop, memeriksa disk atau GPU laptop, atau membuktikan server lokal berjalan. Periksa workflow terbaru untuk commit yang sedang di-fetch.
 
 ## 13. Alur kerja harian yang disarankan
 

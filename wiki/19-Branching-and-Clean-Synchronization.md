@@ -9,10 +9,10 @@ The repository default branch is **master**. The integration staging branch cove
 Recorded snapshot from 29 December 2026:
 
 - integration branch: integration/master-into-idtech4-current
-- integration commit: 93b2619ef1284b9194302ed4772cf29692c5c9a1
-- master commit at that time: a7c23e7aedee134db48acfaa1dd903ad86d7ccca
-- comparison at that time: 35 commits ahead, 0 behind
-- CI run: 52386930500, the latest CI run is in progress
+- integration commit: see the live staging branch ref
+- master commit at that time: cbf0bb5c799b0c32931e9fbbe27f4d040bfdcccc
+- comparison at that time: check the live comparison in PR #14; counts can change
+- CI run: current Actions runs for the staging branch, the latest CI run is in progress
 
 These values are a dated snapshot. Fetch the remote again before relying on them later.
 
