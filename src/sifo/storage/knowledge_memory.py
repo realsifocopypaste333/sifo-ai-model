@@ -260,11 +260,13 @@ class SQLiteKnowledgeMemory:
         actor = _required_identifier(actor, "actor", 120)
         if isinstance(items, (str, bytes, Mapping)):
             raise TypeError("items must be an iterable of knowledge objects")
-        prepared = [self._validate_item(item) for item in items]
+        prepared: list[dict[str, Any]] = []
+        for item in items:
+            if len(prepared) >= _MAX_BATCH_RECORDS:
+                raise ValueError(f"A batch may contain at most {_MAX_BATCH_RECORDS} records")
+            prepared.append(self._validate_item(item))
         if not prepared:
             raise ValueError("At least one knowledge record is required")
-        if len(prepared) > _MAX_BATCH_RECORDS:
-            raise ValueError(f"A batch may contain at most {_MAX_BATCH_RECORDS} records")
 
         results: list[dict[str, object]] = []
         with self._connect() as conn:
@@ -440,9 +442,13 @@ class SQLiteKnowledgeMemory:
     def integrity_check(self) -> dict[str, object]:
         with self._connect() as conn:
             sqlite_result = conn.execute("PRAGMA integrity_check").fetchone()[0]
-            rows = conn.execute(
+            mismatches: list[int] = []
+            for row in conn.execute(
                 "SELECT id, content, content_sha256 FROM knowledge_records"
-            ).fetchall()
+            ):
+                digest = hashlib.sha256(row["content"].encode("utf-8")).hexdigest()
+                if digest != row["content_sha256"]:
+                    mismatches.append(int(row["id"]))
             fts_result: str | None = None
             fts_error: str | None = None
             if self.fts5_available:
@@ -455,11 +461,6 @@ class SQLiteKnowledgeMemory:
                 except sqlite3.Error as exc:
                     fts_result = "error"
                     fts_error = exc.__class__.__name__
-        mismatches = [
-            int(row["id"]) for row in rows
-            if hashlib.sha256(row["content"].encode("utf-8")).hexdigest()
-            != row["content_sha256"]
-        ]
         ok = sqlite_result == "ok" and not mismatches and fts_result != "error"
         return {
             "sqlite": sqlite_result,
