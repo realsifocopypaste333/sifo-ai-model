@@ -8,6 +8,7 @@ reports cache/dispatch telemetry. Non-matmul OLMo operators remain on CPU.
 from __future__ import annotations
 
 import os
+import sys
 
 # This backend explicitly means Vulkan; set wgpu selection before importing it.
 os.environ["WGPU_BACKEND_TYPE"] = "Vulkan"
@@ -255,8 +256,19 @@ class VulkanComputeBackend:
                 padded = np.zeros(flat.size + 1, dtype=np.uint16)
                 padded[:-1] = flat
                 flat = padded
-            pairs = flat.reshape(-1, 2).astype(np.uint32)
-            packed = np.ascontiguousarray(pairs[:, 0] | (pairs[:, 1] << 16), dtype=np.uint32)
+            if sys.byteorder == "little":
+                # BF16 is little-endian in the SQLite checkpoint. On little-
+                # endian hosts, a view packs adjacent words with zero copies.
+                packed = flat.view(np.uint32)
+            else:
+                pairs = flat.reshape(-1, 2)
+                packed = np.empty(pairs.shape[0], dtype=np.uint32)
+                packed[:] = pairs[:, 0]
+                np.bitwise_or(
+                    packed,
+                    pairs[:, 1].astype(np.uint32) << 16,
+                    out=packed,
+                )
         else:
             raise ValueError(f"unsupported Vulkan weight format: {weight_format}")
 

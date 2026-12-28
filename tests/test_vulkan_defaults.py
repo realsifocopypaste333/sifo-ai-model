@@ -379,3 +379,85 @@ def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
     assert stats["weight_uploads"]==1
     assert stats["weight_cache_bytes"]==words.nbytes
     backend.close()
+
+
+
+def test_vulkan_bf16_odd_element_tile_packing_preserves_padding_and_values(monkeypatch):
+    import sys
+    import types
+
+    import numpy as np
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Buffer:
+        def __init__(self,size,usage,data=None):
+            self.data=bytearray(size)
+            if data is not None:
+                raw=memoryview(data).cast("B")
+                self.data[:len(raw)]=raw
+        def destroy(self): pass
+    class ComputePass:
+        def set_pipeline(self,p): pass
+        def set_bind_group(self,i,b): self.bind_group=b
+        def dispatch_workgroups(self,*args): pass
+        def end(self): pass
+    class Encoder:
+        def begin_compute_pass(self):
+            self.pass_=ComputePass()
+            return self.pass_
+        def finish(self): return self.pass_
+    class Queue:
+        def write_buffer(self,b,o,d):
+            raw=memoryview(d).cast("B")
+            b.data[o:o+len(raw)]=raw
+        def submit(self,commands):
+            for cmd in commands:
+                entries=[cmd.bind_group["entries"][i]["resource"]["buffer"] for i in range(4)]
+                m,n,k,fmt=np.frombuffer(entries[3].data,dtype=np.uint32,count=4)
+                a=np.frombuffer(entries[0].data,dtype=np.float32,count=int(m*k)).reshape(int(m),int(k))
+                packed=np.frombuffer(entries[1].data,dtype=np.uint32)
+                words=np.empty(int(k*n),dtype=np.uint16)
+                words[0::2]=(packed[:(words.size+1)//2]&0xFFFF).astype(np.uint16)
+                if words.size>1:
+                    words[1::2]=(packed[:words.size//2]>>16).astype(np.uint16)
+                b=(words.astype(np.uint32)<<16).view(np.float32).reshape(int(k),int(n))
+                result=a@b
+                entries[2].data[:result.nbytes]=result.tobytes()
+        def read_buffer(self,b,o,n): return memoryview(bytes(b.data[o:o+n]))
+    class Device:
+        limits={"max_buffer_size":1024*1024,"max_storage_buffer_binding_size":1024*1024,
+                "max_compute_workgroups_per_dimension":65535}
+        def __init__(self): self.queue=Queue()
+        def create_shader_module(self,code): return code
+        def create_bind_group_layout(self,entries): return entries
+        def create_pipeline_layout(self,bind_group_layouts): return bind_group_layouts
+        def create_compute_pipeline(self,layout,compute): return compute["entry_point"]
+        def create_buffer(self,*,size,usage,label=""): return Buffer(size,usage)
+        def create_buffer_with_data(self,*,data,usage,label=""): return Buffer(memoryview(data).nbytes,usage,data)
+        def create_bind_group(self,*,layout,entries): return {"entries":entries}
+        def create_command_encoder(self,label=""): return Encoder()
+        def destroy(self): pass
+    class Adapter:
+        info={"adapter_type":"DiscreteGpu"}
+        is_software=False
+        def request_device_sync(self): return Device()
+    class GPU:
+        def request_adapter_sync(self,**kwargs): return Adapter()
+    fake=types.SimpleNamespace(
+        gpu=GPU(),ShaderStage=types.SimpleNamespace(COMPUTE=1),
+        BufferUsage=types.SimpleNamespace(STORAGE=1,COPY_DST=2,COPY_SRC=4,UNIFORM=8),
+    )
+    monkeypatch.setitem(sys.modules,"wgpu",fake)
+
+    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096)
+    source=np.array([[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0]],dtype=np.float32)
+    bits=source.view(np.uint32)
+    words=((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
+    exact=(words.astype(np.uint32)<<16).view(np.float32)
+    left=np.array([[0.25,-1.0,2.0]],dtype=np.float32)
+    result=backend.matmul_bf16_weighted(
+        left,words,cache_key=("odd","weight"),cache_model_bytes=words.nbytes
+    )
+    np.testing.assert_allclose(result,left@exact,rtol=1e-6,atol=1e-6)
+    assert backend.cache_stats()["weight_cache_bytes"]==((words.size+1)//2)*4
+    backend.close()
