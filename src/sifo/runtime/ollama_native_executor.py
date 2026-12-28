@@ -24,8 +24,10 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
         mode = options.get("_sifo_api_mode", "chat")
         cancel_event = options.get("_sifo_cancel_event")
         progress_callback = options.get("_sifo_progress_callback")
+        token_callback = options.get("_sifo_token_callback")
         unsupported = set(options) - _SUPPORTED_OPTIONS - {
-            "_sifo_api_mode", "_sifo_cancel_event", "_sifo_progress_callback"
+            "_sifo_api_mode", "_sifo_cancel_event", "_sifo_progress_callback",
+            "_sifo_token_callback",
         }
         if unsupported:
             raise NativeBridgeError(
@@ -96,6 +98,8 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                     generation_options["cancel_event"] = cancel_event
                 if callable(progress_callback):
                     generation_options["progress_callback"] = progress_callback
+                if callable(token_callback):
+                    generation_options["token_callback"] = token_callback
                 return graph.generate(prompt, **generation_options)
             except Exception as exc:
                 from sifo.runtime.olmo3_graph import GenerationCancelledError
