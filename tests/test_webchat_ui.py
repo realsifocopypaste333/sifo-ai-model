@@ -476,6 +476,23 @@ def test_settings_show_answer_orchestration_catalogue_stats():
     assert "theoretical combinations" in WEB_CHAT_HTML
 
 
+def test_answer_coordinator_web_search_toggle_is_sent_to_native_chat():
+    assert 'id="autoWebSearch" type="checkbox" checked' in WEB_CHAT_HTML
+    assert "auto_web_search:prefs.autoWebSearch!==false" in WEB_CHAT_HTML
+    assert 'prefs.autoWebSearch=$("autoWebSearch").checked' in WEB_CHAT_HTML
+    assert "SIFO may search public sources when evidence is insufficient." in WEB_CHAT_HTML
+
+
+def test_answer_coordinator_sources_feedback_and_decision_are_rendered():
+    assert "x.coordinator&&x.coordinator.decision" in WEB_CHAT_HTML
+    assert 'strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label)' in WEB_CHAT_HTML
+    assert "x.webSources" in WEB_CHAT_HTML
+    assert 'fetch("/api/answer-orchestration/feedback"' in WEB_CHAT_HTML
+    assert 'outcome,tag:"other"' in WEB_CHAT_HTML
+    assert 'x.answerFeedback=outcome' in WEB_CHAT_HTML
+    assert "feedbackStats.total" in WEB_CHAT_HTML
+
+
 def test_chat_discloses_answer_strategy_and_saved_knowledge_sources():
     assert "answer-strategy-note" in WEB_CHAT_HTML
     assert 'strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label)' in WEB_CHAT_HTML
