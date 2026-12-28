@@ -49,3 +49,20 @@ Endpoint lokal hanya-baca **GET /api/answer-orchestration** mengembalikan agrega
 Orkestrasi jawaban adalah planner respons, bukan eksekutor tindakan. Fitur ini tidak memberikan akses model ke shell arbitrer, penulisan Git, penulisan SQL, atau filesystem tanpa batas. Fitur ini tidak melatih bobot model dan tidak otomatis menyimpan percakapan sebagai data training. Model tetap bertanggung jawab atas akurasi fakta, penggunaan sumber, dan pengungkapan ketidakpastian yang tepat; confidence route merupakan estimasi heuristik, bukan probabilitas yang telah dikalibrasi.
 
 Lihat [panduan implementasi](../../docs/id/ANSWER-ORCHESTRATION.md) untuk katalog lengkap, model kombinasi, tabel SQLite, privasi, integrasi, dan kebutuhan evaluasi selanjutnya.
+
+
+## Koordinasi berbasis bukti
+
+Koordinator memeriksa Knowledge Memory lokal sebelum mempertimbangkan riset web publik. Pertanyaan yang membutuhkan informasi terkini, permintaan sumber eksplisit, dan pertanyaan riset dengan cakupan lokal lemah dapat memicu pencarian yang dibatasi. Data pemrograman dan troubleshooting tetap lokal secara default; query yang menyerupai kredensial tidak dikirim ke pencarian publik.
+
+Ketika bukti web dibutuhkan, Native Chat memakai satu query terbatas (Wikipedia dan indeks web secara paralel untuk orang dan tempat), menyimpan maksimal enam hasil, serta dapat membaca hingga dua halaman publik asli ketika cuplikan belum memadai. Pembacaan halaman memvalidasi URL, membatasi ukuran 1 MB dan timeout lima detik. Cuplikan pencarian dibedakan secara eksplisit dari ekstraksi halaman terbatas; keduanya tidak dianggap sebagai kebenaran yang dijamin.
+
+Perhitungan cakupan bukti merupakan heuristik leksikal untuk routing, bukan skor confidence terkalibrasi atau verifikasi fakta. Ketika bukti tidak tersedia atau saling bertentangan, SIFO harus memberi kualifikasi pada jawabannya, bukan mengarang kutipan atau detail.
+
+## Feedback dan pembelajaran yang ditinjau
+
+Pengguna dapat memberi rating Helpful atau Needs improvement pada jawaban yang selesai. SQLite menyimpan route ID, hasil rating, dan tag tetap, bukan komentar bebas tambahan. Feedback agregat dapat menandai keluarga pertanyaan untuk ditinjau manusia setelah melewati ambang sampel minimum. Feedback tidak otomatis mengubah strategi atau melatih model.
+
+Peningkatan memakai QA pipeline yang sudah ada: periksa kegagalan, kurasi contoh yang telah dikoreksi, setujui, ekspor data training/evaluation deterministik, lalu evaluasi adapter menggunakan contoh held-out. Materi pencarian baru tidak dipromosikan ke Knowledge Memory tepercaya tanpa persetujuan dan review eksplisit.
+
+Endpoint status koordinator yang hanya-baca juga melaporkan pencarian web, halaman terbatas yang dibaca, feedback, dan keluarga yang ditandai untuk review.
