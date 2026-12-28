@@ -3573,8 +3573,14 @@ def create_native_ollama_server(
                                          "memory_enabled": payload.get("memory_enabled") is True,
                                          "memory_sources_used": len(memory_sources),
                                          "memory_sources": [
-                                             {"id": item["id"], "source_type": item["source_type"],
-                                              "title": item["title"], "trust": item["trust"]}
+                                             {
+                                                "id": item["id"],
+                                                "source_type": item["source_type"],
+                                                "title": item["title"],
+                                                "trust": item["trust"],
+                                                "url": str((item.get("metadata") or {}).get("source_url") or ""),
+                                                "published_at": str((item.get("metadata") or {}).get("published_at") or ""),
+                                            }
                                              for item in memory_sources
                                          ],
                                      }}
@@ -3596,8 +3602,14 @@ def create_native_ollama_server(
                                           "memory_enabled": payload.get("memory_enabled") is True,
                                           "memory_sources_used": len(memory_sources),
                                           "memory_sources": [
-                                              {"id": item["id"], "source_type": item["source_type"],
-                                               "title": item["title"], "trust": item["trust"]}
+                                              {
+                                                "id": item["id"],
+                                                "source_type": item["source_type"],
+                                                "title": item["title"],
+                                                "trust": item["trust"],
+                                                "url": str((item.get("metadata") or {}).get("source_url") or ""),
+                                                "published_at": str((item.get("metadata") or {}).get("published_at") or ""),
+                                            }
                                               for item in memory_sources
                                           ],
                                       }}
