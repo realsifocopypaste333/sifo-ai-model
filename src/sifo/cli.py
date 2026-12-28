@@ -72,6 +72,27 @@ def main() -> None:
     ollama.add_argument("action", choices=["status"])
     ollama.add_argument("--url", default=os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434"))
 
+    model_inspect = sub.add_parser(
+        "model-inspect-config",
+        help="inspect a local model config and explain native adapter compatibility (metadata only)",
+    )
+    model_inspect.add_argument("--config", required=True, help="path to a local config.json")
+    model_inspect.add_argument("--model-id", required=True, help="display/model identifier")
+    model_inspect.add_argument("--source-format", default="unknown")
+    model_inspect.add_argument("--revision", help="immutable upstream 40-character commit SHA")
+    model_inspect.add_argument("--license", dest="license_id")
+    model_inspect.add_argument("--task")
+    model_inspect.add_argument("--architecture")
+    model_inspect.add_argument("--family")
+    model_inspect.add_argument("--modality", action="append", default=[])
+    model_inspect.add_argument("--tensor-dtype", action="append", default=[])
+    model_inspect.add_argument("--tensor-name", action="append", default=[])
+    model_inspect.add_argument("--processor-file", action="append", default=[])
+    model_inspect.add_argument("--operator", action="append", default=[])
+    model_inspect.add_argument("--quantization", default="none")
+    model_inspect.add_argument("--working-set-bytes", type=int, default=0)
+    model_inspect.add_argument("--streaming-weights", action="store_true")
+
     generate = sub.add_parser("generate", help="generate using the legacy OLMo-1 checkpoint runtime")
     generate.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo-1b.sqlite3"))
     generate.add_argument("--model-id", default="olmo-1b")
@@ -306,6 +327,65 @@ def main() -> None:
     run_approve.add_argument("run_id")
 
     args = parser.parse_args()
+
+    if args.command == "model-inspect-config":
+        from dataclasses import asdict
+        from sifo.model_factory import UniversalModelFactory
+
+        config_path = Path(args.config).expanduser()
+        try:
+            with config_path.open("r", encoding="utf-8") as handle:
+                config = json.load(handle)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise SystemExit(f"Could not read model config {config_path}: {exc}") from exc
+        if not isinstance(config, dict):
+            raise SystemExit("Model config must contain a JSON object at the top level.")
+        try:
+            factory = UniversalModelFactory()
+            inspection = factory.inspect(
+                args.model_id,
+                config,
+                source_format=args.source_format,
+                source_revision=args.revision,
+                license_id=args.license_id,
+                requested_task=args.task,
+                requested_architecture=args.architecture,
+                requested_family=args.family,
+                requested_modalities=args.modality or None,
+                tensor_dtypes=args.tensor_dtype,
+                tensor_names=args.tensor_name,
+                processor_files=args.processor_file or None,
+                quantization=args.quantization,
+                required_operators=args.operator,
+                estimated_working_set_bytes=args.working_set_bytes,
+                requires_streaming_weights=args.streaming_weights,
+            )
+        except ValueError as exc:
+            raise SystemExit(f"Model inspection rejected the supplied metadata: {exc}") from exc
+        report = factory.explain(inspection)
+        print(json.dumps({
+            "inspection": asdict(inspection.detection),
+            "descriptor": {
+                "model_id": inspection.descriptor.model_id,
+                "architecture": inspection.descriptor.architecture,
+                "model_type": inspection.descriptor.model_type,
+                "family": inspection.descriptor.family,
+                "task": inspection.descriptor.task,
+                "modalities": list(inspection.descriptor.modalities),
+                "source_format": inspection.descriptor.source_format,
+                "source_revision": inspection.descriptor.source_revision,
+                "license_id": inspection.descriptor.license_id,
+                "tensor_dtypes": list(inspection.descriptor.tensor_dtypes),
+                "quantization": inspection.descriptor.quantization,
+                "required_operators": list(inspection.descriptor.required_operators),
+                "estimated_working_set_bytes": inspection.descriptor.estimated_working_set_bytes,
+                "requires_streaming_weights": inspection.descriptor.requires_streaming_weights,
+                "config_sha256": inspection.descriptor.config_sha256,
+            },
+            "adapter_resolution": report,
+            "scope": "config-and-metadata-only; no checkpoint weights read, downloaded or imported",
+        }, indent=2))
+        return
 
     if args.command in RETIRED_LEGACY_COMMANDS:
         raise SystemExit(
