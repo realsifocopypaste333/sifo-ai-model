@@ -13,6 +13,32 @@ from typing import Any, Iterable
 import numpy as np
 
 
+_MIB = 1024 * 1024
+
+
+def _recommended_cache_budgets() -> tuple[int, int]:
+    """Choose cache budgets while preserving a conservative host-RAM reserve."""
+    try:
+        from sifo.runtime.adaptive import read_linux_ram
+        _, available = read_linux_ram()
+    except Exception:
+        available = 0
+    if available <= 0:
+        return 8 * _MIB, 64 * _MIB
+    tensor_cache = min(32 * _MIB, max(1 * _MIB, available // 96))
+    reserve = max(768 * _MIB, min(1280 * _MIB, available // 5 + 256 * _MIB))
+    # The complete BF16 transformer projection set is larger than 2 GiB
+    # for this checkpoint.  A 2 GiB hard cap silently disabled the entire
+    # cache on otherwise capable workstations, forcing every decode token to
+    # reread and decompress the same SQLite weight chunks.  Use only memory
+    # reported as currently available, retain the existing safety reserve,
+    # and allow a larger cache when the host genuinely has room.
+    projection_cache = min(
+        16 * 1024 * _MIB, max(0, available - reserve - tensor_cache)
+    )
+    return tensor_cache, projection_cache
+
+
 class NativeRuntimeError(RuntimeError):
     """The SQLite checkpoint cannot be used by the native OLMo 3 runtime."""
 
@@ -210,22 +236,81 @@ class SQLiteTensorStager:
 class SQLiteNativeOLMo3Model:
     """Validated OLMo 3 checkpoint facade for native CPU/Vulkan graph operators."""
 
-    def __init__(self, checkpoint: Any, *, tensor_cache_bytes: int = 128 * 1024 * 1024):
+    def __init__(
+        self,
+        checkpoint: Any,
+        *,
+        tensor_cache_bytes: int | None = None,
+        projection_cache_bytes: int | None = None,
+        projection_tile_bytes: int = 8 * _MIB,
+    ):
+        if projection_tile_bytes < 1:
+            raise ValueError("projection_tile_bytes must be positive")
+        recommended_tensor_cache, recommended_projection_cache = _recommended_cache_budgets()
+        if tensor_cache_bytes is None:
+            tensor_cache_bytes = recommended_tensor_cache
+        if projection_cache_bytes is None:
+            projection_cache_bytes = recommended_projection_cache
+        if tensor_cache_bytes < 0 or projection_cache_bytes < 0:
+            raise ValueError("tensor and projection cache budgets cannot be negative")
+
         self.checkpoint = checkpoint
         self.profile = OLMo3Profile.from_config(checkpoint.config)
         self.stager = SQLiteTensorStager(
             checkpoint, max_bytes=tensor_cache_bytes, output_dtype="float32"
         )
-        # One tile is kept below 8 MiB when decoded as float32. This is a
-        # per-projection scratch bound, independent of model size.
-        self.projection_tile_bytes = 8 * 1024 * 1024
+        self.projection_tile_bytes = int(projection_tile_bytes)
+        self.projection_cache_limit = int(projection_cache_bytes)
+        self.projection_tile_dtype = (
+            "bfloat16" if getattr(checkpoint, "supports_bfloat16_tiles", False)
+            else "float32"
+        )
+        self.projection_source_itemsize = 2 if self.projection_tile_dtype == "bfloat16" else 4
+        self._projection_cache: OrderedDict[tuple[str, int, int], np.ndarray] = OrderedDict()
+        self._projection_cache_bytes = 0
+        self.projection_cache_hits = 0
+        self.projection_cache_misses = 0
+        self.projection_cache_evictions = 0
         tensor_rows = {
             item["tensor_name"]: item
             for item in checkpoint.store.list_tensors(checkpoint.model_id)
             if not item["tensor_name"].startswith("__asset__/")
         }
         self.tensor_names = set(tensor_rows)
+        prime_tensor_info = getattr(checkpoint, "prime_tensor_info_cache", None)
+        if callable(prime_tensor_info):
+            prime_tensor_info(tensor_rows.values())
+        # Cache tensor shapes from the validated inventory: avoid a SQLite
+        # metadata query on every projection call during autoregressive decode.
+        self._tensor_shapes = {
+            name: tuple(int(value) for value in item["shape"])
+            for name, item in tensor_rows.items()
+        }
         attention_bias = bool(checkpoint.config.get("attention_bias", False))
+        # Layer tensor inventory is immutable for this checkpoint. Build the
+        # small per-layer metadata index once instead of querying SQLite on
+        # every generated token.
+        selected_suffixes = (
+            "self_attn.q_norm.weight",
+            "self_attn.k_norm.weight",
+            "post_attention_layernorm.weight",
+            "post_feedforward_layernorm.weight",
+        )
+        self._layer_parameter_names = {}
+        for index in range(self.profile.layers):
+            prefix = f"model.layers.{index}."
+            self._layer_parameter_names[index] = tuple(sorted(
+                name for name in tensor_rows
+                if name.startswith(prefix)
+                and (
+                    name.removeprefix(prefix) in selected_suffixes
+                    or (
+                        attention_bias
+                        and name.startswith(prefix + "self_attn.")
+                        and name.endswith(".bias")
+                    )
+                )
+            ))
         tie_word_embeddings = bool(checkpoint.config.get("tie_word_embeddings", False))
         vocab_size = int(
             checkpoint.config.get("true_vocab_size")
@@ -261,6 +346,84 @@ class SQLiteNativeOLMo3Model:
             raise NativeRuntimeError(
                 "native OLMo 3 checkpoint requires BF16 weights: " + "; ".join(non_bf16[:8])
             )
+        # The Vulkan cache is useful across decode steps only when the complete
+        # set of dense layer projections can remain resident. Weights are
+        # currently expanded from BF16 to FP32 for the shader, so budget 4
+        # bytes per matrix element. Embeddings/logit tables stay CPU-side.
+        projection_elements = sum(
+            int(np.prod(shape, dtype=np.int64))
+            for name, shape in expected_shapes.items()
+            if name.startswith("model.layers.") and len(shape) == 2
+        )
+        self.device_projection_bytes = projection_elements * 4
+        self.device_projection_bytes_bf16 = projection_elements * 2
+        self.output_vocab_tensor_name = (
+            "model.embed_tokens.weight"
+            if tie_word_embeddings else "lm_head.weight"
+        )
+        self.output_vocab_projection_bytes_bf16 = (
+            int(np.prod(expected_shapes[self.output_vocab_tensor_name], dtype=np.int64)) * 2
+        )
+        self.projection_cache_source_bytes = (
+            self.device_projection_bytes_bf16
+            if self.projection_tile_dtype == "bfloat16"
+            else self.device_projection_bytes
+        )
+        # A partial LRU cannot produce cross-token hits when the full
+        # autoregressive projection working set exceeds RAM cache capacity.
+        self.projection_cache_admitted = (
+            self.projection_cache_limit > 0
+            and self.projection_cache_source_bytes <= self.projection_cache_limit
+        )
+        self.projection_cache_bypasses = 0
+
+        # If RAM cannot hold the complete projection working set, keep the
+        # verified BF16 bytes in a disposable memory-mapped cache on disk.
+        # SQLite remains authoritative; missing or damaged tiles are rebuilt
+        # directly from checksum-verified SQLite chunks.
+        self._projection_file_cache = None
+        if (
+            not self.projection_cache_admitted
+            and self.projection_tile_dtype == "bfloat16"
+        ):
+            import hashlib
+            import os
+            from pathlib import Path
+
+            store_path = getattr(checkpoint.store, "path", None)
+            if store_path is not None:
+                configured_cache_dir = os.environ.get("SIFO_PROJECTION_CACHE_DIR", "").strip()
+                base_cache_dir = (
+                    Path(configured_cache_dir).expanduser()
+                    if configured_cache_dir
+                    else Path(str(store_path) + ".projection-cache")
+                )
+                model_cache_key = hashlib.sha256(
+                    self.checkpoint.model_id.encode("utf-8")
+                ).hexdigest()[:20]
+                cache_tensor_names = {
+                    name for name, shape in expected_shapes.items()
+                    if len(shape) == 2
+                    and (
+                        name.startswith("model.layers.")
+                        or name == self.output_vocab_tensor_name
+                    )
+                }
+                cache_inventory = {
+                    name: tensor_rows[name]
+                    for name in cache_tensor_names
+                    if name in tensor_rows
+                }
+                try:
+                    from sifo.runtime.projection_file_cache import SQLiteProjectionFileCache
+
+                    self._projection_file_cache = SQLiteProjectionFileCache(
+                        base_cache_dir / model_cache_key,
+                        model_id=self.checkpoint.model_id,
+                        tensors=cache_inventory,
+                    )
+                except (OSError, ValueError) as exc:
+                    self._projection_file_cache_error = str(exc)
 
     def layer(self, index: int) -> dict[str, np.ndarray]:
         """Load only normalization vectors and optional attention biases.
@@ -277,19 +440,7 @@ class SQLiteNativeOLMo3Model:
             "post_attention_layernorm.weight",
             "post_feedforward_layernorm.weight",
         )
-        names = [
-            item["tensor_name"]
-            for item in self.checkpoint.layer_tensors(index)
-            if item["tensor_name"].startswith(prefix)
-            and (
-                item["tensor_name"].removeprefix(prefix) in selected_suffixes
-                or (
-                    self.checkpoint.config.get("attention_bias", False)
-                    and item["tensor_name"].startswith(prefix + "self_attn.")
-                    and item["tensor_name"].endswith(".bias")
-                )
-            )
-        ]
+        names = self._layer_parameter_names[index]
         result = {name: self.stager.get(name) for name in names}
         missing = [prefix + suffix for suffix in selected_suffixes if prefix + suffix not in result]
         if missing:
@@ -299,6 +450,102 @@ class SQLiteNativeOLMo3Model:
             )
         return result
 
+    def _projection_tile(
+        self, tensor_name: str, start: int, stop: int, *, max_read_bytes: int
+    ) -> np.ndarray:
+        """Return a decoded projection tile from the bounded warm-weight LRU."""
+        cache = getattr(self, "_projection_cache", None)
+        if cache is None:
+            cache = OrderedDict()
+            self._projection_cache = cache
+            self._projection_cache_bytes = 0
+            self.projection_cache_hits = 0
+            self.projection_cache_misses = 0
+            self.projection_cache_evictions = 0
+        key = (tensor_name, start, stop)
+        tile = cache.pop(key, None)
+        if tile is not None:
+            cache[key] = tile
+            self.projection_cache_hits += 1
+            return tile
+
+        file_cache = getattr(self, "_projection_file_cache", None)
+        if file_cache is not None:
+            cached_tile = file_cache.read(tensor_name, start, stop)
+            if cached_tile is not None:
+                self.projection_cache_hits += 1
+                return cached_tile
+
+        self.projection_cache_misses += 1
+        tile_dtype = getattr(self, "projection_tile_dtype", "float32")
+        tile = self.checkpoint.tensor_array_range(
+            tensor_name, start, stop, output_dtype=tile_dtype,
+            max_bytes=max_read_bytes,
+        )
+        if file_cache is not None and tile_dtype == "bfloat16":
+            file_cache.write(tensor_name, start, stop, tile)
+        cache_admitted = bool(getattr(self, "projection_cache_admitted", True))
+        limit = int(getattr(self, "projection_cache_limit", 0)) if cache_admitted else 0
+        if not cache_admitted:
+            self.projection_cache_bypasses = int(
+                getattr(self, "projection_cache_bypasses", 0)
+            ) + 1
+        size = int(tile.nbytes)
+        if limit > 0 and size <= limit:
+            while cache and self._projection_cache_bytes + size > limit:
+                _, evicted = cache.popitem(last=False)
+                self._projection_cache_bytes -= int(evicted.nbytes)
+                self.projection_cache_evictions += 1
+            cache[key] = tile
+            self._projection_cache_bytes += size
+        return tile
+
+    def cache_stats(self) -> dict[str, Any]:
+        """Expose RAM, SQLite projection, and disposable file-cache telemetry."""
+        stager = getattr(self, "stager", None)
+        admitted = bool(getattr(self, "projection_cache_admitted", True))
+        configured_limit = int(getattr(self, "projection_cache_limit", 0))
+        file_cache = getattr(self, "_projection_file_cache", None)
+        file_cache_stats = (
+            file_cache.cache_stats() if file_cache is not None
+            else {
+                "enabled": False,
+                "reason": getattr(
+                    self, "_projection_file_cache_error",
+                    "not required or SQLite store path is unavailable",
+                ),
+                "required_bytes": 0,
+                "existing_bytes": 0,
+                "available_bytes_at_start": 0,
+                "cached_file_bytes": 0,
+                "hits": 0,
+                "misses": 0,
+                "writes": 0,
+                "bytes_written": 0,
+                "corruptions": 0,
+                "errors": 0,
+            }
+        )
+        return {
+            "tensor_cache_bytes": int(getattr(stager, "cached_bytes", 0)),
+            "projection_cache_bytes": int(getattr(self, "_projection_cache_bytes", 0)),
+            "projection_cache_limit_bytes": configured_limit if admitted else 0,
+            "projection_cache_configured_limit_bytes": configured_limit,
+            "projection_cache_hits": int(getattr(self, "projection_cache_hits", 0)),
+            "projection_cache_misses": int(getattr(self, "projection_cache_misses", 0)),
+            "projection_cache_evictions": int(getattr(self, "projection_cache_evictions", 0)),
+            "projection_cache_admitted": int(getattr(self, "projection_cache_admitted", True)),
+            "projection_cache_bypasses": int(getattr(self, "projection_cache_bypasses", 0)),
+            "device_projection_bytes": int(getattr(self, "device_projection_bytes", 0)),
+            "device_projection_bytes_bf16": int(getattr(self, "device_projection_bytes_bf16", 0)),
+            "projection_cache_source_bytes": int(getattr(self, "projection_cache_source_bytes", 0)),
+            "projection_tile_itemsize": int(getattr(self, "projection_source_itemsize", 4)),
+            "output_vocab_projection_bytes_bf16": int(
+                getattr(self, "output_vocab_projection_bytes_bf16", 0)
+            ),
+            "projection_file_cache": file_cache_stats,
+        }
+
     def linear(
         self,
         tensor_name: str,
@@ -306,9 +553,11 @@ class SQLiteNativeOLMo3Model:
         *,
         backend: Any | None = None,
     ) -> np.ndarray:
-        """Compute inputs @ W.T by streaming bounded rows of W from SQLite."""
-        info = self.checkpoint.store.tensor_info(self.checkpoint.model_id, tensor_name)
-        shape = tuple(int(value) for value in info["shape"])
+        """Compute inputs @ W.T from bounded, reusable SQLite projection tiles."""
+        shape = getattr(self, "_tensor_shapes", {}).get(tensor_name)
+        if shape is None:
+            info = self.checkpoint.store.tensor_info(self.checkpoint.model_id, tensor_name)
+            shape = tuple(int(value) for value in info["shape"])
         if len(shape) != 2:
             raise NativeRuntimeError(f"projection weight must be a matrix: {tensor_name}")
         output_rows, input_columns = shape
@@ -319,7 +568,8 @@ class SQLiteNativeOLMo3Model:
             )
         flattened = values.reshape(-1, input_columns)
         output = np.empty((flattened.shape[0], output_rows), dtype=np.float32)
-        bytes_per_row = input_columns * 4
+        itemsize = int(getattr(self, "projection_source_itemsize", 4))
+        bytes_per_row = input_columns * itemsize
         tile_rows = self.projection_tile_bytes // max(1, bytes_per_row)
         if tile_rows < 1:
             raise NativeRuntimeError(
@@ -328,28 +578,215 @@ class SQLiteNativeOLMo3Model:
         max_read_bytes = tile_rows * bytes_per_row
         for start in range(0, output_rows, tile_rows):
             stop = min(output_rows, start + tile_rows)
-            tile = self.checkpoint.tensor_array_range(
-                tensor_name, start, stop, output_dtype="float32",
-                max_bytes=max_read_bytes,
+            tile = self._projection_tile(
+                tensor_name, start, stop, max_read_bytes=max_read_bytes,
             )
             if tile.shape != (stop - start, input_columns):
                 raise NativeRuntimeError(
                     f"SQLite returned an invalid projection tile for {tensor_name}: {tile.shape}"
                 )
-            product = (
-                backend.matmul(flattened, tile.T)
-                if backend is not None
-                else np.matmul(flattened, tile.T)
+            is_bfloat16 = tile.dtype == np.uint16
+            bf16_matmul = (
+                getattr(backend, "matmul_bf16_weighted", None)
+                if is_bfloat16 and backend is not None else None
             )
+            if callable(bf16_matmul):
+                product = bf16_matmul(
+                    flattened,
+                    tile.T,
+                    cache_key=(self.checkpoint.model_id, tensor_name, start, stop),
+                    cache_model_bytes=int(getattr(
+                        self, "device_projection_bytes_bf16",
+                        self.device_projection_bytes,
+                    )),
+                )
+            else:
+                tile32 = (
+                    (tile.astype(np.uint32, copy=False) << 16).view(np.float32)
+                    if is_bfloat16 else tile
+                )
+                weighted_matmul = (
+                    getattr(backend, "matmul_weighted", None)
+                    if backend is not None else None
+                )
+                if callable(weighted_matmul):
+                    product = weighted_matmul(
+                        flattened, tile32.T,
+                        cache_key=(self.checkpoint.model_id, tensor_name, start, stop),
+                        cache_model_bytes=int(getattr(self, "device_projection_bytes", 0)),
+                    )
+                elif backend is None:
+                    product = np.matmul(flattened, tile32.T)
+                else:
+                    product = backend.matmul(flattened, tile32.T)
             output[:, start:stop] = product
         return output.reshape(*values.shape[:-1], output_rows)
+
+    def linear_many(
+        self,
+        tensor_names: Iterable[str],
+        inputs: np.ndarray,
+        *,
+        backend: Any | None = None,
+    ) -> tuple[np.ndarray, ...]:
+        """Fuse projections sharing one input into a single matrix dispatch.
+
+        Each tensor may have a different output-row count. Corresponding row
+        tiles from every tensor are packed into one combined weight matrix,
+        multiplied once, then split back into the original projection outputs.
+        The combined tile remains within the configured host projection budget.
+        """
+        names = tuple(tensor_names)
+        if not names or any(not isinstance(name, str) or not name for name in names):
+            raise ValueError("linear_many requires non-empty tensor names")
+        if len(set(names)) != len(names):
+            raise ValueError("linear_many tensor names must be unique")
+
+        shapes: list[tuple[int, int]] = []
+        for name in names:
+            shape = getattr(self, "_tensor_shapes", {}).get(name)
+            if shape is None:
+                info = self.checkpoint.tensor_info(name)
+                shape = tuple(int(value) for value in info["shape"])
+            if len(shape) != 2:
+                raise NativeRuntimeError(f"projection weight must be a matrix: {name}")
+            shapes.append((int(shape[0]), int(shape[1])))
+
+        input_columns = shapes[0][1]
+        if any(columns != input_columns for _, columns in shapes):
+            raise NativeRuntimeError("fused projections must share the same input width")
+        values = np.asarray(inputs, dtype=np.float32)
+        if values.ndim < 1 or values.shape[-1] != input_columns:
+            raise NativeRuntimeError(
+                f"fused projection input shape {values.shape} does not match {input_columns}"
+            )
+        flattened = values.reshape(-1, input_columns)
+        source_dtype = getattr(self, "projection_tile_dtype", "float32")
+        itemsize = int(getattr(
+            self, "projection_source_itemsize",
+            2 if source_dtype == "bfloat16" else 4,
+        ))
+        row_bytes = input_columns * itemsize
+        # Keep the existing per-projection tile size. The fused host tile
+        # is bounded by len(names) * projection_tile_bytes; dividing the
+        # budget by the group size would create smaller tiles and more GPU
+        # dispatches than the unfused path.
+        tile_rows = int(self.projection_tile_bytes) // max(1, row_bytes)
+        if tile_rows < 1:
+            raise NativeRuntimeError(
+                "one projection row exceeds the projection tile memory budget"
+            )
+
+        outputs = [
+            np.empty((flattened.shape[0], output_rows), dtype=np.float32)
+            for output_rows, _ in shapes
+        ]
+        max_output_rows = max(output_rows for output_rows, _ in shapes)
+        full_model_bytes = int(getattr(
+            self,
+            "device_projection_bytes_bf16" if source_dtype == "bfloat16"
+            else "device_projection_bytes",
+            0,
+        ))
+        model_id = self.checkpoint.model_id
+
+        for start in range(0, max_output_rows, tile_rows):
+            parts: list[tuple[int, int, np.ndarray]] = []
+            total_rows = 0
+            for projection_index, (name, (output_rows, _)) in enumerate(zip(names, shapes)):
+                if start >= output_rows:
+                    continue
+                stop = min(output_rows, start + tile_rows)
+                max_read_bytes = (stop - start) * row_bytes
+                tile = self._projection_tile(
+                    name, start, stop, max_read_bytes=max_read_bytes,
+                )
+                if tile.shape != (stop - start, input_columns):
+                    raise NativeRuntimeError(
+                        f"SQLite returned an invalid projection tile for {name}: {tile.shape}"
+                    )
+                if source_dtype == "bfloat16" and tile.dtype != np.uint16:
+                    raise NativeRuntimeError(f"expected a BF16 source tile for {name}")
+                if source_dtype != "bfloat16" and tile.dtype == np.uint16:
+                    raise NativeRuntimeError(f"unexpected BF16 source tile for {name}")
+                parts.append((projection_index, stop, tile))
+                total_rows += stop - start
+
+            combined_dtype = np.uint16 if source_dtype == "bfloat16" else np.float32
+            combined = np.empty((total_rows, input_columns), dtype=combined_dtype)
+            cursor = 0
+            for projection_index, stop, tile in parts:
+                count = int(tile.shape[0])
+                combined[cursor:cursor + count] = tile
+                cursor += count
+
+            if combined.dtype == np.uint16:
+                bf16_matmul = (
+                    getattr(backend, "matmul_bf16_weighted", None)
+                    if backend is not None else None
+                )
+            else:
+                bf16_matmul = None
+            fused_key = (
+                model_id, "fused-projections", *names, start,
+                tuple(stop for _, stop, _ in parts),
+            )
+            if callable(bf16_matmul):
+                product = bf16_matmul(
+                    flattened, combined.T, cache_key=fused_key,
+                    cache_model_bytes=full_model_bytes,
+                )
+            else:
+                combined32 = (
+                    (combined.astype(np.uint32, copy=False) << 16).view(np.float32)
+                    if combined.dtype == np.uint16 else combined
+                )
+                weighted_matmul = (
+                    getattr(backend, "matmul_weighted", None)
+                    if backend is not None else None
+                )
+                if callable(weighted_matmul):
+                    product = weighted_matmul(
+                        flattened, combined32.T, cache_key=fused_key,
+                        cache_model_bytes=int(getattr(self, "device_projection_bytes", 0)),
+                    )
+                elif backend is None:
+                    product = np.matmul(flattened, combined32.T)
+                else:
+                    product = backend.matmul(flattened, combined32.T)
+
+            cursor = 0
+            for projection_index, stop, tile in parts:
+                count = int(tile.shape[0])
+                outputs[projection_index][:, start:stop] = product[:, cursor:cursor + count]
+                cursor += count
+
+        return tuple(
+            output.reshape(*values.shape[:-1], output.shape[-1])
+            for output in outputs
+        )
 
     def embedding(self) -> np.ndarray:
         return self.stager.get("model.embed_tokens.weight")
 
+    def embedding_rows(self, token_ids: Iterable[int]) -> np.ndarray:
+        """Fetch prompt embedding rows with shared chunk reads where possible."""
+        ids = tuple(int(token_id) for token_id in token_ids)
+        if not ids:
+            return np.empty((0, self.profile.hidden_size), dtype=np.float32)
+        gather = getattr(self.checkpoint, "tensor_array_rows", None)
+        if callable(gather):
+            return gather(
+                "model.embed_tokens.weight", ids, output_dtype="float32",
+                max_bytes=max(64 * _MIB, len(ids) * self.profile.hidden_size * 4),
+            )
+        return np.stack([self.embedding_row(token_id) for token_id in ids]).astype(
+            np.float32, copy=False
+        )
+
     def embedding_row(self, token_id: int) -> np.ndarray:
         """Fetch one embedding row directly from SQLite."""
-        info = self.checkpoint.store.tensor_info(self.checkpoint.model_id, "model.embed_tokens.weight")
+        info = self.checkpoint.tensor_info("model.embed_tokens.weight")
         if not 0 <= token_id < int(info["shape"][0]):
             raise NativeRuntimeError(f"token id {token_id} is outside embedding table")
         return self.checkpoint.tensor_array_range(
@@ -359,22 +796,32 @@ class SQLiteNativeOLMo3Model:
 
     @property
     def output_vocab_size(self) -> int:
-        name = (
+        name = getattr(self, "output_vocab_tensor_name", None) or (
             "model.embed_tokens.weight"
             if self.checkpoint.config.get("tie_word_embeddings", False)
             else "lm_head.weight"
         )
-        return int(self.checkpoint.store.tensor_info(self.checkpoint.model_id, name)["shape"][0])
+        return int(self.checkpoint.tensor_info(name)["shape"][0])
 
     def output_rows(self, start: int, stop: int) -> np.ndarray:
-        """Fetch a bounded vocabulary tile from the tied or untied output matrix."""
-        name = (
+        """Fetch a bounded vocabulary tile, retaining source BF16 when supported."""
+        name = getattr(self, "output_vocab_tensor_name", None) or (
             "model.embed_tokens.weight"
             if self.checkpoint.config.get("tie_word_embeddings", False)
             else "lm_head.weight"
         )
+        output_dtype = (
+            "bfloat16" if getattr(self.checkpoint, "supports_bfloat16_tiles", False)
+            else "float32"
+        )
+        if output_dtype == "bfloat16":
+            columns = int(getattr(self, "_tensor_shapes", {})[name][1])
+            tile_bytes = (stop - start) * columns * 2
+            return self._projection_tile(
+                name, start, stop, max_read_bytes=max(16 * _MIB, tile_bytes),
+            )
         return self.checkpoint.tensor_array_range(
-            name, start, stop, output_dtype="float32",
+            name, start, stop, output_dtype=output_dtype,
         )
 
     def final_norm(self) -> np.ndarray:
@@ -382,3 +829,10 @@ class SQLiteNativeOLMo3Model:
 
     def close(self) -> None:
         self.stager.clear()
+        cache = getattr(self, "_projection_cache", None)
+        if cache is not None:
+            cache.clear()
+        file_cache = getattr(self, "_projection_file_cache", None)
+        if file_cache is not None:
+            file_cache.close()
+        self._projection_cache_bytes = 0

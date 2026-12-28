@@ -15,7 +15,7 @@ SIFO is an experimental, local-first AI platform built around a different idea: 
 
 SIFO brings together SQLite-backed model storage, durable SQLite-Git orchestration, a SIFO-native inference path, and a local web interface with direct web and media search. Its long-term direction is a common way to import, validate, manage and execute many kinds of AI models through one coherent platform.
 
-> **Current status:** experimental engineering preview. The current native reference model is OLMo 3 1B Stage 4 Instruct. Native CPU generation and the repository's full-checkpoint acceptance workflow are implemented; Vulkan currently accelerates dense matrix multiplication, not the entire model graph. Future multi-model support is a design goal, not a claim that every model already runs.
+> **Current status:** experimental engineering preview. The active model-port target on `sifo-native-ai-003` is Molmo3-4B (Qwen3-derived language decoder + SigLIP 2 vision encoder + grounding heads). The existing OLMo 3 1B code remains a separate reference implementation; it is not a drop-in Molmo3 runtime. Molmo3 native inference, vision and grounding are not yet implemented or qualified. Vulkan currently accelerates dense matrix multiplication only. See [Molmo3-4B native port plan](docs/MOLMO3-4B-PORTING.md) and [model manifest](models/molmo3-4b.json).
 
 <p align="center">
   <a href="wiki/Home.md"><strong>Explore the SIFO Wiki</strong></a> ·
@@ -100,7 +100,7 @@ The current implementation accepts common PDFs, DOCX/ODT/RTF documents, TXT/Mark
 The current installer targets 64-bit Debian-based Linux systems and requires Python 3.11 or newer. It checks required disk space before installing dependencies or downloading the model database.
 
 ~~~bash
-git clone --branch sifo-native-ai-002 --single-branch \
+git clone --branch sifo-native-ai-004 --single-branch \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
 ./install.sh
@@ -151,6 +151,9 @@ Read the [Future Designs and Roadmap](wiki/10-Future-Designs-and-Roadmap.md) and
 
 ## Documentation
 
+- [Branch Selection, Clean Synchronization, and Local Installation](wiki/19-Branching-and-Clean-Synchronization.md) — branch selection, verification of an existing local checkout, safe synchronization, and installation.
+- [Settings and Configuration](wiki/20-Settings-and-Configuration.md) — detailed browser preferences, generation controls, knowledge memory, privacy, and Linux service settings.
+
 The [SIFO Wiki](wiki/Home.md) contains beginner guides and detailed engineering references:
 
 - [Why SIFO Is Different](wiki/14-Why-SIFO-Is-Different.md)
@@ -170,6 +173,10 @@ The [SIFO Wiki](wiki/Home.md) contains beginner guides and detailed engineering 
 - [Troubleshooting](wiki/11-Troubleshooting.md)
 - [Glossary](wiki/12-Glossary.md)
 - [Engineering Reference Index](wiki/13-Engineering-Reference-Index.md)
+
+## Continuous Learning & Knowledge Memory
+
+Native Chat supports an opt-in SQLite knowledge memory shared across conversations. Users explicitly save a conversation, can separately approve extracted attachment text, review saved records, search them later, and choose whether reviewed-only retrieval should inform future native answers. This retrieval memory does not retrain model weights automatically. See the [technical guide](docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md) and [Wiki chapter](wiki/18-Continuous-Learning-and-Knowledge-Memory.md).
 
 ## Contributing
 

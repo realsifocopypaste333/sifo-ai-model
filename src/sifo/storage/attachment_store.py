@@ -484,6 +484,37 @@ class SQLiteAttachmentStore:
                     parts.append(header + f"[No readable text was extracted. {note}]")
         return "".join(parts)
 
+    def knowledge_items_for(
+        self, attachment_ids: Iterable[str], conversation_id: str
+    ) -> list[dict[str, Any]]:
+        """Return extracted text for explicit, same-conversation knowledge ingestion."""
+        conversation_id = self._conversation_id(conversation_id)
+        ids = list(dict.fromkeys(attachment_ids))
+        if len(ids) > MAX_FILES_PER_CONVERSATION:
+            raise AttachmentError("Too many attachments were selected for knowledge memory.")
+        results: list[dict[str, Any]] = []
+        with self._connect() as conn:
+            for attachment_id in ids:
+                if not isinstance(attachment_id, str) or not re.fullmatch(r"[a-f0-9]{32}", attachment_id):
+                    raise AttachmentError("An attachment reference is invalid.")
+                row = conn.execute(
+                    """SELECT id, filename, category, sha256, extraction_status,
+                              extraction_note, extracted_text
+                       FROM attachments WHERE id=? AND conversation_id=?""",
+                    (attachment_id, conversation_id),
+                ).fetchone()
+                if row is None:
+                    raise AttachmentError(
+                        "An attachment is unavailable or belongs to another conversation."
+                    )
+                results.append({
+                    "id": row[0], "filename": row[1], "category": row[2],
+                    "sha256": row[3], "extraction_status": row[4],
+                    "extraction_note": row[5],
+                    "extracted_text": str(row[6] or "") if row[4] == "ready" else "",
+                })
+        return results
+
     def iter_chunks(self, attachment_id: str, conversation_id: str):
         """Yield a small batch of stored chunks at a time."""
         conversation_id = self._conversation_id(conversation_id)

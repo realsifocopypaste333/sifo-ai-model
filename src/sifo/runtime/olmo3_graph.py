@@ -9,9 +9,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 import numpy as np
+
+
+_ATTENTION_KV_TILE_TOKENS = 256
+_STREAM_DECODE_INTERVAL = 4
 
 
 class OLMo3OperatorError(RuntimeError):
@@ -119,6 +123,35 @@ def apply_rope(q: np.ndarray, k: np.ndarray, position: int,
     )
 
 
+
+def apply_rope_sequence(
+    q: np.ndarray,
+    k: np.ndarray,
+    inv_freq: np.ndarray,
+    attention_factor: float = 1.0,
+    *,
+    start_position: int = 0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Apply checkpoint RoPE to all positions in a prompt batch."""
+    if (
+        q.ndim != 3 or k.ndim != 3 or q.shape[0] != k.shape[0]
+        or q.shape[-1] != k.shape[-1] or q.shape[-1] != 2 * len(inv_freq)
+        or start_position < 0
+    ):
+        raise OLMo3OperatorError("batched RoPE position or tensor dimensions are invalid")
+    positions = np.arange(
+        start_position, start_position + q.shape[0], dtype=np.float32
+    )
+    angles = positions[:, None] * np.asarray(inv_freq, dtype=np.float32)[None, :]
+    phase = np.concatenate((angles, angles), axis=-1)
+    cos = (np.cos(phase) * attention_factor)[:, None, :]
+    sin = (np.sin(phase) * attention_factor)[:, None, :]
+    return (
+        q * cos + rotate_half(q) * sin,
+        k * cos + rotate_half(k) * sin,
+    )
+
+
 def silu(x: np.ndarray) -> np.ndarray:
     x32 = np.asarray(x, dtype=np.float32)
     return x32 / (1.0 + np.exp(-np.clip(x32, -80.0, 80.0)))
@@ -142,31 +175,221 @@ def grouped_causal_attention(
     num_query_heads: int,
     sliding_window: int | None = None,
 ) -> np.ndarray:
-    """Single-token GQA attention; keys/values are [kv_heads, seq, head_dim]."""
-    if query.ndim != 2 or keys.ndim != 3 or values.shape != keys.shape:
-        raise OLMo3OperatorError("attention tensors must have [heads,dim] and [kv_heads,seq,dim] layouts")
-    kv_heads, seq_len, head_dim = keys.shape
-    if seq_len < 1 or query.shape != (num_query_heads, head_dim):
+    """Single-token GQA attention over one contiguous K/V span."""
+    return grouped_causal_attention_parts(
+        query, ((keys, values),),
+        num_query_heads=num_query_heads,
+        sliding_window=sliding_window,
+    )
+
+
+def grouped_causal_attention_parts(
+    query: np.ndarray,
+    key_value_parts: tuple[tuple[np.ndarray, np.ndarray], ...],
+    *,
+    num_query_heads: int,
+    sliding_window: int | None = None,
+) -> np.ndarray:
+    """GQA attention over chronological K/V spans without concatenating cache data.
+
+    Only the comparatively small attention-score arrays are joined. K/V
+    payloads remain in their ring-buffer storage and are consumed span by span.
+    """
+    parts = tuple(key_value_parts)
+    if query.ndim != 2 or not parts:
+        raise OLMo3OperatorError("attention requires a query and at least one K/V span")
+    first_keys, first_values = parts[0]
+    if first_keys.ndim != 3 or first_values.shape != first_keys.shape:
+        raise OLMo3OperatorError("attention K/V spans must have [kv_heads,seq,head_dim] layout")
+    kv_heads, _, head_dim = first_keys.shape
+    if query.shape[1] != head_dim or num_query_heads < 1:
         raise OLMo3OperatorError("attention query/key dimensions do not match")
     if num_query_heads % kv_heads:
         raise OLMo3OperatorError("query heads must be divisible by key/value heads")
+    if sliding_window is not None and sliding_window < 1:
+        raise OLMo3OperatorError("sliding window must be positive")
+
+    validated: list[tuple[np.ndarray, np.ndarray]] = []
+    total_length = 0
+    for keys, values in parts:
+        if (keys.ndim != 3 or keys.shape != values.shape
+                or keys.shape[0] != kv_heads or keys.shape[2] != head_dim):
+            raise OLMo3OperatorError("attention K/V span shapes do not match")
+        if keys.shape[1]:
+            validated.append((keys, values))
+            total_length += int(keys.shape[1])
+    if total_length < 1:
+        raise OLMo3OperatorError("attention requires at least one cached token")
+
+    # Trim the oldest entries across spans while retaining chronological order.
     if sliding_window is not None:
-        if sliding_window < 1:
-            raise OLMo3OperatorError("sliding window must be positive")
-        keys = keys[:, -sliding_window:, :]
-        values = values[:, -sliding_window:, :]
+        excess = max(0, total_length - sliding_window)
+        trimmed: list[tuple[np.ndarray, np.ndarray]] = []
+        for keys, values in validated:
+            length = int(keys.shape[1])
+            if excess >= length:
+                excess -= length
+                continue
+            if excess:
+                keys = keys[:, excess:, :]
+                values = values[:, excess:, :]
+                excess = 0
+            trimmed.append((keys, values))
+        validated = trimmed
+
     repeats = num_query_heads // kv_heads
-    if repeats > 1:
-        keys = np.repeat(keys, repeats, axis=0)
-        values = np.repeat(values, repeats, axis=0)
-    scores = np.einsum("hd,htd->ht", query.astype(np.float32), keys.astype(np.float32))
-    scores *= 1.0 / math.sqrt(head_dim)
-    scores -= np.max(scores, axis=-1, keepdims=True)
-    probabilities = np.exp(scores)
-    probabilities /= np.maximum(
-        np.sum(probabilities, axis=-1, keepdims=True), np.finfo(np.float32).tiny
+    grouped_query = np.asarray(query, dtype=np.float32).reshape(
+        kv_heads, repeats, head_dim
     )
-    return np.einsum("ht,htd->hd", probabilities, values.astype(np.float32))
+    # Tiled online softmax keeps only one bounded score/value block resident.
+    # It avoids concatenating scores for the complete context and accumulates
+    # K/V directly from their FP16 ring storage into FP32 output statistics.
+    running_max = np.full((kv_heads, repeats), -np.inf, dtype=np.float32)
+    running_sum = np.zeros((kv_heads, repeats), dtype=np.float32)
+    running_value = np.zeros((kv_heads, repeats, head_dim), dtype=np.float32)
+    scale = 1.0 / math.sqrt(head_dim)
+    for keys, values in validated:
+        for start in range(0, int(keys.shape[1]), _ATTENTION_KV_TILE_TOKENS):
+            stop = min(int(keys.shape[1]), start + _ATTENTION_KV_TILE_TOKENS)
+            key_tile = keys[:, start:stop, :]
+            value_tile = values[:, start:stop, :]
+            scores = np.einsum(
+                "hgd,htd->hgt", grouped_query, key_tile,
+                optimize=True, dtype=np.float32, casting="unsafe",
+            )
+            scores *= scale
+            tile_max = np.max(scores, axis=-1)
+            next_max = np.maximum(running_max, tile_max)
+            old_scale = np.exp(running_max - next_max)
+            tile_weights = np.exp(scores - next_max[..., None])
+            tile_sum = np.sum(tile_weights, axis=-1)
+            tile_value = np.einsum(
+                "hgt,htd->hgd", tile_weights, value_tile,
+                optimize=True, dtype=np.float32, casting="unsafe",
+            )
+            running_value *= old_scale[..., None]
+            running_value += tile_value
+            running_sum *= old_scale
+            running_sum += tile_sum
+            running_max = next_max
+
+    attended = running_value / np.maximum(
+        running_sum[..., None], np.finfo(np.float32).tiny
+    )
+    return attended.reshape(num_query_heads, head_dim)
+
+
+def grouped_causal_attention_sequence(
+    query: np.ndarray,
+    keys: np.ndarray,
+    values: np.ndarray,
+    *,
+    num_query_heads: int,
+    sliding_window: int | None = None,
+    query_tile_tokens: int = 16,
+    key_tile_tokens: int = 256,
+    cancel_event: Any | None = None,
+) -> np.ndarray:
+    """Causal GQA attention for a prompt using bounded online-softmax tiles."""
+    if (
+        query.ndim != 3 or keys.ndim != 3 or values.shape != keys.shape
+        or query.shape[0] != keys.shape[0]
+        or query.shape[2] != keys.shape[2]
+    ):
+        raise OLMo3OperatorError("batched attention requires [seq,heads,dim] tensors")
+    sequence, query_heads, head_dim = query.shape
+    kv_heads = keys.shape[1]
+    if sequence < 1 or kv_heads < 1 or query_heads != num_query_heads:
+        raise OLMo3OperatorError("batched attention sequence or head dimensions are invalid")
+    if query_heads % kv_heads:
+        raise OLMo3OperatorError("query heads must be divisible by key/value heads")
+    if sliding_window is not None and sliding_window < 1:
+        raise OLMo3OperatorError("sliding window must be positive")
+    if query_tile_tokens < 1 or key_tile_tokens < 1:
+        raise ValueError("attention tile sizes must be positive")
+
+    repeats = query_heads // kv_heads
+    grouped_query = np.asarray(query, dtype=np.float32).reshape(
+        sequence, kv_heads, repeats, head_dim
+    )
+    output = np.empty((sequence, query_heads, head_dim), dtype=np.float32)
+    scale = 1.0 / math.sqrt(head_dim)
+
+    for query_start in range(0, sequence, query_tile_tokens):
+        if cancel_event is not None and cancel_event.is_set():
+            raise GenerationCancelledError("prefill cancelled during attention")
+        query_stop = min(sequence, query_start + query_tile_tokens)
+        query_positions = np.arange(query_start, query_stop, dtype=np.int64)
+        q_block = grouped_query[query_start:query_stop]
+        block_count = query_stop - query_start
+        running_max = np.full((block_count, kv_heads, repeats), -np.inf, dtype=np.float32)
+        running_sum = np.zeros((block_count, kv_heads, repeats), dtype=np.float32)
+        running_value = np.zeros(
+            (block_count, kv_heads, repeats, head_dim), dtype=np.float32
+        )
+
+        for key_start in range(0, query_stop, key_tile_tokens):
+            key_stop = min(query_stop, key_start + key_tile_tokens)
+            key_positions = np.arange(key_start, key_stop, dtype=np.int64)
+            key_tile = keys[key_start:key_stop]
+            value_tile = values[key_start:key_stop]
+            scores = np.einsum(
+                "bhgd,shd->bhgs",
+                q_block,
+                key_tile,
+                optimize=True,
+                dtype=np.float32,
+                casting="unsafe",
+            )
+            scores *= scale
+            allowed = key_positions[None, :] <= query_positions[:, None]
+            if sliding_window is not None:
+                allowed &= (
+                    key_positions[None, :]
+                    >= query_positions[:, None] - sliding_window + 1
+                )
+            scores = np.where(allowed[:, None, None, :], scores, -np.inf)
+
+            tile_max = np.max(scores, axis=-1)
+            next_max = np.maximum(running_max, tile_max)
+            old_scale = np.zeros_like(running_sum)
+            old_finite = np.isfinite(running_max) & np.isfinite(next_max)
+            old_delta = np.zeros_like(running_sum)
+            np.subtract(running_max, next_max, out=old_delta, where=old_finite)
+            np.exp(old_delta, out=old_scale, where=old_finite)
+
+            tile_weights = np.zeros_like(scores, dtype=np.float32)
+            valid_scores = np.isfinite(scores) & np.isfinite(next_max[..., None])
+            score_delta = np.zeros_like(scores, dtype=np.float32)
+            np.subtract(
+                scores,
+                next_max[..., None],
+                out=score_delta,
+                where=valid_scores,
+            )
+            np.exp(score_delta, out=tile_weights, where=valid_scores)
+            tile_sum = np.sum(tile_weights, axis=-1)
+            tile_value = np.einsum(
+                "bhgs,shd->bhgd",
+                tile_weights,
+                value_tile,
+                optimize=True,
+                dtype=np.float32,
+                casting="unsafe",
+            )
+            running_value *= old_scale[..., None]
+            running_value += tile_value
+            running_sum *= old_scale
+            running_sum += tile_sum
+            running_max = next_max
+
+        block_output = running_value / np.maximum(
+            running_sum[..., None], np.finfo(np.float32).tiny
+        )
+        output[query_start:query_stop] = block_output.reshape(
+            block_count, query_heads, head_dim
+        )
+    return output
 
 
 @dataclass
@@ -213,19 +436,94 @@ class OLMo3KVCache:
         cache.values[:, slot, :] = value.astype(self.dtype, copy=False)
         cache.length += 1
 
+    def append_many(
+        self,
+        layer_index: int,
+        start_position: int,
+        keys: np.ndarray,
+        values: np.ndarray,
+    ) -> None:
+        """Append a prompt's K/V sequence to a layer ring in one array operation."""
+        if not 0 <= layer_index < self.profile.layers:
+            raise IndexError("KV cache layer index out of range")
+        keys = np.asarray(keys)
+        values = np.asarray(values)
+        expected_tail = (self.profile.kv_heads, self.profile.head_dim)
+        if (
+            keys.ndim != 3 or values.shape != keys.shape
+            or keys.shape[1:] != expected_tail
+        ):
+            raise OLMo3OperatorError("batched KV tensors have invalid dimensions")
+        if start_position != self.length(layer_index):
+            raise OLMo3OperatorError("batched KV writes must start at the current layer length")
+        token_count = int(keys.shape[0])
+        end_position = start_position + token_count
+        if end_position > self.context_tokens:
+            raise OLMo3OperatorError("KV cache context capacity exceeded")
+        if token_count == 0:
+            return
+
+        kind = self.profile.layer_types[layer_index]
+        capacity = (
+            min(self.context_tokens, self.profile.sliding_window)
+            if kind == "sliding_attention" else self.context_tokens
+        )
+        cache = self._layers.get(layer_index)
+        if cache is None:
+            shape = (self.profile.kv_heads, capacity, self.profile.head_dim)
+            cache = _LayerKV(
+                np.empty(shape, dtype=self.dtype),
+                np.empty(shape, dtype=self.dtype),
+            )
+            self._layers[layer_index] = cache
+
+        write_start = max(start_position, end_position - capacity)
+        source_start = write_start - start_position
+        selected_keys = keys[source_start:]
+        selected_values = values[source_start:]
+        positions = np.arange(write_start, end_position, dtype=np.int64)
+        slots = positions % capacity
+        cache.keys[:, slots, :] = np.transpose(
+            selected_keys.astype(self.dtype, copy=False), (1, 0, 2)
+        )
+        cache.values[:, slots, :] = np.transpose(
+            selected_values.astype(self.dtype, copy=False), (1, 0, 2)
+        )
+        cache.length = end_position
+
     def length(self, layer_index: int) -> int:
         cache = self._layers.get(layer_index)
         return 0 if cache is None else cache.length
 
-    def view(self, layer_index: int) -> tuple[np.ndarray, np.ndarray]:
+    def view_parts(
+        self, layer_index: int
+    ) -> tuple[tuple[np.ndarray, np.ndarray], ...]:
+        """Return chronological K/V spans without copying ring-buffer payloads."""
         cache = self._layers.get(layer_index)
         if cache is None or cache.length == 0:
             raise OLMo3OperatorError("KV cache is empty for this layer")
-        kind = self.profile.layer_types[layer_index]
         capacity = cache.keys.shape[1]
-        start = max(0, cache.length - capacity)
-        positions = np.arange(start, cache.length, dtype=np.int64) % capacity
-        return cache.keys[:, positions, :], cache.values[:, positions, :]
+        length = min(cache.length, capacity)
+        if cache.length <= capacity:
+            return ((cache.keys[:, :length, :], cache.values[:, :length, :]),)
+        start = cache.length % capacity
+        if start == 0:
+            return ((cache.keys, cache.values),)
+        return (
+            (cache.keys[:, start:, :], cache.values[:, start:, :]),
+            (cache.keys[:, :start, :], cache.values[:, :start, :]),
+        )
+
+    def view(self, layer_index: int) -> tuple[np.ndarray, np.ndarray]:
+        """Return one chronological K/V array pair for compatibility callers."""
+        parts = self.view_parts(layer_index)
+        if len(parts) == 1:
+            return parts[0]
+        return (
+            np.concatenate([keys for keys, _ in parts], axis=1),
+            np.concatenate([values for _, values in parts], axis=1),
+        )
+
 
 
 class OLMo3CPUReferenceGraph:
@@ -277,6 +575,163 @@ class OLMo3CPUReferenceGraph:
                 result = result + np.asarray(weights[bias_name], dtype=np.float32)
         return result
 
+    def _project_many(
+        self,
+        x: np.ndarray,
+        weights: Mapping[str, np.ndarray],
+        names: tuple[str, ...],
+    ) -> tuple[np.ndarray, ...]:
+        """Fuse projections with a shared input when the native model supports it."""
+        linear_many = getattr(self.model, "linear_many", None)
+        if callable(linear_many):
+            results = tuple(linear_many(names, x, backend=self.backend))
+            if len(results) != len(names):
+                raise OLMo3OperatorError(
+                    "fused projection backend returned an unexpected output count"
+                )
+            adjusted = []
+            for name, result in zip(names, results):
+                if name.startswith("model.layers.") and ".self_attn." in name:
+                    if self.model.checkpoint.config.get("attention_bias", False):
+                        bias_name = name.removesuffix(".weight") + ".bias"
+                        if bias_name not in weights:
+                            raise OLMo3OperatorError(
+                                f"checkpoint is missing attention bias: {bias_name}"
+                            )
+                        result = result + np.asarray(weights[bias_name], dtype=np.float32)
+                adjusted.append(result)
+            return tuple(adjusted)
+        return tuple(self._project(x, weights, name) for name in names)
+
+    def prefill_tokens(
+        self,
+        token_ids: Iterable[int],
+        *,
+        cancel_event: Any | None = None,
+        progress_callback: Callable[[Mapping[str, Any]], None] | None = None,
+    ) -> np.ndarray:
+        """Process an entire prompt layer-by-layer with batched projections."""
+        ids = tuple(int(token_id) for token_id in token_ids)
+        if not ids:
+            raise OLMo3OperatorError("prefill requires at least one token")
+        if self._position != 0:
+            raise OLMo3OperatorError("prefill requires an empty graph state")
+        if len(ids) > self.context_tokens:
+            raise OLMo3OperatorError("prompt exceeds the configured context budget")
+        try:
+            if cancel_event is not None and cancel_event.is_set():
+                raise GenerationCancelledError("prefill cancelled before embedding gather")
+            embedding_rows = getattr(self.model, "embedding_rows", None)
+            if callable(embedding_rows):
+                hidden = embedding_rows(ids)
+            else:
+                hidden = np.stack([
+                    self.model.embedding_row(token_id) for token_id in ids
+                ])
+            hidden = np.asarray(hidden, dtype=np.float32).copy()
+            if hidden.shape != (len(ids), self.profile.hidden_size):
+                raise OLMo3OperatorError(
+                    f"embedding batch returned an invalid shape: {hidden.shape}"
+                )
+
+            profile = self.profile
+            for layer_index in range(profile.layers):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise GenerationCancelledError("prefill cancelled between transformer layers")
+                weights = self.model.layer(layer_index)
+                prefix = f"model.layers.{layer_index}."
+                attn = prefix + "self_attn."
+                residual = hidden
+                q_projected, k_projected, v_projected = self._project_many(
+                    hidden, weights, (
+                        attn + "q_proj.weight",
+                        attn + "k_proj.weight",
+                        attn + "v_proj.weight",
+                    ),
+                )
+                q = rms_norm(
+                    q_projected, weights[attn + "q_norm.weight"], profile.rms_norm_eps,
+                ).reshape(len(ids), profile.attention_heads, profile.head_dim)
+                k = rms_norm(
+                    k_projected, weights[attn + "k_norm.weight"], profile.rms_norm_eps,
+                ).reshape(len(ids), profile.kv_heads, profile.head_dim)
+                v = v_projected.reshape(
+                    len(ids), profile.kv_heads, profile.head_dim
+                )
+                kind = profile.layer_types[layer_index]
+                inv_freq, attention_factor = self._rope[kind]
+                q, k = apply_rope_sequence(
+                    q, k, inv_freq, attention_factor, start_position=0
+                )
+                # The decode path stores K/V in the configured cache dtype.
+                # Use the same rounded values for prefill attention and cache.
+                cached_keys = k.astype(self.kv_dtype, copy=False)
+                cached_values = v.astype(self.kv_dtype, copy=False)
+                context = grouped_causal_attention_sequence(
+                    q, cached_keys, cached_values,
+                    num_query_heads=profile.attention_heads,
+                    sliding_window=(
+                        profile.sliding_window if kind == "sliding_attention" else None
+                    ),
+                    cancel_event=cancel_event,
+                ).reshape(len(ids), profile.hidden_size)
+                self.kv.append_many(
+                    layer_index, 0, cached_keys, cached_values
+                )
+
+                attention_output = self._project(
+                    context, weights, attn + "o_proj.weight"
+                )
+                attention_output = rms_norm(
+                    attention_output,
+                    weights[prefix + "post_attention_layernorm.weight"],
+                    profile.rms_norm_eps,
+                )
+                hidden = residual + attention_output
+
+                residual = hidden
+                gate_projected, up = self._project_many(
+                    hidden, weights, (
+                        prefix + "mlp.gate_proj.weight",
+                        prefix + "mlp.up_proj.weight",
+                    ),
+                )
+                gate = silu(gate_projected)
+                mlp_output = self._project(
+                    gate * up, weights, prefix + "mlp.down_proj.weight"
+                )
+                mlp_output = rms_norm(
+                    mlp_output,
+                    weights[prefix + "post_feedforward_layernorm.weight"],
+                    profile.rms_norm_eps,
+                )
+                hidden = residual + mlp_output
+
+                # Report completed layers, so cancellation requested by the
+                # callback is observed at a real layer boundary, not halfway
+                # through the current layer's attention operation.
+                if progress_callback is not None:
+                    progress_callback({
+                        "phase": "prefill",
+                        "detail": f"Completed transformer layer {layer_index + 1}/{profile.layers}",
+                        "prompt_tokens": len(ids),
+                        "processed_prompt_tokens": 0,
+                        "generated_tokens": 0,
+                        "layer_index": layer_index,
+                        "layers_total": profile.layers,
+                    })
+                if cancel_event is not None and cancel_event.is_set():
+                    raise GenerationCancelledError(
+                        "prefill cancelled between transformer layers"
+                    )
+
+            hidden = rms_norm(hidden, self.model.final_norm(), profile.rms_norm_eps)
+            self._position = len(ids)
+            return hidden
+        except Exception:
+            self.reset()
+            raise
+
     def forward_token(self, token_id: int, position: int) -> np.ndarray:
         try:
             return self._forward_token_impl(token_id, position)
@@ -296,24 +751,27 @@ class OLMo3CPUReferenceGraph:
             prefix = f"model.layers.{layer_index}."
             attn = prefix + "self_attn."
             residual = hidden
+            q_projected, k_projected, v_projected = self._project_many(
+                hidden, weights, (
+                    attn + "q_proj.weight",
+                    attn + "k_proj.weight",
+                    attn + "v_proj.weight",
+                ),
+            )
             q = rms_norm(
-                self._project(hidden, weights, attn + "q_proj.weight"),
-                weights[attn + "q_norm.weight"], profile.rms_norm_eps,
+                q_projected, weights[attn + "q_norm.weight"], profile.rms_norm_eps,
             ).reshape(profile.attention_heads, profile.head_dim)
             k = rms_norm(
-                self._project(hidden, weights, attn + "k_proj.weight"),
-                weights[attn + "k_norm.weight"], profile.rms_norm_eps,
+                k_projected, weights[attn + "k_norm.weight"], profile.rms_norm_eps,
             ).reshape(profile.kv_heads, profile.head_dim)
-            v = self._project(hidden, weights, attn + "v_proj.weight").reshape(
-                profile.kv_heads, profile.head_dim
-            )
+            v = v_projected.reshape(profile.kv_heads, profile.head_dim)
             kind = profile.layer_types[layer_index]
             inv_freq, attention_factor = self._rope[kind]
             q, k = apply_rope(q, k, position, inv_freq, attention_factor)
             self.kv.append(layer_index, position, k, v)
-            keys, values = self.kv.view(layer_index)
-            context = grouped_causal_attention(
-                q, keys, values, num_query_heads=profile.attention_heads,
+            key_value_parts = self.kv.view_parts(layer_index)
+            context = grouped_causal_attention_parts(
+                q, key_value_parts, num_query_heads=profile.attention_heads,
                 sliding_window=profile.sliding_window if kind == "sliding_attention" else None,
             ).reshape(1, profile.hidden_size)
             attention_output = self._project(context, weights, attn + "o_proj.weight")
@@ -324,8 +782,13 @@ class OLMo3CPUReferenceGraph:
             hidden = residual + attention_output
 
             residual = hidden
-            gate = silu(self._project(hidden, weights, prefix + "mlp.gate_proj.weight"))
-            up = self._project(hidden, weights, prefix + "mlp.up_proj.weight")
+            gate_projected, up = self._project_many(
+                hidden, weights, (
+                    prefix + "mlp.gate_proj.weight",
+                    prefix + "mlp.up_proj.weight",
+                ),
+            )
+            gate = silu(gate_projected)
             mlp_output = self._project(gate * up, weights, prefix + "mlp.down_proj.weight")
             mlp_output = rms_norm(
                 mlp_output, weights[prefix + "post_feedforward_layernorm.weight"],
@@ -347,10 +810,39 @@ class OLMo3CPUReferenceGraph:
         for start in range(0, vocab_size, vocab_tile):
             end = min(vocab_size, start + vocab_tile)
             output_rows = self.model.output_rows(start, end)
-            if self.backend is None:
-                tile_logits = np.matmul(hidden.astype(np.float32), output_rows.T)
+            hidden32 = hidden.astype(np.float32)
+            if output_rows.dtype == np.uint16:
+                bf16_matmul = (
+                    getattr(self.backend, "matmul_bf16_weighted", None)
+                    if self.backend is not None else None
+                )
+                if callable(bf16_matmul):
+                    model_id = str(self.model.checkpoint.model_id)
+                    tensor_name = getattr(
+                        self.model, "output_vocab_tensor_name", "output-vocabulary"
+                    )
+                    tile_logits = bf16_matmul(
+                        hidden32,
+                        output_rows.T,
+                        cache_key=(model_id + ":vocab", tensor_name, start, end),
+                        cache_model_bytes=int(getattr(
+                            self.model, "output_vocab_projection_bytes_bf16",
+                            output_rows.size * 2,
+                        )),
+                    )
+                else:
+                    output32 = (
+                        output_rows.astype(np.uint32, copy=False) << 16
+                    ).view(np.float32)
+                    tile_logits = (
+                        np.matmul(hidden32, output32.T)
+                        if self.backend is None
+                        else self.backend.matmul(hidden32, output32.T)
+                    )
+            elif self.backend is None:
+                tile_logits = np.matmul(hidden32, output_rows.T)
             else:
-                tile_logits = self.backend.matmul(hidden.astype(np.float32), output_rows.T)
+                tile_logits = self.backend.matmul(hidden32, output_rows.T)
             output[start:end] = tile_logits.reshape(-1)
         return output
 
@@ -365,35 +857,57 @@ class OLMo3CPUReferenceGraph:
         repeat_token_ids: list[int] | None = None,
         repeat_penalty: float = 1.0,
     ) -> int:
-        values = np.asarray(logits, dtype=np.float32).copy()
+        raw_values = np.asarray(logits)
+        values = np.asarray(raw_values, dtype=np.float32)
+        owns_values = not np.shares_memory(values, raw_values)
         if values.ndim != 1 or values.size == 0:
             raise OLMo3OperatorError("sampling requires a non-empty one-dimensional logits array")
         if temperature < 0 or top_k < 0 or not 0 < top_p <= 1 or repeat_penalty <= 0:
             raise ValueError("temperature/top_k/top_p/repeat_penalty sampling parameters are invalid")
-        for token_id in set(repeat_token_ids or []):
-            if 0 <= token_id < values.size:
+
+        repeated = {
+            token_id for token_id in (repeat_token_ids or ())
+            if 0 <= token_id < values.size
+        }
+        if repeated and repeat_penalty != 1.0:
+            if not owns_values:
+                values = values.copy()
+                owns_values = True
+            for token_id in repeated:
                 if values[token_id] < 0:
                     values[token_id] *= repeat_penalty
                 else:
                     values[token_id] /= repeat_penalty
+
         if temperature == 0:
             return int(np.argmax(values))
+
+        # Make exactly one working copy when needed, then scale it in place.
+        # This avoids a second full-vocabulary allocation when repeat penalties
+        # already required a copy.
+        if not owns_values:
+            values = values.copy()
         values /= temperature
+        candidate_ids = None
         if top_k and top_k < values.size:
-            keep = np.argpartition(values, -top_k)[-top_k:]
-            mask = np.ones(values.size, dtype=bool)
-            mask[keep] = False
-            values[mask] = -np.inf
+            # Compact to the K candidates instead of allocating a full-vocabulary
+            # boolean mask and retaining K-sized values in a vocabulary array.
+            candidate_ids = np.argpartition(values, -top_k)[-top_k:]
+            values = values[candidate_ids]
+
         values -= np.max(values)
         probabilities = np.exp(values)
         probabilities /= probabilities.sum()
         if top_p < 1:
+            # If Top-K is active this sort is limited to K entries, not vocab size.
             order = np.argsort(probabilities)[::-1]
             cumulative = np.cumsum(probabilities[order])
             remove = cumulative - probabilities[order] >= top_p
             probabilities[order[remove]] = 0.0
             probabilities /= probabilities.sum()
-        return int(rng.choice(values.size, p=probabilities))
+
+        selected = int(rng.choice(values.size, p=probabilities))
+        return selected if candidate_ids is None else int(candidate_ids[selected])
 
     def generate(
         self,
@@ -409,8 +923,10 @@ class OLMo3CPUReferenceGraph:
         stop: list[str] | None = None,
         cancel_event: Any | None = None,
         progress_callback: Callable[[Mapping[str, Any]], None] | None = None,
+        token_callback: Callable[[str], None] | None = None,
+        prompt_token_ids: Iterable[int] | None = None,
     ) -> str:
-        """Generate text with cooperative cancellation and detailed progress updates."""
+        """Generate text with cooperative cancellation, progress and incremental text output."""
         def report(phase: str, detail: str, **metrics: int) -> None:
             if progress_callback is not None:
                 progress_callback({"phase": phase, "detail": detail, **metrics})
@@ -426,6 +942,26 @@ class OLMo3CPUReferenceGraph:
         if repeat_penalty <= 0 or repeat_last_n < -1:
             raise ValueError("repeat_penalty must be positive and repeat_last_n must be -1 or non-negative")
         stop_sequences = [item for item in (stop or []) if isinstance(item, str) and item]
+        streamed_text = ""
+
+        def emit_stream_text(decoded_text: str, *, final: bool = False) -> None:
+            nonlocal streamed_text
+            if token_callback is None or not isinstance(decoded_text, str):
+                return
+            holdback = max((len(marker) for marker in stop_sequences), default=1) - 1
+            safe_end = len(decoded_text) if final else max(0, len(decoded_text) - holdback)
+            safe_text = decoded_text[:safe_end]
+            # Never send text that would revise an already emitted prefix.
+            if not safe_text.startswith(streamed_text):
+                return
+            fragment = safe_text[len(streamed_text):]
+            if fragment:
+                token_callback(fragment)
+                streamed_text = safe_text
+
+        stream_decoder = None
+        stream_decoded_text = ""
+
         if max_new_tokens == 0:
             report("complete", "No output tokens requested", prompt_tokens=0,
                    processed_prompt_tokens=0, generated_tokens=0)
@@ -433,7 +969,11 @@ class OLMo3CPUReferenceGraph:
         report("tokenizing", "Counting prompt tokens", prompt_tokens=0,
                processed_prompt_tokens=0, generated_tokens=0)
         check_cancelled()
-        prompt_ids = self.model.checkpoint.encode(prompt)
+        prompt_ids = (
+            self.model.checkpoint.encode(prompt)
+            if prompt_token_ids is None
+            else [int(token_id) for token_id in prompt_token_ids]
+        )
         if not prompt_ids:
             raise OLMo3OperatorError("tokenizer produced an empty prompt")
         if len(prompt_ids) + max_new_tokens > self.context_tokens:
@@ -441,48 +981,115 @@ class OLMo3CPUReferenceGraph:
                 f"prompt plus generation ({len(prompt_ids) + max_new_tokens}) exceeds "
                 f"the configured context budget ({self.context_tokens})"
             )
+        if token_callback is not None:
+            tokenizer_factory = getattr(self.model.checkpoint, "tokenizer", None)
+            if callable(tokenizer_factory):
+                try:
+                    tokenizer = tokenizer_factory()
+                    decoder_factory = getattr(tokenizer, "decode_stream", None)
+                    if callable(decoder_factory):
+                        # DecodeStream needs the prompt IDs for decoders whose
+                        # first continuation token depends on left context.
+                        stream_decoder = decoder_factory(
+                            ids=prompt_ids, skip_special_tokens=True
+                        )
+                except Exception:
+                    # Tokenizer.decode below remains the compatibility fallback.
+                    stream_decoder = None
         self.reset()
         report("prefill", "Processing conversation context", prompt_tokens=len(prompt_ids),
                processed_prompt_tokens=0, generated_tokens=0)
         rng = np.random.default_rng(seed)
         logits = None
         try:
-            for position, token_id in enumerate(prompt_ids):
-                check_cancelled()
-                hidden = self.forward_token(int(token_id), position)
-                logits = self.logits(hidden)
-                report("prefill", "Reading context and building the KV cache",
-                       prompt_tokens=len(prompt_ids), processed_prompt_tokens=position + 1,
-                       generated_tokens=0)
+            check_cancelled()
+            hidden_states = self.prefill_tokens(
+                prompt_ids, cancel_event=cancel_event,
+                progress_callback=progress_callback,
+            )
+            check_cancelled()
+            # Only the last prefilled position supplies the first generation logits.
+            logits = self.logits(hidden_states[-1:])
+            report("prefill", "Prompt context and KV cache ready",
+                   prompt_tokens=len(prompt_ids), processed_prompt_tokens=len(prompt_ids),
+                   generated_tokens=0)
             eos_value = self.model.checkpoint.config.get("eos_token_id")
             eos_ids = set(eos_value if isinstance(eos_value, list) else [eos_value])
             generated: list[int] = []
             for index in range(max_new_tokens):
                 check_cancelled()
                 assert logits is not None
-                history = prompt_ids + generated
-                repeated = history if repeat_last_n == -1 else history[-repeat_last_n:] if repeat_last_n else []
+                if repeat_last_n == -1:
+                    repeated = prompt_ids + generated
+                elif repeat_last_n:
+                    generated_tail = generated[-repeat_last_n:]
+                    prompt_count = max(0, repeat_last_n - len(generated_tail))
+                    repeated = (
+                        prompt_ids[-prompt_count:] + generated_tail
+                        if prompt_count else generated_tail
+                    )
+                else:
+                    repeated = []
                 token_id = self._sample(
                     logits, temperature=temperature, top_k=top_k, top_p=top_p, rng=rng,
                     repeat_token_ids=repeated, repeat_penalty=repeat_penalty,
                 )
                 generated.append(token_id)
-                decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
                 report("generating", "Generating response tokens",
                        prompt_tokens=len(prompt_ids), processed_prompt_tokens=len(prompt_ids),
                        generated_tokens=len(generated))
-                if token_id in eos_ids or any(marker in decoded for marker in stop_sequences):
+                if token_id in eos_ids:
                     break
+                if stream_decoder is not None:
+                    piece = stream_decoder.step(token_id)
+                    if isinstance(piece, str):
+                        stream_decoded_text += piece
+                    decoded_for_stop = stream_decoded_text
+                elif token_callback is not None or stop_sequences:
+                    # The compiled HF tokenizer has no incremental decoder. Re-decoding
+                    # the entire generated prefix on every token is quadratic work.
+                    # With no stop strings, decode once for the first visible token and
+                    # then in small groups; stop matching still checks every token.
+                    should_decode = bool(stop_sequences) or (
+                        token_callback is not None
+                        and (
+                            len(generated) == 1
+                            or len(generated) % _STREAM_DECODE_INTERVAL == 0
+                        )
+                    )
+                    if should_decode:
+                        decoded_for_stop = self.model.checkpoint.decode(
+                            generated, skip_special_tokens=True
+                        )
+                        stream_decoded_text = decoded_for_stop
+                    else:
+                        decoded_for_stop = stream_decoded_text
+                else:
+                    decoded_for_stop = ""
+                stop_positions = [
+                    decoded_for_stop.find(marker)
+                    for marker in stop_sequences if marker in decoded_for_stop
+                ]
+                if stop_positions:
+                    emit_stream_text(decoded_for_stop[:min(stop_positions)], final=True)
+                    break
+                if token_callback is not None:
+                    emit_stream_text(decoded_for_stop)
                 if index + 1 < max_new_tokens:
                     check_cancelled()
                     position = len(prompt_ids) + index
                     hidden = self.forward_token(token_id, position)
                     logits = self.logits(hidden)
             check_cancelled()
-            decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
+            decoded = (
+                stream_decoded_text
+                if stream_decoder is not None
+                else self.model.checkpoint.decode(generated, skip_special_tokens=True)
+            )
             stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
             if stop_positions:
                 decoded = decoded[:min(stop_positions)]
+            emit_stream_text(decoded, final=True)
             report("complete", "Response complete",
                    prompt_tokens=len(prompt_ids), processed_prompt_tokens=len(prompt_ids),
                    generated_tokens=len(generated))

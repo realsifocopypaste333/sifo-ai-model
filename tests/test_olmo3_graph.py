@@ -6,7 +6,10 @@ from sifo.runtime.olmo3_graph import (
     OLMo3CPUReferenceGraph,
     OLMo3KVCache,
     apply_rope,
+    apply_rope_sequence,
     grouped_causal_attention,
+    grouped_causal_attention_sequence,
+    grouped_causal_attention_parts,
     rms_norm,
     rope_parameters,
 )
@@ -75,6 +78,25 @@ def test_grouped_causal_attention_expands_kv_heads_and_respects_window():
     assert np.isfinite(result).all()
 
 
+def test_grouped_attention_matches_explicit_kv_repeat_without_materializing_groups():
+    rng = np.random.default_rng(27)
+    query = rng.normal(size=(8, 16)).astype(np.float32)
+    keys = rng.normal(size=(2, 19, 16)).astype(np.float32)
+    values = rng.normal(size=(2, 19, 16)).astype(np.float32)
+
+    actual = grouped_causal_attention(
+        query, keys, values, num_query_heads=8,
+    )
+    expanded_keys = np.repeat(keys, 4, axis=0)
+    expanded_values = np.repeat(values, 4, axis=0)
+    scores = np.einsum("hd,htd->ht", query, expanded_keys) / np.sqrt(16.0)
+    scores -= np.max(scores, axis=-1, keepdims=True)
+    probs = np.exp(scores)
+    probs /= np.sum(probs, axis=-1, keepdims=True)
+    expected = np.einsum("ht,htd->hd", probs, expanded_values)
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+
+
 def test_kv_cache_uses_ring_window_for_swa_and_full_context_for_global_layers():
     profile = OLMo3Profile.from_config(_config())
     cache = OLMo3KVCache(profile, context_tokens=8)
@@ -88,6 +110,28 @@ def test_kv_cache_uses_ring_window_for_swa_and_full_context_for_global_layers():
     assert full.shape == (1, 5, 2)
     np.testing.assert_array_equal(swa[0, :, 0], [2, 3, 4])
     np.testing.assert_array_equal(full[0, :, 0], [0, 1, 2, 3, 4])
+
+
+def test_kv_cache_returns_zero_copy_slices_until_ring_wraps():
+    profile = OLMo3Profile.from_config(_config())
+    cache = OLMo3KVCache(profile, context_tokens=8)
+    for position in range(2):
+        key = np.full((1, 2), position, dtype=np.float32)
+        cache.append(0, position, key, key)
+    keys, values = cache.view(0)
+    assert np.shares_memory(keys, cache._layers[0].keys)
+    assert np.shares_memory(values, cache._layers[0].values)
+
+
+def test_kv_cache_preserves_chronological_order_after_multiple_wraps():
+    profile = OLMo3Profile.from_config(_config())
+    cache = OLMo3KVCache(profile, context_tokens=8)
+    for position in range(8):
+        key = np.full((1, 2), position, dtype=np.float32)
+        cache.append(0, position, key, key)
+    keys, values = cache.view(0)
+    np.testing.assert_array_equal(keys[0, :, 0], [5, 6, 7])
+    np.testing.assert_array_equal(values[0, :, 0], [5, 6, 7])
 
 
 class _FakeCheckpoint:
@@ -197,3 +241,478 @@ def test_olmo3_graph_dispatches_dense_products_to_optional_backend():
     assert hidden.shape == (1, 4)
     assert logits.shape == (8,)
     assert backend.calls > 0
+
+
+
+def test_kv_cache_exposes_zero_copy_chronological_spans_after_wrap():
+    profile = OLMo3Profile.from_config(_config())
+    cache = OLMo3KVCache(profile, context_tokens=8)
+    for position in range(8):
+        key = np.full((1, 2), position, dtype=np.float32)
+        value = key + 0.25
+        cache.append(0, position, key, value)
+
+    parts = cache.view_parts(0)
+    assert len(parts) == 2
+    assert all(np.shares_memory(keys, cache._layers[0].keys) for keys, _ in parts)
+    assert all(np.shares_memory(values, cache._layers[0].values) for _, values in parts)
+    np.testing.assert_array_equal(
+        np.concatenate([keys[0, :, 0] for keys, _ in parts]), [5, 6, 7]
+    )
+
+
+def test_attention_over_ring_spans_matches_contiguous_reference():
+    rng = np.random.default_rng(2026)
+    query = rng.normal(size=(8, 16)).astype(np.float32)
+    keys = rng.normal(size=(2, 19, 16)).astype(np.float32)
+    values = rng.normal(size=(2, 19, 16)).astype(np.float32)
+    split = 7
+    parts = ((keys[:, :split], values[:, :split]),
+             (keys[:, split:], values[:, split:]))
+
+    actual = grouped_causal_attention_parts(
+        query, parts, num_query_heads=8
+    )
+    expected = grouped_causal_attention(
+        query, keys, values, num_query_heads=8
+    )
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+
+
+def test_prefill_only_computes_logits_for_final_prompt_token():
+    model = _FakeModel()
+    model.checkpoint.encode = lambda text: [1, 2, 3, 4]
+    graph = OLMo3CPUReferenceGraph(model, context_tokens=8)
+    original_logits = graph.logits
+    calls = []
+
+    def counted_logits(hidden, **kwargs):
+        calls.append(hidden.copy())
+        return original_logits(hidden, **kwargs)
+
+    graph.logits = counted_logits
+    graph.generate("a longer prompt", max_new_tokens=2, temperature=0, top_k=1, top_p=1)
+    # One logits pass for the last prompt token and one for the first generated
+    # token. The other prompt positions never need vocabulary projection.
+    assert len(calls) == 2
+
+
+
+def test_attention_accumulates_fp32_directly_from_fp16_kv_spans():
+    rng = np.random.default_rng(4815)
+    query = rng.normal(size=(8, 32)).astype(np.float32)
+    keys = rng.normal(size=(2, 513, 32)).astype(np.float16)
+    values = rng.normal(size=(2, 513, 32)).astype(np.float16)
+    parts = (
+        (keys[:, :109], values[:, :109]),
+        (keys[:, 109:377], values[:, 109:377]),
+        (keys[:, 377:], values[:, 377:]),
+    )
+
+    actual = grouped_causal_attention_parts(
+        query, parts, num_query_heads=8
+    )
+    grouped_query = query.reshape(2, 4, 32)
+    keys32 = keys.astype(np.float32)
+    values32 = values.astype(np.float32)
+    scores = np.einsum("hgd,htd->hgt", grouped_query, keys32, optimize=True)
+    scores *= 1.0 / np.sqrt(32.0)
+    scores -= np.max(scores, axis=-1, keepdims=True)
+    probabilities = np.exp(scores)
+    probabilities /= probabilities.sum(axis=-1, keepdims=True)
+    expected = np.einsum(
+        "hgt,htd->hgd", probabilities, values32, optimize=True
+    ).reshape(8, 32)
+    np.testing.assert_allclose(actual, expected, rtol=2e-5, atol=2e-6)
+
+
+
+def test_top_p_with_top_k_compacts_to_candidates_and_matches_reference():
+    rng = np.random.default_rng(7781)
+    logits = rng.normal(size=4096).astype(np.float32)
+    original = logits.copy()
+    temperature = 0.73
+    top_k = 37
+    top_p = 0.88
+    seed = 912
+
+    actual = OLMo3CPUReferenceGraph._sample(
+        logits, temperature=temperature, top_k=top_k, top_p=top_p,
+        rng=np.random.default_rng(seed),
+    )
+
+    values = original / temperature
+    keep = np.argpartition(values, -top_k)[-top_k:]
+    candidate_values = values[keep]
+    candidate_values = candidate_values - np.max(candidate_values)
+    probabilities = np.exp(candidate_values)
+    probabilities /= probabilities.sum()
+    order = np.argsort(probabilities)[::-1]
+    cumulative = np.cumsum(probabilities[order])
+    remove = cumulative - probabilities[order] >= top_p
+    probabilities[order[remove]] = 0.0
+    probabilities /= probabilities.sum()
+    expected = int(keep[np.random.default_rng(seed).choice(len(keep), p=probabilities)])
+
+    assert actual == expected
+    np.testing.assert_array_equal(logits, original)
+
+
+def test_graph_logits_keeps_bf16_vocabulary_tiles_on_capable_backend():
+    source=np.arange(32,dtype=np.float32).reshape(8,4)/9.0
+    bits=source.view(np.uint32)
+    words=((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
+    seen=[]
+
+    class Checkpoint:
+        model_id="fixture"
+        config={"vocab_size":8}
+    class Model:
+        checkpoint=Checkpoint()
+        output_vocab_projection_bytes_bf16=words.nbytes
+        output_vocab_tensor_name="lm_head.weight"
+        @property
+        def output_vocab_size(self): return 8
+        def output_rows(self,start,stop): return words[start:stop]
+    class Backend:
+        def matmul_bf16_weighted(self,left,right,*,cache_key,cache_model_bytes=None):
+            seen.append((right.dtype,cache_key,cache_model_bytes))
+            decoded=(right.astype(np.uint32)<<16).view(np.float32)
+            return left@decoded
+
+    graph=object.__new__(OLMo3CPUReferenceGraph)
+    graph.model=Model()
+    graph.backend=Backend()
+    hidden=np.array([[1.0,0.5,-0.25,2.0]],dtype=np.float32)
+    logits=graph.logits(hidden,vocab_tile=3)
+    expected=hidden@((words.astype(np.uint32)<<16).view(np.float32)).T
+    np.testing.assert_allclose(logits,expected.reshape(-1),rtol=1e-6,atol=1e-6)
+    assert len(seen)==3
+    assert all(dtype==np.uint16 for dtype,_,_ in seen)
+    assert all(key[0]=="fixture:vocab" for _,key,_ in seen)
+
+
+
+def test_generation_decodes_only_once_when_no_stop_strings_are_configured():
+    model = _FakeModel()
+    calls = []
+    original_decode = model.checkpoint.decode
+
+    def counted_decode(token_ids, *, skip_special_tokens=True):
+        calls.append(tuple(token_ids))
+        return original_decode(token_ids, skip_special_tokens=skip_special_tokens)
+
+    model.checkpoint.decode = counted_decode
+    graph = OLMo3CPUReferenceGraph(model, context_tokens=8)
+    result = graph.generate(
+        "hello", max_new_tokens=4, temperature=0, top_k=1, top_p=1,
+    )
+    assert result
+    assert len(calls) == 1
+
+
+def test_generation_checks_stop_strings_only_when_configured():
+    model = _FakeModel()
+    calls = []
+    original_decode = model.checkpoint.decode
+
+    def counted_decode(token_ids, *, skip_special_tokens=True):
+        calls.append(tuple(token_ids))
+        return original_decode(token_ids, skip_special_tokens=skip_special_tokens)
+
+    model.checkpoint.decode = counted_decode
+    graph = OLMo3CPUReferenceGraph(model, context_tokens=8)
+    result = graph.generate(
+        "hello", max_new_tokens=4, temperature=0, top_k=1, top_p=1, stop=[" "],
+    )
+    assert result
+    assert len(calls) >= 2
+
+
+
+def test_sampler_repeat_penalty_does_not_mutate_input_logits():
+    logits=np.array([1.0,-2.0,3.0,4.0],dtype=np.float32)
+    original=logits.copy()
+    selected=OLMo3CPUReferenceGraph._sample(
+        logits,temperature=0.8,top_k=3,top_p=0.9,
+        rng=np.random.default_rng(19),repeat_token_ids=[0,1,3],
+        repeat_penalty=1.2,
+    )
+    assert 0 <= selected < logits.size
+    np.testing.assert_array_equal(logits,original)
+
+
+
+def test_generation_builds_only_the_requested_repetition_history_tail():
+    model=_FakeModel()
+    model.checkpoint.encode=lambda text:[2,3,4,5,6]
+    captured=[]
+    graph=OLMo3CPUReferenceGraph(model,context_tokens=16)
+
+    def sample(logits,**kwargs):
+        captured.append(list(kwargs["repeat_token_ids"]))
+        return 1
+
+    graph._sample=sample
+    graph.generate(
+        "prompt",max_new_tokens=3,temperature=0,top_k=1,top_p=1,
+        repeat_last_n=3,
+    )
+    assert captured == [[4,5,6],[5,6,1],[6,1,1]]
+
+
+
+def test_online_attention_respects_sliding_window_across_multiple_spans():
+    rng=np.random.default_rng(558)
+    query=rng.normal(size=(4,16)).astype(np.float32)
+    keys=rng.normal(size=(1,700,16)).astype(np.float16)
+    values=rng.normal(size=(1,700,16)).astype(np.float16)
+    parts=((keys[:,:123],values[:,:123]),
+           (keys[:,123:511],values[:,123:511]),
+           (keys[:,511:],values[:,511:]))
+    actual=grouped_causal_attention_parts(
+        query,parts,num_query_heads=4,sliding_window=321,
+    )
+    selected_keys=keys[:,-321:].astype(np.float32)
+    selected_values=values[:,-321:].astype(np.float32)
+    scores=np.einsum(
+        "hgd,htd->hgt",query.reshape(1,4,16),selected_keys,optimize=True
+    )/np.sqrt(16.0)
+    scores-=np.max(scores,axis=-1,keepdims=True)
+    probabilities=np.exp(scores)
+    probabilities/=probabilities.sum(axis=-1,keepdims=True)
+    expected=np.einsum(
+        "hgt,htd->hgd",probabilities,selected_values,optimize=True
+    ).reshape(4,16)
+    np.testing.assert_allclose(actual,expected,rtol=2e-5,atol=2e-6)
+
+
+
+def test_graph_requests_fused_qkv_and_gate_up_projection_groups():
+    model=_FakeModel()
+    graph=OLMo3CPUReferenceGraph(model,context_tokens=8)
+    calls=[]
+    original=graph._project_many
+
+    def recording(x,weights,names):
+        calls.append(tuple(names))
+        return original(x,weights,names)
+
+    graph._project_many=recording
+    hidden=graph.forward_token(1,0)
+    assert hidden.shape==(1,4)
+    expected = []
+    for layer_index in range(4):
+        prefix = f"model.layers.{layer_index}."
+        expected.extend([
+            (
+                prefix + "self_attn.q_proj.weight",
+                prefix + "self_attn.k_proj.weight",
+                prefix + "self_attn.v_proj.weight",
+            ),
+            (
+                prefix + "mlp.gate_proj.weight",
+                prefix + "mlp.up_proj.weight",
+            ),
+        ])
+    assert calls == expected
+
+
+
+def test_batched_rope_matches_per_position_reference():
+    rng=np.random.default_rng(828)
+    q=rng.normal(size=(7,4,16)).astype(np.float32)
+    k=rng.normal(size=(7,2,16)).astype(np.float32)
+    inv=np.arange(8,dtype=np.float32)/100.0+0.001
+    actual_q,actual_k=apply_rope_sequence(q,k,inv,1.17,start_position=9)
+    expected=[
+        apply_rope(q[i],k[i],9+i,inv,1.17)
+        for i in range(q.shape[0])
+    ]
+    np.testing.assert_allclose(actual_q,np.stack([x[0] for x in expected]),rtol=1e-6,atol=1e-6)
+    np.testing.assert_allclose(actual_k,np.stack([x[1] for x in expected]),rtol=1e-6,atol=1e-6)
+
+
+def test_sequence_online_attention_matches_single_token_gqa_with_causal_mask():
+    rng=np.random.default_rng(829)
+    query=rng.normal(size=(19,8,16)).astype(np.float32)
+    keys=rng.normal(size=(19,2,16)).astype(np.float16)
+    values=rng.normal(size=(19,2,16)).astype(np.float16)
+    for window in (None,5):
+        # Masked online softmax must not evaluate invalid -inf - -inf
+        # arithmetic, even for query/key tiles with no causal overlap.
+        with np.errstate(invalid="raise"):
+            actual=grouped_causal_attention_sequence(
+                query,keys,values,num_query_heads=8,sliding_window=window,
+                query_tile_tokens=6,key_tile_tokens=7,
+            )
+        expected=[]
+        for position in range(query.shape[0]):
+            if window is None:
+                start=0
+            else:
+                start=max(0,position-window+1)
+            expected.append(grouped_causal_attention(
+                query[position],
+                keys[start:position+1].transpose(1,0,2),
+                values[start:position+1].transpose(1,0,2),
+                num_query_heads=8,
+            ))
+        np.testing.assert_allclose(
+            actual,np.stack(expected),rtol=2e-5,atol=2e-6
+        )
+
+
+def test_batched_kv_append_matches_sequential_ring_cache():
+    profile=OLMo3Profile.from_config(_config())
+    rng=np.random.default_rng(830)
+    keys=rng.normal(size=(8,1,2)).astype(np.float32)
+    values=rng.normal(size=(8,1,2)).astype(np.float32)
+    batch=OLMo3KVCache(profile,context_tokens=8,dtype=np.float16)
+    sequential=OLMo3KVCache(profile,context_tokens=8,dtype=np.float16)
+    for layer in (0,3):
+        batch.append_many(layer,0,keys,values)
+        for position in range(8):
+            sequential.append(layer,position,keys[position],values[position])
+        bk,bv=batch.view(layer)
+        sk,sv=sequential.view(layer)
+        np.testing.assert_array_equal(bk,sk)
+        np.testing.assert_array_equal(bv,sv)
+
+
+def test_batched_prefill_matches_sequential_token_forward_and_kv_state():
+    token_ids=[1,2,3,4,5,6]
+    batch_graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
+    reference_graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
+    actual=batch_graph.prefill_tokens(token_ids)
+    expected=np.concatenate([
+        reference_graph.forward_token(token_id,position)
+        for position,token_id in enumerate(token_ids)
+    ],axis=0)
+    np.testing.assert_allclose(actual,expected,rtol=3e-5,atol=3e-6)
+    assert batch_graph._position==len(token_ids)
+    for layer in range(batch_graph.profile.layers):
+        actual_keys,actual_values=batch_graph.kv.view(layer)
+        expected_keys,expected_values=reference_graph.kv.view(layer)
+        np.testing.assert_array_equal(actual_keys,expected_keys)
+        np.testing.assert_array_equal(actual_values,expected_values)
+
+
+def test_generate_uses_batched_prefill_once():
+    graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
+    calls=[]
+    original=graph.prefill_tokens
+    def counted(ids, **kwargs):
+        calls.append((tuple(ids), set(kwargs)))
+        return original(ids, **kwargs)
+    graph.prefill_tokens=counted
+    assert graph.generate(
+        "hello",max_new_tokens=2,temperature=0,top_k=1,top_p=1
+    )
+    assert calls==[((1,2), {"cancel_event", "progress_callback"})]
+
+
+
+
+
+
+def test_generate_streams_text_fragments_as_tokens_are_decoded():
+    model = _FakeModel()
+    model.checkpoint.encode = lambda _text: (_ for _ in ()).throw(
+        AssertionError("pre-tokenized prompts must not be encoded again")
+    )
+    decoder_args = {}
+
+    class _Decoder:
+        def step(self, token_id):
+            return str(token_id)
+
+    class _Tokenizer:
+        def decode_stream(self, *, ids=None, skip_special_tokens=False):
+            decoder_args["ids"] = ids
+            decoder_args["skip_special_tokens"] = skip_special_tokens
+            return _Decoder()
+
+    model.checkpoint.tokenizer = lambda: _Tokenizer()
+    graph = OLMo3CPUReferenceGraph(model, context_tokens=8)
+    token_ids = iter([2, 3, 4])
+    graph._sample = lambda _logits, **_kwargs: next(token_ids)
+    fragments = []
+
+    result = graph.generate(
+        "hello", max_new_tokens=3, temperature=0, top_k=1, top_p=1,
+        prompt_token_ids=[1, 2], token_callback=fragments.append,
+    )
+
+    assert decoder_args == {"ids": [1, 2], "skip_special_tokens": True}
+    assert len(fragments) == 3
+    assert "".join(fragments) == result
+
+
+def test_batched_prefill_can_be_cancelled_between_layers_and_resets_kv_state():
+    import threading
+    graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
+    cancel=threading.Event()
+    progress=[]
+    def on_progress(item):
+        progress.append(item)
+        if item.get("layer_index")==0:
+            cancel.set()
+
+    from sifo.runtime.olmo3_graph import GenerationCancelledError
+    import pytest
+    with pytest.raises(GenerationCancelledError,match="between transformer layers"):
+        graph.prefill_tokens(
+            [1,2,3,4],cancel_event=cancel,progress_callback=on_progress,
+        )
+    assert graph._position==0
+    assert graph.kv.length(0)==0
+    assert len(progress)==1
+    assert progress[0]["layer_index"] == 0
+    assert progress[0]["detail"].startswith("Completed transformer layer 1/")
+
+
+def test_sequence_attention_checks_cancellation_between_query_tiles():
+    import threading
+    import pytest
+    from sifo.runtime.olmo3_graph import GenerationCancelledError
+
+    rng=np.random.default_rng(9912)
+    query=rng.normal(size=(20,4,8)).astype(np.float32)
+    keys=rng.normal(size=(20,2,8)).astype(np.float16)
+    values=rng.normal(size=(20,2,8)).astype(np.float16)
+    event=threading.Event()
+    class CancellingEvent:
+        def __init__(self): self.calls=0
+        def is_set(self):
+            self.calls+=1
+            return self.calls>1
+    with pytest.raises(GenerationCancelledError,match="during attention"):
+        grouped_causal_attention_sequence(
+            query,keys,values,num_query_heads=4,
+            query_tile_tokens=4,key_tile_tokens=5,
+            cancel_event=CancellingEvent(),
+        )
+
+
+
+def test_fallback_stream_decoder_reduces_full_prefix_decode_work():
+    model = _FakeModel()
+    graph = OLMo3CPUReferenceGraph(model, context_tokens=16)
+    token_ids = iter([2, 3, 4, 5, 6, 7, 2, 3, 4])
+    decode_lengths = []
+
+    def counted_decode(ids, *, skip_special_tokens=True):
+        decode_lengths.append(len(ids))
+        return " ".join(str(token_id) for token_id in ids)
+
+    model.checkpoint.decode = counted_decode
+    graph._sample = lambda _logits, **_kwargs: next(token_ids)
+    fragments = []
+    result = graph.generate(
+        "hello", max_new_tokens=9, temperature=0, top_k=1, top_p=1,
+        prompt_token_ids=[1, 2], token_callback=fragments.append,
+    )
+
+    assert decode_lengths == [1, 4, 8, 9]
+    assert "".join(fragments) == result

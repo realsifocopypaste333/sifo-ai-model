@@ -7,7 +7,7 @@
 
 SIFO menggabungkan penyimpanan model berbasis SQLite, orkestrasi SQLite-Git yang persisten, jalur inferensi native SIFO, serta antarmuka web lokal dengan pencarian web dan media langsung. Arah jangka panjangnya adalah menyediakan fondasi bersama untuk mengimpor, memvalidasi, mengelola, dan menjalankan berbagai keluarga model AI melalui satu platform yang konsisten.
 
-> **Status saat ini:** pratinjau rekayasa eksperimental. Model referensi native saat ini adalah OLMo 3 1B Stage 4 Instruct. Jalur generasi CPU native dan alur penerimaan full-checkpoint tersedia. Vulkan saat ini hanya mempercepat perkalian matriks padat, bukan seluruh graf model. Dukungan banyak keluarga model masih menjadi sasaran arsitektur, bukan klaim bahwa semua model sudah dapat dijalankan.
+> **Status saat ini:** pratinjau rekayasa eksperimental. Target port model aktif pada `sifo-native-ai-003` adalah Molmo3-4B (decoder bahasa turunan Qwen3 + encoder visi SigLIP 2 + head grounding). Kode OLMo 3 1B yang sudah ada tetap dipertahankan sebagai implementasi referensi terpisah; kode tersebut bukan runtime Molmo3 yang bisa langsung dipakai. Inferensi native Molmo3, visi, dan grounding belum diimplementasikan atau dikualifikasi. Vulkan saat ini hanya mempercepat perkalian matriks padat. Lihat [rencana port native Molmo3-4B](docs/MOLMO3-4B-PORTING.md) dan [manifest model](models/molmo3-4b.json).
 
 <p align="center">
   <a href="wiki/id/Home.md"><strong>Wiki Bahasa Indonesia</strong></a> ·
@@ -93,7 +93,7 @@ Implementasi saat ini menerima PDF umum, DOCX/ODT/RTF, TXT/Markdown, CSV/TSV, XL
 Installer saat ini menargetkan Linux berbasis Debian 64-bit dan membutuhkan Python 3.11 atau lebih baru. Installer memeriksa ruang disk yang diperlukan sebelum memasang dependensi atau mengunduh basis data model.
 
 ~~~bash
-git clone --branch sifo-native-ai-002 --single-branch \
+git clone --branch sifo-native-ai-004 --single-branch \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
 ./install.sh
@@ -138,12 +138,19 @@ Baca [Rancangan Masa Depan dan Peta Jalan](wiki/id/10-Rancangan-Masa-Depan-dan-P
 
 ## Dokumentasi
 
+- [Branch, Sinkronisasi Bersih, dan Instalasi Lokal](wiki/id/19-Branch-dan-Sinkronisasi-Bersih.md)
+- [Pengaturan dan Konfigurasi](wiki/id/20-Pengaturan-dan-Konfigurasi.md) — preferensi browser, kontrol generasi, knowledge memory, privasi, dan konfigurasi layanan Linux.
+- [Panduan teknis branch dan instalasi](docs/id/BRANCHING-AND-CLEAN-SYNC.md)
 - [Wiki Bahasa Indonesia](wiki/id/Home.md) · [Wiki Bahasa Inggris](wiki/Home.md)
 - [Mengapa SIFO Berbeda](wiki/id/14-Mengapa-SIFO-Berbeda.md)
 - [Orkestrasi SQLite-Git](wiki/id/15-Orkestrasi-SQLite-Git.md)
 - [Lampiran Chat dan Input Multimodal](wiki/id/16-Lampiran-Chat-dan-Input-Multimodal.md)
 - [Membangun SIFO dari Nol](wiki/id/17-Membangun-SIFO-dari-Nol.md)
 - [Indeks referensi teknis Bahasa Indonesia](docs/id/README.md)
+
+## Pembelajaran Berkelanjutan & Memori Pengetahuan
+
+Native Chat mendukung memori pengetahuan SQLite lintas percakapan yang bersifat opt-in. Pengguna secara eksplisit menyimpan percakapan, dapat menyetujui teks hasil ekstraksi lampiran secara terpisah, meninjau record, mencarinya kembali, dan memilih apakah hanya pengetahuan reviewed yang boleh menjadi rujukan jawaban native berikutnya. Memori retrieval ini tidak otomatis melatih ulang bobot model. Baca [panduan teknis](docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md) dan [bab Wiki](wiki/id/18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md).
 
 ## Kontribusi
 

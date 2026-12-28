@@ -34,7 +34,7 @@ def test_olmo3_checkpoint_adapter_exposes_model_metadata_and_layers(tmp_path):
         "rope_theta": 500000.0, "qk_norm": True,
         "qk_norm_mode": "full_projection", "rms_norm_eps": 1e-6,
     }))
-    (source / "tokenizer.json").write_text('{"version":"1.0","truncation":null,"padding":null,"added_tokens":[],"normalizer":null,"pre_tokenizer":null,"post_processor":null,"decoder":null,"model":{"type":"WordLevel","vocab":{"hello":0},"unk_token":"[UNK]"}}')
+    (source / "tokenizer.json").write_text('{"version":"1.0","truncation":null,"padding":null,"added_tokens":[],"normalizer":null,"pre_tokenizer":null,"post_processor":null,"decoder":null,"model":{"type":"WordLevel","vocab":{"hello":0,"[UNK]":1},"unk_token":"[UNK]"}}')
     safetensors.save_file({
         f"model.layers.{index}.self_attn.q_proj.weight": np.ones((8, 8), dtype=np.float16)
         for index in range(16)

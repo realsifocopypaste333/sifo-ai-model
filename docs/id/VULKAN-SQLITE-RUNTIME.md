@@ -100,3 +100,39 @@ Prototipe compiler.py, vulkan_engine.py, runtime.py, dan main.py berguna sebagai
 ## Status
 
 Dokumen ini adalah desain teknis. Backend Vulkan saat ini di branch aktif hanya mempercepat perkalian matriks padat. Jangan menyatakan keseluruhan graf OLMo berjalan di Vulkan sebelum semua operator, parity, sinkronisasi, memori, dan penerimaan perangkat nyata berhasil.
+
+
+## Jalur eksekusi Vulkan saat ini dan efisiensi GPU
+
+Backend opsional memakai wgpu-native melalui backend Vulkan. Pemilihan perangkat meminta preferensi adapter berkinerja tinggi dan mencatat informasi adapter serta limit perangkat WebGPU. Backend tidak mengganti driver vendor dan tidak mengklaim memiliki kueri portable untuk budget VRAM yang tersedia secara real-time.
+
+Jalur proyeksi dense kini memiliki:
+- **Bobot BF16 dengan presisi sumber.** Tile checkpoint OLMo native tetap berupa word BF16 mentah 16-bit dalam cache proyeksi host. Saat upload Vulkan, dua nilai BF16 dikemas menjadi satu word 32-bit lalu dikembangkan ke FP32 di shader; perkalian matriks tetap mengakumulasi dan menghasilkan FP32. Ini mengurangi setengah byte cache dan upload bobot BF16 tanpa mengubah format presisi sumber checkpoint. Input matriks FP32 generik tetap didukung.
+- **Admission cache seluruh working set.** OLMo melaporkan ukuran working set proyeksi dense dalam FP32 dan BF16. Cache host dan cache bobot GPU hanya mempertahankan satu set proyeksi jika seluruh working set representasi terkait muat dalam anggaran. LRU autoregresif parsial akan mengusir layer awal sebelum token berikutnya memakainya lagi, sehingga set yang terlalu besar melewati cache daripada mengalami churn.
+- **Buffer bobot/input/output/parameter yang dapat digunakan ulang.** Model yang tidak muat di cache bobot GPU dialirkan melalui satu buffer scratch bobot yang reusable. Buffer scratch perangkat hanya tumbuh ketika tile yang lebih besar memerlukannya.
+- **Cache bind-group terbatas.** Hingga 256 bind-group dapat digunakan ulang jika identitas buffer GPU dan rentang binding tidak berubah. Cache dibersihkan ketika scratch buffer tumbuh atau buffer bobot cache di-evict, sehingga binding lama tidak digunakan kembali.
+- **Shader matrix-vector khusus batch-1.** Inferensi autoregresif memproses satu token per langkah, sehingga setiap invocation menghitung satu neuron output, bukan membuang sebagian besar lane pada kernel matriks 16×16.
+- **Shader matrix/matrix bertile** untuk M yang lebih besar, dengan ukuran binding dan dimensi dispatch dibatasi oleh limit wgpu aktual.
+- **Proyeksi vocabulary BF16.** Bila checkpoint menyediakan bobot output BF16, tile vocabulary dapat menggunakan jalur Vulkan BF16 terkemas yang sama dan kunci admission cache seluruh vocabulary yang terpisah.
+- **Telemetri dispatch.** Statistik backend menyediakan hit/miss/eviction cache, admission/bypass cache model, upload bobot, pembuatan scratch buffer, hit/miss bind-group, dispatch, byte readback dan byte resident. Batas cache bobot default tetap konservatif: 384 MiB untuk adapter diskret, 128 MiB untuk adapter terintegrasi/tidak terklasifikasi, dan nol untuk adapter software/CPU. Atur dengan `SIFO_VULKAN_WEIGHT_CACHE_MIB`; `SIFO_VULKAN_MAX_BINDING_MIB` membatasi setiap storage binding.
+
+Graf CPU OLMo juga mengurangi overhead host: prefill prompt hanya menghitung logits vocabulary untuk token prompt terakhir; KV sliding-window menyediakan span ring kronologis tanpa menggabungkan seluruh array K/V; attention menggunakan online softmax bertile 256 token dengan akumulasi FP32; sampling Top-K memadatkan kandidat terpilih; decoding stop-string dilewati ketika tidak ada stop-string; dan repetition penalty hanya menyalin ekor riwayat yang diminta.
+
+**Batas eksekusi penting:** embedding, RMSNorm, RoPE, attention, operasi KV cache, SiLU/gating, residual connection, sampling, dan tokenisasi masih berjalan di CPU. Proyeksi matriks dense dan tile vocabulary yang didukung memakai Vulkan, dan setiap hasil proyeksi Vulkan tetap dibaca kembali ke CPU untuk operator CPU berikutnya. Prefill juga masih memproses token secara berurutan. Implementasi ini tetap hybrid Vulkan + CPU, bukan transformer full-GPU. Menghapus readback per proyeksi serta memindahkan operator yang tersisa ke GPU memerlukan graf GPU-resident tervalidasi, termasuk attention dan KV cache.
+
+
+### Pemeriksaan installer dan driver
+
+`./install.sh` memasang paket Python wgpu, lalu menguji apakah adapter Vulkan perangkat keras benar-benar dapat diinisialisasi. Runtime meminta adapter berkinerja tinggi dan secara default menolak adapter Vulkan software/CPU; atur `SIFO_VULKAN_ALLOW_SOFTWARE=1` hanya untuk debugging. Installer melaporkan informasi adapter dan limit perangkat. Installer tidak memasang paket dengan sudo, mengganti driver NVIDIA/AMD/Intel, mengubah file Vulkan ICD, atau memodifikasi modul kernel. Pada Debian/Ubuntu, installer menampilkan petunjuk paket loader Vulkan/Mesa yang relevan jika pemeriksaan gagal. Atur `SIFO_REQUIRE_VULKAN=1` agar adapter perangkat keras yang tidak tersedia menjadi kegagalan instalasi; secara default fallback CPU tetap tersedia.
+
+### Penerimaan
+
+Jalankan pada perangkat target dan bandingkan CPU dengan Vulkan untuk matriks identik serta output model lengkap. Catat model GPU/driver, tipe adapter, limit wgpu, hit rate cache bobot, MiB upload, MiB readback, jumlah dispatch, peak RSS, penggunaan VRAM, latensi per token, dan tokens/detik. Tes software yang lulus atau keberhasilan inisialisasi adapter bukan bukti jalur GPU nyata lebih cepat. Backend harus di-benchmark pada GPU target sebelum mengklaim utilisasi penuh atau peningkatan kecepatan.
+
+### Cache proyeksi memory-mapped yang dapat dibuang
+
+Ketika seluruh working set proyeksi BF16 tidak muat dalam anggaran admission RAM, SIFO dapat memakai cache berbasis file yang dapat dibangun ulang agar tidak terus mendekompresi rentang tensor SQLite yang sama. Cache hanya diaktifkan jika database SQLite memiliki path filesystem dan filesystem cache memiliki ruang kosong yang cukup untuk file proyeksi yang belum tersedia ditambah cadangan keamanan. Atur `SIFO_PROJECTION_CACHE_DIR` untuk menempatkan cache turunan pada filesystem lain.
+
+Cache menyimpan byte BF16 persis untuk proyeksi transformer dense dan matriks vocabulary output. File menggunakan memory mapping; hanya tile baris yang diminta yang dipetakan ke ruang alamat proses. Setiap tile memiliki marker atomik yang berisi identitas model/tensor, SHA-256 tensor sumber SQLite, rentang baris, dan SHA-256 tile. Marker yang hilang atau tidak valid menyebabkan tile dibaca ulang dari SQLite; chunk terkompresi diperiksa sebelum cache dibangun kembali. Database SQLite tetap menjadi satu-satunya penyimpanan model yang otoritatif. File cache dapat dihapus kapan saja dan direkonstruksi.
+
+Untuk checkpoint OLMo 3 1B saat ini, cache proyeksi layer ditambah vocabulary output berukuran sekitar 2,56 GiB. Cache dinonaktifkan bila ruang disk kosong yang diperlukan ditambah cadangan 512 MiB tidak tersedia; inferensi kemudian tetap menggunakan jalur SQLite semula dan melaporkan alasannya. Cache file menghindari query SQLite berulang dan dekompresi Zstandard berulang, tetapi tidak menghilangkan kebutuhan membaca working set model dari penyimpanan ketika working set itu lebih besar daripada RAM. Kecepatan SSD, RAM/cache halaman yang tersedia, dan pengukuran nyata per token tetap menentukan performa. Cache ini bukan jaminan kecepatan interaktif pada setiap perangkat.

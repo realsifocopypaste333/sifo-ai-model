@@ -31,25 +31,48 @@ def test_legacy_model_commands_fail_closed_without_side_effects(monkeypatch, arg
     assert "retired and disabled" in str(error.value)
 
 
+def test_model_inspect_config_reports_family_without_claiming_inference(monkeypatch, tmp_path, capsys):
+    import json
 
-def test_workspace_cli_lists_safe_source_files(tmp_path, monkeypatch, capsys):
-    (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "app.py").write_text("VALUE = 7\\n", encoding="utf-8")
-    (tmp_path / ".env").write_text("TOKEN=hidden\\n", encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["sifo", "workspace", "list", str(tmp_path)])
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({
+        "model_type": "llama",
+        "architectures": ["LlamaForCausalLM"],
+        "hidden_size": 4096,
+        "num_hidden_layers": 32,
+        "num_attention_heads": 32,
+        "vocab_size": 32000,
+    }), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [
+        "sifo", "model-inspect-config",
+        "--config", str(config_path),
+        "--model-id", "example/llama",
+        "--source-format", "safetensors",
+        "--revision", "a" * 40,
+        "--license", "Apache-2.0",
+        "--task", "text-generation",
+        "--tensor-dtype", "BF16",
+        "--processor-file", "tokenizer.json",
+    ])
+
     main()
-    output = capsys.readouterr().out
-    assert "src/app.py" in output
-    assert ".env" not in output
+
+    report = json.loads(capsys.readouterr().out)
+    assert report["inspection"]["family"] == "decoder-only"
+    assert report["descriptor"]["tensor_dtypes"] == ["bfloat16"]
+    assert report["adapter_resolution"]["status"] == "recognized-but-not-supported"
+    assert report["adapter_resolution"]["native_execution_claim"] is False
+    assert report["scope"].startswith("config-and-metadata-only")
 
 
-def test_workspace_cli_searches_source(tmp_path, monkeypatch, capsys):
-    (tmp_path / "engine.py").write_text("def run():\\n    return 'SIFO native'\\n", encoding="utf-8")
-    monkeypatch.setattr(
-        sys, "argv",
-        ["sifo", "workspace", "search", str(tmp_path), "SIFO native", "--glob", "*.py"],
-    )
-    main()
-    output = capsys.readouterr().out
-    assert '"count": 1' in output
-    assert "engine.py" in output
+def test_model_inspect_config_rejects_invalid_json_without_loading_model(monkeypatch, tmp_path):
+    config_path = tmp_path / "config.json"
+    config_path.write_text("{invalid json", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", [
+        "sifo", "model-inspect-config",
+        "--config", str(config_path),
+        "--model-id", "broken-model",
+    ])
+
+    with pytest.raises(SystemExit, match="Could not read model config"):
+        main()

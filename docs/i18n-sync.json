@@ -5,7 +5,7 @@
     {
       "source": "README.md",
       "translation": "README.id.md",
-      "source_blob_sha": "886b7804eaeebe8d192134166f9bf41148064091"
+      "source_blob_sha": "0cf0b90be4934c9ac07f4814356d269193a6f2e1"
     },
     {
       "source": "ROADMAP.md",
@@ -25,12 +25,12 @@
     {
       "source": "wiki/Home.md",
       "translation": "wiki/id/Home.md",
-      "source_blob_sha": "030daf128bf5c61e5c6829b86538c0464e0f33db"
+      "source_blob_sha": "eea0dcb0f321670ed289c42fcf8b8fdf30f3148f"
     },
     {
       "source": "wiki/_Sidebar.md",
       "translation": "wiki/id/_Sidebar.md",
-      "source_blob_sha": "5c22118b47c8c6fbf7d28ae19763800d30aaa182"
+      "source_blob_sha": "27150bdb7ad57b2e64ede93e9fd94c2900755de2"
     },
     {
       "source": "wiki/01-Project-Overview.md",
@@ -45,7 +45,7 @@
     {
       "source": "wiki/03-Installation-and-Operations.md",
       "translation": "wiki/id/03-Instalasi-dan-Operasional.md",
-      "source_blob_sha": "530c6781a934aea82e1133e4d245629d21470432"
+      "source_blob_sha": "1c3fba44ce71056a130ebc72674223f798e904a6"
     },
     {
       "source": "wiki/04-Model-Storage-and-Packages.md",
@@ -160,7 +160,7 @@
     {
       "source": "docs/MEMORY-BUDGET.md",
       "translation": "docs/id/MEMORY-BUDGET.md",
-      "source_blob_sha": "38e8ec4d407598661d41140657516419f78a7a30"
+      "source_blob_sha": "50f6242e0fdfd419ef97a8c6b3537b19c56ddfaf"
     },
     {
       "source": "docs/OLLAMA-COMPATIBILITY.md",
@@ -218,11 +218,6 @@
       "source_blob_sha": "622bdde7601229642cbf3d841b7be11f8fc9c142"
     },
     {
-      "source": "docs/UNIVERSAL-MODEL-FACTORY.md",
-      "translation": "docs/id/UNIVERSAL-MODEL-FACTORY.md",
-      "source_blob_sha": "c1dd361fe391697bdf024599ebe5e865453bd2ce"
-    },
-    {
       "source": "docs/VULKAN-SHADER-SPEC.md",
       "translation": "docs/id/VULKAN-SHADER-SPEC.md",
       "source_blob_sha": "ace1e56ceb1439ad7ff1ce6ab2b94da3abdf35bf"
@@ -230,7 +225,7 @@
     {
       "source": "docs/VULKAN-SQLITE-RUNTIME.md",
       "translation": "docs/id/VULKAN-SQLITE-RUNTIME.md",
-      "source_blob_sha": "f05bb85f0af2d427c9e777d0450e086d32f27e24"
+      "source_blob_sha": "f2a8e7cb748cb55fcd46a55c367da5716b994d42"
     },
     {
       "source": "docs/models/OLMO3-1B-OLLAMA.md",
@@ -256,6 +251,51 @@
       "source": "workflows/README.md",
       "translation": "workflows/README.id.md",
       "source_blob_sha": "f5d2aac72c7d6d97f7d9d04db96e9e186ffd94e6"
+    },
+    {
+      "source": "docs/MOLMO3-4B-PORTING.md",
+      "translation": "docs/id/MOLMO3-4B-PORTING.md",
+      "source_blob_sha": "6bfea32c02e0c29ef7fb8e7d03b05dce60596abb"
+    },
+    {
+      "source": "docs/UNIVERSAL-MODEL-FACTORY.md",
+      "translation": "docs/id/UNIVERSAL-MODEL-FACTORY.md",
+      "source_blob_sha": "42d8f199d413dcd6ae6aa7f31c524c05fab9ad50"
+    },
+    {
+      "source": "docs/SHA256-OPTIMIZATION.md",
+      "translation": "docs/id/SHA256-OPTIMIZATION.md",
+      "source_blob_sha": "a0716902d41a5c5ac0cfd1da82309ab3f5575a19"
+    },
+    {
+      "source": "docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
+      "translation": "docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
+      "source_blob_sha": "13e80ce31acc59a838376bba1d0133412fdf62ac"
+    },
+    {
+      "source": "wiki/18-Continuous-Learning-and-Knowledge-Memory.md",
+      "translation": "wiki/id/18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md",
+      "source_blob_sha": "bf37065cb33085b23ef5cc14f0b37b93d06c6a59"
+    },
+    {
+      "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
+      "translation": "docs/id/BRANCHING-AND-CLEAN-SYNC.md",
+      "source_blob_sha": "aa1aa7c688ab5ffac1fc67eeed2c0db2e6ce7258"
+    },
+    {
+      "source": "wiki/19-Branching-and-Clean-Synchronization.md",
+      "translation": "wiki/id/19-Branch-dan-Sinkronisasi-Bersih.md",
+      "source_blob_sha": "ce2f90d6329cf6b68f5067c7ad93845361833be0"
+    },
+    {
+      "source": "wiki/20-Settings-and-Configuration.md",
+      "translation": "wiki/id/20-Pengaturan-dan-Konfigurasi.md",
+      "source_blob_sha": "16464e16851954265daf1d464753ad788039358e"
+    },
+    {
+      "source": "docs/WEBCHAT-SETTINGS.md",
+      "translation": "docs/id/WEBCHAT-SETTINGS.md",
+      "source_blob_sha": "aeb3e55fdf1e215343e6a8075a26a95bd992d0ff"
     }
   ]
 }
