@@ -305,6 +305,15 @@ class SQLiteNativeOLMo3Model:
             raise NativeRuntimeError(
                 "native OLMo 3 checkpoint requires BF16 weights: " + "; ".join(non_bf16[:8])
             )
+        # The Vulkan cache is useful across decode steps only when the complete
+        # set of dense layer projections can remain resident. Weights are
+        # currently expanded from BF16 to FP32 for the shader, so budget 4
+        # bytes per matrix element. Embeddings/logit tables stay CPU-side.
+        self.device_projection_bytes = sum(
+            int(np.prod(shape, dtype=np.int64)) * 4
+            for name, shape in expected_shapes.items()
+            if name.startswith("model.layers.") and len(shape) == 2
+        )
 
     def layer(self, index: int) -> dict[str, np.ndarray]:
         """Load only normalization vectors and optional attention biases.
@@ -437,6 +446,7 @@ class SQLiteNativeOLMo3Model:
                         flattened,
                         tile.T,
                         cache_key=(self.checkpoint.model_id, tensor_name, start, stop),
+                        cache_model_bytes=int(getattr(self, "device_projection_bytes", 0)),
                     )
                 else:
                     product = backend.matmul(flattened, tile.T)
