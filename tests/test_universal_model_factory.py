@@ -31,6 +31,7 @@ def test_detects_decoder_family_from_model_type_and_architecture_not_repo_name()
         },
         source_format="safe-tensors",
         source_revision=PIN,
+        license_id="Apache-2.0",
         tensor_dtypes=["BF16"],
         requested_task="text-generation",
     )
