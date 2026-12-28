@@ -625,3 +625,42 @@ def test_range_read_checks_selected_chunk_limit_after_layout_cache_hit(tmp_path)
     assert store.read_tensor_range("m", "weights", 0, 2) == source[:2]
     with pytest.raises(ModelStoreError, match="chunk exceeds decompression limit"):
         store.read_tensor_range("m", "weights", 8, 2, max_chunk_bytes=4)
+
+
+
+def test_read_tensor_rows_preserves_order_and_duplicates_with_one_chunk_fetch(tmp_path, monkeypatch):
+    store = SQLiteModelStore(tmp_path / "rows-batched.sqlite3", chunk_bytes=16)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = bytes(range(96))
+    store.put_tensor("m", "embedding", source, dtype="U8", shape=(12,8), compression=False)
+
+    # Warm tensor/chunk metadata; then observe only payload-fetch queries.
+    assert store.read_tensor_rows("m", "embedding", [0], 8) == source[:8]
+    statements=[]
+    original_connect=store._connect
+    class TracedConnection:
+        def __init__(self,connection): self.connection=connection
+        def __enter__(self):
+            self.connection.set_trace_callback(statements.append)
+            return self.connection
+        def __exit__(self,exc_type,exc,tb):
+            self.connection.close()
+            return False
+    monkeypatch.setattr(store,"_connect",lambda:TracedConnection(original_connect()))
+    expected=b"".join(source[i*8:(i+1)*8] for i in [7,1,7,5])
+    actual=store.read_tensor_rows("m","embedding",[7,1,7,5],8)
+    assert actual==expected
+    selects=[sql for sql in statements if sql.lstrip().upper().startswith(("SELECT","WITH"))]
+    assert len(selects)==1
+    assert "AND chunk_index IN (" in selects[0]
+
+
+def test_read_tensor_rows_rejects_invalid_indices_and_respects_memory_bounds(tmp_path):
+    store = SQLiteModelStore(tmp_path / "rows-bounds.sqlite3", chunk_bytes=16)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source=bytes(range(64))
+    store.put_tensor("m","embedding",source,dtype="U8",shape=(8,8),compression=False)
+    with pytest.raises(ValueError,match="outside tensor"):
+        store.read_tensor_rows("m","embedding",[8],8)
+    with pytest.raises(ModelStoreError,match="requested rows exceed max_read_bytes"):
+        store.read_tensor_rows("m","embedding",[0,1],8,max_read_bytes=8)
