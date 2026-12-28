@@ -1907,3 +1907,74 @@ def test_native_bridge_lists_gnu_linux_fontconfig_families(monkeypatch):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_native_chat_uses_reviewed_wikipedia_knowledge_for_typoed_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    received = []
+
+    def executor(model, messages, options):
+        received.append(messages)
+        return "Linus Torvalds is the creator of the Linux kernel."
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        status, _, raw = _request(base + "/api/memory/ingest", {
+            "approved": True,
+            "items": [{
+                "kind": "wikipedia",
+                "url": "https://en.wikipedia.org/wiki/Linus_Torvalds",
+                "title": "Linus Torvalds",
+                "snippet": (
+                    "Linus Torvalds is a Finnish-American software engineer who created "
+                    "the Linux kernel."
+                ),
+                "source": "Wikipedia",
+                "provider": "Wikipedia API",
+                "query": "Linus Torvalds",
+            }],
+        })
+        assert status == 200
+        assert json.loads(raw)["saved"] == 1
+
+        status, _, raw = _request(base + "/api/memory/search?q=Linus%20Torvalds")
+        candidates = json.loads(raw)["results"]
+        assert status == 200 and candidates
+        status, _, raw = _request(base + "/api/memory/review", {
+            "approved": True, "record_id": candidates[0]["id"],
+        })
+        assert status == 200
+        assert json.loads(raw)["reviewed"] is True
+
+        status, _, raw = _request(base + "/api/chat", {
+            "model": "sifo/fixture",
+            "conversation_id": "wiki-typo-query",
+            "messages": [{
+                "role": "user",
+                "content": "who is linux torlvald?",
+            }],
+            "memory_enabled": True,
+            "memory_reviewed_only": True,
+            "stream": False,
+        })
+        result = json.loads(raw)
+        assert status == 200
+        assert result["sifo"]["memory_sources_used"] == 1
+        system = "\\n".join(
+            item["content"] for item in received[0] if item["role"] == "system"
+        )
+        assert "well-spaced Markdown" in system
+        assert "Linus Torvalds" in system
+        assert "https://en.wikipedia.org/wiki/Linus_Torvalds" in system
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
