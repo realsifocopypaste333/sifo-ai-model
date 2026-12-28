@@ -18,6 +18,8 @@ Pemisahan SQLite-Git menjaga model store tetap terstruktur sekaligus mempertahan
 
 ## Model terpilih dan asal-usulnya
 
+> **Lisensi:** ketentuan model/checkpoint terpisah dari lisensi software SIFO AGPL. Baca [Register Lisensi dan Pemberitahuan Pihak Ketiga](21-Lisensi-dan-Pemberitahuan-Pihak-Ketiga.md) sebelum mengimpor, memaketkan, atau mendistribusikan ulang model.
+
 Target saat ini adalah checkpoint **OLMo 3 1B Stage 4 Instruct** dari ArchSpace-Collection/OLMo3-1B-stage4-instruct.
 
 Importer referensi membaca aset Safetensors dan menyimpan model ke SQLite model store SIFO. SIFO mencatat identitas model, revisi sumber, metadata tensor, dan aset pendukung. Lisensi serta asal-usul model upstream terpisah dari lisensi perangkat lunak SIFO.

@@ -186,4 +186,6 @@ See the repository [Security Policy](SECURITY.md) for responsible vulnerability 
 
 ## License
 
-The project metadata declares **AGPL-3.0-or-later**. The selected model checkpoint and third-party components retain their own licenses and terms; review them separately before redistribution.
+The project metadata declares **AGPL-3.0-or-later**. However, the current repository tree does not yet include a root \`LICENSE\` text file or a consolidated third-party notices bundle. This is a documentation/distribution gap that must be resolved before preparing a release. See the detailed [License Register](wiki/21-Licenses-and-Third-Party-Notices.md) and [technical compliance reference](docs/LICENSES-AND-THIRD-PARTY-NOTICES.md).
+
+SIFO's software license does not re-license model checkpoints, training datasets, Python dependencies, operating-system packages, fonts, web/media content, or user uploads. The current OLMo 3 Stage 4 checkpoint manifest marks its license unverified, while the Molmo3-4B manifest records Apache-2.0 but leaves dataset/use-term review open. Check each artifact's own terms before redistribution or commercial use.

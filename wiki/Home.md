@@ -15,6 +15,7 @@ The current implementation is an experimental OLMo 3 reference path. The long-te
 - [Project Overview](01-Project-Overview.md) — implemented features, limits and experimental status.
 - [Getting Started](02-Getting-Started.md) — first local installation and chat.
 - [Settings and Configuration](20-Settings-and-Configuration.md) — appearance, generation, memory, privacy, and Linux launcher settings.
+- [Licenses and Third-Party Notices](21-Licenses-and-Third-Party-Notices.md) — AGPL, Python dependencies, model licenses, system packages, and outstanding compliance gaps.
 - [Building SIFO from Scratch](17-Building-SIFO-from-Scratch.md) — a detailed, code-oriented walkthrough from a clean checkout through SQLite storage, model import, native inference, orchestration, chat, tests, and packaging.
 - [Continuous Learning and Knowledge Memory](18-Continuous-Learning-and-Knowledge-Memory.md) — opt-in, reviewed SQLite knowledge available across Native Chat conversations.
 - [Installation and Operations](03-Installation-and-Operations.md) — prerequisites, disk checks, lifecycle commands and uninstall.

@@ -160,7 +160,9 @@ Baca [Kebijakan Keamanan](SECURITY.md) untuk pelaporan kerentanan secara bertang
 
 ## Lisensi
 
-Metadata proyek menyatakan **AGPL-3.0-or-later**. Checkpoint model yang dipilih dan komponen pihak ketiga tetap tunduk pada lisensi serta ketentuannya masing-masing. Tinjau lisensi tersebut secara terpisah sebelum mendistribusikan ulang.
+Metadata proyek menyatakan **AGPL-3.0-or-later**. Namun, pohon repository saat ini belum memiliki teks berkas root \`LICENSE\` maupun paket pemberitahuan pihak ketiga yang terpusat. Ini merupakan kekurangan dokumentasi/distribusi yang perlu dibereskan sebelum menyiapkan rilis. Baca [Register Lisensi](wiki/id/21-Lisensi-dan-Pemberitahuan-Pihak-Ketiga.md) dan [referensi kepatuhan teknis](docs/id/LICENSES-AND-THIRD-PARTY-NOTICES.md).
+
+Lisensi software SIFO tidak melisensikan ulang checkpoint model, dataset pelatihan, dependensi Python, paket sistem operasi, font, konten web/media, atau unggahan pengguna. Manifest checkpoint OLMo 3 Stage 4 saat ini menandai lisensinya belum terverifikasi, sedangkan manifest Molmo3-4B mencatat Apache-2.0 tetapi peninjauan dataset/ketentuan penggunaan masih terbuka. Periksa ketentuan setiap artefak sebelum redistribusi atau penggunaan komersial.
 
 ---
 
