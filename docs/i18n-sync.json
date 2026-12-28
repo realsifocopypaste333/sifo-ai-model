@@ -200,7 +200,7 @@
     {
       "source": "docs/SQLITE-GIT-ORCHESTRATION.md",
       "translation": "docs/id/SQLITE-GIT-ORCHESTRATION.md",
-      "source_blob_sha": "c7448b8a0b83d39e8d624f2435690b1ce1cdd35f"
+      "source_blob_sha": "186a66998a881d1b78e0cc0feabefe8aa186774f"
     },
     {
       "source": "docs/SQLITE-OLMO-CHECKPOINT.md",
@@ -310,17 +310,17 @@
     {
       "source": "docs/LEARNING-PIPELINE.md",
       "translation": "docs/id/LEARNING-PIPELINE.md",
-      "source_blob_sha": "45bf1b0a2d7b0910822a8bb2583a54fd5344c8e9"
+      "source_blob_sha": "ded873b2f7250574967c09993ea68fedd14488bf"
     },
     {
       "source": "docs/ANSWER-ORCHESTRATION.md",
       "translation": "docs/id/ANSWER-ORCHESTRATION.md",
-      "source_blob_sha": "09e04dabd5e3a55b31deefeadbe42952143b626c"
+      "source_blob_sha": "6be248a5fbe65addb6952b6a3e935662747a3175"
     },
     {
       "source": "wiki/22-Answer-Orchestration.md",
       "translation": "wiki/id/22-Orkestrasi-Jawaban.md",
-      "source_blob_sha": "6d924ee560dcd3956bf32ddd4be08770c308dfb3"
+      "source_blob_sha": "57bc4d68d5c54499e84ce952fcf8d8854f34a2eb"
     }
   ]
 }
