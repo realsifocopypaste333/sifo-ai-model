@@ -1350,7 +1350,7 @@ function safeExternalUrl(value){
     body.append(research);
    }if(Array.isArray(x.webSources)&&x.webSources.length){
     const note=document.createElement("div");note.className="memory-source-note";
-    const lead=document.createElement("span");lead.textContent="Web research snippets ("+x.webSources.length+"): ";note.append(lead);
+    const lead=document.createElement("span");lead.textContent="Web research sources ("+x.webSources.length+"): ";note.append(lead);
     x.webSources.forEach((source,index)=>{
      if(index)note.append(document.createTextNode(" · "));
      const label=String(source.title||source.domain||"Web source");
@@ -1382,7 +1382,7 @@ function safeExternalUrl(value){
        });
        const data=await response.json();
        if(!response.ok)throw new Error(data.error||"Feedback could not be saved");
-       x.answerFeedback=outcome;save();render();
+       x.answerFeedback=outcome;save();await refreshAnswerOrchestrationStats();render();
       }catch(error){
        helpful.disabled=false;needsWork.disabled=false;
        notify(String(error.message||error));
