@@ -144,7 +144,6 @@ def test_native_chat_startup_probe_runs_template_tokenizer_and_graph_then_resets
     assert Model.checkpoint.encode_calls == ["user=Halo;assistant="]
 
 def test_native_ollama_executor_rejects_unsupported_options():
-def test_native_ollama_executor_rejects_unsupported_options():
     class Checkpoint:
         store = _Store({})
 
