@@ -23,6 +23,8 @@ POLICY_VERSION = "2026.12.3"
 _MAX_AUDIT_ROWS = 10_000
 _MAX_LOCAL_SOURCES = 5
 _MAX_WEB_SOURCES = 6
+_MAX_PAGE_READS = 2
+_MAX_PAGE_TEXT_CHARS = 7_000
 _MAX_COMBINED_SOURCES = 9
 _MAX_QUERY_CHARS = 5_000
 
@@ -97,7 +99,7 @@ def _terms(query: str) -> list[str]:
 
 def _source_text(source: Mapping[str, Any]) -> tuple[str, str, str]:
     title = _clean(source.get("title"), 400)
-    content = _clean(source.get("content") or source.get("snippet"), 4_000)
+    content = _clean(source.get("content") or source.get("snippet"), _MAX_PAGE_TEXT_CHARS)
     metadata = source.get("metadata")
     if not isinstance(metadata, Mapping):
         metadata = {}
@@ -242,7 +244,9 @@ def _normalise_web_result(item: Mapping[str, Any], *, search_kind: str) -> dict[
             "source": source,
             "provider": provider,
             "published_at": published_at,
-            "evidence_level": "search_result_snippet",
+            "evidence_level": str(item.get("evidence_level") or (
+                "bounded_page_extract" if item.get("content") else "search_result_snippet"
+            )),
         },
     }
 
@@ -286,6 +290,7 @@ class SIFOCoordinator:
                     web_planned INTEGER NOT NULL,
                     web_attempted INTEGER NOT NULL,
                     web_source_count INTEGER NOT NULL,
+                    page_read_count INTEGER NOT NULL DEFAULT 0,
                     combined_coverage REAL NOT NULL,
                     evidence_status TEXT NOT NULL,
                     search_kind TEXT NOT NULL,
@@ -299,6 +304,15 @@ class SIFOCoordinator:
                     ON answer_coordinator_runs(created_at);
                 CREATE INDEX IF NOT EXISTS idx_coordinator_decision
                     ON answer_coordinator_runs(decision, created_at);
+            run_columns = {
+                str(row["name"])
+                for row in connection.execute("PRAGMA table_info(answer_coordinator_runs)")
+            }
+            if "page_read_count" not in run_columns:
+                connection.execute(
+                    "ALTER TABLE answer_coordinator_runs "
+                    "ADD COLUMN page_read_count INTEGER NOT NULL DEFAULT 0"
+                )
                 CREATE TABLE IF NOT EXISTS answer_feedback (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     route_id INTEGER NOT NULL UNIQUE,
@@ -337,6 +351,7 @@ class SIFOCoordinator:
         allow_web_search: bool = True,
         memory_search: Callable[..., list[dict[str, Any]]] | None = None,
         web_search: Callable[[str, str, str], Any] | None = None,
+        page_fetch: Callable[[str], Mapping[str, Any]] | None = None,
     ) -> dict[str, Any]:
         started = time.monotonic()
         query = _clean(question)
@@ -390,6 +405,38 @@ class SIFOCoordinator:
         elif web_planned:
             web_error = "SearchUnavailable"
 
+        # Fetch original pages only if search snippets leave a measurable gap.
+        # Two bounded reads at most; ordinary adequate snippets skip this work.
+        page_read_count = 0
+        if web_sources and page_fetch is not None:
+            snippet_metrics = _evidence_metrics(query, web_sources)
+            if len(web_sources) < 2 or float(snippet_metrics["coverage"]) < 0.75:
+                for source in web_sources[:_MAX_PAGE_READS]:
+                    metadata = source.get("metadata")
+                    metadata = metadata if isinstance(metadata, Mapping) else {}
+                    source_url = _clean(metadata.get("source_url"), 2048)
+                    if not source_url:
+                        continue
+                    try:
+                        page = page_fetch(source_url)
+                        page_text = _clean(
+                            page.get("content") or page.get("text"), _MAX_PAGE_TEXT_CHARS
+                        ) if isinstance(page, Mapping) else ""
+                        if not page_text:
+                            continue
+                        page_read_count += 1
+                        source["content"] = page_text
+                        source["title"] = _clean(page.get("title") or source.get("title"), 400)
+                        metadata = dict(metadata)
+                        metadata["evidence_level"] = "bounded_page_extract"
+                        metadata["retrieved_at"] = _clean(page.get("retrieved_at"), 100)
+                        metadata["domain"] = _clean(page.get("domain") or metadata.get("domain"), 180)
+                        source["metadata"] = metadata
+                    except Exception:
+                        # A blocked/unsupported page is a partial-research result,
+                        # not a reason to fail the user chat.
+                        continue
+
         combined: list[dict[str, Any]] = []
         seen: set[str] = set()
         for source in [*local_sources, *web_sources]:
@@ -407,6 +454,8 @@ class SIFOCoordinator:
             evidence_status = "insufficient"
         elif combined_metrics["coverage"] < 0.35:
             evidence_status = "partial"
+        elif page_read_count:
+            evidence_status = "web_page_extracts_available"
         elif web_sources:
             evidence_status = "web_snippets_available"
         else:
@@ -453,7 +502,7 @@ class SIFOCoordinator:
                 route_id, query_sha256, str(route.get("intent") or "factual"),
                 decision, reason, int(memory_enabled), len(local_sources),
                 float(local_metrics["coverage"]), int(allow_web_search),
-                int(web_planned), int(web_attempted), len(web_sources),
+                int(web_planned), int(web_attempted), len(web_sources), page_read_count,
                 float(combined_metrics["coverage"]), evidence_status, search_kind,
                 error_class, latency_ms, POLICY_VERSION,
             ))
@@ -480,6 +529,7 @@ class SIFOCoordinator:
                 "web_search_planned": web_planned,
                 "web_search_attempted": web_attempted,
                 "web_source_count": len(web_sources),
+                "page_read_count": page_read_count,
                 "local_coverage": local_metrics["coverage"],
                 "evidence_coverage": combined_metrics["coverage"],
                 "evidence_score": combined_metrics["score"],
@@ -516,6 +566,13 @@ class SIFOCoordinator:
                 "Retrieved material only partially covers the question. Answer supported parts, "
                 "identify the uncovered part, and do not fill evidence gaps with invented specifics."
             )
+        elif evidence_status == "web_page_extracts_available":
+            evidence_note = (
+                "SIFO read a bounded text extraction from one or more original public pages. "
+                "This is stronger than a search snippet but is not independent verification, "
+                "may omit page sections, and may be blocked or stale. Attribute claims to the "
+                "specific page and date; cross-check important or current facts."
+            )
         elif evidence_status == "web_snippets_available":
             evidence_note = (
                 "External search returned titles and snippets, not a full-page verification. "
@@ -533,7 +590,7 @@ class SIFOCoordinator:
             f"Local sources: {local_metrics.get('source_count', 0)}; "
             f"local lexical coverage: {local_metrics.get('coverage', 0.0):.2f}\n"
             f"Web planned: {web_planned}; attempted: {web_attempted}; "
-            f"web snippets: {web_source_count}; search type: {search_kind}\n"
+            f"web snippets/pages: {web_source_count}; search type: {search_kind}\n"
             f"Combined lexical coverage: {combined_metrics.get('coverage', 0.0):.2f}; "
             f"evidence status: {evidence_status}\n"
             "Planner instructions: first answer the exact user question. Use evidence in proportion "
@@ -615,6 +672,9 @@ class SIFOCoordinator:
             "web_search_planned": int(rows["web_planned"] or 0),
             "web_search_attempted": int(rows["web_attempted"] or 0),
             "web_sources_found": int(rows["web_sources"] or 0),
+            "web_pages_read": int(connection.execute(
+                "SELECT COALESCE(SUM(page_read_count),0) FROM answer_coordinator_runs"
+            ).fetchone()[0]),
             "average_evidence_coverage": round(float(rows["average_coverage"] or 0.0), 3),
             "decisions": {row["decision"]: int(row["count"]) for row in decisions},
             "feedback": {
