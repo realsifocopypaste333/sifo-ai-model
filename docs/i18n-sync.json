@@ -225,7 +225,8 @@
     {
       "source": "docs/VULKAN-SQLITE-RUNTIME.md",
       "translation": "docs/id/VULKAN-SQLITE-RUNTIME.md",
-      "source_blob_sha": "97906bcb7240263567547fdb8a55944582d63e6f"
+      "source_blob_sha": "97906bcb7240263567547fdb8a55944582d63e6f",
+      "source_sha256": "f2a8e7cb748cb55fcd46a55c367da5716b994d42"
     },
     {
       "source": "docs/models/OLMO3-1B-OLLAMA.md",
