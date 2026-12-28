@@ -672,3 +672,58 @@ def test_native_linear_many_numpy_fallback_matches_separate_linear_outputs():
     actual=model.linear_many(("a.weight","b.weight"),inputs)
     np.testing.assert_allclose(actual[0],inputs@matrix_a.T)
     np.testing.assert_allclose(actual[1],inputs@matrix_b.T)
+
+
+
+def test_native_linear_many_preserves_per_projection_tile_budget():
+    matrix_a=np.arange(48,dtype=np.float32).reshape(12,4)/7.0
+    matrix_b=np.arange(32,dtype=np.float32).reshape(8,4)/9.0
+    def to_bf16(values):
+        bits=values.view(np.uint32)
+        return ((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
+    words_a,words_b=to_bf16(matrix_a),to_bf16(matrix_b)
+    calls=[]
+
+    class Store: pass
+    class Checkpoint:
+        model_id="fixture-tiled"
+        config={}
+        store=Store()
+        def tensor_array_range(self,name,start,stop,*,output_dtype,max_bytes):
+            assert max_bytes <= 32
+            source=words_a if name=="a.weight" else words_b
+            return source[start:stop]
+    class Backend:
+        def matmul_bf16_weighted(self,left,right,*,cache_key,cache_model_bytes=None):
+            calls.append((right.shape,cache_key))
+            decoded=(right.astype(np.uint32)<<16).view(np.float32)
+            return left@decoded
+
+    model=object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint=Checkpoint()
+    model._tensor_shapes={"a.weight":matrix_a.shape,"b.weight":matrix_b.shape}
+    model.projection_tile_bytes=32
+    model.projection_tile_dtype="bfloat16"
+    model.projection_source_itemsize=2
+    model.device_projection_bytes_bf16=4096
+    model.device_projection_bytes=8192
+    model._projection_cache=__import__("collections").OrderedDict()
+    model._projection_cache_bytes=0
+    model.projection_cache_limit=0
+    model.projection_cache_admitted=False
+    model.projection_cache_hits=0
+    model.projection_cache_misses=0
+    model.projection_cache_evictions=0
+    model.projection_cache_bypasses=0
+
+    inputs=np.array([[0.5,-1.0,2.0,0.25]],dtype=np.float32)
+    out_a,out_b=model.linear_many(
+        ("a.weight","b.weight"),inputs,backend=Backend()
+    )
+    expected_a=inputs@((words_a.astype(np.uint32)<<16).view(np.float32)).T
+    expected_b=inputs@((words_b.astype(np.uint32)<<16).view(np.float32)).T
+    np.testing.assert_allclose(out_a,expected_a,rtol=1e-6,atol=1e-6)
+    np.testing.assert_allclose(out_b,expected_b,rtol=1e-6,atol=1e-6)
+    # Per-projection tile rows = 32 bytes / (4 cols * 2 bytes) = 4.
+    # The shorter second matrix contributes only its first two rows in tile 2.
+    assert [shape for shape,_ in calls] == [(4,8),(4,4),(4,4)]

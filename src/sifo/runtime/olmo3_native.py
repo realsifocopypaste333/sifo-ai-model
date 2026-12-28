@@ -582,11 +582,14 @@ class SQLiteNativeOLMo3Model:
             2 if source_dtype == "bfloat16" else 4,
         ))
         row_bytes = input_columns * itemsize
-        combined_row_bytes = row_bytes * len(names)
-        tile_rows = int(self.projection_tile_bytes) // max(1, combined_row_bytes)
+        # Keep the existing per-projection tile size. The fused host tile
+        # is bounded by len(names) * projection_tile_bytes; dividing the
+        # budget by the group size would create smaller tiles and more GPU
+        # dispatches than the unfused path.
+        tile_rows = int(self.projection_tile_bytes) // max(1, row_bytes)
         if tile_rows < 1:
             raise NativeRuntimeError(
-                "one fused projection row set exceeds the projection tile memory budget"
+                "one projection row exceeds the projection tile memory budget"
             )
 
         outputs = [
