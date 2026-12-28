@@ -431,3 +431,22 @@ def test_sampler_repeat_penalty_does_not_mutate_input_logits():
     )
     assert 0 <= selected < logits.size
     np.testing.assert_array_equal(logits,original)
+
+
+
+def test_generation_builds_only_the_requested_repetition_history_tail():
+    model=_FakeModel()
+    model.checkpoint.encode=lambda text:[10,11,12,13,14]
+    captured=[]
+    graph=OLMo3CPUReferenceGraph(model,context_tokens=16)
+
+    def sample(logits,**kwargs):
+        captured.append(list(kwargs["repeat_token_ids"]))
+        return 1
+
+    graph._sample=sample
+    graph.generate(
+        "prompt",max_new_tokens=3,temperature=0,top_k=1,top_p=1,
+        repeat_last_n=3,
+    )
+    assert captured == [[12,13,14],[13,14,1],[14,1,1]]

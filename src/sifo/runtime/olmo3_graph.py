@@ -613,8 +613,17 @@ class OLMo3CPUReferenceGraph:
             for index in range(max_new_tokens):
                 check_cancelled()
                 assert logits is not None
-                history = prompt_ids + generated
-                repeated = history if repeat_last_n == -1 else history[-repeat_last_n:] if repeat_last_n else []
+                if repeat_last_n == -1:
+                    repeated = prompt_ids + generated
+                elif repeat_last_n:
+                    generated_tail = generated[-repeat_last_n:]
+                    prompt_count = max(0, repeat_last_n - len(generated_tail))
+                    repeated = (
+                        prompt_ids[-prompt_count:] + generated_tail
+                        if prompt_count else generated_tail
+                    )
+                else:
+                    repeated = []
                 token_id = self._sample(
                     logits, temperature=temperature, top_k=top_k, top_p=top_p, rng=rng,
                     repeat_token_ids=repeated, repeat_penalty=repeat_penalty,
