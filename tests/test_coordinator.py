@@ -296,6 +296,24 @@ def test_coordinator_migrates_previous_run_table_without_page_count(tmp_path):
     assert manager.stats()["runs_recorded"] == 0
 
 
+def test_coordinator_audit_stores_plan_and_hash_not_question_text(tmp_path):
+    database = tmp_path / "orchestration.sqlite3"
+    _router, manager = _stack(tmp_path)
+    private_question = "Who is a private marker SIFO-COORDINATOR-9217?"
+    result = manager.coordinate(private_question)
+    route_id = result["metadata"]["route_id"]
+    with sqlite3.connect(database) as connection:
+        row = connection.execute(
+            "SELECT query_sha256,plan_json FROM answer_coordinator_runs WHERE route_id=?",
+            (route_id,),
+        ).fetchone()
+    assert row is not None
+    assert len(row[0]) == 64
+    assert "SIFO-COORDINATOR-9217" not in row[1]
+    assert "question_routing" in row[1]
+    assert "SIFO-COORDINATOR-9217" not in database.read_bytes().decode("latin-1")
+
+
 def test_feedback_is_explicit_deduplicated_and_aggregated(tmp_path):
     _router, manager = _stack(tmp_path)
     first = manager.coordinate("Who is Ada Lovelace?")
