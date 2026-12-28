@@ -26,10 +26,34 @@ def build_file_list(neo: Path) -> list[Path]:
     return sorted(files)
 
 
+
+def _convert_legacy_imports(match: re.Match[str]) -> str:
+    prefix, module_list = match.groups()
+    modules = [item.strip() for item in module_list.split(",") if item.strip()]
+    converted = []
+    for module in modules:
+        if module == "commands":
+            converted.append("subprocess as commands")
+        elif module == "popen2":
+            # The pinned SCons source imports popen2 but never calls its API.
+            continue
+        else:
+            converted.append(module)
+    return prefix + ("import " + ", ".join(converted) if converted else "")
+
+
 def convert_file(path: Path, tool: RefactoringTool) -> None:
     original = path.read_text(encoding="utf-8")
     text = original if original.endswith("\n") else original + "\n"
     converted = str(tool.refactor_string(text, str(path)))
+
+    # Python 2 modules removed in Python 3.11:
+    # commands.getoutput/getstatusoutput map directly to subprocess helpers.
+    converted = re.sub(
+        r"(?m)^(\s*)import ([^\n]+)$",
+        _convert_legacy_imports,
+        converted,
+    )
 
     # Python 2 allowed string exceptions; Python 3 requires an exception type.
     converted = re.sub(
@@ -37,6 +61,10 @@ def convert_file(path: Path, tool: RefactoringTool) -> None:
         lambda m: m.group(1) + "raise RuntimeError(" + repr(m.group(3)) + ")",
         converted,
     )
+    if re.search(r"\bpopen2\b", converted):
+        raise RuntimeError("Python 2 popen2 import remains in %s" % path)
+    if re.search(r"(?m)^\s*import\s+commands(?:\s|,|$)", converted):
+        raise RuntimeError("Python 2 commands import remains in %s" % path)
     compile(converted, str(path), "exec")
     if converted != original:
         path.write_text(converted, encoding="utf-8")
