@@ -101,6 +101,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .text code{font: .88em ui-monospace,SFMono-Regular,Consolas,monospace}
 .text :not(pre)>code{background:var(--panel2);border:1px solid var(--line);padding:2px 5px;border-radius:5px;color:var(--accent)}
 .text h2,.text h3{margin:18px 0 9px;line-height:1.35}.text ul{padding-left:22px}
+.text h1,.text h2,.text h3,.text h4,.text h5,.text h6{line-height:1.3;letter-spacing:-.015em;margin:1.25em 0 .55em}
+.text h1{font-size:1.55em}.text h2{font-size:1.35em}.text h3{font-size:1.16em}.text h4,.text h5,.text h6{font-size:1.04em}
+.text p{margin:0 0 1em;line-height:1.82}.text p:last-child{margin-bottom:0}
+.text ul,.text ol{padding-left:1.5em;margin:.45em 0 1.05em}.text li{padding-left:.18em;line-height:1.72}.text li+li{margin-top:.28em}
+.text blockquote{margin:1em 0;padding:.7em 1em;border-left:3px solid var(--accent);background:var(--panel2);border-radius:0 9px 9px 0;color:var(--muted)}
+.text hr{border:0;border-top:1px solid var(--line);margin:1.4em 0}
+.text a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.markdown-table-wrap{max-width:100%;overflow-x:auto;margin:1em 0;border:1px solid var(--line);border-radius:10px}
+.text table{width:100%;border-collapse:collapse;font-size:.94em}
+.text th,.text td{padding:9px 11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.text th{background:var(--panel2);font-weight:800}.text tr:last-child td{border-bottom:0}
 .msg-tools{display:flex;gap:6px;margin-top:9px;opacity:0;transition:opacity .15s}
 .msg:hover .msg-tools,.msg:focus-within .msg-tools{opacity:1}
 .msg-tool{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:7px;padding:5px 8px;font-size:calc(10px * var(--ui-font-scale,1))}
@@ -436,7 +447,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  <div class="setting-group">
   <div class="group-title">AI GENERATION</div>
   <label class="setting"><span>Temperature</span><input id="temp" type="number" min="0" max="2" step=".1" value=".7"></label>
-  <label class="setting"><span>Maximum new tokens</span><input id="tokens" type="number" min="1" max="1024" step="16" value="256"></label>
+  <label class="setting"><span>Maximum new tokens</span><input id="tokens" type="number" min="1" max="1024" step="16" value="512"></label>
   <label class="setting"><span>Top-p</span><input id="topP" type="number" min=".01" max="1" step=".05" value=".95"></label>
  </div>
  <div class="setting-group">
@@ -461,7 +472,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null,pendingFiles=[];
  let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO";
- const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false};
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
@@ -469,7 +480,98 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function savePrefs(){try{localStorage.setItem(PREF_KEY,JSON.stringify(prefs))}catch{}}
  function current(){return chats.find(c=>c.id===active)}
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
- function md(s){let blocks=[];s=esc(s);s=s.replace(new RegExp(String.fromCharCode(96,96,96)+"([\\w+-]*)\\n?([\\s\\S]*?)"+String.fromCharCode(96,96,96),"g"),(_,l,c)=>{blocks.push("<pre><code>"+c.replace(/\n$/,"")+"</code></pre>");return "%%B"+(blocks.length-1)+"%%"});s=s.replace(/^### (.*)$/gm,"<h3>$1</h3>").replace(/^## (.*)$/gm,"<h2>$1</h2>").replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>").replace(/\*([^*]+)\*/g,"<em>$1</em>").replace(new RegExp(String.fromCharCode(96)+"([^"+String.fromCharCode(96)+"]+)"+String.fromCharCode(96),"g"),"<code>$1</code>").replace(/^- (.*)$/gm,"<li>$1</li>").replace(/(?:<li>.*<\/li>\n?)+/g,m=>"<ul>"+m+"</ul>");s=s.split(/\n{2,}/).map(p=>/^<(h[23]|ul|pre)/.test(p)||/^%%B\d+%%$/.test(p)?p:"<p>"+p.replace(/\n/g,"<br>")+"</p>").join("");return s.replace(/%%B(\d+)%%/g,(_,n)=>blocks[+n]||"")}
+  function md(source){
+   const lines=String(source??"").replace(/\r\n?/g,"\n").split("\n");
+   const output=[];
+   let paragraph=[],list=null,codeLines=null;
+   const inline=value=>{
+    let text=esc(value);
+    const code=[];
+    const tick=String.fromCharCode(96);
+    const codePattern=new RegExp(tick+"([^"+tick+"]+)"+tick,"g");
+    text=text.replace(codePattern,(_,item)=>{
+     code.push("<code>"+item+"</code>");
+     return "%%INLINECODE"+(code.length-1)+"%%";
+    });
+    text=text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+     (_,label,url)=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+label+"</a>");
+    text=text.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>");
+    text=text.replace(/(^|[^\w])\*([^*\n]+)\*(?!\*)/g,"$1<em>$2</em>");
+    return text.replace(/%%INLINECODE(\d+)%%/g,(_,index)=>code[Number(index)]||"");
+   };
+   const flushParagraph=()=>{
+    if(!paragraph.length)return;
+    output.push("<p>"+paragraph.map(inline).join("<br>")+"</p>");
+    paragraph=[];
+   };
+   const flushList=()=>{
+    if(!list)return;
+    output.push("<"+list.tag+">"+list.items.map(item=>"<li>"+item+"</li>").join("")+"</"+list.tag+">");
+    list=null;
+   };
+   const flushAll=()=>{flushParagraph();flushList()};
+   const tableCells=line=>line.trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(cell=>cell.trim());
+   const fence=String.fromCharCode(96).repeat(3);
+   for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    if(codeLines!==null){
+     if(line.startsWith(fence)){
+      output.push("<pre><code>"+esc(codeLines.join("\n"))+"</code></pre>");
+      codeLines=null;
+     }else codeLines.push(line);
+     continue;
+    }
+    if(line.startsWith(fence)){
+     flushAll();codeLines=[];continue;
+    }
+    if(!line.trim()){flushAll();continue}
+    const heading=line.match(/^(#{1,6})\s+(.+)$/);
+    if(heading){
+     flushAll();const level=heading[1].length;
+     output.push("<h"+level+">"+inline(heading[2])+"</h"+level+">");continue;
+    }
+    if(line.includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
+     flushAll();
+     const heads=tableCells(line);
+     const rows=[];
+     i+=2;
+     while(i<lines.length&&lines[i].includes("|")&&lines[i].trim()){
+      rows.push(tableCells(lines[i]));i++;
+     }
+     i--;
+     output.push("<div class=\"markdown-table-wrap\"><table><thead><tr>"+
+      heads.map(cell=>"<th>"+inline(cell)+"</th>").join("")+
+      "</tr></thead><tbody>"+
+      rows.map(row=>"<tr>"+heads.map((_,index)=>"<td>"+inline(row[index]||"")+"</td>").join("")+"</tr>").join("")+
+      "</tbody></table></div>");
+     continue;
+    }
+    if(/^(?:-{3,}|_{3,}|\*{3,})\s*$/.test(line)){
+     flushAll();output.push("<hr>");continue;
+    }
+    if(/^>\s?/.test(line)){
+     flushAll();const quote=[];
+     while(i<lines.length&&/^>\s?/.test(lines[i])){
+      quote.push(lines[i].replace(/^>\s?/,""));i++;
+     }
+     i--;
+     output.push("<blockquote><p>"+quote.map(inline).join("<br>")+"</p></blockquote>");
+     continue;
+    }
+    const item=line.match(/^\s*(?:([-+*])|(\d+[.)]))\s+(.+)$/);
+    if(item){
+     flushParagraph();const tag=item[2]?"ol":"ul";
+     if(list&&list.tag!==tag)flushList();
+     if(!list)list={tag,items:[]};
+     list.items.push(inline(item[3]));continue;
+    }
+    flushList();
+    paragraph.push(line);
+   }
+   flushAll();
+   if(codeLines!==null)output.push("<pre><code>"+esc(codeLines.join("\n"))+"</code></pre>");
+   return output.join("\n");
+  }
  function title(c){let m=(c.messages||[]).find(x=>x.role==="user");if(!m){const search=(c.messages||[]).find(x=>x.role==="web_search"&&x.search);if(search)return "Web: "+String(search.search.query||"Search").slice(0,32);return "New conversation"}let t=m.content.replace(/\s+/g," ").trim();return t.slice(0,42)+(t.length>42?"…":"")}
  function scrollToLatest(){const panel=$("content");requestAnimationFrame(()=>{panel.scrollTop=panel.scrollHeight;requestAnimationFrame(()=>{panel.scrollTop=panel.scrollHeight})})}
  function setBusyUI(value){$("stop").hidden=!value;$("send").hidden=value;$("send").disabled=value;$("composerHint").textContent=value?(busyLabel==="SEARCH"?"Searching independently — press Stop to cancel":"SIFO is working — press Stop to cancel"):"Enter to send · Shift + Enter for a new line";$("stop").disabled=false;$("stop").textContent="■　Stop"}
