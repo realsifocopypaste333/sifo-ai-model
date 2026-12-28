@@ -176,7 +176,7 @@ def test_corrupt_zstd_chunk_reports_tensor_and_chunk_index(tmp_path):
 
     with pytest.raises(
         ModelStoreError,
-        match=r"Zstandard input stream is invalid for model\\.layers\\.0\\.weight\\[0\\]",
+        match=r"Zstandard input stream is invalid for model\.layers\.0\.weight\[0\]",
     ):
         store.get_tensor_bytes("m", "model.layers.0.weight")
 
