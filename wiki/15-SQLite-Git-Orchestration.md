@@ -139,3 +139,7 @@ See also:
 - [Inference and Architecture](05-Inference-and-Architecture.md)
 - [SQLite-Git Orchestration implementation note](../docs/SQLITE-GIT-ORCHESTRATION.md)
 - [Federated Orchestration and Model Council](../docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md)
+
+## Answer orchestration is a separate subsystem
+
+Native Chat also uses a Git-versioned answer-strategy catalogue backed by dedicated SQLite tables. It classifies questions (person, place, cause, programming, troubleshooting, how-to, and other families), composes a professional response blueprint from compatible variation dimensions, and records a SHA-256 query fingerprint plus route metadata. This is not the Git-action planner and grants no shell, Git-write, or arbitrary SQL authority. The theoretical composition space exceeds 4.8 billion combinations in the current catalogue; these are generated from dimensions at runtime, not prewritten full answers. See [Answer Orchestration](22-Answer-Orchestration.md) and the [implementation guide](../docs/ANSWER-ORCHESTRATION.md).
