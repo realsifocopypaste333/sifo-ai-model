@@ -68,7 +68,8 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
             prompt = "\n\n".join(system + user)
         else:
             raise NativeBridgeError(f"unknown SIFO API mode: {mode}")
-        prompt_tokens = len(model.checkpoint.encode(prompt))
+        prompt_token_ids = model.checkpoint.encode(prompt)
+        prompt_tokens = len(prompt_token_ids)
         remaining = context_limit - prompt_tokens
         if remaining < 0:
             raise NativeBridgeError(
@@ -93,6 +94,7 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                     "repeat_penalty": repeat_penalty,
                     "repeat_last_n": repeat_last_n,
                     "stop": stop,
+                    "prompt_token_ids": prompt_token_ids,
                 }
                 if cancel_event is not None:
                     generation_options["cancel_event"] = cancel_event
