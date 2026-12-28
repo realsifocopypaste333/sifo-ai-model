@@ -5,7 +5,10 @@ import json
 import pytest
 
 from sifo.runtime.chat_template import ChatTemplateError, render_model_chat_template
-from sifo.runtime.ollama_native_executor import create_olmo3_native_executor
+from sifo.runtime.ollama_native_executor import (
+    create_olmo3_native_executor,
+    validate_native_chat_path,
+)
 
 
 class _Store:
@@ -71,18 +74,75 @@ def test_native_ollama_executor_uses_chat_template_and_serialized_graph():
 
     graph = Graph()
     execute = create_olmo3_native_executor(Model(), graph, "fixture")
+    streamed = []
+    token_callback = streamed.append
     result = execute("fixture", [{"role": "user", "content": "hi"}], {
         "_sifo_api_mode": "chat", "temperature": 0.2, "top_k": 8,
         "top_p": 0.9, "num_predict": 12, "seed": 4,
+        "_sifo_token_callback": token_callback,
     })
     assert result == "native completion"
     assert graph.calls == [(
         "user=hi;assistant=",
         {"max_new_tokens": 12, "temperature": 0.2, "top_k": 8,
          "top_p": 0.9, "seed": 4, "repeat_penalty": 1.0,
-         "repeat_last_n": 64, "stop": []},
+         "repeat_last_n": 64, "stop": [],
+         "prompt_token_ids": [1, 2],
+         "token_callback": token_callback},
     )]
 
+
+
+def test_native_chat_startup_probe_runs_template_tokenizer_and_graph_then_resets():
+    store = _Store({
+        "chat_template.jinja": (
+            "{% for message in messages %}{{ message['role'] }}={{ message['content'] }};"
+            "{% endfor %}assistant="
+        ).encode(),
+    })
+
+    class Checkpoint:
+        def __init__(self):
+            self.store = store
+            self.encode_calls = []
+
+        def encode(self, prompt):
+            self.encode_calls.append(prompt)
+            return [1, 2]
+
+    class Model:
+        checkpoint = Checkpoint()
+
+    class Graph:
+        context_tokens = 64
+
+        def __init__(self):
+            self.generate_calls = []
+            self.reset_calls = 0
+
+        def generate(self, prompt, **options):
+            self.generate_calls.append((prompt, options))
+            options["progress_callback"]({
+                "phase": "complete", "generated_tokens": 1,
+            })
+            return "x"
+
+        def reset(self):
+            self.reset_calls += 1
+
+    graph = Graph()
+    executor = create_olmo3_native_executor(Model(), graph, "fixture")
+
+    report = validate_native_chat_path(executor, "fixture", graph)
+
+    assert report == {
+        "ok": True, "generated_tokens": 1, "generated_characters": 1,
+    }
+    assert graph.generate_calls[0][0] == "user=Halo;assistant="
+    assert graph.generate_calls[0][1]["prompt_token_ids"] == [1, 2]
+    assert graph.generate_calls[0][1]["max_new_tokens"] == 2
+    assert graph.reset_calls == 1
+    assert Model.checkpoint.encode_calls == ["user=Halo;assistant="]
 
 def test_native_ollama_executor_rejects_unsupported_options():
     class Checkpoint:

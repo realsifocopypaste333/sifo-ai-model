@@ -56,11 +56,57 @@ class SQLiteOLMoCheckpoint:
             raise CheckpointError(
                 "tokenizer support requires the optional 'tokenizers' package"
             ) from exc
+        cached = getattr(self, "_tokenizer_cache", None)
+        if cached is not None:
+            return cached
         try:
             raw = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
-            return Tokenizer.from_str(raw.decode("utf-8"))
-        except (KeyError, UnicodeDecodeError, ValueError) as exc:
-            raise CheckpointError(f"cannot load tokenizer.json from SQLite: {exc}") from exc
+            editable = Tokenizer.from_str(raw.decode("utf-8"))
+            # tokenizers 1.x separates the editable Tokenizer configuration
+            # from the immutable CompiledTokenizer that performs encode/decode.
+            # Older 0.x releases perform both jobs on the Tokenizer itself.
+            compile_tokenizer = getattr(editable, "compile", None)
+            tokenizer = compile_tokenizer() if callable(compile_tokenizer) else editable
+            if not callable(getattr(tokenizer, "encode", None)) or not callable(
+                getattr(tokenizer, "decode", None)
+            ):
+                raise TypeError(
+                    "tokenizers object does not expose encode/decode; "
+                    "compile() is required by this tokenizers version"
+                )
+            self._tokenizer_cache = tokenizer
+            return tokenizer
+        except (KeyError, UnicodeDecodeError, ValueError, TypeError) as exc:
+            raise CheckpointError(f"cannot load executable tokenizer.json from SQLite: {exc}") from exc
+
+    def prime_tensor_info_cache(self, rows: Any) -> None:
+        """Seed immutable metadata from the checkpoint's existing tensor inventory."""
+        cache = getattr(self, "_tensor_info_cache", None)
+        if cache is None:
+            cache = {}
+            self._tensor_info_cache = cache
+        for row in rows:
+            name = row.get("tensor_name")
+            if name:
+                cache[name] = {
+                    key: row[key]
+                    for key in ("dtype", "shape", "layer_index", "byte_length",
+                                "chunk_count", "sha256")
+                    if key in row
+                }
+
+    def tensor_info(self, tensor_name: str) -> dict[str, Any]:
+        """Return metadata from the local inventory or one cold SQLite lookup."""
+        cache = getattr(self, "_tensor_info_cache", None)
+        if cache is None:
+            cache = {}
+            self._tensor_info_cache = cache
+        info = cache.get(tensor_name)
+        if info is None:
+            fetched = self.store.tensor_info(self.model_id, tensor_name)
+            cache[tensor_name] = fetched
+            return fetched
+        return info
 
     def tensor_array(self, tensor_name: str, *, output_dtype="float32"):
         """Decode one tensor incrementally, avoiding a second full-size raw-byte copy."""
@@ -68,7 +114,7 @@ class SQLiteOLMoCheckpoint:
             import numpy as np
         except ImportError as exc:
             raise CheckpointError("tensor inference requires the optional numpy package") from exc
-        info = self.store.tensor_info(self.model_id, tensor_name)
+        info = self.tensor_info(tensor_name)
         if output_dtype not in {"float32", "float16"}:
             raise ValueError("output_dtype must be float32 or float16")
         dtype = info["dtype"].upper()
@@ -123,8 +169,8 @@ class SQLiteOLMoCheckpoint:
             import numpy as np
         except ImportError as exc:
             raise CheckpointError("tensor inference requires the optional numpy package") from exc
-        if output_dtype not in {"float32", "float16"}:
-            raise ValueError("output_dtype must be float32 or float16")
+        if output_dtype not in {"float32", "float16", "bfloat16"}:
+            raise ValueError("output_dtype must be float32, float16 or bfloat16")
         if max_bytes < 1:
             raise ValueError("max_bytes must be positive")
         info = self.store.tensor_info(self.model_id, tensor_name)
@@ -152,14 +198,68 @@ class SQLiteOLMoCheckpoint:
             self.model_id, tensor_name, start_row * row_bytes, byte_length,
             max_read_bytes=max_bytes,
         )
+        if output_dtype == "bfloat16" and dtype != "BF16":
+            raise CheckpointError("bfloat16 output requires a BF16 source tensor")
         if dtype == "BF16":
             words = np.frombuffer(raw, dtype="<u2")
+            if output_dtype == "bfloat16":
+                return words.reshape(stop_row - start_row, columns)
             values = (words.astype(np.uint32) << 16).view(np.float32)
         else:
             values = np.frombuffer(raw, dtype=dtypes[dtype])
         if values.size != (stop_row - start_row) * columns:
             raise CheckpointError(f"tensor row range returned an invalid element count: {tensor_name}")
         return values.astype(output_dtype, copy=False).reshape(stop_row - start_row, columns)
+
+    def tensor_array_rows(
+        self,
+        tensor_name: str,
+        row_indices: Any,
+        *,
+        output_dtype: str = "float32",
+        max_bytes: int = 64 * 1024 * 1024,
+    ):
+        """Gather arbitrary rows from a 2-D checkpoint tensor in bounded batches."""
+        try:
+            import numpy as np
+        except ImportError as exc:
+            raise CheckpointError("tensor inference requires the optional numpy package") from exc
+        if output_dtype not in {"float32", "float16", "bfloat16"}:
+            raise ValueError("output_dtype must be float32, float16 or bfloat16")
+        info = self.tensor_info(tensor_name)
+        shape = info["shape"]
+        if len(shape) != 2:
+            raise CheckpointError(f"row gathers require a 2-D tensor: {tensor_name}")
+        rows, columns = map(int, shape)
+        indices = np.asarray(row_indices, dtype=np.int64).reshape(-1)
+        if indices.size and (int(indices.min()) < 0 or int(indices.max()) >= rows):
+            raise ValueError(f"row index is outside tensor {tensor_name}")
+        dtype = str(info["dtype"]).upper()
+        dtypes = {
+            "F16": "<f2", "F32": "<f4", "F64": "<f8",
+            "I8": "i1", "U8": "u1", "I16": "<i2", "I32": "<i4",
+        }
+        if dtype != "BF16" and dtype not in dtypes:
+            raise CheckpointError(f"unsupported inference tensor dtype: {dtype}")
+        if output_dtype == "bfloat16" and dtype != "BF16":
+            raise CheckpointError("bfloat16 output requires a BF16 source tensor")
+        item_size = 2 if dtype == "BF16" else np.dtype(dtypes[dtype]).itemsize
+        row_bytes = columns * item_size
+        raw = self.store.read_tensor_rows(
+            self.model_id, tensor_name, indices.tolist(), row_bytes,
+            max_read_bytes=max_bytes,
+        )
+        count = int(indices.size) * columns
+        if dtype == "BF16":
+            words = np.frombuffer(raw, dtype="<u2")
+            if output_dtype == "bfloat16":
+                return words.reshape(indices.size, columns)
+            values = (words.astype(np.uint32) << 16).view(np.float32)
+        else:
+            values = np.frombuffer(raw, dtype=dtypes[dtype])
+        if values.size != count:
+            raise CheckpointError(f"tensor row gather returned an invalid element count: {tensor_name}")
+        return values.astype(output_dtype, copy=False).reshape(indices.size, columns)
 
     def encode(self, text: str) -> list[int]:
         if not isinstance(text, str):
@@ -177,6 +277,8 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
     from the legacy checkpoint class; no legacy OLMo graph assumptions are
     inherited or applied.
     """
+
+    supports_bfloat16_tiles = True
 
     def __init__(self, store: SQLiteModelStore, model_id: str = "olmo3-1b-stage4-instruct"):
         self.store = store
@@ -271,27 +373,35 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         if require_all_layers and missing_layers:
             raise CheckpointError(f"checkpoint is missing transformer layers: {missing_layers}")
         try:
-            # Validate the tokenizer JSON inventory without depending on a
-            # particular tokenizers wheel/API version. The model vocabulary
-            # may be a token->id object (BPE/WordLevel) or a scored list
-            # (Unigram); added tokens have their own IDs.
+            from tokenizers import Tokenizer
             tokenizer_bytes = self.store.get_asset_bytes(self.model_id, "tokenizer.json")
-            tokenizer_data = json.loads(tokenizer_bytes.decode("utf-8"))
-            if not isinstance(tokenizer_data, dict) or not isinstance(tokenizer_data.get("model"), dict):
-                raise ValueError("tokenizer JSON must contain a model object")
-            vocabulary = tokenizer_data["model"].get("vocab")
-            if isinstance(vocabulary, dict):
-                base_vocab_size = len(vocabulary)
-            elif isinstance(vocabulary, list):
-                base_vocab_size = len(vocabulary)
-            else:
-                raise ValueError("tokenizer model must contain a vocab object or list")
-            added_tokens = tokenizer_data.get("added_tokens", [])
-            if not isinstance(added_tokens, list):
-                raise ValueError("tokenizer added_tokens must be a list")
-            vocab_size = base_vocab_size + len(added_tokens)
-            if vocab_size <= 0:
+            tokenizer_text = tokenizer_bytes.decode("utf-8")
+            editable = Tokenizer.from_str(tokenizer_text)
+            # Validate both parsing and the executable API. tokenizers 1.x
+            # requires compiling the editable configuration before inference.
+            compile_tokenizer = getattr(editable, "compile", None)
+            runtime_tokenizer = compile_tokenizer() if callable(compile_tokenizer) else editable
+            if not callable(getattr(runtime_tokenizer, "encode", None)) or not callable(
+                getattr(runtime_tokenizer, "decode", None)
+            ):
+                raise ValueError("tokenizer does not provide an executable encode/decode API")
+            import json
+            tokenizer_data = json.loads(tokenizer_text)
+            model_data = tokenizer_data.get("model")
+            vocabulary = model_data.get("vocab") if isinstance(model_data, dict) else None
+            if not vocabulary:
                 raise ValueError("tokenizer vocabulary is empty")
+            # Cache the exact compiled tokenizer that passed the runtime self-test.
+            # The first chat request will therefore not parse or compile it again.
+            self._tokenizer_cache = runtime_tokenizer
+            probe_ids = self.encode("SIFO native tokenizer self-test")
+            if not isinstance(probe_ids, list) or not probe_ids:
+                raise ValueError("tokenizer encode self-test returned no token IDs")
+            probe_text = self.decode(probe_ids)
+            if not isinstance(probe_text, str) or not probe_text:
+                raise ValueError("tokenizer decode self-test returned no text")
+        except ImportError as exc:
+            raise CheckpointError("full checkpoint verification requires tokenizers") from exc
         except Exception as exc:
             raise CheckpointError(f"tokenizer asset is invalid: {exc}") from exc
         return {
@@ -308,7 +418,8 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             ),
             "verified_bytes": total_bytes,
             "layer_tensor_counts": layer_counts,
-            "tokenizer_vocab_size": vocab_size,
+            "tokenizer_vocab_size": len(vocabulary),
+            "tokenizer_self_test_tokens": len(probe_ids),
             "verified_asset_count": len(asset_manifest),
             "source_file_count": int(manifest.get("source_file_count", 0)),
             "source_bytes": int(manifest.get("source_bytes", 0)),

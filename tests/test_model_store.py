@@ -155,6 +155,32 @@ def test_zstd_chunk_round_trip_when_available(tmp_path):
     assert store.verify_tensor("m", "compressed")
 
 
+
+
+
+def test_corrupt_zstd_chunk_reports_tensor_and_chunk_index(tmp_path):
+    pytest.importorskip("zstandard")
+    store = SQLiteModelStore(tmp_path / "zstd-corrupt.sqlite3", chunk_bytes=128)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    store.put_tensor(
+        "m", "model.layers.0.weight", b"valid model bytes",
+        dtype="U8", shape=(17,), compression=True, compression_codec="zstd",
+    )
+    with store._connect() as conn:
+        conn.execute(
+            "UPDATE tensor_chunks SET payload=? WHERE tensor_id=("
+            "SELECT tensor_id FROM tensors WHERE model_id=? AND tensor_name=?) "
+            "AND chunk_index=0",
+            (sqlite3.Binary(b"not a valid zstandard frame"), "m", "model.layers.0.weight"),
+        )
+
+    with pytest.raises(
+        ModelStoreError,
+        match=r"Zstandard input stream is invalid for model\.layers\.0\.weight\[0\]",
+    ):
+        store.get_tensor_bytes("m", "model.layers.0.weight")
+
+
 def test_promote_model_atomically_replaces_old_tensor_payloads(tmp_path):
     store = SQLiteModelStore(tmp_path / "promote.sqlite3", chunk_bytes=2)
     store.register_model("canonical", upstream_name="old-source", upstream_revision="old")
@@ -524,3 +550,181 @@ def test_promote_model_refuses_implicit_canonical_replacement(tmp_path):
     assert store.model_info("canonical")["upstream_name"] == "original"
     assert store.get_tensor_bytes("canonical", "original.weight") == b"old"
     assert store.get_tensor_bytes("staging", "replacement.weight") == b"new"
+
+
+
+def test_chunk_splitter_uses_read_only_views_for_full_source_chunks():
+    source = bytearray(b"abcdefghijkl")
+    chunks = list(SQLiteModelStore._split_chunks([source], 4))
+    assert [bytes(chunk) for chunk in chunks] == [b"abcd", b"efgh", b"ijkl"]
+    assert all(isinstance(chunk, memoryview) and chunk.readonly for chunk in chunks)
+
+
+def test_chunk_splitter_handles_boundaries_and_non_contiguous_views():
+    source = memoryview(b"0123456789")[::2]
+    chunks = list(SQLiteModelStore._split_chunks([b"ab", source, b"XYZ"], 4))
+    assert [bytes(chunk) for chunk in chunks] == [b"ab02", b"468X", b"YZ"]
+
+
+def test_model_store_accepts_zero_copy_views_as_sqlite_blobs(tmp_path):
+    store = SQLiteModelStore(tmp_path / "memoryview.sqlite3", chunk_bytes=4)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = bytearray(b"abcdefghijkl")
+    result = store.put_tensor_stream(
+        "m", "weights", [source], dtype="U8", shape=(len(source),), compression=False,
+    )
+    assert result["chunk_count"] == 3
+    assert store.get_tensor_bytes("m", "weights") == bytes(source)
+    assert store.verify_tensor("m", "weights")
+
+
+
+def test_range_read_fetches_selected_payloads_in_one_sql_statement(tmp_path, monkeypatch):
+    store = SQLiteModelStore(tmp_path / "range-one-query.sqlite3", chunk_bytes=4)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = b"0123456789abcdef"
+    store.put_tensor("m", "weights", source, dtype="U8", shape=(len(source),), compression=False)
+
+    statements = []
+    original_connect = store._connect
+
+    class TracedConnection:
+        def __init__(self, connection):
+            self.connection = connection
+        def __enter__(self):
+            self.connection.set_trace_callback(statements.append)
+            return self.connection
+        def __exit__(self, exc_type, exc, tb):
+            self.connection.close()
+            return False
+
+    # Warm the one-time tensor/chunk offset metadata first.
+    assert store.read_tensor_range("m", "weights", 0, 1) == source[:1]
+    monkeypatch.setattr(store, "_connect", lambda: TracedConnection(original_connect()))
+    assert store.read_tensor_range("m", "weights", 3, 9) == source[3:12]
+    selects = [
+        sql for sql in statements
+        if sql.lstrip().upper().startswith(("SELECT", "WITH"))
+    ]
+    assert len(selects) == 1
+    assert "FROM tensor_chunks WHERE tensor_id=" in selects[0]
+    assert "AND chunk_index IN (" in selects[0]
+
+
+def test_range_read_detects_missing_chunk_inventory(tmp_path):
+    store = SQLiteModelStore(tmp_path / "range-missing.sqlite3", chunk_bytes=4)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = b"abcdefgh"
+    store.put_tensor("m", "weights", source, dtype="U8", shape=(len(source),), compression=False)
+    with store._connect() as conn:
+        conn.execute(
+            "DELETE FROM tensor_chunks WHERE tensor_id=("
+            "SELECT tensor_id FROM tensors WHERE model_id=? AND tensor_name=?) AND chunk_index=1",
+            ("m", "weights"),
+        )
+    with pytest.raises(ModelStoreError, match="invalid chunk inventory|chunk inventory mismatch"):
+        store.read_tensor_range("m", "weights", 0, 4)
+
+
+
+def test_range_read_reuses_chunk_layout_and_invalidates_after_tensor_replace(tmp_path, monkeypatch):
+    store = SQLiteModelStore(tmp_path / "range-layout-cache.sqlite3", chunk_bytes=4)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    first = b"abcdefghijkl"
+    store.put_tensor("m", "weights", first, dtype="U8", shape=(len(first),), compression=False)
+    assert store.read_tensor_range("m", "weights", 2, 6) == first[2:8]
+    assert ("m", "weights") in store._chunk_layout_cache
+
+    # A replacement must invalidate tensor_id, size and offsets in both caches.
+    second = b"ABCDEFGHIJKLMNOPQRST"
+    store.put_tensor("m", "weights", second, dtype="U8", shape=(len(second),), compression=False)
+    assert ("m", "weights") not in store._chunk_layout_cache
+    assert store.read_tensor_range("m", "weights", 10, 8) == second[10:18]
+    assert store._chunk_layout_cache[("m", "weights")][0][-1][2] == len(second)
+
+
+def test_range_read_checks_selected_chunk_limit_after_layout_cache_hit(tmp_path):
+    store = SQLiteModelStore(tmp_path / "range-limit-cache.sqlite3", chunk_bytes=8)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = b"abcdefghABCDEFGH"
+    store.put_tensor("m", "weights", source, dtype="U8", shape=(len(source),), compression=False)
+    assert store.read_tensor_range("m", "weights", 0, 2) == source[:2]
+    with pytest.raises(ModelStoreError, match="chunk exceeds decompression limit"):
+        store.read_tensor_range("m", "weights", 8, 2, max_chunk_bytes=4)
+
+
+
+def test_read_tensor_rows_preserves_order_and_duplicates_with_one_chunk_fetch(tmp_path, monkeypatch):
+    store = SQLiteModelStore(tmp_path / "rows-batched.sqlite3", chunk_bytes=16)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = bytes(range(96))
+    store.put_tensor("m", "embedding", source, dtype="U8", shape=(12,8), compression=False)
+
+    # Warm tensor/chunk metadata; then observe only payload-fetch queries.
+    assert store.read_tensor_rows("m", "embedding", [0], 8) == source[:8]
+    statements=[]
+    original_connect=store._connect
+    class TracedConnection:
+        def __init__(self,connection): self.connection=connection
+        def __enter__(self):
+            self.connection.set_trace_callback(statements.append)
+            return self.connection
+        def __exit__(self,exc_type,exc,tb):
+            self.connection.close()
+            return False
+    monkeypatch.setattr(store,"_connect",lambda:TracedConnection(original_connect()))
+    expected=b"".join(source[i*8:(i+1)*8] for i in [7,1,7,5])
+    actual=store.read_tensor_rows("m","embedding",[7,1,7,5],8)
+    assert actual==expected
+    selects=[sql for sql in statements if sql.lstrip().upper().startswith(("SELECT","WITH"))]
+    assert len(selects)==1
+    assert "AND chunk_index IN (" in selects[0]
+
+
+def test_read_tensor_rows_rejects_invalid_indices_and_respects_memory_bounds(tmp_path):
+    store = SQLiteModelStore(tmp_path / "rows-bounds.sqlite3", chunk_bytes=16)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source=bytes(range(64))
+    store.put_tensor("m","embedding",source,dtype="U8",shape=(8,8),compression=False)
+    with pytest.raises(ValueError,match="outside tensor"):
+        store.read_tensor_rows("m","embedding",[8],8)
+    with pytest.raises(ModelStoreError,match="requested rows exceed max_read_bytes"):
+        store.read_tensor_rows("m","embedding",[0,1],8,max_read_bytes=8)
+
+
+
+def test_read_tensor_rows_preserves_order_and_duplicates_with_one_chunk_fetch(tmp_path, monkeypatch):
+    store = SQLiteModelStore(tmp_path / "rows-batched.sqlite3", chunk_bytes=16)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = bytes(range(96))
+    store.put_tensor("m", "embedding", source, dtype="U8", shape=(12,8), compression=False)
+    assert store.read_tensor_rows("m", "embedding", [0], 8) == source[:8]
+
+    statements=[]
+    original_connect=store._connect
+    class TracedConnection:
+        def __init__(self,connection): self.connection=connection
+        def __enter__(self):
+            self.connection.set_trace_callback(statements.append)
+            return self.connection
+        def __exit__(self,exc_type,exc,tb):
+            self.connection.close()
+            return False
+    monkeypatch.setattr(store,"_connect",lambda:TracedConnection(original_connect()))
+    expected=b"".join(source[i*8:(i+1)*8] for i in [7,1,7,5])
+    actual=store.read_tensor_rows("m","embedding",[7,1,7,5],8)
+    assert actual==expected
+    selects=[sql for sql in statements if sql.lstrip().upper().startswith(("SELECT","WITH"))]
+    assert len(selects)==1
+    assert "AND chunk_index IN (" in selects[0]
+
+
+def test_read_tensor_rows_rejects_invalid_indices_and_respects_memory_bounds(tmp_path):
+    store=SQLiteModelStore(tmp_path/"rows-bounds.sqlite3",chunk_bytes=16)
+    store.register_model("m",upstream_name="source",upstream_revision="rev")
+    source=bytes(range(64))
+    store.put_tensor("m","embedding",source,dtype="U8",shape=(8,8),compression=False)
+    with pytest.raises(ValueError,match="outside tensor"):
+        store.read_tensor_rows("m","embedding",[8],8)
+    with pytest.raises(ModelStoreError,match="requested rows exceed max_read_bytes"):
+        store.read_tensor_rows("m","embedding",[0,1],8,max_read_bytes=8)

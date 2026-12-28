@@ -1,78 +1,139 @@
 # SQLite-Git Orchestration Engine
 
-## What this is
+## Overview
 
-SIFO is a model-guided orchestration system, not a renamed OLMo checkpoint.
-OLMo proposes typed plans; SQLite persists repositories, plans, task states,
-results and audit events; Git performs a narrow set of operations inside
-registered repositories. The model never receives shell access. The same planner can propose read-only SQLite inspection with an explicit database path in the request, for example: list tables in /srv/app/data.sqlite3 or run SELECT id,name FROM users LIMIT 10 in /srv/app/data.sqlite3.
+SIFO's SQLite-Git orchestration engine turns supported repository and database tasks into typed, reviewable actions. It is a separate subsystem from SIFO-native model inference.
 
-Git actions: status, diff, log, branches, create_branch, stage, commit. SQLite actions: sqlite_tables, sqlite_schema, sqlite_select. SQLite actions open the named database in read-only mode, allow only SELECT/read operations through SQLite's authorizer, and cap results at 200 rows.
-Mutations require a separate explicit approval command. No arbitrary shell, force-push, hard reset, branch deletion, git clean, or write-capable SQL. SQLite queries are restricted to one SELECT/CTE statement and SQLite's authorizer rejects writes and schema changes.
+The engine uses:
+- **SQLite** to persist registered repositories, workflow runs, action plans, task states, results, errors and audit events.
+- **Git** to inspect and modify registered repositories through a restricted action set.
+- **A deterministic planner** for a small set of recognized requests without requiring an AI model.
+- **An optional model-planning adapter** for requests that require model-generated typed plans.
 
-## CLI
+SIFO's native OLMo 3 inference path does not require the stock Ollama daemon or llama.cpp. The optional model-planning adapter described below is a separate integration and currently uses an Ollama-compatible endpoint when explicitly selected.
 
-```bash
+## Execution flow
+
+~~~text
+User request
+     |
+     v
+Planner creates typed actions
+     |
+     v
+Validate action names and arguments
+     |
+     v
+Persist run + tasks + audit event in SQLite
+     |
+     v
+Inspect plan and approval requirements
+     |
+     v
+Explicit approval command
+     |
+     v
+Execute only allowlisted Git / read-only SQLite actions
+     |
+     v
+Persist results, errors and final state
+~~~
+
+The model does not receive arbitrary shell access. The orchestrator accepts a limited action vocabulary and validates every action before it is stored.
+
+## Implemented action categories
+
+### Repository inspection
+
+- \`status\` — inspect working-tree status.
+- \`diff\` — inspect unstaged changes.
+- \`log\` — show recent commit summaries.
+- \`branches\` — list local branches.
+
+### Read-only SQLite inspection
+
+- \`sqlite_tables\` — list user tables and views.
+- \`sqlite_schema\` — inspect a named object's schema.
+- \`sqlite_select\` — run one read-only SELECT/CTE query.
+
+SQLite inspection opens the requested database read-only, enables query-only mode, applies SQLite authorizer restrictions and resource/result limits. Queries must be read-only; write statements and schema modifications are rejected.
+
+### Repository changes
+
+- \`create_branch\` — create and switch to a new branch.
+- \`stage\` — stage validated repository-relative paths.
+- \`commit\` — create a commit from staged changes.
+
+These write actions are marked approval-required and run only through the explicit approval-and-execution path. The orchestrator does not expose arbitrary shell commands, force-push, hard reset, branch deletion, \`git clean\`, or write-capable SQL as model actions.
+
+## Planner modes
+
+1. **Deterministic mode** works without an AI model for a small set of recognized intents, such as status, diff, branches and log.
+2. **Optional model-generated mode** is selected explicitly by supplying a model to the planning command. The current adapter sends the request to a configured Ollama-compatible endpoint to produce typed actions.
+
+The second mode is a separate integration point. It is not required by SIFO-native OLMo 3 inference and must not be described as a fully SIFO-native planner. Replacing this adapter with the native SIFO model executor is a future integration goal.
+
+## CLI examples
+
+Register and inspect a repository:
+
+~~~bash
 sifo orch repo add /path/to/repository
 sifo orch repo inspect /path/to/repository
+~~~
+
+Create a deterministic plan:
+
+~~~bash
+sifo orch plan --repo /path/to/repository --request "check repository status"
 sifo orch plan --repo /path/to/repository --request "list branches"
-sifo orch plan --repo /path/to/repository --request "cek status repo"
-sifo orch plan --repo /path/to/repository --request "buat branch feature/sqlite" --model <ollama-model>
+sifo orch plan --repo /path/to/repository --request "show recent log"
+~~~
+
+Inspect a run and explicitly approve it:
+
+~~~bash
 sifo orch run show <run-id>
 sifo orch run approve <run-id>
-```
+~~~
 
-Default operational database: ~/.local/share/sifo/orchestration.sqlite3.
-Override it with --db. This is runtime state and must remain outside Git.
+The optional model planner uses its separately configured Ollama-compatible endpoint. Do not select that mode when the requirement is to avoid Ollama entirely.
 
-## Security and state
+## SQLite persistence
 
-Planner JSON is schema-checked and action-validated. Stage paths are
-repository-relative and checked against traversal and symlink escape. Writes
-are recorded as approval-required. Plans are persisted before execution.
-Each task result/error is written to SQLite. Failed tasks mark the run failed;
-they are not silently retried. The local Ollama HTTP API is only read; SIFO
-does not install, restart, or reconfigure Ollama or Vulkan.
+The default orchestration database is:
 
-## Specializing the model
+~~~text
+~/.local/share/sifo/orchestration.sqlite3
+~~~
 
-training/sqlite_git_orchestration.jsonl is a seed corpus, not a trained
-adapter. Expand it with reviewed workflows and held-out evaluations before
-fine-tuning. The deterministic validator and execution policy remain
-authoritative after fine-tuning. The 2 GB RAM + 2 GB VRAM target is an
-inference benchmark target, not a promise that backpropagation or LoRA
-training fits. Training needs a separately provisioned machine and pinned,
-reproducible dependencies.
+It records registered repositories, run plans, task arguments, approval requirements, task states and audit events. This is local runtime state and must remain outside Git.
 
-## Honest status
+A planned run is persisted before execution. Each task result or error is saved. A failed task marks the run as failed rather than being silently retried.
 
-This adds the orchestration subsystem and a starter planner corpus. It does
-not claim that OLMo 3 has been fine-tuned, that its SQLite/Vulkan inference
-runtime is complete, or that end-to-end model generation is working. The
-existing checkpoint importer/exporter remains a separate pipeline.
+## Safety properties
 
-## Fine-tuning experiment
+- Only declared action names are accepted.
+- Arguments are schema-checked and validated.
+- Repository paths are repository-relative and checked against traversal.
+- Read-only SQLite actions use read-only connections and query restrictions.
+- SQLite paths must be explicitly present in the user's request for these actions.
+- Mutating Git actions require explicit approval.
+- Plans and audit events are stored in SQLite.
+- The model cannot request arbitrary shell execution through the action plan.
 
-A starter LoRA training script is available at training/train_lora.py:
+These controls reduce risk but do not replace Git backups, code review or operator judgment. Review a plan before approving it.
 
-```bash
-pip install -e '.[training]'
-python training/train_lora.py --revision <40-character-base-model-commit-sha>
-```
+## Fine-tuning and training notes
 
-It requires an immutable base revision and writes a PEFT adapter plus a
-dataset-hash/training manifest. This is an experiment pipeline, not a claim
-that an adapter has already been trained or that the adapter is loadable by
-the installed Ollama build. Ollama Vulkan is not used for PyTorch training.
+A seed corpus or training script is not evidence that the current OLMo 3 model has been fine-tuned or that a resulting adapter is loaded by the native runtime. Treat training experiments as separate workflows with pinned inputs, reproducible dependencies, dataset hashes, and explicit evaluation.
 
+A low-memory inference target is not a promise that backpropagation or LoRA training fits on the same machine. Training needs separately provisioned hardware and a tested environment.
 
-After the GGUF conversion step documented in `docs/models/OLMO3-1B-OLLAMA.md`, use the generated local model as the planner:
+## Honest implementation status
 
-```bash
-sifo orch plan \
-  --repo /path/to/repository \
-  --request "cek status repository dan tampilkan branch" \
-  --model sifo-sqlite-git-orchestrator
-```
+The current repository includes the SQLite-Git orchestration subsystem, deterministic planning for a limited set of intents, typed action validation, explicit approval for write operations, and persistent run/task/audit records.
 
-The model only proposes typed actions. Inspect the stored plan with `sifo orch run show <run-id>`; execute it only with the explicit approval command. The Ollama system prompt is a packaging-time instruction profile, not a fine-tuned adapter.
+The optional model-generated planner currently uses an Ollama-compatible endpoint when explicitly selected. It is not yet a fully SIFO-native model planner. This status is separate from native OLMo 3 inference, which has its own SQLite-backed CPU execution path.
+
+The complete federated database/repository coordinator and production Model Council described in future architecture documents are not implemented as a complete production subsystem.

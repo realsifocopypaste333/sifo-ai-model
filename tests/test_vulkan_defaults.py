@@ -1,0 +1,651 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_native_launcher_defaults_to_auto_backend():
+    cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
+    startup = (ROOT / "packaging/start.sh").read_text(encoding="utf-8")
+    installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
+
+    assert 'ollama_native_serve.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")' in cli
+    assert 'BACKEND="auto"' in startup
+    assert 'SIFO_BACKEND || true' in startup
+    assert 'START_TIMEOUT="${SIFO_START_TIMEOUT:-120}"' in startup
+    assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
+
+
+def test_native_auto_backend_falls_back_to_cpu_only_when_requested():
+    cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
+    assert 'if args.backend == "vulkan":' in cli
+    assert "Vulkan backend requested but unavailable" in cli
+    assert 'if args.backend != "cpu":' in cli
+    assert "Vulkan unavailable; using CPU reference backend" in cli
+
+
+def test_legacy_gguf_gpu_layer_default_is_unchanged():
+    cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
+    assert 'model_serve_gguf.add_argument("--gpu-layers", default="auto")' in cli
+
+
+def test_installer_probes_real_vulkan_adapter_without_installing_drivers():
+    installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
+    assert 'WGPU_BACKEND_TYPE=Vulkan' in installer
+    assert 'power_preference="high-performance"' in installer
+    assert 'SIFO_REQUIRE_VULKAN' in installer
+    assert 'sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools' in installer
+    assert 'apt-get install' not in installer
+
+
+def test_vulkan_backend_uses_persistent_weight_cache_and_parallel_batch_one_kernel():
+    backend = (ROOT / "src/sifo/runtime/vulkan_backend.py").read_text(encoding="utf-8")
+    assert 'power_preference="high-performance"' in backend
+    assert "matmul_weighted" in backend
+    assert "SIFO_VULKAN_WEIGHT_CACHE_MIB" in backend
+    assert "weight_cache_evictions" in backend
+    assert 'entry_point": "matvec"' in backend
+    assert "@workgroup_size(16, 16, 1)" in backend
+    assert "vector_partial" in backend
+    assert "benchmark_batch_one" in backend
+    assert "queue.write_buffer" in backend
+    assert "_ensure_scratch" in backend
+
+
+def test_vulkan_batch_one_benchmark_checks_correctness_and_releases_temporary_weights(monkeypatch):
+    # Reuse the fake wgpu adapter used by the full weighted-matvec integration
+    # test below; the fake queue computes the exact NumPy reference result.
+    import sys
+    import types
+
+    import numpy as np
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class FakeBuffer:
+        def __init__(self, size, usage, data=None):
+            self.data = bytearray(size)
+            if data is not None:
+                raw = memoryview(data).cast("B")
+                self.data[:len(raw)] = raw
+        def destroy(self):
+            self.destroyed = True
+
+    class FakePass:
+        def set_pipeline(self, pipeline): self.pipeline = pipeline
+        def set_bind_group(self, index, bind_group): self.bind_group = bind_group
+        def dispatch_workgroups(self, x, y=1, z=1): self.groups = (x, y, z)
+        def end(self): pass
+
+    class FakeEncoder:
+        def begin_compute_pass(self):
+            self.compute_pass = FakePass()
+            return self.compute_pass
+        def finish(self): return self.compute_pass
+
+    class FakeQueue:
+        def write_buffer(self, buffer, offset, data):
+            raw = memoryview(data).cast("B")
+            buffer.data[offset:offset + len(raw)] = raw
+        def submit(self, commands):
+            for command in commands:
+                entries = [item["resource"]["buffer"] for item in command.bind_group["entries"]]
+                a_buffer, b_buffer, c_buffer, params_buffer = entries
+                m, n, k, fmt = np.frombuffer(params_buffer.data, dtype=np.uint32, count=4)
+                left = np.frombuffer(a_buffer.data, dtype=np.float32, count=int(m*k)).reshape(int(m),int(k))
+                packed = np.frombuffer(b_buffer.data, dtype=np.uint32)
+                if int(fmt) == 1:
+                    words = np.empty(int(k*n), dtype=np.uint16)
+                    words[0::2] = (packed[:(words.size+1)//2] & 0xffff).astype(np.uint16)
+                    if words.size > 1:
+                        words[1::2] = (packed[:words.size//2] >> 16).astype(np.uint16)
+                    right = (words.astype(np.uint32) << 16).view(np.float32).reshape(int(k),int(n))
+                else:
+                    right = packed[:int(k*n)].view(np.float32).reshape(int(k),int(n))
+                result = left @ right
+                c_buffer.data[:result.nbytes] = result.tobytes()
+        def read_buffer(self, buffer, offset, size):
+            return memoryview(bytes(buffer.data[offset:offset + size]))
+
+    class FakeDevice:
+        limits = {
+            "max_buffer_size": 1024 * 1024,
+            "max_storage_buffer_binding_size": 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        def __init__(self): self.queue = FakeQueue()
+        def create_shader_module(self, code): return code
+        def create_bind_group_layout(self, entries): return entries
+        def create_pipeline_layout(self, bind_group_layouts): return bind_group_layouts
+        def create_compute_pipeline(self, layout, compute): return compute["entry_point"]
+        def create_buffer(self, *, size, usage, label=""): return FakeBuffer(size, usage)
+        def create_buffer_with_data(self, *, data, usage, label=""):
+            return FakeBuffer(memoryview(data).nbytes, usage, data)
+        def create_bind_group(self, *, layout, entries): return {"layout": layout, "entries": entries}
+        def create_command_encoder(self, label=""): return FakeEncoder()
+        def destroy(self): pass
+
+    class FakeAdapter:
+        info = {"adapter_type": "DiscreteGpu", "device": "Fake benchmark GPU"}
+        is_software = False
+        def request_device_sync(self): return FakeDevice()
+
+    class FakeGPU:
+        def request_adapter_sync(self, *, power_preference, force_fallback_adapter):
+            return FakeAdapter()
+
+    monkeypatch.setitem(sys.modules, "wgpu", types.SimpleNamespace(
+        gpu=FakeGPU(),
+        ShaderStage=types.SimpleNamespace(COMPUTE=1),
+        BufferUsage=types.SimpleNamespace(STORAGE=1, COPY_DST=2, COPY_SRC=4, UNIFORM=8),
+    ))
+    backend = VulkanComputeBackend(weight_cache_bytes=4096, max_binding_bytes=4096)
+    result = backend.benchmark_batch_one(
+        hidden_size=4, model_projection_bytes=1024, repeats=1,
+    )
+    assert isinstance(result["selected"], bool)
+    assert result["gpu_seconds"] > 0
+    assert result["cpu_seconds"] > 0
+    assert backend.cache_stats()["weight_cache_bytes"] == 0
+    backend.close()
+
+
+def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
+    import sys
+    import types
+
+    import numpy as np
+
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    created = {"buffers": 0, "adapter_preference": None, "bind_groups": 0}
+    destroyed = {"device": False}
+
+    class FakeBuffer:
+        def __init__(self, size, usage, data=None):
+            self.data = bytearray(size)
+            self.usage = usage
+            self.destroyed = False
+            if data is not None:
+                raw = memoryview(data).cast("B")
+                self.data[:len(raw)] = raw
+            created["buffers"] += 1
+
+        def destroy(self):
+            self.destroyed = True
+
+    class FakePass:
+        def __init__(self):
+            self.pipeline = None
+            self.bind_group = None
+            self.groups = None
+
+        def set_pipeline(self, pipeline):
+            self.pipeline = pipeline
+
+        def set_bind_group(self, index, bind_group):
+            self.bind_group = bind_group
+
+        def dispatch_workgroups(self, x, y=1, z=1):
+            self.groups = (x, y, z)
+
+        def end(self):
+            return None
+
+    class FakeEncoder:
+        def __init__(self):
+            self.compute_pass = None
+
+        def begin_compute_pass(self):
+            self.compute_pass = FakePass()
+            return self.compute_pass
+
+        def finish(self):
+            return self.compute_pass
+
+    class FakeQueue:
+        def write_buffer(self, buffer, offset, data):
+            raw = memoryview(data).cast("B")
+            buffer.data[offset:offset + len(raw)] = raw
+
+        def submit(self, command_buffers):
+            for command in command_buffers:
+                group = command.bind_group
+                a_entry = group["entries"][0]["resource"]
+                b_entry = group["entries"][1]["resource"]
+                c_entry = group["entries"][2]["resource"]
+                params_entry = group["entries"][3]["resource"]
+                m, n, k, weight_format = np.frombuffer(
+                    params_entry["buffer"].data, dtype=np.uint32, count=4
+                )
+                a = np.frombuffer(a_entry["buffer"].data, dtype=np.float32,
+                                  count=int(m * k)).reshape(int(m), int(k))
+                packed = np.frombuffer(b_entry["buffer"].data, dtype=np.uint32)
+                if int(weight_format) == 1:
+                    words = np.empty(int(k * n), dtype=np.uint16)
+                    words[0::2] = (packed[:(words.size + 1) // 2] & 0xFFFF).astype(np.uint16)
+                    if words.size > 1:
+                        words[1::2] = (packed[:words.size // 2] >> 16).astype(np.uint16)
+                    b = (words.astype(np.uint32) << 16).view(np.float32).reshape(int(k), int(n))
+                else:
+                    b = packed[:int(k * n)].view(np.float32).reshape(int(k), int(n))
+                c = a @ b
+                c_entry["buffer"].data[:c.nbytes] = c.tobytes()
+
+        def read_buffer(self, buffer, offset, size):
+            return memoryview(bytes(buffer.data[offset:offset + size]))
+
+    class FakeDevice:
+        limits = {
+            "max_buffer_size": 1024 * 1024,
+            "max_storage_buffer_binding_size": 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+
+        def __init__(self):
+            self.queue = FakeQueue()
+
+        def create_shader_module(self, code):
+            return code
+
+        def create_bind_group_layout(self, entries):
+            return entries
+
+        def create_pipeline_layout(self, bind_group_layouts):
+            return bind_group_layouts
+
+        def create_compute_pipeline(self, layout, compute):
+            return compute["entry_point"]
+
+        def create_buffer(self, *, size, usage, label=""):
+            return FakeBuffer(size, usage)
+
+        def create_buffer_with_data(self, *, data, usage, label=""):
+            return FakeBuffer(memoryview(data).nbytes, usage, data)
+
+        def create_bind_group(self, *, layout, entries):
+            created["bind_groups"] += 1
+            return {"layout": layout, "entries": entries}
+
+        def create_command_encoder(self, label=""):
+            return FakeEncoder()
+
+        def destroy(self):
+            destroyed["device"] = True
+
+    class FakeAdapter:
+        info = {"adapter_type": "DiscreteGpu", "device": "Fake Vulkan GPU"}
+        is_software = False
+
+        def __init__(self):
+            self.device = FakeDevice()
+
+        def request_device_sync(self):
+            return self.device
+
+    class FakeGPU:
+        def request_adapter_sync(self, *, power_preference, force_fallback_adapter):
+            created["adapter_preference"] = power_preference
+            return FakeAdapter()
+
+    fake_wgpu = types.SimpleNamespace(
+        gpu=FakeGPU(),
+        ShaderStage=types.SimpleNamespace(COMPUTE=1),
+        BufferUsage=types.SimpleNamespace(STORAGE=1, COPY_DST=2, COPY_SRC=4, UNIFORM=8),
+    )
+    monkeypatch.setitem(sys.modules, "wgpu", fake_wgpu)
+
+    backend = VulkanComputeBackend(weight_cache_bytes=4096, max_binding_bytes=4096)
+    left = np.array([[1.0, -2.0, 0.5, 3.0]], dtype=np.float32)
+    right = np.arange(20, dtype=np.float32).reshape(4, 5)
+
+    model_weight_bytes = int(right.size * 4)
+    first = backend.matmul_weighted(
+        left, right, cache_key=("model", "layer.weight"),
+        cache_model_bytes=model_weight_bytes,
+    )
+    initial_buffer_count = created["buffers"]
+    second = backend.matmul_weighted(
+        left * 2, right, cache_key=("model", "layer.weight"),
+        cache_model_bytes=model_weight_bytes,
+    )
+
+    np.testing.assert_allclose(first, left @ right, rtol=1e-6, atol=1e-6)
+    np.testing.assert_allclose(second, (left * 2) @ right, rtol=1e-6, atol=1e-6)
+    stats = backend.cache_stats()
+    assert created["adapter_preference"] == "high-performance"
+    assert stats["weight_cache_hits"] == 1
+    assert stats["weight_cache_misses"] == 1
+    assert stats["weight_uploads"] == 1
+    assert stats["dispatches"] == 2
+    assert stats["scratch_buffer_creations"] == 3
+    assert stats["bind_group_misses"] == 1
+    assert stats["bind_group_hits"] == 1
+    assert created["bind_groups"] == 1
+    assert stats["model_cache_admissions"] == 1
+    assert stats["model_cache_bypasses"] == 0
+    assert created["buffers"] == initial_buffer_count
+
+    backend.close()
+    assert destroyed["device"] is True
+    assert backend.cache_stats()["weight_cache_bytes"] == 0
+
+    # If the full model projection set cannot fit, bypass the LRU entirely and
+    # upload through one reusable weight scratch buffer rather than churn VRAM.
+    backend_small = VulkanComputeBackend(weight_cache_bytes=64, max_binding_bytes=4096)
+    backend_small.matmul_weighted(
+        left, right, cache_key=("large-model", "layer.weight"),
+        cache_model_bytes=model_weight_bytes,
+    )
+    after_first = created["buffers"]
+    backend_small.matmul_weighted(
+        left * 2, right, cache_key=("large-model", "layer.weight"),
+        cache_model_bytes=model_weight_bytes,
+    )
+    assert created["buffers"] == after_first
+    small_stats = backend_small.cache_stats()
+    assert small_stats["model_cache_admissions"] == 0
+    assert small_stats["model_cache_bypasses"] == 1
+    assert small_stats["weight_cache_bytes"] == 0
+    assert small_stats["weight_uploads"] == 2
+    assert small_stats["scratch_buffer_creations"] == 4
+    assert small_stats["bind_group_misses"] == 1
+    assert small_stats["bind_group_hits"] == 1
+    backend_small.close()
+
+
+def test_vulkan_cache_budget_distinguishes_discrete_integrated_and_software_adapters():
+    from types import SimpleNamespace
+
+    from sifo.runtime.vulkan_backend import _adapter_memory_profile
+
+    discrete = SimpleNamespace(info={"adapter_type": "DiscreteGpu"}, is_software=False)
+    integrated = SimpleNamespace(info={"adapter_type": "Integrated-GPU"}, is_software=False)
+    integrated_underscore = SimpleNamespace(info={"adapter_type": "Integrated_GPU"}, is_software=False)
+    software = SimpleNamespace(info={"adapter_type": "CPU"}, is_software=True)
+    unknown = SimpleNamespace(info={"adapter_type": "Other"}, is_software=False)
+
+    assert _adapter_memory_profile(discrete) == ("DiscreteGpu", False, 384)
+    assert _adapter_memory_profile(integrated) == ("Integrated-GPU", False, 128)
+    assert _adapter_memory_profile(integrated_underscore) == ("Integrated_GPU", False, 128)
+    assert _adapter_memory_profile(software) == ("CPU", True, 0)
+    assert _adapter_memory_profile(unknown) == ("Other", False, 128)
+
+
+def test_olmo3_standalone_generation_defaults_to_hardware_auto_fallback():
+    cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
+    assert 'generate_olmo3.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")' in cli
+
+
+def test_vulkan_backend_rejects_software_adapter_by_default():
+    backend = (ROOT / "src/sifo/runtime/vulkan_backend.py").read_text(encoding="utf-8")
+    assert "SIFO_VULKAN_ALLOW_SOFTWARE" in backend
+    assert "refusing to use it" in backend
+    assert "as a GPU accelerator" in backend
+
+
+
+def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
+    import sys
+    import types
+
+    import numpy as np
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class FakeBuffer:
+        def __init__(self, size, usage, data=None):
+            self.data = bytearray(size)
+            if data is not None:
+                raw = memoryview(data).cast("B")
+                self.data[:len(raw)] = raw
+        def destroy(self): pass
+
+    class FakePass:
+        def set_pipeline(self, pipeline): pass
+        def set_bind_group(self, index, bind_group): self.bind_group = bind_group
+        def dispatch_workgroups(self, x, y=1, z=1): pass
+        def end(self): pass
+
+    class FakeEncoder:
+        def begin_compute_pass(self):
+            self.compute_pass = FakePass()
+            return self.compute_pass
+        def finish(self): return self.compute_pass
+
+    class FakeQueue:
+        def write_buffer(self, buffer, offset, data):
+            raw = memoryview(data).cast("B")
+            buffer.data[offset:offset+len(raw)] = raw
+        def submit(self, commands):
+            for command in commands:
+                group = command.bind_group
+                a_entry, b_entry, c_entry, p_entry = [
+                    group["entries"][i]["resource"] for i in range(4)
+                ]
+                m, n, k, fmt = np.frombuffer(p_entry["buffer"].data, dtype=np.uint32, count=4)
+                a = np.frombuffer(a_entry["buffer"].data, dtype=np.float32, count=int(m*k)).reshape(int(m),int(k))
+                packed = np.frombuffer(b_entry["buffer"].data, dtype=np.uint32)
+                if int(fmt) == 1:
+                    words = np.empty(int(k*n), dtype=np.uint16)
+                    words[0::2] = (packed[:(words.size+1)//2] & 0xFFFF).astype(np.uint16)
+                    if words.size > 1:
+                        words[1::2] = (packed[:words.size//2] >> 16).astype(np.uint16)
+                    b = (words.astype(np.uint32) << 16).view(np.float32).reshape(int(k),int(n))
+                else:
+                    b = packed[:int(k*n)].view(np.float32).reshape(int(k),int(n))
+                result = a @ b
+                c_entry["buffer"].data[:result.nbytes] = result.tobytes()
+        def read_buffer(self, buffer, offset, size):
+            return memoryview(bytes(buffer.data[offset:offset+size]))
+
+    class FakeDevice:
+        limits = {"max_buffer_size":1024*1024, "max_storage_buffer_binding_size":1024*1024,
+                  "max_compute_workgroups_per_dimension":65535}
+        def __init__(self): self.queue=FakeQueue()
+        def create_shader_module(self, code): return code
+        def create_bind_group_layout(self, entries): return entries
+        def create_pipeline_layout(self, bind_group_layouts): return bind_group_layouts
+        def create_compute_pipeline(self, layout, compute): return compute["entry_point"]
+        def create_buffer(self, *, size, usage, label=""): return FakeBuffer(size, usage)
+        def create_buffer_with_data(self, *, data, usage, label=""): return FakeBuffer(memoryview(data).nbytes,usage,data)
+        def create_bind_group(self, *, layout, entries): return {"layout":layout,"entries":entries}
+        def create_command_encoder(self, label=""): return FakeEncoder()
+        def destroy(self): pass
+
+    class FakeAdapter:
+        info={"adapter_type":"DiscreteGpu","device":"Fake BF16"}
+        is_software=False
+        def request_device_sync(self): return FakeDevice()
+    class FakeGPU:
+        def request_adapter_sync(self, *, power_preference, force_fallback_adapter):
+            return FakeAdapter()
+    fake=types.SimpleNamespace(
+        gpu=FakeGPU(), ShaderStage=types.SimpleNamespace(COMPUTE=1),
+        BufferUsage=types.SimpleNamespace(STORAGE=1,COPY_DST=2,COPY_SRC=4,UNIFORM=8),
+    )
+    monkeypatch.setitem(sys.modules,"wgpu",fake)
+
+    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096)
+    left=np.array([[1.0,-2.0,0.5,3.0]],dtype=np.float32)
+    source=np.arange(20,dtype=np.float32).reshape(4,5)/7.0
+    bits=source.view(np.uint32)
+    words=((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
+    expected=(words.astype(np.uint32)<<16).view(np.float32)
+    first=backend.matmul_bf16_weighted(
+        left,words,cache_key=("bf16-model","layer.weight"),
+        cache_model_bytes=words.nbytes,
+    )
+    second=backend.matmul_bf16_weighted(
+        left*2,words,cache_key=("bf16-model","layer.weight"),
+        cache_model_bytes=words.nbytes,
+    )
+    np.testing.assert_allclose(first,left@expected,rtol=1e-6,atol=1e-6)
+    np.testing.assert_allclose(second,(left*2)@expected,rtol=1e-6,atol=1e-6)
+    stats=backend.cache_stats()
+    assert stats["weight_cache_hits"]==1
+    assert stats["weight_uploads"]==1
+    assert stats["bind_group_hits"]==1
+    assert stats["bind_group_misses"]==1
+    assert stats["weight_cache_bytes"]==words.nbytes
+    backend.close()
+
+
+
+def test_vulkan_bf16_odd_element_tile_packing_preserves_padding_and_values(monkeypatch):
+    import sys
+    import types
+
+    import numpy as np
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Buffer:
+        def __init__(self,size,usage,data=None):
+            self.data=bytearray(size)
+            if data is not None:
+                raw=memoryview(data).cast("B")
+                self.data[:len(raw)]=raw
+        def destroy(self): pass
+    class ComputePass:
+        def set_pipeline(self,p): pass
+        def set_bind_group(self,i,b): self.bind_group=b
+        def dispatch_workgroups(self,*args): pass
+        def end(self): pass
+    class Encoder:
+        def begin_compute_pass(self):
+            self.pass_=ComputePass()
+            return self.pass_
+        def finish(self): return self.pass_
+    class Queue:
+        def write_buffer(self,b,o,d):
+            raw=memoryview(d).cast("B")
+            b.data[o:o+len(raw)]=raw
+        def submit(self,commands):
+            for cmd in commands:
+                entries=[cmd.bind_group["entries"][i]["resource"]["buffer"] for i in range(4)]
+                m,n,k,fmt=np.frombuffer(entries[3].data,dtype=np.uint32,count=4)
+                a=np.frombuffer(entries[0].data,dtype=np.float32,count=int(m*k)).reshape(int(m),int(k))
+                packed=np.frombuffer(entries[1].data,dtype=np.uint32)
+                words=np.empty(int(k*n),dtype=np.uint16)
+                words[0::2]=(packed[:(words.size+1)//2]&0xFFFF).astype(np.uint16)
+                if words.size>1:
+                    words[1::2]=(packed[:words.size//2]>>16).astype(np.uint16)
+                b=(words.astype(np.uint32)<<16).view(np.float32).reshape(int(k),int(n))
+                result=a@b
+                entries[2].data[:result.nbytes]=result.tobytes()
+        def read_buffer(self,b,o,n): return memoryview(bytes(b.data[o:o+n]))
+    class Device:
+        limits={"max_buffer_size":1024*1024,"max_storage_buffer_binding_size":1024*1024,
+                "max_compute_workgroups_per_dimension":65535}
+        def __init__(self): self.queue=Queue()
+        def create_shader_module(self,code): return code
+        def create_bind_group_layout(self,entries): return entries
+        def create_pipeline_layout(self,bind_group_layouts): return bind_group_layouts
+        def create_compute_pipeline(self,layout,compute): return compute["entry_point"]
+        def create_buffer(self,*,size,usage,label=""): return Buffer(size,usage)
+        def create_buffer_with_data(self,*,data,usage,label=""): return Buffer(memoryview(data).nbytes,usage,data)
+        def create_bind_group(self,*,layout,entries): return {"entries":entries}
+        def create_command_encoder(self,label=""): return Encoder()
+        def destroy(self): pass
+    class Adapter:
+        info={"adapter_type":"DiscreteGpu"}
+        is_software=False
+        def request_device_sync(self): return Device()
+    class GPU:
+        def request_adapter_sync(self,**kwargs): return Adapter()
+    fake=types.SimpleNamespace(
+        gpu=GPU(),ShaderStage=types.SimpleNamespace(COMPUTE=1),
+        BufferUsage=types.SimpleNamespace(STORAGE=1,COPY_DST=2,COPY_SRC=4,UNIFORM=8),
+    )
+    monkeypatch.setitem(sys.modules,"wgpu",fake)
+
+    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096)
+    source=np.array([[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0]],dtype=np.float32)
+    bits=source.view(np.uint32)
+    words=((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
+    exact=(words.astype(np.uint32)<<16).view(np.float32)
+    left=np.array([[0.25,-1.0,2.0]],dtype=np.float32)
+    result=backend.matmul_bf16_weighted(
+        left,words,cache_key=("odd","weight"),cache_model_bytes=words.nbytes
+    )
+    np.testing.assert_allclose(result,left@exact,rtol=1e-6,atol=1e-6)
+    assert backend.cache_stats()["weight_cache_bytes"]==((words.size+1)//2)*4
+    backend.close()
+
+
+
+def test_vulkan_bind_group_cache_is_cleared_when_scratch_buffer_grows(monkeypatch):
+    import sys
+    import types
+    import numpy as np
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    counters={"binds":0,"buffers":0}
+    class Buffer:
+        def __init__(self,size,usage): self.data=bytearray(size)
+        def destroy(self): pass
+    class Pass:
+        def set_pipeline(self,p): pass
+        def set_bind_group(self,i,b): self.bind_group=b
+        def dispatch_workgroups(self,*a): pass
+        def end(self): pass
+    class Encoder:
+        def begin_compute_pass(self):
+            self.p=Pass()
+            return self.p
+        def finish(self): return self.p
+    class Queue:
+        def write_buffer(self,b,o,d):
+            raw=memoryview(d).cast("B")
+            b.data[o:o+len(raw)]=raw
+        def submit(self,commands):
+            for c in commands:
+                entries=[c.bind_group["entries"][i]["resource"] for i in range(4)]
+                m,n,k,_=np.frombuffer(entries[3]["buffer"].data,dtype=np.uint32,count=4)
+                a=np.frombuffer(entries[0]["buffer"].data,dtype=np.float32,count=int(m*k)).reshape(int(m),int(k))
+                b=np.frombuffer(entries[1]["buffer"].data,dtype=np.uint32).view(np.float32)[:int(k*n)].reshape(int(k),int(n))
+                out=a@b
+                entries[2]["buffer"].data[:out.nbytes]=out.tobytes()
+        def read_buffer(self,b,o,n): return memoryview(bytes(b.data[o:o+n]))
+    class Device:
+        limits={"max_buffer_size":1024*1024,"max_storage_buffer_binding_size":1024*1024,
+                "max_compute_workgroups_per_dimension":65535}
+        def __init__(self): self.queue=Queue()
+        def create_shader_module(self,code): return code
+        def create_bind_group_layout(self,entries): return entries
+        def create_pipeline_layout(self,bind_group_layouts): return bind_group_layouts
+        def create_compute_pipeline(self,layout,compute): return compute["entry_point"]
+        def create_buffer(self,*,size,usage,label=""):
+            counters["buffers"]+=1
+            return Buffer(size,usage)
+        def create_buffer_with_data(self,*,data,usage,label=""):
+            counters["buffers"]+=1
+            b=Buffer(memoryview(data).nbytes,usage)
+            b.data[:]=memoryview(data).cast("B")
+            return b
+        def create_bind_group(self,*,layout,entries):
+            counters["binds"]+=1
+            return {"entries":entries}
+        def create_command_encoder(self,label=""): return Encoder()
+        def destroy(self): pass
+    class Adapter:
+        info={"adapter_type":"DiscreteGpu"}
+        is_software=False
+        def request_device_sync(self): return Device()
+    fake=types.SimpleNamespace(
+        gpu=types.SimpleNamespace(request_adapter_sync=lambda **kw:Adapter()),
+        ShaderStage=types.SimpleNamespace(COMPUTE=1),
+        BufferUsage=types.SimpleNamespace(STORAGE=1,COPY_DST=2,COPY_SRC=4,UNIFORM=8),
+    )
+    monkeypatch.setitem(sys.modules,"wgpu",fake)
+    backend=VulkanComputeBackend(weight_cache_bytes=0,max_binding_bytes=4096)
+    x=np.ones((1,4),dtype=np.float32)
+    w=np.ones((4,4),dtype=np.float32)
+    backend.matmul(x,w)
+    first_binds=counters["binds"]
+    backend.matmul(x*2,w)
+    assert counters["binds"]==first_binds
+    # Force larger input/output/weight scratch buffers; old bind groups are discarded.
+    backend.matmul(np.ones((2,4),dtype=np.float32),np.ones((4,9),dtype=np.float32))
+    stats=backend.cache_stats()
+    assert stats["bind_group_misses"]>=2
+    assert stats["bind_group_hits"]>=1
+    backend.close()

@@ -409,3 +409,39 @@ and the last GPU completion value for every region. Do not overwrite a layer's
 weight region until all dispatches using it have completed. Use fences or
 timeline semaphores and handle timeout/device-loss paths. A buffer being
 persistent does not itself prevent leaks, races, or out-of-bounds access.
+
+
+## Current Vulkan execution path and GPU efficiency
+
+The optional backend uses wgpu-native with the Vulkan backend. Device selection requests the high-performance adapter preference and records adapter information plus WebGPU device limits. It does not override vendor drivers or claim access to a portable live VRAM-budget query.
+
+The dense projection path now has:
+- **Source-precision BF16 weights.** Native OLMo checkpoint tiles remain as raw 16-bit BF16 words in the host projection cache. On Vulkan upload, two BF16 values are packed into one 32-bit word and expanded to FP32 in the shader; matrix multiplication accumulates and returns FP32. This halves BF16 weight-cache and upload bytes without converting the checkpoint values to a lower-precision format. Generic FP32 matrix inputs remain supported.
+- **Whole-working-set cache admission.** OLMo reports both FP32 and BF16 dense-projection working-set sizes. The host cache and GPU weight cache retain a projection set only when the complete corresponding working set fits the configured budget. A partial autoregressive LRU would evict early layers before the next token revisits them, so oversized sets bypass that cache rather than churn.
+- **Reusable weight/input/output/parameter buffers.** Models that do not fit the GPU weight cache stream through one reusable weight scratch buffer. Device scratch buffers grow only when a larger tile requires it.
+- **A bounded bind-group cache.** Up to 256 bind groups are reused when the underlying GPU buffer identities and binding ranges are unchanged. The cache is invalidated when a scratch buffer grows or a cached weight buffer is evicted, preventing stale bindings.
+- **A dedicated batch-1 matrix-vector shader.** Autoregressive inference processes one token at a time, so each invocation computes an output neuron rather than wasting most output-row lanes in a 16×16 matrix kernel.
+- **A tiled matrix/matrix shader** for larger M, with binding sizes and dispatch dimensions constrained by the actual wgpu device limits.
+- **BF16 vocabulary projection.** When the checkpoint exposes BF16 output weights, vocabulary tiles can use the same packed-BF16 Vulkan path and a separate whole-vocabulary cache-admission key.
+- **Dispatch telemetry.** Cache hit/miss/eviction, model cache admission/bypass, weight uploads, scratch-buffer creations, bind-group hits/misses, dispatches, readback bytes and resident bytes are available through backend statistics. Default weight-cache limits remain conservative: 384 MiB for discrete adapters, 128 MiB for integrated/unclassified adapters and zero for software/CPU adapters. Override with `SIFO_VULKAN_WEIGHT_CACHE_MIB`; `SIFO_VULKAN_MAX_BINDING_MIB` bounds individual storage bindings.
+
+The OLMo CPU graph also reduces host overhead: prompt prefill computes vocabulary logits only for its final prompt token; sliding-window KV storage exposes chronological ring spans without concatenating full K/V arrays; attention uses 256-token tiled online softmax with FP32 accumulation; Top-K sampling compacts to the selected candidates; stop-string decoding is skipped when no stop strings are requested; and repetition-penalty history copies only the requested tail.
+
+**Important execution boundary:** embeddings, RMSNorm, RoPE, attention, KV-cache operations, SiLU/gating, residual connections, sampling and tokenization still run on CPU. The dense matrix projections and supported vocabulary tiles use Vulkan, and every Vulkan projection result is read back to CPU for the next CPU operator. Prefill is still token-sequential. This remains a hybrid Vulkan + CPU implementation, not a full-GPU transformer. Eliminating per-projection readback and moving the remaining operators to GPU requires a validated GPU-resident graph, including attention and KV cache.
+
+
+### Installer and driver checks
+
+`./install.sh` installs the Python wgpu package, then probes whether a hardware Vulkan adapter can actually be initialized. The runtime requests the high-performance adapter and rejects software/CPU Vulkan adapters by default; set `SIFO_VULKAN_ALLOW_SOFTWARE=1` only for debugging. It reports adapter and device-limit information. It does not install packages with sudo, replace NVIDIA/AMD/Intel drivers, modify Vulkan ICD files, or change kernel modules. On Debian/Ubuntu, the installer prints the relevant Vulkan loader/Mesa package hint when the probe fails. Set `SIFO_REQUIRE_VULKAN=1` to make a missing hardware adapter a hard installation error; by default CPU fallback remains available.
+
+### Acceptance
+
+Run on the target device and compare CPU against Vulkan for identical matrices and complete model outputs. Record GPU model/driver, adapter type, wgpu limits, weight-cache hit rate, upload MiB, readback MiB, dispatch count, peak RSS, VRAM use, per-token latency, and tokens/second. A passing software test or adapter initialization is not proof that the real GPU path is faster. The backend must be benchmarked on the target GPU before claiming full utilization or speedup.
+
+### Disposable memory-mapped projection cache
+
+When the complete BF16 projection working set does not fit the RAM admission budget, SIFO may use a disposable file-backed cache instead of repeatedly decompressing the same SQLite tensor ranges. The cache is enabled only when the SQLite database has a filesystem path and the cache filesystem has enough free space for missing projection files plus a safety reserve. Set `SIFO_PROJECTION_CACHE_DIR` to place the derived cache on another filesystem.
+
+The cache contains exact BF16 bytes for dense transformer projections and the output vocabulary matrix. Files are memory-mapped; only requested row tiles are brought into the process address space. Each tile has a small atomic marker containing its model/tensor identity, source SQLite tensor SHA-256, row range, and tile SHA-256. A missing or invalid marker causes that tile to be read again from SQLite, where compressed chunks are checked before the cache is rebuilt. The SQLite database remains the only authoritative model store. The file cache can be deleted at any time and reconstructed.
+
+For the current OLMo 3 1B checkpoint, the layer-projection plus output-vocabulary cache is approximately 2.56 GiB. The cache is disabled when the required free disk space plus a 512 MiB reserve is unavailable; inference then retains the original SQLite path and reports the reason. The file cache avoids repeated SQLite queries and Zstandard decompression, but it does not eliminate the need to read the model working set from storage when that working set is larger than RAM. SSD speed, available RAM/page cache, and real per-token measurements still determine performance. It is not a guarantee of interactive speed on every device.

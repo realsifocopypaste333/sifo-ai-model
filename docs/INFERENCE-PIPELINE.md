@@ -1,6 +1,6 @@
 # OLMo inference pipeline contract
 
-Only adaptive admission planning and matmul scratch estimation are implemented. No model generation is claimed.
+Implementation status note: this contract was written before the native OLMo 3 CPU graph and token-generation path were added. The current branch includes a SIFO-native CPU execution path for the selected OLMo 3 model. This document defines the prefill/decode behavior and acceptance requirements; it is not a statement that every checkpoint, backend, or hardware target has passed production qualification. Vulkan acceleration remains limited to dense matrix multiplication. See the current Wiki and model-specific reference for the latest acceptance evidence.
 
 ## Prefill
 1. Validate prompt plus requested generation against the pinned context.

@@ -35,6 +35,7 @@ instance/
 
 # Model weights and caches
 .cache/
+*.projection-cache/
 hf-cache/
 .hf-cache/
 artifacts/models/

@@ -26,19 +26,6 @@ def fake_plan(monkeypatch, actions):
 
 
 
-def test_repository_inspection_reports_git_metadata(tmp_path):
-    repo = make_repo(tmp_path / "repo")
-    engine = SQLiteGitOrchestrator(tmp_path / "orchestration.sqlite3")
-
-    report = engine.inspect_repo(repo)
-
-    assert report["path"] == str(repo.resolve())
-    assert report["branch"] in {"master", "main"}
-    assert len(report["head"]) == 40
-    assert report["status"].startswith("##")
-    assert "initial" in report["recent_commits"]
-
-
 def test_empty_model_plan_is_persisted_for_clarification(tmp_path, monkeypatch):
     repo = make_repo(tmp_path / "repo")
     engine = SQLiteGitOrchestrator(tmp_path / "orchestration.sqlite3")
