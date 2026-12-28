@@ -139,3 +139,34 @@ def test_catalogue_migration_is_idempotent(tmp_path):
     assert stats["routes_recorded"] == 1
     assert stats["intent_counts"]["cause"] == 1
     assert stats["schema_version"] == 2
+
+
+def test_answer_schema_migrates_legacy_route_table(tmp_path):
+    database = tmp_path / "orchestration.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute("""
+            CREATE TABLE answer_route_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                query_sha256 TEXT NOT NULL,
+                intent TEXT NOT NULL,
+                base_intent TEXT,
+                confidence REAL NOT NULL,
+                variation_json TEXT NOT NULL,
+                language TEXT NOT NULL,
+                follow_up INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+    router = AnswerOrchestrator(database)
+    result = router.route("Who is Richard Stallman?")
+    with sqlite3.connect(database) as connection:
+        columns = {
+            row[1] for row in connection.execute("PRAGMA table_info(answer_route_events)")
+        }
+        catalogue = connection.execute(
+            "SELECT catalogue_version FROM answer_route_events WHERE id=?",
+            (result["route_id"],),
+        ).fetchone()[0]
+    assert "catalogue_version" in columns
+    assert catalogue == router.stats()["catalogue_version"]
+    assert router.stats()["schema_version"] == 2
