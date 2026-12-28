@@ -216,7 +216,7 @@ def test_local_and_web_sources_are_deduplicated_and_bounded(tmp_path):
         ],
     ]
     result = manager.coordinate(
-        "Who is Linus Torvalds?",
+        "Who is Linus Torvalds today?",
         memory_search=lambda query, **kwargs: [local],
         web_search=lambda query, kind, intent: {"provider": "test", "results": results},
     )
