@@ -170,7 +170,9 @@ try:
         raise RuntimeError("wgpu returned no Vulkan adapter")
     info = dict(adapter.info)
     adapter_type = str(info.get("adapter_type", "unknown"))
-    software = bool(getattr(adapter, "is_software", False)) or adapter_type.lower() in {"cpu", "software"}
+    adapter_key = adapter_type.lower().replace(" ", "").replace("_", "").replace("-", "")
+    software = bool(getattr(adapter, "is_software", False)) or adapter_key in {"cpu", "software"}
+    default_cache_mib = 0 if software else 128 if adapter_key == "integratedgpu" else 384
     device = adapter.request_device_sync()
     limits = dict(getattr(device, "limits", {}) or {})
     print("Vulkan adapter:", info)
@@ -180,7 +182,8 @@ try:
             "max_compute_workgroups_per_dimension",
         ) if key in limits
     })
-    print("SIFO GPU weight-cache default: 384 MiB (override SIFO_VULKAN_WEIGHT_CACHE_MIB)")
+    print(f"SIFO GPU weight-cache default: {default_cache_mib} MiB (override SIFO_VULKAN_WEIGHT_CACHE_MIB)")
+    print("SIFO max storage binding: 32 MiB default (override SIFO_VULKAN_MAX_BINDING_MIB)")
     print("Adapter class:", "software/CPU" if software else "hardware/unknown")
     device.destroy()
     if software:
