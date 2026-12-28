@@ -1721,6 +1721,9 @@ class NativeBridgeError(RuntimeError):
 
 NativeExecutor = Callable[[str, list[dict[str, str]], Mapping[str, Any]], str | Iterable[str]]
 
+# Keep browser fetches alive while native prefill/decode work is running.
+_STREAM_HEARTBEAT_INTERVAL_SECONDS = 8.0
+
 
 def _json_bytes(value: dict[str, Any]) -> bytes:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
@@ -2826,6 +2829,10 @@ def create_native_ollama_server(
             if urlsplit(self.path).path == "/api/attachments":
                 self._serve_attachment_upload()
                 return
+            streaming_response = False
+            stream_stop = None
+            heartbeat_thread = None
+            stream_disconnected = threading.Event()
             try:
                 payload = self._read()
                 if self.path == "/api/cancel":
@@ -2977,39 +2984,80 @@ def create_native_ollama_server(
                     ) if key in update}
                     _set_state(request_id, **safe)
 
+                streaming = bool(payload.get("stream", True))
+                if streaming:
+                    # Send headers immediately. Native prefill/decode can take long enough
+                    # that an idle browser connection may otherwise be reset before the
+                    # first response byte is written.
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.send_header("Connection", "close")
+                    self.send_header("Cache-Control", "no-cache, no-transform")
+                    self.send_header("X-Accel-Buffering", "no")
+                    self.end_headers()
+                    self.close_connection = True
+                    self._chunk_write_lock = threading.Lock()
+                    streaming_response = True
+                    stream_stop = threading.Event()
+
+                    def send_heartbeats() -> None:
+                        while not stream_stop.wait(_STREAM_HEARTBEAT_INTERVAL_SECONDS):
+                            with request_lock:
+                                snapshot = dict(request_states.get(request_id) or {})
+                            heartbeat = {
+                                "model": public["name"],
+                                "created_at": public["modified_at"],
+                                "done": False,
+                                "sifo": {
+                                    "heartbeat": True,
+                                    "phase": str(snapshot.get("phase") or "processing"),
+                                    "elapsed_seconds": snapshot.get("elapsed_seconds", 0),
+                                },
+                            }
+                            try:
+                                self._write_chunk(_json_bytes(heartbeat) + b"\n")
+                            except OSError:
+                                stream_disconnected.set()
+                                cancel_event.set()
+                                return
+
+                    heartbeat_thread = threading.Thread(
+                        target=send_heartbeats, name="sifo-http-heartbeat", daemon=True
+                    )
+                    heartbeat_thread.start()
+
                 if getattr(executor, "supports_sifo_control", False):
                     options["_sifo_cancel_event"] = cancel_event
                     options["_sifo_progress_callback"] = progress
                 try:
                     result = executor(model_id, normalised, options)
                     chunks = (result,) if isinstance(result, str) else result
-                    if payload.get("stream", True):
-                        self.send_response(200)
-                        self.send_header("Content-Type", "application/x-ndjson")
-                        self.send_header("Transfer-Encoding", "chunked")
-                        self.send_header("Connection", "close")
-                        self.end_headers()
-                        for chunk in chunks:
-                            if not isinstance(chunk, str):
-                                raise NativeBridgeError("native executor yielded a non-text chunk")
-                            if not chunk:
-                                continue
-                            if self.path == "/api/generate":
-                                item = {"model": public["name"], "created_at": public["modified_at"],
-                                        "response": chunk, "done": False}
-                            else:
-                                item = {"model": public["name"], "created_at": public["modified_at"],
-                                        "message": {"role": "assistant", "content": chunk}, "done": False}
-                            self._write_chunk(_json_bytes(item) + b"\n")
-                        _set_state(request_id, phase="cancelled" if cancel_event.is_set() else "complete",
-                                   detail="Generation stopped" if cancel_event.is_set() else "Response complete",
-                                   cancelled=cancel_event.is_set())
-                        final = {"model": public["name"], "created_at": public["modified_at"],
-                                 "done": True, "cancelled": cancel_event.is_set(),
-                                 "total_duration": int((time.monotonic()-started)*1e9)}
-                        self._write_chunk(_json_bytes(final) + b"\n")
-                        self.wfile.write(b"0\r\n\r\n")
-                        self.wfile.flush()
+                    if streaming:
+                        stream_stop.set()
+                        if heartbeat_thread is not None:
+                            heartbeat_thread.join(timeout=1.0)
+                        if not stream_disconnected.is_set():
+                            for chunk in chunks:
+                                if not isinstance(chunk, str):
+                                    raise NativeBridgeError("native executor yielded a non-text chunk")
+                                if not chunk:
+                                    continue
+                                if self.path == "/api/generate":
+                                    item = {"model": public["name"], "created_at": public["modified_at"],
+                                            "response": chunk, "done": False}
+                                else:
+                                    item = {"model": public["name"], "created_at": public["modified_at"],
+                                            "message": {"role": "assistant", "content": chunk}, "done": False}
+                                self._write_chunk(_json_bytes(item) + b"\n")
+                            _set_state(request_id, phase="cancelled" if cancel_event.is_set() else "complete",
+                                       detail="Generation stopped" if cancel_event.is_set() else "Response complete",
+                                       cancelled=cancel_event.is_set())
+                            final = {"model": public["name"], "created_at": public["modified_at"],
+                                     "done": True, "cancelled": cancel_event.is_set(),
+                                     "total_duration": int((time.monotonic()-started)*1e9)}
+                            self._write_chunk(_json_bytes(final) + b"\n")
+                            self._end_chunked_response()
                     else:
                         text = "".join(chunks)
                         if self.path == "/api/generate":
@@ -3032,12 +3080,41 @@ def create_native_ollama_server(
                         request_events.pop(request_id, None)
                         pending_cancel_expiry.pop(request_id, None)
             except (ValueError, TypeError, json.JSONDecodeError) as exc:
-                self._send(400, {"error": str(exc)})
+                if streaming_response:
+                    if stream_stop is not None:
+                        stream_stop.set()
+                    if heartbeat_thread is not None:
+                        heartbeat_thread.join(timeout=1.0)
+                    if not stream_disconnected.is_set():
+                        try:
+                            self._write_chunk(_json_bytes({"error": str(exc), "done": True}) + b"\n")
+                            self._end_chunked_response()
+                        except OSError:
+                            pass
+                else:
+                    try:
+                        self._send(400, {"error": str(exc)})
+                    except OSError:
+                        pass
             except Exception as exc:
-                try:
-                    self._send(500, {"error": f"SIFO native inference failed: {exc}"})
-                except OSError:
-                    pass
+                if streaming_response:
+                    if stream_stop is not None:
+                        stream_stop.set()
+                    if heartbeat_thread is not None:
+                        heartbeat_thread.join(timeout=1.0)
+                    if not stream_disconnected.is_set():
+                        try:
+                            self._write_chunk(_json_bytes({
+                                "error": f"SIFO native inference failed: {exc}", "done": True
+                            }) + b"\n")
+                            self._end_chunked_response()
+                        except OSError:
+                            pass
+                else:
+                    try:
+                        self._send(500, {"error": f"SIFO native inference failed: {exc}"})
+                    except OSError:
+                        pass
 
         def do_DELETE(self) -> None:
             path = urlsplit(self.path).path
@@ -3057,9 +3134,26 @@ def create_native_ollama_server(
                 self._send(400, {"error": str(exc)[:300]})
 
         def _write_chunk(self, payload: bytes) -> None:
-            self.wfile.write(f"{len(payload):X}\r\n".encode("ascii"))
-            self.wfile.write(payload + b"\r\n")
-            self.wfile.flush()
+            lock = getattr(self, "_chunk_write_lock", None)
+            if lock is None:
+                self.wfile.write(f"{len(payload):X}\r\n".encode("ascii"))
+                self.wfile.write(payload + b"\r\n")
+                self.wfile.flush()
+                return
+            with lock:
+                self.wfile.write(f"{len(payload):X}\r\n".encode("ascii"))
+                self.wfile.write(payload + b"\r\n")
+                self.wfile.flush()
+
+        def _end_chunked_response(self) -> None:
+            lock = getattr(self, "_chunk_write_lock", None)
+            if lock is None:
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
+                return
+            with lock:
+                self.wfile.write(b"0\r\n\r\n")
+                self.wfile.flush()
 
     server = ThreadingHTTPServer((host, port), Handler)
     server.daemon_threads = True

@@ -104,6 +104,53 @@ def test_native_bridge_does_not_fallback_for_unknown_model():
         thread.join(timeout=2)
 
 
+def test_native_bridge_streams_heartbeat_while_inference_is_running(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setattr(bridge, "_STREAM_HEARTBEAT_INTERVAL_SECONDS", 0.02)
+    inference_started = threading.Event()
+    release_inference = threading.Event()
+
+    def slow_executor(model, messages, options):
+        inference_started.set()
+        release_inference.wait(timeout=2)
+        return "native answer"
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=slow_executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        request = urllib.request.Request(
+            f"http://{host}:{port}/api/chat",
+            data=json.dumps({
+                "model": "sifo/fixture",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+            }).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=2) as response:
+            assert response.status == 200
+            assert inference_started.wait(timeout=1)
+            heartbeat = json.loads(response.readline().decode("utf-8"))
+            assert heartbeat["done"] is False
+            assert heartbeat["sifo"]["heartbeat"] is True
+            release_inference.set()
+            remaining = [json.loads(line.decode("utf-8")) for line in response if line.strip()]
+        assert any(item.get("message", {}).get("content") == "native answer" for item in remaining)
+        assert any(item.get("done") is True for item in remaining)
+    finally:
+        release_inference.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_native_bridge_streams_valid_ndjson_with_terminal_chunk():
     server = create_native_ollama_server(
         "127.0.0.1", 0,

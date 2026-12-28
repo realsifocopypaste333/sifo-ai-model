@@ -1096,6 +1096,38 @@ function safeExternalUrl(value){
  function exportChats(){const payload={format:"sifo-chat-backup-v1",exportedAt:new Date().toISOString(),conversations:chats};const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="sifo-chat-backup-"+new Date().toISOString().slice(0,10)+".json";document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);notify("All conversations exported successfully.")}
  function openSettings(){ $("settings").classList.add("open");$("settingsBackdrop").classList.add("open")}
  function closeSettings(){ $("settings").classList.remove("open");$("settingsBackdrop").classList.remove("open")}
+ async function readChatStream(response){
+  if(!response.ok){
+   let detail="HTTP "+response.status;
+   try{const data=await response.json();if(data.error)detail=data.error}catch{}
+   throw new Error(detail);
+  }
+  const reader=response.body&&response.body.getReader?response.body.getReader():null;
+  if(!reader){
+   const data=await response.json();
+   if(data.error)throw new Error(data.error);
+   return data;
+  }
+  const decoder=new TextDecoder();let buffer="",answer="",terminal=null;
+  const consume=line=>{
+   if(!line.trim())return;
+   const item=JSON.parse(line);
+   if(item.error)throw new Error(item.error);
+   if(item.message&&typeof item.message.content==="string")answer+=item.message.content;
+   if(typeof item.response==="string")answer+=item.response;
+   if(item.done===true)terminal=item;
+  };
+  while(true){
+   const part=await reader.read();
+   buffer+=decoder.decode(part.value||new Uint8Array(),{stream:!part.done});
+   let boundary;
+   while((boundary=buffer.indexOf("\n"))>=0){consume(buffer.slice(0,boundary));buffer=buffer.slice(boundary+1)}
+   if(part.done)break;
+  }
+  if(buffer.trim())consume(buffer);
+  if(!terminal)throw new Error("The SIFO stream ended before its completion frame. Check the server log and connection.");
+  return {message:{role:"assistant",content:answer},cancelled:Boolean(terminal.cancelled)};
+ }
  async function send(value){
   value=String(value||"").trim();const filesToUpload=pendingFiles.slice();if((!value&&!filesToUpload.length)||busy)return;if(!value)value="Please review the attached file(s) and help me understand them.";
   if(!active)fresh();let c=current();if(!c)return;
@@ -1129,8 +1161,8 @@ function safeExternalUrl(value){
     }
     c.messages.push(result);
    }else{
-    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),stream:false,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
-    const data=await r.json();if(!r.ok)throw Error(data.error||"HTTP "+r.status);
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
+    const data=await readChatStream(r);
     const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");
     if(answer)c.messages.push({role:"assistant",content:answer});
     if(data.cancelled)c.messages.push({role:"assistant",content:"Generation stopped."});

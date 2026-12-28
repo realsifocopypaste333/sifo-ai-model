@@ -134,6 +134,12 @@ def test_web_search_can_add_readable_source_pages_to_chat():
 
 
 
+def test_chat_ui_uses_streaming_fetch_and_decodes_ndjson_heartbeats():
+    assert "async function readChatStream(response)" in WEB_CHAT_HTML
+    assert "stream:true,options:" in WEB_CHAT_HTML
+    assert "The SIFO stream ended before its completion frame." in WEB_CHAT_HTML
+
+
 def test_embedded_webchat_javascript_parses_when_node_is_available(tmp_path):
     import shutil
     import subprocess
