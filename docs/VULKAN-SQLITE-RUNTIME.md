@@ -437,3 +437,11 @@ The OLMo CPU graph also reduces host overhead: prompt prefill computes vocabular
 ### Acceptance
 
 Run on the target device and compare CPU against Vulkan for identical matrices and complete model outputs. Record GPU model/driver, adapter type, wgpu limits, weight-cache hit rate, upload MiB, readback MiB, dispatch count, peak RSS, VRAM use, per-token latency, and tokens/second. A passing software test or adapter initialization is not proof that the real GPU path is faster. The backend must be benchmarked on the target GPU before claiming full utilization or speedup.
+
+### Disposable memory-mapped projection cache
+
+When the complete BF16 projection working set does not fit the RAM admission budget, SIFO may use a disposable file-backed cache instead of repeatedly decompressing the same SQLite tensor ranges. The cache is enabled only when the SQLite database has a filesystem path and the cache filesystem has enough free space for missing projection files plus a safety reserve. Set `SIFO_PROJECTION_CACHE_DIR` to place the derived cache on another filesystem.
+
+The cache contains exact BF16 bytes for dense transformer projections and the output vocabulary matrix. Files are memory-mapped; only requested row tiles are brought into the process address space. Each tile has a small atomic marker containing its model/tensor identity, source SQLite tensor SHA-256, row range, and tile SHA-256. A missing or invalid marker causes that tile to be read again from SQLite, where compressed chunks are checked before the cache is rebuilt. The SQLite database remains the only authoritative model store. The file cache can be deleted at any time and reconstructed.
+
+For the current OLMo 3 1B checkpoint, the layer-projection plus output-vocabulary cache is approximately 2.56 GiB. The cache is disabled when the required free disk space plus a 512 MiB reserve is unavailable; inference then retains the original SQLite path and reports the reason. The file cache avoids repeated SQLite queries and Zstandard decompression, but it does not eliminate the need to read the model working set from storage when that working set is larger than RAM. SSD speed, available RAM/page cache, and real per-token measurements still determine performance. It is not a guarantee of interactive speed on every device.
