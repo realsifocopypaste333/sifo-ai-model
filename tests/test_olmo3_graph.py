@@ -310,11 +310,18 @@ def test_attention_accumulates_fp32_directly_from_fp16_kv_spans():
     actual = grouped_causal_attention_parts(
         query, parts, num_query_heads=8
     )
-    expected = grouped_causal_attention(
-        query, keys.astype(np.float32), values.astype(np.float32),
-        num_query_heads=8,
-    )
-    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+    grouped_query = query.reshape(2, 4, 32)
+    keys32 = keys.astype(np.float32)
+    values32 = values.astype(np.float32)
+    scores = np.einsum("hgd,htd->hgt", grouped_query, keys32, optimize=True)
+    scores *= 1.0 / np.sqrt(32.0)
+    scores -= np.max(scores, axis=-1, keepdims=True)
+    probabilities = np.exp(scores)
+    probabilities /= probabilities.sum(axis=-1, keepdims=True)
+    expected = np.einsum(
+        "hgt,htd->hgd", probabilities, values32, optimize=True
+    ).reshape(8, 32)
+    np.testing.assert_allclose(actual, expected, rtol=2e-5, atol=2e-6)
 
 
 
@@ -450,3 +457,29 @@ def test_generation_builds_only_the_requested_repetition_history_tail():
         repeat_last_n=3,
     )
     assert captured == [[4,5,6],[5,6,1],[6,1,1]]
+
+
+
+def test_online_attention_respects_sliding_window_across_multiple_spans():
+    rng=np.random.default_rng(558)
+    query=rng.normal(size=(4,16)).astype(np.float32)
+    keys=rng.normal(size=(1,700,16)).astype(np.float16)
+    values=rng.normal(size=(1,700,16)).astype(np.float16)
+    parts=((keys[:,:123],values[:,:123]),
+           (keys[:,123:511],values[:,123:511]),
+           (keys[:,511:],values[:,511:]))
+    actual=grouped_causal_attention_parts(
+        query,parts,num_query_heads=4,sliding_window=321,
+    )
+    selected_keys=keys[:,-321:].astype(np.float32)
+    selected_values=values[:,-321:].astype(np.float32)
+    scores=np.einsum(
+        "hgd,htd->hgt",query.reshape(1,4,16),selected_keys,optimize=True
+    )/np.sqrt(16.0)
+    scores-=np.max(scores,axis=-1,keepdims=True)
+    probabilities=np.exp(scores)
+    probabilities/=probabilities.sum(axis=-1,keepdims=True)
+    expected=np.einsum(
+        "hgt,htd->hgd",probabilities,selected_values,optimize=True
+    ).reshape(4,16)
+    np.testing.assert_allclose(actual,expected,rtol=2e-5,atol=2e-6)

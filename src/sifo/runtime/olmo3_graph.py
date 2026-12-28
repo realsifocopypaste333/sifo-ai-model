@@ -211,40 +211,41 @@ def grouped_causal_attention_parts(
     grouped_query = np.asarray(query, dtype=np.float32).reshape(
         kv_heads, repeats, head_dim
     )
-    score_parts: list[np.ndarray] = []
-    value_tiles: list[tuple[np.ndarray, int, int]] = []
-    lengths: list[int] = []
+    # Tiled online softmax keeps only one bounded score/value block resident.
+    # It avoids concatenating scores for the complete context and accumulates
+    # K/V directly from their FP16 ring storage into FP32 output statistics.
+    running_max = np.full((kv_heads, repeats), -np.inf, dtype=np.float32)
+    running_sum = np.zeros((kv_heads, repeats), dtype=np.float32)
+    running_value = np.zeros((kv_heads, repeats, head_dim), dtype=np.float32)
     scale = 1.0 / math.sqrt(head_dim)
     for keys, values in validated:
-        # Convert only bounded token slices. This caps temporary FP32 K/V
-        # memory even for long contexts and never expands the whole KV cache.
         for start in range(0, int(keys.shape[1]), _ATTENTION_KV_TILE_TOKENS):
             stop = min(int(keys.shape[1]), start + _ATTENTION_KV_TILE_TOKENS)
-            keys32 = np.asarray(keys[:, start:stop, :], dtype=np.float32)
+            key_tile = keys[:, start:stop, :]
+            value_tile = values[:, start:stop, :]
             scores = np.einsum(
-                "hgd,htd->hgt", grouped_query, keys32, optimize=True
+                "hgd,htd->hgt", grouped_query, key_tile,
+                optimize=True, dtype=np.float32, casting="unsafe",
             )
-            score_parts.append(scores * scale)
-            value_tiles.append((values, start, stop))
-            lengths.append(stop - start)
+            scores *= scale
+            tile_max = np.max(scores, axis=-1)
+            next_max = np.maximum(running_max, tile_max)
+            old_scale = np.exp(running_max - next_max)
+            tile_weights = np.exp(scores - next_max[..., None])
+            tile_sum = np.sum(tile_weights, axis=-1)
+            tile_value = np.einsum(
+                "hgt,htd->hgd", tile_weights, value_tile,
+                optimize=True, dtype=np.float32, casting="unsafe",
+            )
+            running_value *= old_scale[..., None]
+            running_value += tile_value
+            running_sum *= old_scale
+            running_sum += tile_sum
+            running_max = next_max
 
-    scores = score_parts[0] if len(score_parts) == 1 else np.concatenate(score_parts, axis=-1)
-    scores -= np.max(scores, axis=-1, keepdims=True)
-    probabilities = np.exp(scores)
-    probabilities /= np.maximum(
-        np.sum(probabilities, axis=-1, keepdims=True), np.finfo(np.float32).tiny
+    attended = running_value / np.maximum(
+        running_sum[..., None], np.finfo(np.float32).tiny
     )
-
-    attended = np.zeros((kv_heads, repeats, head_dim), dtype=np.float32)
-    offset = 0
-    for values, start, stop in value_tiles:
-        length = stop - start
-        part_probabilities = probabilities[:, :, offset:offset + length]
-        values32 = np.asarray(values[:, start:stop, :], dtype=np.float32)
-        attended += np.einsum(
-            "hgt,htd->hgd", part_probabilities, values32, optimize=True
-        )
-        offset += length
     return attended.reshape(num_query_heads, head_dim)
 
 
