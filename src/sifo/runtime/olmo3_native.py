@@ -26,8 +26,10 @@ def _recommended_cache_budgets() -> tuple[int, int]:
     if available <= 0:
         return 8 * _MIB, 64 * _MIB
     tensor_cache = min(32 * _MIB, max(1 * _MIB, available // 96))
-    reserve = max(1536 * _MIB, available // 3)
-    projection_cache = min(2048 * _MIB, max(0, available - reserve))
+    reserve = max(768 * _MIB, min(1280 * _MIB, available // 5 + 256 * _MIB))
+    projection_cache = min(
+        2048 * _MIB, max(0, available - reserve - tensor_cache)
+    )
     return tensor_cache, projection_cache
 
 

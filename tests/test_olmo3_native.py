@@ -560,3 +560,24 @@ def test_native_linear_keeps_bf16_tiles_packed_for_capable_backend():
     model.linear("layer.weight",np.ones((1,4),dtype=np.float32),backend=Backend())
     assert seen
     assert all(item[0]==np.uint16 for item in seen)
+
+
+
+def test_recommended_bf16_projection_cache_budget_adapts_to_available_ram(monkeypatch):
+    from sifo.runtime import adaptive
+    from sifo.runtime.olmo3_native import _recommended_cache_budgets
+
+    mib = 1024 * 1024
+    monkeypatch.setattr(adaptive, "read_linux_ram", lambda: (4 * 1024 * mib, 3 * 1024 * mib))
+    tensor_cache, projection_cache = _recommended_cache_budgets()
+    reserve = max(768 * mib, min(1280 * mib, (3 * 1024 * mib) // 5 + 256 * mib))
+    assert tensor_cache == 32 * mib
+    assert projection_cache == min(2048 * mib, 3 * 1024 * mib - reserve - tensor_cache)
+
+    monkeypatch.setattr(adaptive, "read_linux_ram", lambda: (2 * 1024 * mib, 512 * mib))
+    tensor_cache, projection_cache = _recommended_cache_budgets()
+    assert tensor_cache == max(1 * mib, (512 * mib) // 96)
+    assert projection_cache == max(
+        0, 512 * mib - max(768 * mib, min(1280 * mib, (512 * mib) // 5 + 256 * mib))
+        - tensor_cache,
+    )
