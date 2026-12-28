@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping
 
 SCHEMA_VERSION = 1
+_MAX_ROUTE_EVENTS = 10_000
 CATALOGUE_VERSION = "2026.12.1"
 _MAX_QUESTION_CHARS = 5_000
 _MAX_HISTORY_ITEMS = 12
@@ -92,6 +93,7 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "priority": 98,
         "patterns": (
             r"\b(program|programming|code|coding|script|function|class|module|api|regex|compiler|algorithm)\b",
+            r"\bsql\s+(?:query|statement|script|schema)\b",
             r"\b(write|implement|refactor|debug|optimi[sz]e)\b.*\b(code|function|class|script|api)\b",
             r"\b(python|javascript|typescript|rust|java|c\+\+|bash)\s+(?:code|script|program|function|class|error|traceback|package|library)\b",
             r"\b(?:code|script|program|function|class|error|traceback|package|library)\s+(?:in|with|using)\s+(?:python|javascript|typescript|rust|java|c\+\+|bash)\b",
@@ -450,8 +452,7 @@ class AnswerOrchestrator:
         for item in _INTENTS:
             hits = sum(1 for pattern in item["patterns"] if re.search(pattern, normalized))
             if hits:
-                score = min(1.0, 0.48 + 0.16 * hits)
-                scored.append((item["priority"] + hits, item["priority"], item["intent"]))
+                    scored.append((item["priority"] + hits, item["priority"], item["intent"]))
         if not scored:
             return "factual", 0.38
         scored.sort(reverse=True)
@@ -473,7 +474,7 @@ class AnswerOrchestrator:
         return result[-_MAX_HISTORY_ITEMS:]
 
     def combination_count(self) -> int:
-        """Return theoretical catalogue × axis combinations; not prebuilt templates."""
+        """Return an upper bound for composed variants; templates are not prebuilt."""
         count = len(_INTENTS)
         with self._connect() as connection:
             for axis in _VARIATION_AXES:
@@ -553,6 +554,12 @@ class AnswerOrchestrator:
                 "UPDATE answer_route_events SET variation_json=? WHERE id=?",
                 (json.dumps(variation, ensure_ascii=False, sort_keys=True), route_id),
             )
+            if route_id % 500 == 0:
+                connection.execute(
+                    "DELETE FROM answer_route_events WHERE id NOT IN ("
+                    "SELECT id FROM answer_route_events ORDER BY id DESC LIMIT ?)",
+                    (_MAX_ROUTE_EVENTS,),
+                )
 
         label = str(row["label"])
         blueprint = str(row["blueprint"])
