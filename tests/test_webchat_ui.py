@@ -469,6 +469,13 @@ def test_webchat_supports_reviewed_only_memory_and_promoting_records():
 
 
 
+def test_settings_show_answer_orchestration_catalogue_stats():
+    assert 'id="answerOrchestrationStats"' in WEB_CHAT_HTML
+    assert 'fetch("/api/answer-orchestration"' in WEB_CHAT_HTML
+    assert "refreshAnswerOrchestrationStats()" in WEB_CHAT_HTML
+    assert "theoretical combinations" in WEB_CHAT_HTML
+
+
 def test_chat_discloses_answer_strategy_and_saved_knowledge_sources():
     assert "answer-strategy-note" in WEB_CHAT_HTML
     assert 'strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label)' in WEB_CHAT_HTML
