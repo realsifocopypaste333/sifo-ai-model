@@ -61,9 +61,21 @@ class TensorSHA256:
 
 
 def sha256_file(file_obj: BinaryIO) -> str:
-    """Hash a binary file object from its current position with hashlib."""
+    """Hash a binary file object from its current position.
+
+    Real file descriptors use hashlib.file_digest's native fast path. In-memory
+    streams without a file descriptor use a bounded read loop so their current
+    seek position is respected consistently across Python implementations.
+    """
     if not callable(getattr(file_obj, "read", None)):
         raise TypeError("file_obj must be a readable binary file")
+    try:
+        file_obj.fileno()
+    except (AttributeError, OSError, ValueError):
+        digest = new_sha256()
+        for block in iter(lambda: file_obj.read(1024 * 1024), b""):
+            digest.update(block)
+        return digest.hexdigest()
     return hashlib.file_digest(file_obj, "sha256").hexdigest()
 
 
