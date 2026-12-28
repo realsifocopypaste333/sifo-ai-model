@@ -100,12 +100,16 @@ class VulkanComputeBackend:
             self._max_workgroups = int(
                 self.device_limits.get("max_compute_workgroups_per_dimension", 65535)
             )
-            adapter_type = str(self.adapter_info.get("adapter_type", "unknown")).lower()
+            adapter_type = str(self.adapter_info.get("adapter_type", "unknown"))
+            adapter_type_key = adapter_type.lower().replace(" ", "").replace("_", "")
+            software_adapter = bool(getattr(self.adapter, "is_software", False)) or (
+                adapter_type_key in {"cpu", "software"}
+            )
             # Shared-memory GPUs and software adapters must not reserve the
             # same large cache as a discrete GPU with separate VRAM.
             default_cache_mib = (
-                0 if adapter_type in {"cpu", "software"}
-                else 128 if adapter_type in {"integratedgpu", "integrated_gpu"}
+                0 if software_adapter
+                else 128 if adapter_type_key == "integratedgpu"
                 else 384
             )
             self.weight_cache_limit_bytes = (
@@ -139,6 +143,9 @@ class VulkanComputeBackend:
             raise VulkanBackendError(f"Vulkan initialization failed: {exc}") from exc
 
         adapter_type = str(self.adapter_info.get("adapter_type", "unknown"))
+        software_adapter = bool(getattr(self.adapter, "is_software", False)) or (
+            adapter_type.lower().replace(" ", "").replace("_", "") in {"cpu", "software"}
+        )
         self.capability_info = {
             "backend": "Vulkan",
             "adapter_type": adapter_type,
@@ -146,8 +153,7 @@ class VulkanComputeBackend:
             "max_buffer_size": self._max_buffer_size,
             "max_compute_workgroups_per_dimension": self._max_workgroups,
             "weight_cache_limit_bytes": self.weight_cache_limit_bytes,
-            "software_adapter": bool(getattr(self.adapter, "is_software", False))
-                or adapter_type.lower() in {"cpu", "software"},
+            "software_adapter": software_adapter,
         }
 
     def _create_pipeline(self):
