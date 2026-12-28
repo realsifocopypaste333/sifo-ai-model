@@ -312,7 +312,7 @@ _VARIATION_AXES: dict[str, tuple[str, ...]] = {
     "ending": ("takeaway", "next-steps", "limitations", "checklist", "decision-rule"),
     "reasoning_lens": ("chronological", "causal", "mechanistic", "tradeoffs", "evidence-quality", "implementation", "conceptual"),
     "interaction": ("standalone", "anticipate-follow-up", "ask-only-if-needed", "include-verification", "offer-next-action"),
-    "language": ("mirror-user", "Indonesian", "English", "bilingual-when-requested", "explicit-user-choice"),
+    "language_register": ("natural-user-language", "plain-language", "technical-terms-preserved", "localised-wording", "bilingual-terms-when-needed"),
 }
 
 _FOLLOW_UP = re.compile(
@@ -557,8 +557,55 @@ class AnswerOrchestrator:
         label = str(row["label"])
         blueprint = str(row["blueprint"])
         language = _detect_language(query)
+        # Constrain variation choices to the current question family.
+        lowered = query.casefold()
+        if any(word in lowered for word in ("brief", "short", "quick", "singkat", "ringkas")):
+            variation["depth"] = "brief"
+        elif any(word in lowered for word in ("detailed", "deep", "comprehensive", "lengkap", "mendalam", "rinci")):
+            variation["depth"] = "deep-dive"
+        elif intent in {"programming", "analysis"} and len(query) > 100:
+            variation["depth"] = "detailed"
+        else:
+            variation["depth"] = "balanced"
+        if any(word in lowered for word in ("beginner", "pemula", "simple terms", "explain like")):
+            variation["audience"] = "beginner"
+        elif intent == "programming":
+            variation["audience"] = "developer"
+        elif intent in {"analysis", "comparison"}:
+            variation["audience"] = "professional"
+        else:
+            variation["audience"] = "general"
+        variation["tone"] = (
+            "technical" if intent == "programming" else
+            "teacherly" if intent in {"how_to", "definition"} else
+            "analytical" if intent in {"cause", "analysis", "comparison"} else
+            "clear-neutral"
+        )
+        variation["reasoning_lens"] = {
+            "person": "chronological", "place": "geographic-context",
+            "cause": "causal", "programming": "implementation",
+            "troubleshooting": "diagnostic", "how_to": "stepwise",
+            "comparison": "tradeoffs", "recommendation": "decision-fit",
+            "definition": "conceptual", "summary": "key-points",
+            "analysis": "evidence-quality", "math": "worked-calculation",
+            "translation": "meaning-preservation", "writing": "audience-and-purpose",
+            "creative": "narrative-coherence", "factual": "facts-and-context",
+        }.get(intent, "conceptual")
+        if intent in {"programming", "troubleshooting", "how_to"}:
+            variation["examples"] = "practical"
+            variation["interaction"] = "include-verification"
+        elif intent == "math":
+            variation["examples"] = "worked"
+        elif intent in {"person", "place", "definition"}:
+            variation["examples"] = "one-brief"
+        elif intent == "translation":
+            variation["examples"] = "none"
+        variation["evidence"] = "citation-aware"
+        variation["language_register"] = "natural-user-language"
+
         prompt = self._format_guidance(
             intent=intent,
+            confidence=confidence,
             label=label,
             blueprint=blueprint,
             variation=variation,
@@ -582,6 +629,7 @@ class AnswerOrchestrator:
     def _format_guidance(
         *,
         intent: str,
+        confidence: float,
         label: str,
         blueprint: str,
         variation: Mapping[str, str],
@@ -599,7 +647,7 @@ class AnswerOrchestrator:
         return (
             "[SIFO ANSWER ORCHESTRATION — GIT-VERSIONED STRATEGY / SQLITE ROUTE]\n"
             f"Question family: {label} ({intent})\n"
-            f"Routing confidence: {variation.get('confidence', 'classifier estimate')}\n"
+            f"Routing confidence: {confidence:.2f}\n"
             f"Language: {language}\n"
             f"Composition choices:\n{axes}\n"
             f"Answer blueprint: {blueprint}\n"
