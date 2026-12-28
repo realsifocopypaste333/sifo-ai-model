@@ -14,7 +14,9 @@ import sys
 os.environ["WGPU_BACKEND_TYPE"] = "Vulkan"
 
 from collections import OrderedDict
+from statistics import median
 from threading import RLock
+from time import perf_counter
 from typing import Any
 
 import numpy as np
@@ -206,8 +208,8 @@ class VulkanComputeBackend:
             layout=pipeline_layout,
             compute={"module": module, "entry_point": "main"},
         )
-        # Autoregressive inference is batch 1; assign one invocation per output
-        # neuron rather than wasting most output-row lanes in a 16x16 group.
+        # Batch-1 decode uses a workgroup reduction across the input width;
+        # this avoids a long serial K-loop in every output-neuron invocation.
         vector_pipeline = self.device.create_compute_pipeline(
             layout=pipeline_layout,
             compute={"module": module, "entry_point": "matvec"},
@@ -529,7 +531,7 @@ class VulkanComputeBackend:
             compute_pass.set_pipeline(self._pipeline[3] if vector_mode else self._pipeline[2])
             compute_pass.set_bind_group(0, bind_group)
             if vector_mode:
-                compute_pass.dispatch_workgroups((n + 255) // 256, 1, 1)
+                compute_pass.dispatch_workgroups((n + 15) // 16, 1, 1)
             else:
                 compute_pass.dispatch_workgroups((n + 15) // 16, (m + 15) // 16, 1)
             compute_pass.end()
@@ -544,6 +546,103 @@ class VulkanComputeBackend:
             raise VulkanBackendError(
                 f"Vulkan matmul dispatch failed for {m}x{k} @ {k}x{n}: {exc}"
             ) from exc
+
+    def benchmark_batch_one(
+        self,
+        *,
+        hidden_size: int,
+        model_projection_bytes: int,
+        repeats: int = 3,
+    ) -> dict[str, float | bool | str]:
+        """Compare real batch-1 Vulkan and NumPy matvec costs before auto-selecting.
+
+        The benchmark uses BF16 weights and passes the *complete model*
+        projection working-set size to the cache admission policy. Therefore
+        it measures repeated weight uploads when the full model cannot fit,
+        and a warm cached-weight path only when the configured GPU cache can
+        actually admit the model. A numerical check is mandatory before the
+        result may be used for backend selection.
+        """
+        if hidden_size < 1 or model_projection_bytes < 0 or repeats < 1:
+            raise ValueError("benchmark dimensions, model bytes and repeats are invalid")
+
+        output_size = min(8192, max(hidden_size, hidden_size * 4))
+        rng = np.random.default_rng(20261228)
+        left = rng.standard_normal((1, hidden_size), dtype=np.float32)
+        source = rng.standard_normal((hidden_size, output_size), dtype=np.float32)
+        source_bits = source.view(np.uint32)
+        words = (
+            source_bits + np.uint32(0x7FFF) + ((source_bits >> 16) & np.uint32(1))
+        ).astype(np.uint32)
+        bf16 = (words >> 16).astype(np.uint16)
+        reference_weights = (
+            bf16.astype(np.uint32) << np.uint32(16)
+        ).view(np.float32)
+        expected = np.matmul(left, reference_weights.T)
+        cache_key = ("__sifo_startup_benchmark__", hidden_size, output_size)
+
+        def run_gpu():
+            return self.matmul_bf16_weighted(
+                left, bf16,
+                cache_key=cache_key,
+                cache_model_bytes=model_projection_bytes,
+            )
+
+        # Compile the pipeline, populate a possible persistent weight entry,
+        # and reject a broken/incorrect adapter before choosing it.
+        warm_output = run_gpu()
+        if not np.allclose(warm_output, expected, rtol=5e-3, atol=5e-3):
+            raise VulkanBackendError(
+                "Vulkan batch-1 benchmark failed numerical comparison with NumPy"
+            )
+
+        gpu_samples = []
+        for _ in range(repeats):
+            started = perf_counter()
+            actual = run_gpu()
+            gpu_samples.append(perf_counter() - started)
+            if not np.allclose(actual, expected, rtol=5e-3, atol=5e-3):
+                raise VulkanBackendError(
+                    "Vulkan batch-1 benchmark produced inconsistent numerical output"
+                )
+
+        # Warm NumPy's BLAS path separately, then compare medians rather than
+        # trusting one noisy timing sample.
+        np.matmul(left, reference_weights.T)
+        cpu_samples = []
+        for _ in range(repeats):
+            started = perf_counter()
+            np.matmul(left, reference_weights.T)
+            cpu_samples.append(perf_counter() - started)
+
+        gpu_seconds = float(median(gpu_samples))
+        cpu_seconds = float(median(cpu_samples))
+        selected = gpu_seconds <= cpu_seconds * 1.15
+
+        # The benchmark's matrix is temporary. Do not leave it occupying
+        # device memory for the actual model session.
+        full_key = (*cache_key, tuple(bf16.shape), "bfloat16")
+        with self._lock:
+            cached = self._weight_cache.pop(full_key, None)
+            if cached is not None:
+                self._weight_cache_bytes -= int(cached[1])
+                try:
+                    cached[0].destroy()
+                except Exception:
+                    pass
+
+        return {
+            "selected": bool(selected),
+            "gpu_seconds": gpu_seconds,
+            "cpu_seconds": cpu_seconds,
+            "gpu_tokens_per_second_estimate": 1.0 / max(gpu_seconds, 1e-12),
+            "cpu_tokens_per_second_estimate": 1.0 / max(cpu_seconds, 1e-12),
+            "reason": (
+                "Vulkan passed correctness and is within 15% of or faster than NumPy"
+                if selected
+                else "NumPy CPU matvec is more than 15% faster on this device"
+            ),
+        }
 
     def cache_stats(self) -> dict[str, int]:
         with self._lock:
@@ -600,16 +699,38 @@ fn weight_value(index: u32) -> f32 {
     return bitcast<f32>(b[index]);
 }
 
-// Batch-1 inference: each invocation owns one output neuron.
-@compute @workgroup_size(256, 1, 1)
-fn matvec(@builtin(global_invocation_id) id: vec3<u32>) {
-    let col = id.x;
-    if (col >= p.n) { return; }
+// Batch-1 decode: one 16x16 workgroup computes 16 output columns.
+// The 16 lanes in local.y split the K dimension and reduce partial sums.
+// Adjacent local.x lanes access adjacent output columns, keeping weight reads
+// coalesced for the row-major [K, N] projection layout.
+var<workgroup> vector_partial: array<f32, 256>;
+@compute @workgroup_size(16, 16, 1)
+fn matvec(
+    @builtin(workgroup_id) group: vec3<u32>,
+    @builtin(local_invocation_id) local: vec3<u32>
+) {
+    let col = group.x * 16u + local.x;
+    let k_lane = local.y;
     var sum = 0.0;
-    for (var index = 0u; index < p.k; index = index + 1u) {
-        sum = sum + a[index] * weight_value(index * p.n + col);
+    for (var index = k_lane; index < p.k; index = index + 16u) {
+        if (col < p.n) {
+            sum = sum + a[index] * weight_value(index * p.n + col);
+        }
     }
-    c[col] = sum;
+    vector_partial[local.y * 16u + local.x] = sum;
+    workgroupBarrier();
+
+    for (var stride = 8u; stride > 0u; stride = stride >> 1u) {
+        if (local.y < stride) {
+            let own = local.y * 16u + local.x;
+            let other = (local.y + stride) * 16u + local.x;
+            vector_partial[own] = vector_partial[own] + vector_partial[other];
+        }
+        workgroupBarrier();
+    }
+    if (local.y == 0u && col < p.n) {
+        c[col] = vector_partial[local.x];
+    }
 }
 
 // Batched matrix path with 16x16 shared-memory tiles.
