@@ -159,7 +159,7 @@ def _safe_search_query(question: str, *, follow_up: bool, history: Iterable[Mapp
             r"\b(?:who|what|where|when)\s+(?:is|was|are|were)\s+(.+?)[?!.]*$",
             previous, re.IGNORECASE,
         )
-        if subject_match:
+        if subject_match and not _SENSITIVE_CUES.search(previous):
             query = subject_match.group(1) + " " + query
     query = _CODE_FENCE.sub(" ", query)
     query = _INLINE_CODE.sub(" ", query)
