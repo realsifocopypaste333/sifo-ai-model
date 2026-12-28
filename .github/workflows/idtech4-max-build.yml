@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - idtech4-sifo-adaptation
+      - integration/master-into-idtech4-current
   pull_request:
     branches:
       - idtech4-sifo-adaptation
+      - integration/master-into-idtech4-current
   workflow_dispatch:
 
 concurrency:

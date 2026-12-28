@@ -73,8 +73,8 @@ def patch_scons_utils(neo: Path) -> None:
     # string.split calls that remain in this upstream helper with str.split.
     source = re.sub(r"string\.split\(\s*s_string\s*\)", "s_string.split()", source)
     source = re.sub(
-        r"string\.split\(\s*output\s*,\s*(['\"])\\n\1\s*\)",
-        r"output.split('\n')",
+        r"""string\.split\(\s*output\s*,\s*(['"])\\n\1\s*\)""",
+        lambda _match: "output.split('\\\\n')",
         source,
     )
 
