@@ -1169,7 +1169,7 @@ function safeExternalUrl(value){
    }
   }catch(e){
    if((stopRequested&&stopAccepted)||(direct&&e.name==="AbortError"))c.messages.push({role:"assistant",content:direct?"Search stopped at your request.":"Generation stopped at your request."});
-   else c.messages.push({role:"assistant",content:(direct?"Search failed: ":"Request failed: ")+String(e.message||e)+(direct?"":" Check that the SIFO server is running and the model database is available.")});
+   else c.messages.push({role:"assistant",content:(direct?"Search failed: ":"Request failed: ")+String(e.message||e)});
   }
   save();busy=false;busyLabel="SIFO";setBusyUI(false);finishActivity();render();
  }
