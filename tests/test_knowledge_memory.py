@@ -48,7 +48,7 @@ def test_memory_search_can_exclude_unverified_records(tmp_path):
 def test_memory_search_corrects_obvious_typo_using_reviewed_wikipedia_title(tmp_path):
     memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
     saved = memory.remember(
-        "Linus Torvalds created the Linux kernel and is a Finnish-American software engineer.",
+        "Linus Torvalds is a Finnish-American software engineer known for his work on operating-system development.",
         source_type="wikipedia",
         source_id="wikipedia:linus-torvalds",
         title="Linus Torvalds",
