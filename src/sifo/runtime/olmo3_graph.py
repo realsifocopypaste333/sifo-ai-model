@@ -446,10 +446,39 @@ class OLMo3CPUReferenceGraph:
         for start in range(0, vocab_size, vocab_tile):
             end = min(vocab_size, start + vocab_tile)
             output_rows = self.model.output_rows(start, end)
-            if self.backend is None:
-                tile_logits = np.matmul(hidden.astype(np.float32), output_rows.T)
+            hidden32 = hidden.astype(np.float32)
+            if output_rows.dtype == np.uint16:
+                bf16_matmul = (
+                    getattr(self.backend, "matmul_bf16_weighted", None)
+                    if self.backend is not None else None
+                )
+                if callable(bf16_matmul):
+                    model_id = str(self.model.checkpoint.model_id)
+                    tensor_name = getattr(
+                        self.model, "output_vocab_tensor_name", "output-vocabulary"
+                    )
+                    tile_logits = bf16_matmul(
+                        hidden32,
+                        output_rows.T,
+                        cache_key=(model_id + ":vocab", tensor_name, start, end),
+                        cache_model_bytes=int(getattr(
+                            self.model, "output_vocab_projection_bytes_bf16",
+                            output_rows.size * 2,
+                        )),
+                    )
+                else:
+                    output32 = (
+                        output_rows.astype(np.uint32, copy=False) << 16
+                    ).view(np.float32)
+                    tile_logits = (
+                        np.matmul(hidden32, output32.T)
+                        if self.backend is None
+                        else self.backend.matmul(hidden32, output32.T)
+                    )
+            elif self.backend is None:
+                tile_logits = np.matmul(hidden32, output_rows.T)
             else:
-                tile_logits = self.backend.matmul(hidden.astype(np.float32), output_rows.T)
+                tile_logits = self.backend.matmul(hidden32, output_rows.T)
             output[start:end] = tile_logits.reshape(-1)
         return output
 

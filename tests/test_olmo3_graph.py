@@ -347,3 +347,38 @@ def test_top_p_with_top_k_matches_full_vocabulary_reference_sampler():
     probabilities /= probabilities.sum()
     expected = int(np.random.default_rng(seed).choice(values.size, p=probabilities))
     assert actual == expected
+
+
+
+def test_graph_logits_keeps_bf16_vocabulary_tiles_on_capable_backend():
+    source=np.arange(32,dtype=np.float32).reshape(8,4)/9.0
+    bits=source.view(np.uint32)
+    words=((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
+    seen=[]
+
+    class Checkpoint:
+        model_id="fixture"
+        config={"vocab_size":8}
+    class Model:
+        checkpoint=Checkpoint()
+        output_vocab_projection_bytes_bf16=words.nbytes
+        output_vocab_tensor_name="lm_head.weight"
+        @property
+        def output_vocab_size(self): return 8
+        def output_rows(self,start,stop): return words[start:stop]
+    class Backend:
+        def matmul_bf16_weighted(self,left,right,*,cache_key,cache_model_bytes=None):
+            seen.append((right.dtype,cache_key,cache_model_bytes))
+            decoded=(right.astype(np.uint32)<<16).view(np.float32)
+            return left@decoded
+
+    graph=object.__new__(OLMo3CPUReferenceGraph)
+    graph.model=Model()
+    graph.backend=Backend()
+    hidden=np.array([[1.0,0.5,-0.25,2.0]],dtype=np.float32)
+    logits=graph.logits(hidden,vocab_tile=3)
+    expected=hidden@((words.astype(np.uint32)<<16).view(np.float32)).T
+    np.testing.assert_allclose(logits,expected.reshape(-1),rtol=1e-6,atol=1e-6)
+    assert len(seen)==3
+    assert all(dtype==np.uint16 for dtype,_,_ in seen)
+    assert all(key[0]=="fixture:vocab" for _,key,_ in seen)

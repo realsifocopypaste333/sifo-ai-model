@@ -349,6 +349,13 @@ class SQLiteNativeOLMo3Model:
         )
         self.device_projection_bytes = projection_elements * 4
         self.device_projection_bytes_bf16 = projection_elements * 2
+        self.output_vocab_tensor_name = (
+            "model.embed_tokens.weight"
+            if tie_word_embeddings else "lm_head.weight"
+        )
+        self.output_vocab_projection_bytes_bf16 = (
+            int(np.prod(expected_shapes[self.output_vocab_tensor_name], dtype=np.int64)) * 2
+        )
         self.projection_cache_source_bytes = (
             self.device_projection_bytes_bf16
             if self.projection_tile_dtype == "bfloat16"
@@ -447,6 +454,9 @@ class SQLiteNativeOLMo3Model:
             "device_projection_bytes_bf16": int(getattr(self, "device_projection_bytes_bf16", 0)),
             "projection_cache_source_bytes": int(getattr(self, "projection_cache_source_bytes", 0)),
             "projection_tile_itemsize": int(getattr(self, "projection_source_itemsize", 4)),
+            "output_vocab_projection_bytes_bf16": int(
+                getattr(self, "output_vocab_projection_bytes_bf16", 0)
+            ),
         }
 
     def linear(
@@ -540,7 +550,7 @@ class SQLiteNativeOLMo3Model:
 
     @property
     def output_vocab_size(self) -> int:
-        name = (
+        name = getattr(self, "output_vocab_tensor_name", None) or (
             "model.embed_tokens.weight"
             if self.checkpoint.config.get("tie_word_embeddings", False)
             else "lm_head.weight"
@@ -548,14 +558,18 @@ class SQLiteNativeOLMo3Model:
         return int(self.checkpoint.tensor_info(name)["shape"][0])
 
     def output_rows(self, start: int, stop: int) -> np.ndarray:
-        """Fetch a bounded vocabulary tile from the tied or untied output matrix."""
-        name = (
+        """Fetch a bounded vocabulary tile, retaining source BF16 when supported."""
+        name = getattr(self, "output_vocab_tensor_name", None) or (
             "model.embed_tokens.weight"
             if self.checkpoint.config.get("tie_word_embeddings", False)
             else "lm_head.weight"
         )
+        output_dtype = (
+            "bfloat16" if getattr(self.checkpoint, "supports_bfloat16_tiles", False)
+            else "float32"
+        )
         return self.checkpoint.tensor_array_range(
-            name, start, stop, output_dtype="float32",
+            name, start, stop, output_dtype=output_dtype,
         )
 
     def final_norm(self) -> np.ndarray:
