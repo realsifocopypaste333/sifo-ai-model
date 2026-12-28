@@ -377,6 +377,54 @@ class SQLiteNativeOLMo3Model:
         )
         self.projection_cache_bypasses = 0
 
+        # If RAM cannot hold the complete projection working set, keep the
+        # verified BF16 bytes in a disposable memory-mapped cache on disk.
+        # SQLite remains authoritative; missing or damaged tiles are rebuilt
+        # directly from checksum-verified SQLite chunks.
+        self._projection_file_cache = None
+        if (
+            not self.projection_cache_admitted
+            and self.projection_tile_dtype == "bfloat16"
+        ):
+            import hashlib
+            import os
+            from pathlib import Path
+
+            store_path = getattr(checkpoint.store, "path", None)
+            if store_path is not None:
+                configured_cache_dir = os.environ.get("SIFO_PROJECTION_CACHE_DIR", "").strip()
+                base_cache_dir = (
+                    Path(configured_cache_dir).expanduser()
+                    if configured_cache_dir
+                    else Path(str(store_path) + ".projection-cache")
+                )
+                model_cache_key = hashlib.sha256(
+                    self.checkpoint.model_id.encode("utf-8")
+                ).hexdigest()[:20]
+                cache_tensor_names = {
+                    name for name, shape in expected_shapes.items()
+                    if len(shape) == 2
+                    and (
+                        name.startswith("model.layers.")
+                        or name == self.output_vocab_tensor_name
+                    )
+                }
+                cache_inventory = {
+                    name: tensor_rows[name]
+                    for name in cache_tensor_names
+                    if name in tensor_rows
+                }
+                try:
+                    from sifo.runtime.projection_file_cache import SQLiteProjectionFileCache
+
+                    self._projection_file_cache = SQLiteProjectionFileCache(
+                        base_cache_dir / model_cache_key,
+                        model_id=self.checkpoint.model_id,
+                        tensors=cache_inventory,
+                    )
+                except (OSError, ValueError) as exc:
+                    self._projection_file_cache_error = str(exc)
+
     def layer(self, index: int) -> dict[str, np.ndarray]:
         """Load only normalization vectors and optional attention biases.
 
@@ -421,12 +469,21 @@ class SQLiteNativeOLMo3Model:
             self.projection_cache_hits += 1
             return tile
 
+        file_cache = getattr(self, "_projection_file_cache", None)
+        if file_cache is not None:
+            cached_tile = file_cache.read(tensor_name, start, stop)
+            if cached_tile is not None:
+                self.projection_cache_hits += 1
+                return cached_tile
+
         self.projection_cache_misses += 1
         tile_dtype = getattr(self, "projection_tile_dtype", "float32")
         tile = self.checkpoint.tensor_array_range(
             tensor_name, start, stop, output_dtype=tile_dtype,
             max_bytes=max_read_bytes,
         )
+        if file_cache is not None and tile_dtype == "bfloat16":
+            file_cache.write(tensor_name, start, stop, tile)
         cache_admitted = bool(getattr(self, "projection_cache_admitted", True))
         limit = int(getattr(self, "projection_cache_limit", 0)) if cache_admitted else 0
         if not cache_admitted:
@@ -443,11 +500,32 @@ class SQLiteNativeOLMo3Model:
             self._projection_cache_bytes += size
         return tile
 
-    def cache_stats(self) -> dict[str, int]:
-        """Expose bounded cache usage so real-device benchmarks can audit RAM."""
+    def cache_stats(self) -> dict[str, Any]:
+        """Expose RAM, SQLite projection, and disposable file-cache telemetry."""
         stager = getattr(self, "stager", None)
         admitted = bool(getattr(self, "projection_cache_admitted", True))
         configured_limit = int(getattr(self, "projection_cache_limit", 0))
+        file_cache = getattr(self, "_projection_file_cache", None)
+        file_cache_stats = (
+            file_cache.cache_stats() if file_cache is not None
+            else {
+                "enabled": False,
+                "reason": getattr(
+                    self, "_projection_file_cache_error",
+                    "not required or SQLite store path is unavailable",
+                ),
+                "required_bytes": 0,
+                "existing_bytes": 0,
+                "available_bytes_at_start": 0,
+                "cached_file_bytes": 0,
+                "hits": 0,
+                "misses": 0,
+                "writes": 0,
+                "bytes_written": 0,
+                "corruptions": 0,
+                "errors": 0,
+            }
+        )
         return {
             "tensor_cache_bytes": int(getattr(stager, "cached_bytes", 0)),
             "projection_cache_bytes": int(getattr(self, "_projection_cache_bytes", 0)),
@@ -465,6 +543,7 @@ class SQLiteNativeOLMo3Model:
             "output_vocab_projection_bytes_bf16": int(
                 getattr(self, "output_vocab_projection_bytes_bf16", 0)
             ),
+            "projection_file_cache": file_cache_stats,
         }
 
     def linear(
@@ -735,6 +814,12 @@ class SQLiteNativeOLMo3Model:
             "bfloat16" if getattr(self.checkpoint, "supports_bfloat16_tiles", False)
             else "float32"
         )
+        if output_dtype == "bfloat16":
+            columns = int(getattr(self, "_tensor_shapes", {})[name][1])
+            tile_bytes = (stop - start) * columns * 2
+            return self._projection_tile(
+                name, start, stop, max_read_bytes=max(16 * _MIB, tile_bytes),
+            )
         return self.checkpoint.tensor_array_range(
             name, start, stop, output_dtype=output_dtype,
         )
@@ -747,4 +832,7 @@ class SQLiteNativeOLMo3Model:
         cache = getattr(self, "_projection_cache", None)
         if cache is not None:
             cache.clear()
+        file_cache = getattr(self, "_projection_file_cache", None)
+        if file_cache is not None:
+            file_cache.close()
         self._projection_cache_bytes = 0
