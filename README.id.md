@@ -145,6 +145,10 @@ Baca [Rancangan Masa Depan dan Peta Jalan](wiki/id/10-Rancangan-Masa-Depan-dan-P
 - [Membangun SIFO dari Nol](wiki/id/17-Membangun-SIFO-dari-Nol.md)
 - [Indeks referensi teknis Bahasa Indonesia](docs/id/README.md)
 
+## Pembelajaran Berkelanjutan & Memori Pengetahuan
+
+Native Chat mendukung memori pengetahuan SQLite lintas percakapan yang bersifat opt-in. Pengguna secara eksplisit menyimpan percakapan, dapat menyetujui teks hasil ekstraksi lampiran secara terpisah, meninjau record, mencarinya kembali, dan memilih apakah hanya pengetahuan reviewed yang boleh menjadi rujukan jawaban native berikutnya. Memori retrieval ini tidak otomatis melatih ulang bobot model. Baca [panduan teknis](docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md) dan [bab Wiki](wiki/id/18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md).
+
 ## Kontribusi
 
 SIFO adalah proyek rekayasa open-source yang terus berkembang. Laporan bug yang dapat direproduksi, pengujian, perbaikan dokumentasi, dan kontribusi kode yang ditinjau dengan baik sangat dihargai. Sertakan sistem operasi, versi Python, perintah yang dijalankan, dan keluaran kesalahan yang relevan. Jangan pernah menyertakan kata sandi, token akses, kunci privat, atau data pribadi.

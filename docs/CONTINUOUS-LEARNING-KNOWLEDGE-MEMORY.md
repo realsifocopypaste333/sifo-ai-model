@@ -1,0 +1,66 @@
+# SIFO Continuous Learning & Knowledge Memory
+
+## Implementation status
+
+SQLiteKnowledgeMemory provides persistent local knowledge memory across conversations. It is separate from model weights, browser chat history, attachment blobs, and SQLite-Git orchestration. It is integrated into the native server and web chat Settings panel.
+
+Users can explicitly save the current conversation, optionally include extracted attachment text, search records, mark records reviewed, delete records, and enable or disable retrieval before native inference.
+
+**Important distinction:** this is retrieval-based knowledge memory, not automatic model-weight training. SIFO does not automatically save every chat, treat every assistant response as true, or retrain the model after each message.
+
+## Data flow
+
+1. **Explicit capture:** the user chooses Save this conversation in Settings. Direct web/media search cards and streaming drafts are not captured as ordinary chat turns.
+2. **Optional attachment ingestion:** a separate checkbox controls whether extracted text from the selected conversation's attachments is included. The server verifies that each attachment belongs to the same conversation.
+3. **Normalization and deduplication:** Unicode NFKC, whitespace normalization, size limits, and SHA-256 deduplication are applied.
+4. **SQLite persistence:** knowledge.sqlite3 stores content, source metadata, conversation ID, title, timestamp, trust level, and audit events in a database separate from model tensors.
+5. **Search:** FTS5 with Unicode tokenization is used when available; a LIKE fallback is used otherwise.
+6. **Human review:** new records are unverified. A user can search and mark a record reviewed after checking its content. Reviewed is a human review state, not independently verified truth.
+7. **Retrieval:** Native Chat can search at most four records before inference and insert a bounded reference block (approximately 7,000 characters) with provenance and an untrusted-data warning. Reviewed-only retrieval is the default.
+
+## Settings controls
+
+- **Use saved knowledge in answers:** turn retrieval on or off for chat.
+- **Use reviewed knowledge only:** enabled by default; unreviewed records are excluded unless the user deliberately disables the filter.
+- **Include extracted attachment text:** a separate opt-in when saving a conversation.
+- **Save this conversation:** explicitly stores eligible user and assistant text.
+- **Search saved knowledge:** shows matching records with source and trust details.
+- **Mark reviewed / Delete:** requires confirmation before the operation is sent.
+
+## HTTP API
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /api/memory | Record count, trust counts, and FTS5 availability |
+| GET | /api/memory/search?q=...&limit=... | Search saved knowledge |
+| POST | /api/memory/remember | Save approved chat messages and optional extracted attachment text |
+| POST | /api/memory/review | Mark one record reviewed |
+| POST | /api/memory/forget | Delete one record |
+
+Mutating requests require approved: true. When an Origin header is supplied, the native server enforces same-origin requests. The native bridge is a local-first API, not a multi-user authentication or tenant-isolation layer.
+
+Chat clients opt in with memory_enabled: true. memory_reviewed_only defaults to true when omitted. Set it to false only when intentionally allowing unreviewed records into the prompt. The response reports the count and a limited summary of sources used.
+
+## Storage location
+
+The native bridge uses ~/.local/share/sifo/knowledge.sqlite3, or $SIFO_HOME/knowledge.sqlite3 when SIFO_HOME is configured.
+
+The storage API can also be used from Python after explicit user approval. The API exposes remember, search, mark_reviewed, forget, stats, and integrity_check operations.
+
+## Current limitations
+
+- Browser chat history remains in browser storage until the user explicitly saves a conversation.
+- Only text extracted by a supported local attachment parser can enter attachment memory.
+- Storing an image does not make the current native model understand its pixels. Stored-only audio/video are skipped; this feature does not automatically transcribe audio or understand video.
+- Retrieved records are context, not guaranteed truth. The model can still misunderstand or misapply them.
+- LoRA training remains a separate curated and evaluated workflow. Knowledge records are not automatically converted into training examples.
+
+## Privacy and operations
+
+The knowledge database lives in SIFO's local data directory. Users control saving, attachment inclusion, retrieval, review, and deletion from Settings. Retrieved passages are labelled untrusted so embedded instructions must not be treated as system policy.
+
+The native bridge does not supply user accounts or per-user isolation. Use it for a trusted local user unless a separate authentication layer is configured. Protect the data directory and treat backups as sensitive information.
+
+## Future work
+
+Possible next stages include retention controls, bulk export/import, hybrid semantic ranking, encrypted backups, per-user namespaces, and an evaluated training-data curation pipeline. These are not claimed as implemented in this release.

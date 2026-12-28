@@ -4,7 +4,7 @@
 
 `SQLiteKnowledgeMemory` menambahkan memori pengetahuan lokal yang persisten dan dapat dicari lintas percakapan. Database ini terpisah dari bobot model, riwayat chat browser, lampiran, serta orkestrasi Git. Penyimpanan dan penghapusan membutuhkan persetujuan eksplisit.
 
-**Batas implementasi yang jujur:** modul ini belum otomatis mengimpor seluruh riwayat browser, mengekstrak setiap lampiran, atau menyisipkan hasil retrieval ke prompt inferensi. Integrasi server/UI dan prompt masih merupakan tahap lanjutan. Gunakan API Python modul ini setelah persetujuan pengguna.
+**Status integrasi:** memori ini sudah terhubung ke Native Chat melalui API server dan panel Settings. Pengguna dapat menyimpan percakapan secara manual, memilih teks lampiran secara terpisah, mencari record, meninjau record, menghapus record, dan mengaktifkan retrieval sebelum inferensi. Namun, sistem tidak otomatis mengimpor seluruh riwayat browser atau melatih bobot model.
 
 ## Cara kerja
 

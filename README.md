@@ -171,6 +171,10 @@ The [SIFO Wiki](wiki/Home.md) contains beginner guides and detailed engineering 
 - [Glossary](wiki/12-Glossary.md)
 - [Engineering Reference Index](wiki/13-Engineering-Reference-Index.md)
 
+## Continuous Learning & Knowledge Memory
+
+Native Chat supports an opt-in SQLite knowledge memory shared across conversations. Users explicitly save a conversation, can separately approve extracted attachment text, review saved records, search them later, and choose whether reviewed-only retrieval should inform future native answers. This retrieval memory does not retrain model weights automatically. See the [technical guide](docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md) and [Wiki chapter](wiki/18-Continuous-Learning-and-Knowledge-Memory.md).
+
 ## Contributing
 
 SIFO is an evolving open-source engineering project. Reproducible bug reports, tests, documentation improvements and carefully reviewed code contributions are welcome. Include your operating system, Python version, exact command and relevant error output. Never include passwords, access tokens, private keys or personal data.
