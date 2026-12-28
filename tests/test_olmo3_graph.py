@@ -418,3 +418,16 @@ def test_generation_checks_stop_strings_only_when_configured():
     )
     assert result
     assert len(calls) >= 2
+
+
+
+def test_sampler_repeat_penalty_does_not_mutate_input_logits():
+    logits=np.array([1.0,-2.0,3.0,4.0],dtype=np.float32)
+    original=logits.copy()
+    selected=OLMo3CPUReferenceGraph._sample(
+        logits,temperature=0.8,top_k=3,top_p=0.9,
+        rng=np.random.default_rng(19),repeat_token_ids=[0,1,3],
+        repeat_penalty=1.2,
+    )
+    assert 0 <= selected < logits.size
+    np.testing.assert_array_equal(logits,original)

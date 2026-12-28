@@ -493,7 +493,9 @@ class OLMo3CPUReferenceGraph:
         repeat_token_ids: list[int] | None = None,
         repeat_penalty: float = 1.0,
     ) -> int:
-        values = np.asarray(logits, dtype=np.float32)
+        raw_values = np.asarray(logits)
+        values = np.asarray(raw_values, dtype=np.float32)
+        owns_values = not np.shares_memory(values, raw_values)
         if values.ndim != 1 or values.size == 0:
             raise OLMo3OperatorError("sampling requires a non-empty one-dimensional logits array")
         if temperature < 0 or top_k < 0 or not 0 < top_p <= 1 or repeat_penalty <= 0:
@@ -504,7 +506,9 @@ class OLMo3CPUReferenceGraph:
             if 0 <= token_id < values.size
         }
         if repeated and repeat_penalty != 1.0:
-            values = values.copy()
+            if not owns_values:
+                values = values.copy()
+                owns_values = True
             for token_id in repeated:
                 if values[token_id] < 0:
                     values[token_id] *= repeat_penalty
@@ -514,9 +518,12 @@ class OLMo3CPUReferenceGraph:
         if temperature == 0:
             return int(np.argmax(values))
 
-        # Scaling creates the working copy. Keep the original vocabulary logits
-        # intact so they can be safely reused by callers or debug telemetry.
-        values = values / temperature
+        # Make exactly one working copy when needed, then scale it in place.
+        # This avoids a second full-vocabulary allocation when repeat penalties
+        # already required a copy.
+        if not owns_values:
+            values = values.copy()
+        values /= temperature
         candidate_ids = None
         if top_k and top_k < values.size:
             # Compact to the K candidates instead of allocating a full-vocabulary
