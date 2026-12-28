@@ -314,16 +314,40 @@ class SQLiteKnowledgeMemory:
     ) -> list[dict[str, object]]:
         """Search across conversations; return only untrusted reference material."""
         query = _clean_text(query)[:_MAX_QUERY_CHARS]
-        terms = list(dict.fromkeys(re.findall(r"[\w-]{2,}", query, flags=re.UNICODE)))[:12]
+        terms = list(dict.fromkeys(re.findall(r"[\\w-]{2,}", query, flags=re.UNICODE)))[:12]
         if not terms:
             return []
         limit = min(max(int(limit), 1), 20)
         trust_sql = "" if include_unverified else " AND r.trust IN ('reviewed','verified')"
-        patterns = [f"%{term}%" for term in terms]
         with self._connect() as conn:
+            # Saved-source titles provide a compact vocabulary for correcting
+            # obvious typing errors in named entities. This is deliberately
+            # conservative: only add a close title-token match when the query
+            # token itself is absent, and never fuzzy-match short/common words.
+            title_trust_sql = "" if include_unverified else " AND trust IN ('reviewed','verified')"
+            title_rows = conn.execute(
+                "SELECT DISTINCT title FROM knowledge_records "
+                "WHERE title <> ''" + title_trust_sql + " LIMIT 5000"
+            ).fetchall()
+            title_terms: set[str] = set()
+            for title_row in title_rows:
+                title_terms.update(
+                    token.casefold()
+                    for token in re.findall(r"[\\w-]{4,}", str(title_row["title"]), flags=re.UNICODE)
+                )
+            aliases: dict[str, str] = {}
+            for term in terms:
+                folded = term.casefold()
+                if len(folded) < 5 or folded in title_terms:
+                    continue
+                matches = difflib.get_close_matches(folded, title_terms, n=1, cutoff=0.84)
+                if matches:
+                    aliases[folded] = matches[0]
+            search_terms = list(dict.fromkeys([*terms, *aliases.values()]))[:24]
+            patterns = [f"%{term}%" for term in search_terms]
             rows: list[sqlite3.Row] = []
             if self.fts5_available:
-                match = " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
+                match = " OR ".join('"' + term.replace('"', '""') + '"' for term in search_terms)
                 try:
                     rows = conn.execute(
                         "SELECT r.*, bm25(knowledge_fts) AS _rank "
@@ -337,7 +361,7 @@ class SQLiteKnowledgeMemory:
                     rows = []
             if not rows:
                 clauses = " OR ".join(
-                    "(r.content LIKE ? OR r.title LIKE ?)" for _ in terms
+                    "(r.content LIKE ? OR r.title LIKE ?)" for _ in search_terms
                 )
                 if not include_unverified:
                     clauses = "(" + clauses + ") AND r.trust IN ('reviewed','verified')"
@@ -351,11 +375,20 @@ class SQLiteKnowledgeMemory:
                     params,
                 ).fetchall()
 
-            # FTS5 OR matching favours recall. Re-rank by the proportion of
-            # query terms present in content/title, then by BM25, then recency.
+            # FTS5 OR matching favours recall. Rank by original query coverage
+            # (allowing only the conservative title-derived aliases above),
+            # then by BM25, then recency.
             def score(row: sqlite3.Row) -> tuple[float, float, int]:
-                haystack = (row["title"] + "\n" + row["content"]).casefold()
-                coverage = sum(1 for term in terms if term.casefold() in haystack) / len(terms)
+                haystack_tokens = set(re.findall(
+                    r"[\\w-]{2,}", (row["title"] + "\\n" + row["content"]).casefold(),
+                    flags=re.UNICODE,
+                ))
+                matched = sum(
+                    1 for term in terms
+                    if term.casefold() in haystack_tokens
+                    or aliases.get(term.casefold(), "") in haystack_tokens
+                )
+                coverage = matched / len(terms)
                 return (-coverage, float(row["_rank"]), -int(row["id"]))
 
             rows.sort(key=score)
