@@ -2279,11 +2279,27 @@ def create_native_ollama_server(
 
     def _check_same_origin(handler: BaseHTTPRequestHandler) -> None:
         origin = handler.headers.get("Origin")
+        fetch_site = (handler.headers.get("Sec-Fetch-Site") or "").strip().casefold()
+        # Non-browser local API clients commonly omit Origin. Browser requests
+        # explicitly identified as cross-site are rejected even if Origin is
+        # stripped by an intermediary.
         if not origin:
+            if fetch_site == "cross-site":
+                raise ValueError("Cross-site knowledge-memory changes are not allowed.")
             return
         parsed = urlsplit(origin)
-        host = handler.headers.get("Host", "")
-        if parsed.scheme not in {"http", "https"} or parsed.netloc.casefold() != host.casefold():
+        host = (handler.headers.get("Host") or "").strip()
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or parsed.username
+            or parsed.password
+            or not host
+            or parsed.netloc.casefold() != host.casefold()
+        ):
             raise ValueError("Cross-origin knowledge-memory changes are not allowed.")
 
     def _set_state(request_id: str, **updates: Any) -> None:
@@ -2873,53 +2889,61 @@ def create_native_ollama_server(
                             )
 
                 memory = _get_knowledge_memory()
-                saved = duplicates = 0
-                for index, role, content in eligible_messages:
-                    result = memory.remember(
-                        content,
-                        source_type="chat",
-                        source_id=f"{conversation_id}:message:{index}",
-                        conversation_id=conversation_id,
-                        title=title,
-                        metadata={"role": role, "origin": "native-webchat"},
-                        trust="unverified",
-                        approved=True,
-                        actor="local-chat-user",
-                    )
-                    if result["created"]:
-                        saved += 1
-                    else:
-                        duplicates += 1
+                memory_items: list[dict[str, Any]] = []
+                for index, role, message_content in eligible_messages:
+                    memory_items.append({
+                        "content": message_content,
+                        "source_type": "chat",
+                        "source_id": f"{conversation_id}:message:{index}",
+                        "conversation_id": conversation_id,
+                        "title": title,
+                        "metadata": {"role": role, "origin": "native-webchat"},
+                        "trust": "unverified",
+                    })
 
-                attachments_saved = attachments_skipped = 0
+                attachments_skipped = 0
                 for item in attachment_items:
-                    text_value = item["extracted_text"]
-                    if not text_value:
+                    extracted = item["extracted_text"]
+                    if not extracted:
                         attachments_skipped += 1
                         continue
-                    result = memory.remember(
-                        text_value,
-                        source_type="attachment",
-                        source_id=str(item["id"]),
-                        conversation_id=conversation_id,
-                        title=str(item["filename"]),
-                        metadata={
+                    memory_items.append({
+                        "content": extracted,
+                        "source_type": "attachment",
+                        "source_id": str(item["id"]),
+                        "conversation_id": conversation_id,
+                        "title": str(item["filename"]),
+                        "metadata": {
                             "filename": item["filename"],
                             "category": item["category"],
                             "sha256": item["sha256"],
                             "extraction_status": item["extraction_status"],
                         },
-                        trust="unverified",
-                        approved=True,
-                        actor="local-chat-user",
-                    )
-                    if result["created"]:
-                        attachments_saved += 1
+                        "trust": "unverified",
+                    })
+
+                if not memory_items:
+                    raise ValueError("No readable messages or approved attachment text were selected.")
+
+                # All candidate messages and attachment text have been validated
+                # above. Store the complete selection and every audit event in
+                # one SQLite transaction so a database failure cannot leave a
+                # partially saved conversation behind.
+                batch_results = memory.remember_many(
+                    memory_items, approved=True, actor="local-chat-user"
+                )
+                saved = duplicates = attachments_saved = 0
+                for item, result in zip(memory_items, batch_results):
+                    created = result["created"] is True
+                    if item["source_type"] == "attachment":
+                        if created:
+                            attachments_saved += 1
+                        else:
+                            duplicates += 1
+                    elif created:
+                        saved += 1
                     else:
                         duplicates += 1
-
-                if saved + duplicates + attachments_saved + attachments_skipped == 0:
-                    raise ValueError("No readable messages or approved attachment text were selected.")
                 self._send(200, {
                     "saved": saved, "duplicates": duplicates,
                     "attachments_saved": attachments_saved,
