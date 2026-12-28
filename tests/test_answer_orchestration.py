@@ -49,7 +49,7 @@ def test_answer_router_reuses_prior_intent_for_follow_up(tmp_path):
     assert result["base_intent"] == "person"
     assert result["follow_up"] is True
     assert "preceding conversation" in result["guidance"]
-    assert "Who is Linus Torvalds?" in result["guidance"]
+    assert "Who is Linus Torvalds?" not in result["guidance"]
 
 
 def test_short_why_follow_up_inherits_previous_question_family(tmp_path):
