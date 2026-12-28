@@ -28,7 +28,7 @@ def test_molmo3_manifest_matches_pinned_upstream_config_facts():
     assert vision["layers"] == 25
     assert vision["selected_feature_layer_indices"] == [24, 18]
     assert vision["technical_report_layer_count"] == 27
-    assert "Do not silently" not in vision["layer_count_discrepancy"]
+    assert "Preserve both observations" in vision["layer_count_discrepancy"]
 
 
 def test_molmo3_manifest_does_not_overstate_runtime_or_memory_readiness():
