@@ -3603,7 +3603,7 @@ def create_native_ollama_server(
                                      "total_duration": int((time.monotonic()-started)*1e9),
                                      "sifo": {
                                          "memory_enabled": payload.get("memory_enabled") is True,
-"answer_orchestration": ({
+                                         "answer_orchestration": ({
                                              "route_id": answer_plan["route_id"],
                                              "intent": answer_plan["intent"],
                                              "label": answer_plan["label"],
