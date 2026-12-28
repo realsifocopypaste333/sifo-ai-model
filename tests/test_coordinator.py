@@ -104,6 +104,33 @@ def test_current_information_searches_even_when_local_memory_has_sources(tmp_pat
     assert result["metadata"]["decision_reason"] == "current_information_requires_fresh_sources"
 
 
+def test_short_conversational_question_does_not_trigger_public_search(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+    result = manager.coordinate(
+        "hello",
+        memory_search=lambda query, **kwargs: [],
+        web_search=lambda query, kind, intent: calls.append(query) or [],
+    )
+    assert result["route"]["intent"] == "factual"
+    assert result["metadata"]["web_search_planned"] is False
+    assert result["metadata"]["decision_reason"] == "short_or_conversational_query_stays_local"
+    assert calls == []
+
+
+def test_personal_knowledge_question_stays_local_even_without_exact_match(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+    result = manager.coordinate(
+        "What is my favorite drink?",
+        memory_search=lambda query, **kwargs: [],
+        web_search=lambda query, kind, intent: calls.append(query) or [],
+    )
+    assert result["metadata"]["web_search_planned"] is False
+    assert result["metadata"]["decision_reason"] == "personal_context_stays_local"
+    assert calls == []
+
+
 def test_programming_and_diagnostics_are_not_sent_to_web_by_default(tmp_path):
     _router, manager = _stack(tmp_path)
     calls = []
