@@ -94,3 +94,12 @@ Evaluator menyimpan kedua jawaban dan melaporkan diagnostik exact-match serta to
 - Adapter QA tidak otomatis dipasang atau dijadikan model produksi.
 
 Tujuannya adalah peningkatan terukur pada tugas tertentu, bukan klaim bahwa chatting berulang saja membuat model kecil menjadi cerdas secara umum.
+
+
+## Feedback koordinator dan peningkatan yang aman
+
+Koordinator Native Chat menyimpan rating eksplisit Helpful / Needs improvement terhadap route jawaban. Rating memakai tag tetap dan aturan satu rating per route; audit koordinator tidak menyimpan komentar bebas tambahan atau pertanyaan mentah. Rating agregat mengidentifikasi keluarga jawaban yang mungkin perlu ditinjau manusia. Sebuah keluarga baru ditandai setelah sedikitnya lima rating, termasuk sedikitnya tiga rating needs-work dan tingkat helpful di bawah 60%.
+
+Sinyal ini tidak memperbarui katalog jawaban, mengubah kebijakan sistem, atau melatih bobot model. Manusia harus memeriksa kegagalan yang representatif, membuat contoh yang sudah dikoreksi, dan menyetujuinya melalui proses review QA. Hanya contoh yang disetujui yang diekspor ke split train/evaluation deterministik. Adapter dievaluasi terhadap contoh held-out dan tetap terpisah dari model kanonis kecuali proses rilis secara eksplisit mempromosikannya.
+
+Koordinator juga dapat mengambil sumber lokal yang telah ditinjau terlebih dahulu dan menjalankan pencarian web terbatas serta tersanitasi ketika bukti tidak tersedia atau informasinya peka waktu. Cuplikan web dan ekstraksi halaman merupakan kandidat bukti, bukan kebenaran otomatis. Proses riset ini tidak mengubah hasil pencarian menjadi data training atau mempromosikannya ke Knowledge Memory berstatus reviewed tanpa kontrol persetujuan dan review eksplisit yang sudah ada.
