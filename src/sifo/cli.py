@@ -500,6 +500,12 @@ def main() -> None:
                 f"{smoke_test['generated_characters']} karakter dihasilkan.",
                 flush=True,
             )
+            warm_cache_stats = model.cache_stats()
+            print(
+                "Cache setelah pemanasan jalur chat: "
+                + json.dumps(warm_cache_stats, sort_keys=True),
+                flush=True,
+            )
             runtime_backend = "Vulkan + CPU ops" if backend is not None else "CPU"
             runtime_device = str(backend.adapter_info) if backend is not None else "CPU reference device"
             server = create_native_ollama_server(
