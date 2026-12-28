@@ -45,6 +45,29 @@ def test_memory_search_can_exclude_unverified_records(tmp_path):
     assert memory.search("benchmark mesin", include_unverified=False) == []
 
 
+def test_memory_search_corrects_obvious_typo_using_reviewed_wikipedia_title(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    saved = memory.remember(
+        "Linus Torvalds created the Linux kernel and is a Finnish-American software engineer.",
+        source_type="wikipedia",
+        source_id="wikipedia:linus-torvalds",
+        title="Linus Torvalds",
+        metadata={"source_url": "https://en.wikipedia.org/wiki/Linus_Torvalds"},
+        approved=True,
+    )
+    record_id = saved["record"]["id"]
+    assert memory.mark_reviewed(record_id, approved=True) is True
+
+    results = memory.search(
+        "who is linux torlvald",
+        include_unverified=False,
+    )
+    assert results
+    assert results[0]["source_type"] == "wikipedia"
+    assert results[0]["title"] == "Linus Torvalds"
+    assert results[0]["metadata"]["source_url"].endswith("/Linus_Torvalds")
+
+
 def test_memory_forget_requires_approval_and_updates_search(tmp_path):
     memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
     result = memory.remember(
