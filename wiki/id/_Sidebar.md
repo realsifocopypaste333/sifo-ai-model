@@ -4,6 +4,7 @@
 - [Mengapa SIFO Berbeda](14-Mengapa-SIFO-Berbeda.md)
 - [Gambaran Umum Proyek](01-Gambaran-Umum-Proyek.md)
 - [Mulai Menggunakan SIFO](02-Mulai-Menggunakan-SIFO.md)
+- [Pengaturan dan Konfigurasi](20-Pengaturan-dan-Konfigurasi.md)
 - [Instalasi dan Operasional](03-Instalasi-dan-Operasional.md)
 - [Branch dan Sinkronisasi Bersih](19-Branch-dan-Sinkronisasi-Bersih.md)
 - [Penyimpanan Model dan Paket](04-Penyimpanan-Model-dan-Paket.md)

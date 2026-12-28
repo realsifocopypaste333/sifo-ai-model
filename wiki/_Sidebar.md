@@ -7,6 +7,7 @@
 - [Why SIFO Is Different](14-Why-SIFO-Is-Different.md)
 - [Project Overview](01-Project-Overview.md)
 - [Getting Started](02-Getting-Started.md)
+- [Settings and Configuration](20-Settings-and-Configuration.md)
 - [Installation and Operations](03-Installation-and-Operations.md)
 - [Branching and Clean Synchronization](19-Branching-and-Clean-Synchronization.md)
 - [Model Storage and Packages](04-Model-Storage-and-Packages.md)

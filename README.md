@@ -152,6 +152,7 @@ Read the [Future Designs and Roadmap](wiki/10-Future-Designs-and-Roadmap.md) and
 ## Documentation
 
 - [Branch Selection, Clean Synchronization, and Local Installation](wiki/19-Branching-and-Clean-Synchronization.md) — branch selection, verification of an existing local checkout, safe synchronization, and installation.
+- [Settings and Configuration](wiki/20-Settings-and-Configuration.md) — detailed browser preferences, generation controls, knowledge memory, privacy, and Linux service settings.
 
 The [SIFO Wiki](wiki/Home.md) contains beginner guides and detailed engineering references:
 

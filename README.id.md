@@ -139,6 +139,7 @@ Baca [Rancangan Masa Depan dan Peta Jalan](wiki/id/10-Rancangan-Masa-Depan-dan-P
 ## Dokumentasi
 
 - [Branch, Sinkronisasi Bersih, dan Instalasi Lokal](wiki/id/19-Branch-dan-Sinkronisasi-Bersih.md)
+- [Pengaturan dan Konfigurasi](wiki/id/20-Pengaturan-dan-Konfigurasi.md) — preferensi browser, kontrol generasi, knowledge memory, privasi, dan konfigurasi layanan Linux.
 - [Panduan teknis branch dan instalasi](docs/id/BRANCHING-AND-CLEAN-SYNC.md)
 - [Wiki Bahasa Indonesia](wiki/id/Home.md) · [Wiki Bahasa Inggris](wiki/Home.md)
 - [Mengapa SIFO Berbeda](wiki/id/14-Mengapa-SIFO-Berbeda.md)

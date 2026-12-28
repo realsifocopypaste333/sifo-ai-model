@@ -69,6 +69,29 @@ Pilihan backend:
 Waktu tunggu startup bawaan adalah 120 detik. Pertahankan layanan pada localhost kecuali Anda telah merancang akses jarak jauh yang aman.
 
 ## Tidak ada startup otomatis saat boot
+## Variabel lingkungan runtime
+
+Helper layanan terpasang membaca variabel berikut ketika menjalankan atau memeriksa SIFO:
+
+| Variabel | Default | Arti |
+|---|---|---|
+| SIFO_HOST | 127.0.0.1 | Alamat bind HTTP |
+| SIFO_PORT | 11435 | Port HTTP |
+| SIFO_BACKEND | auto | auto, cpu, atau vulkan |
+| SIFO_START_TIMEOUT | 120 | Integer positif, detik untuk menunggu kesiapan HTTP |
+| SIFO_REQUIRE_VULKAN | 0 | Hanya preflight installer; isi 1 agar kegagalan pemeriksaan Vulkan perangkat keras menjadi fatal |
+
+~~~bash
+SIFO_BACKEND=cpu sifo-start
+SIFO_PORT=11436 sifo-start
+SIFO_BACKEND=cpu SIFO_PORT=11436 SIFO_START_TIMEOUT=180 sifo-start
+SIFO_REQUIRE_VULKAN=1 ./install.sh
+~~~
+
+Secara default layanan bind ke loopback. Jangan bind ke antarmuka yang dapat dijangkau dari luar tanpa rancangan autentikasi, firewall, TLS, atau reverse proxy terlindungi. Hentikan proses lama sebelum mengganti backend atau port.
+
+Preferensi browser dijelaskan di [Pengaturan dan Konfigurasi](20-Pengaturan-dan-Konfigurasi.md). Variabel ini mengatur startup layanan, bukan preferensi browser.
+
 
 Installer menjalankan SIFO satu kali setelah instalasi berhasil. Installer tidak membuat atau mengaktifkan systemd unit, cron job, entri desktop autostart, login hook, atau tugas startup boot. Jalankan sifo-start saat ingin memulai layanan dan sifo-stop ketika selesai.
 
@@ -78,12 +101,16 @@ Perintah ./uninstall.sh menghapus virtual environment, shortcut, log, dan status
 
 Perintah ./uninstall.sh --purge bersifat destruktif: opsi ini menghapus basis data model, basis data lampiran, file yang diunggah, dan seluruh data SIFO lainnya. Konfirmasi eksplisit diperlukan. Opsi tersebut tidak menghapus Ollama, mengubah driver Vulkan sistem, atau menghapus file yang tidak terkait.
 
-## Memindahkan penyimpanan
+## Direktori data
 
-Atur SIFO_HOME sebelum menjalankan SIFO untuk memakai direktori data lain:
+Installer paket dan helper layanan terpasang saat ini menggunakan:
 
-~~~bash
-export SIFO_HOME="$HOME/.local/share/sifo"
+~~~text
+~/.local/share/sifo
 ~~~
 
-Pastikan akun yang menjalankan SIFO mempunyai izin baca/tulis ke basis data dan direktori induknya. Lihat [Penyimpanan Model dan Paket](04-Penyimpanan-Model-dan-Paket.md) serta [Keamanan dan Privasi](08-Keamanan-dan-Privasi.md).
+Python CLI mengambil default direktori data dari SIFO_HOME, tetapi helper sifo-start terpasang meneruskan direktori default installer secara eksplisit. Karena itu, export SIFO_HOME dengan nilai berbeda saja tidak memindahkan layanan paket yang sudah terpasang atau basis data modelnya. Jangan memindahkan direktori secara manual tanpa menyelaraskan launcher, path basis data model, path PID/log, dan izin.
+
+Beberapa perintah CLI menerima path basis data eksplisit. Periksa help perintah sebelum memakai path khusus dan jaga agar path layanan serta basis data tetap konsisten.
+
+Untuk batas sistem dan kepemilikan data model, lihat [Penyimpanan Model dan Paket](04-Penyimpanan-Model-dan-Paket.md) serta [Keamanan dan Privasi](08-Keamanan-dan-Privasi.md).

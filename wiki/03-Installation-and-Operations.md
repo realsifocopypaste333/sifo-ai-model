@@ -98,6 +98,29 @@ Backend choices:
 The startup wait defaults to 120 seconds. The bind address and port can be configured through the server's supported options/environment. Keep the service on localhost unless you have intentionally designed a secured remote-access setup.
 
 ## No automatic boot service
+## Runtime environment settings
+
+The installed service helpers read these variables when starting or checking SIFO:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| SIFO_HOST | 127.0.0.1 | HTTP bind address |
+| SIFO_PORT | 11435 | HTTP port |
+| SIFO_BACKEND | auto | auto, cpu, or vulkan |
+| SIFO_START_TIMEOUT | 120 | Positive integer seconds to wait for HTTP readiness |
+| SIFO_REQUIRE_VULKAN | 0 | Installer preflight only; set to 1 to make a failed hardware Vulkan probe fatal |
+
+~~~bash
+SIFO_BACKEND=cpu sifo-start
+SIFO_PORT=11436 sifo-start
+SIFO_BACKEND=cpu SIFO_PORT=11436 SIFO_START_TIMEOUT=180 sifo-start
+SIFO_REQUIRE_VULKAN=1 ./install.sh
+~~~
+
+The service binds to loopback by default. Do not bind it to an externally reachable interface without deliberate authentication, firewall, TLS, or protected reverse-proxy configuration. Stop the old process before changing backend or port.
+
+Browser preferences are documented in [Settings and Configuration](20-Settings-and-Configuration.md). These variables control service launch, not browser preferences.
+
 
 The installer starts SIFO once after a successful installation. It does not create or enable systemd units, cron jobs, desktop autostart entries, login hooks or boot-start tasks. Use `sifo-start` when you want to run it later and `sifo-stop` when finished.
 
@@ -115,14 +138,16 @@ Default uninstall removes the virtual environment, command shortcuts, logs and r
 
 The `--purge` option is destructive: it removes the SIFO model database, attachment database, uploaded files and all other SIFO data. It requires explicit confirmation. It does not uninstall Ollama, modify system Vulkan drivers or remove unrelated files.
 
-## Storage relocation
+## Data directory
 
-Set `SIFO_HOME` before starting SIFO to use another data directory:
+The packaged installer and installed service helper currently use:
 
-~~~bash
-export SIFO_HOME="$HOME/.local/share/sifo"
+~~~text
+~/.local/share/sifo
 ~~~
 
-Model commands also accept an explicit database path when supported. Make sure the account running SIFO has read/write access to the database and its parent directory.
+The Python CLI derives its default data home from SIFO_HOME, but the installed sifo-start helper passes the installer's default directory explicitly. Exporting a different SIFO_HOME alone therefore does not relocate an installed packaged service or its model database. Do not move the directory manually without coordinating the launcher, model database path, PID/log paths, and permissions.
+
+Some direct CLI commands accept an explicit database path. Check the command help before using a custom path, and keep service and database paths consistent.
 
 For system boundaries and model data ownership, see [Model Storage and Packages](04-Model-Storage-and-Packages.md) and [Security and Privacy](08-Security-and-Privacy.md).
