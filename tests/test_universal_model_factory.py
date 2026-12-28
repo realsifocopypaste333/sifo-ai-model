@@ -364,3 +364,23 @@ def test_source_format_and_capability_tags_are_normalized():
     )
     assert descriptor.modalities == ("text",)
     assert descriptor.source_format == "safetensors"
+
+
+def test_runtime_planner_refuses_an_unmeasured_working_set():
+    registry = AdapterRegistry()
+    registry.register(LlamaCPUAdapter())
+    inspection = _llama_inspection(estimated_working_set_bytes=0)
+    runtime = RuntimeCapabilities(
+        backend="cpu",
+        runtime_abi=2,
+        operators=("attention", "matmul", "rmsnorm", "rope"),
+        supported_dtypes=("bfloat16",),
+        memory_budget_bytes=1024 * 1024**2,
+    )
+    with pytest.raises(ModelCompatibilityError, match="working-set estimate is missing"):
+        registry.plan_execution(inspection.descriptor, [runtime])
+
+
+def test_runtime_capability_refuses_unknown_or_zero_memory_budget():
+    with pytest.raises(ModelCompatibilityError, match="measured positive byte count"):
+        RuntimeCapabilities(backend="cpu", runtime_abi=1, memory_budget_bytes=0)
