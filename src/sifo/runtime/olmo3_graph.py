@@ -353,15 +353,20 @@ def grouped_causal_attention_sequence(
             next_max = np.maximum(running_max, tile_max)
             old_scale = np.zeros_like(running_sum)
             old_finite = np.isfinite(running_max) & np.isfinite(next_max)
-            np.exp(running_max - next_max, out=old_scale, where=old_finite)
+            old_delta = np.zeros_like(running_sum)
+            np.subtract(running_max, next_max, out=old_delta, where=old_finite)
+            np.exp(old_delta, out=old_scale, where=old_finite)
 
             tile_weights = np.zeros_like(scores, dtype=np.float32)
             valid_scores = np.isfinite(scores) & np.isfinite(next_max[..., None])
-            np.exp(
-                scores - next_max[..., None],
-                out=tile_weights,
+            score_delta = np.zeros_like(scores, dtype=np.float32)
+            np.subtract(
+                scores,
+                next_max[..., None],
+                out=score_delta,
                 where=valid_scores,
             )
+            np.exp(score_delta, out=tile_weights, where=valid_scores)
             tile_sum = np.sum(tile_weights, axis=-1)
             tile_value = np.einsum(
                 "bhgs,shd->bhgd",
@@ -632,16 +637,6 @@ class OLMo3CPUReferenceGraph:
             for layer_index in range(profile.layers):
                 if cancel_event is not None and cancel_event.is_set():
                     raise GenerationCancelledError("prefill cancelled between transformer layers")
-                if progress_callback is not None:
-                    progress_callback({
-                        "phase": "prefill",
-                        "detail": f"Processing transformer layer {layer_index + 1}/{profile.layers}",
-                        "prompt_tokens": len(ids),
-                        "processed_prompt_tokens": 0,
-                        "generated_tokens": 0,
-                        "layer_index": layer_index,
-                        "layers_total": profile.layers,
-                    })
                 weights = self.model.layer(layer_index)
                 prefix = f"model.layers.{layer_index}."
                 attn = prefix + "self_attn."
@@ -710,6 +705,24 @@ class OLMo3CPUReferenceGraph:
                     profile.rms_norm_eps,
                 )
                 hidden = residual + mlp_output
+
+                # Report completed layers, so cancellation requested by the
+                # callback is observed at a real layer boundary, not halfway
+                # through the current layer's attention operation.
+                if progress_callback is not None:
+                    progress_callback({
+                        "phase": "prefill",
+                        "detail": f"Completed transformer layer {layer_index + 1}/{profile.layers}",
+                        "prompt_tokens": len(ids),
+                        "processed_prompt_tokens": 0,
+                        "generated_tokens": 0,
+                        "layer_index": layer_index,
+                        "layers_total": profile.layers,
+                    })
+                if cancel_event is not None and cancel_event.is_set():
+                    raise GenerationCancelledError(
+                        "prefill cancelled between transformer layers"
+                    )
 
             hidden = rms_norm(hidden, self.model.final_norm(), profile.rms_norm_eps)
             self._position = len(ids)

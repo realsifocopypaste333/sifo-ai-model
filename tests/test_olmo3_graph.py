@@ -539,10 +539,13 @@ def test_sequence_online_attention_matches_single_token_gqa_with_causal_mask():
     keys=rng.normal(size=(19,2,16)).astype(np.float16)
     values=rng.normal(size=(19,2,16)).astype(np.float16)
     for window in (None,5):
-        actual=grouped_causal_attention_sequence(
-            query,keys,values,num_query_heads=8,sliding_window=window,
-            query_tile_tokens=6,key_tile_tokens=7,
-        )
+        # Masked online softmax must not evaluate invalid -inf - -inf
+        # arithmetic, even for query/key tiles with no causal overlap.
+        with np.errstate(invalid="raise"):
+            actual=grouped_causal_attention_sequence(
+                query,keys,values,num_query_heads=8,sliding_window=window,
+                query_tile_tokens=6,key_tile_tokens=7,
+            )
         expected=[]
         for position in range(query.shape[0]):
             if window is None:
@@ -599,14 +602,14 @@ def test_generate_uses_batched_prefill_once():
     graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
     calls=[]
     original=graph.prefill_tokens
-    def counted(ids):
-        calls.append(tuple(ids))
-        return original(ids)
+    def counted(ids, **kwargs):
+        calls.append((tuple(ids), set(kwargs)))
+        return original(ids, **kwargs)
     graph.prefill_tokens=counted
     assert graph.generate(
         "hello",max_new_tokens=2,temperature=0,top_k=1,top_p=1
     )
-    assert calls==[(1,2)]
+    assert calls==[((1,2), {"cancel_event", "progress_callback"})]
 
 
 
@@ -629,6 +632,8 @@ def test_batched_prefill_can_be_cancelled_between_layers_and_resets_kv_state():
     assert graph._position==0
     assert graph.kv.length(0)==0
     assert len(progress)==1
+    assert progress[0]["layer_index"] == 0
+    assert progress[0]["detail"].startswith("Completed transformer layer 1/")
 
 
 def test_sequence_attention_checks_cancellation_between_query_tiles():
