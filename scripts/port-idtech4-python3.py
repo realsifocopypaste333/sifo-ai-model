@@ -152,11 +152,10 @@ def patch_legacy_runtime_helpers(neo: Path) -> None:
     # string.split; convert this upstream Python-2 call in the ephemeral CI tree.
     path = neo / "sys" / "gllog" / "read.py"
     source = path.read_text(encoding="utf-8")
-    old = "    lines = string.split(buffer, '\\n')"
-    new = "    lines = buffer.split('\\n')"
-    if source.count(old) != 1:
+    pattern = re.compile(r"(?m)^(\\s*)lines\\s*=\\s*string\\.split\\(buffer,\\s*(['\"])\\\\n\\2\\s*\\)$")
+    converted, count = pattern.subn(lambda match: match.group(1) + "lines = buffer.split('\\\\n')", source, count=1)
+    if count != 1:
         raise RuntimeError("Could not locate the expected legacy string.split call in sys/gllog/read.py")
-    converted = source.replace(old, new, 1)
     compile(converted, str(path), "exec")
     path.write_text(converted, encoding="utf-8")
 
