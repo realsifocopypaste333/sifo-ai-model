@@ -1,6 +1,8 @@
 import json
 import os
 import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -240,3 +242,28 @@ def test_batch_limit_is_enforced_while_consuming_iterable(tmp_path):
     with pytest.raises(ValueError, match="at most 500"):
         memory.remember_many(items, approved=True)
     assert memory.stats()["records"] == 0
+
+
+
+def test_concurrent_duplicate_saves_are_serialized_and_audited(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    barrier = threading.Barrier(8)
+
+    def save(index: int):
+        barrier.wait(timeout=5)
+        return memory.remember(
+            "One shared fact should produce exactly one memory record.",
+            source_type="chat",
+            source_id=f"parallel-{index}",
+            conversation_id=f"conversation-{index}",
+            approved=True,
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(save, range(8)))
+
+    assert sum(result["created"] is True for result in results) == 1
+    assert sum(result["created"] is False for result in results) == 7
+    assert memory.stats()["records"] == 1
+    with memory._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM knowledge_audit").fetchone()[0] == 8
