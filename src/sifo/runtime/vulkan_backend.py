@@ -139,12 +139,15 @@ class VulkanComputeBackend:
                 raise VulkanBackendError("weight_cache_bytes cannot be negative")
             self._weight_cache: OrderedDict[tuple[Any, ...], tuple[Any, int]] = OrderedDict()
             self._weight_cache_bytes = 0
+            self._model_cache_policy: dict[Any, tuple[int | None, bool]] = {}
             self._scratch_buffers: dict[str, tuple[Any, int]] = {}
             self._closed = False
             self._stats = {
                 "weight_cache_hits": 0,
                 "weight_cache_misses": 0,
                 "weight_cache_evictions": 0,
+                "model_cache_admissions": 0,
+                "model_cache_bypasses": 0,
                 "weight_uploads": 0,
                 "scratch_buffer_creations": 0,
                 "dispatches": 0,
@@ -223,8 +226,13 @@ class VulkanComputeBackend:
         self,
         key: tuple[Any, ...] | None,
         values: np.ndarray,
-    ) -> tuple[Any, bool]:
-        """Return (buffer, transient); cached weights survive across token steps."""
+    ) -> tuple[Any, np.ndarray | None]:
+        """Return a device buffer and data to upload, or None on a cache hit.
+
+        If the complete model projection set cannot fit in the bounded cache,
+        one reusable weight scratch buffer replaces per-projection GPU
+        allocations. This avoids an LRU scan that would thrash on every token.
+        """
         values = np.asarray(values)
         size = int(values.size * np.dtype(np.float32).itemsize)
         cache_key = None if key is None else (*key, tuple(values.shape), "float32")
@@ -233,11 +241,11 @@ class VulkanComputeBackend:
             if cached is not None:
                 self._weight_cache[cache_key] = cached
                 self._stats["weight_cache_hits"] += 1
-                return cached[0], False
+                return cached[0], None
             self._stats["weight_cache_misses"] += 1
 
-        # Convert/transpose only on a cold cache miss. Warm decode steps avoid
-        # both another SQLite tile decode and this host-side contiguous copy.
+        # Convert/transpose only on a cold cache miss or scratch upload. Cache
+        # hits return before conversion, avoiding repeated host-side copies.
         values = np.ascontiguousarray(values, dtype=np.float32)
         self._stats["weight_uploads"] += 1
         if (
@@ -263,14 +271,14 @@ class VulkanComputeBackend:
             )
             self._weight_cache[cache_key] = (buffer, size)
             self._weight_cache_bytes += size
-            return buffer, False
+            return buffer, None
 
-        buffer = self.device.create_buffer_with_data(
-            data=values,
-            usage=self.wgpu.BufferUsage.STORAGE,
-            label="sifo-transient-weight",
+        # Reuse the same storage buffer when the full model cannot be cached.
+        buffer = self._ensure_scratch(
+            "weight", size,
+            self.wgpu.BufferUsage.STORAGE | self.wgpu.BufferUsage.COPY_DST,
         )
-        return buffer, True
+        return buffer, values
 
     def matmul(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
         """Compute A @ B using reusable scratch buffers and transient B storage."""
@@ -282,11 +290,38 @@ class VulkanComputeBackend:
         right: np.ndarray,
         *,
         cache_key: tuple[Any, ...],
+        cache_model_bytes: int | None = None,
     ) -> np.ndarray:
-        """Compute A @ B and retain B's device buffer under a bounded cache key."""
+        """Compute A @ B and cache weights only when the complete model set fits."""
         if not isinstance(cache_key, tuple) or not cache_key:
             raise ValueError("cache_key must be a non-empty tuple")
-        return self._matmul(left, right, cache_key=cache_key)
+        if cache_model_bytes is not None and cache_model_bytes < 0:
+            raise ValueError("cache_model_bytes cannot be negative")
+        model_key = cache_key[0]
+        policy = self._model_cache_policy.get(model_key)
+        if policy is None:
+            admitted = (
+                cache_model_bytes is None
+                or (
+                    self.weight_cache_limit_bytes > 0
+                    and cache_model_bytes <= self.weight_cache_limit_bytes
+                )
+            )
+            self._model_cache_policy[model_key] = (cache_model_bytes, admitted)
+            counter = "model_cache_admissions" if admitted else "model_cache_bypasses"
+            self._stats[counter] += 1
+        else:
+            previous_size, admitted = policy
+            if (
+                cache_model_bytes is not None
+                and previous_size is not None
+                and cache_model_bytes != previous_size
+            ):
+                raise VulkanBackendError(
+                    f"projection cache size changed for model {model_key!r}"
+                )
+        selected_key = cache_key if admitted else None
+        return self._matmul(left, right, cache_key=selected_key)
 
     def _matmul(
         self,
@@ -339,22 +374,22 @@ class VulkanComputeBackend:
                     tile_key = None
                     if cache_key is not None:
                         tile_key = (*cache_key, col_start, col_end)
-                    weight_buffer, transient = self._weight_buffer(tile_key, weight_view)
+                    weight_buffer, upload_data = self._weight_buffer(tile_key, weight_view)
                     tile_bytes = k * (col_end - col_start) * 4
-                    try:
-                        product = self._dispatch_tile(
-                            a_tile, weight_buffer, tile_bytes
-                        )
-                    finally:
-                        if transient:
-                            try:
-                                weight_buffer.destroy()
-                            except Exception:
-                                pass
+                    product = self._dispatch_tile(
+                        a_tile, weight_buffer, tile_bytes, weight_data=upload_data
+                    )
                     output[row_start:row_end, col_start:col_end] = product
             return output
 
-    def _dispatch_tile(self, a: np.ndarray, b_buffer: Any, b_bytes: int) -> np.ndarray:
+    def _dispatch_tile(
+        self,
+        a: np.ndarray,
+        b_buffer: Any,
+        b_bytes: int,
+        *,
+        weight_data: np.ndarray | None = None,
+    ) -> np.ndarray:
         m, k = a.shape
         n = int(b_bytes // max(1, k * 4))
         if n < 1 or b_bytes != k * n * 4:
@@ -375,6 +410,8 @@ class VulkanComputeBackend:
                 wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST,
             )
             self.queue.write_buffer(a_buffer, 0, a)
+            if weight_data is not None:
+                self.queue.write_buffer(b_buffer, 0, weight_data)
             params = np.asarray([m, n, k, 0], dtype=np.uint32)
             self.queue.write_buffer(params_buffer, 0, params)
             bind_group = self.device.create_bind_group(
