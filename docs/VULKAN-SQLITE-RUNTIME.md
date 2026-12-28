@@ -409,3 +409,25 @@ and the last GPU completion value for every region. Do not overwrite a layer's
 weight region until all dispatches using it have completed. Use fences or
 timeline semaphores and handle timeout/device-loss paths. A buffer being
 persistent does not itself prevent leaks, races, or out-of-bounds access.
+
+
+## Current Vulkan execution path and GPU efficiency
+
+The current optional backend uses wgpu-native with the Vulkan backend. Device selection requests the high-performance adapter preference and records adapter information plus WebGPU device limits. This does not override vendor drivers or claim access to a portable live VRAM-budget query.
+
+The dense projection path now has:
+- A byte-bounded LRU of immutable device-side weight buffers. OLMo projection calls provide stable model/tensor/row-range keys so repeated decode steps can reuse the already uploaded weights.
+- Reusable input, output, and parameter buffers. Normal token execution no longer creates and destroys all scratch buffers for every projection.
+- A dedicated batch-1 matrix-vector shader entry point. Autoregressive inference is token-at-a-time, so it avoids the previous 16x16 matrix kernel's mostly inactive output-row lanes when M=1.
+- A matrix/matrix tiled kernel for larger M, with binding sizes and dispatch dimensions constrained by the actual wgpu device limits.
+- Cache hit/miss/eviction, upload, dispatch, readback, and resident-byte counters. The weight cache defaults to 384 MiB and is configurable with `SIFO_VULKAN_WEIGHT_CACHE_MIB`; set it to zero to disable it. `SIFO_VULKAN_MAX_BINDING_MIB` bounds individual storage bindings.
+
+The current graph still performs embeddings, normalization, RoPE, attention, KV-cache operations, sampling, and tokenization on CPU. Each dense projection still reads its result back to CPU because those operators consume it there. This is therefore hybrid Vulkan + CPU, not a full-GPU transformer. Full GPU residency and removal of per-projection readback require porting and validating the complete graph, not merely uploading weights.
+
+### Installer and driver checks
+
+`./install.sh` installs the Python wgpu package, then probes whether a hardware Vulkan adapter can actually be initialized. It reports adapter and device-limit information. It does not install packages with sudo, replace NVIDIA/AMD/Intel drivers, modify Vulkan ICD files, or change kernel modules. On Debian/Ubuntu, the installer prints the relevant Vulkan loader/Mesa package hint when the probe fails. Set `SIFO_REQUIRE_VULKAN=1` to make a missing hardware adapter a hard installation error; by default CPU fallback remains available.
+
+### Acceptance
+
+Run on the target device and compare CPU against Vulkan for identical matrices and complete model outputs. Record GPU model/driver, adapter type, wgpu limits, weight-cache hit rate, upload MiB, readback MiB, dispatch count, peak RSS, VRAM use, per-token latency, and tokens/second. A passing software test or adapter initialization is not proof that the real GPU path is faster. The backend must be benchmarked on the target GPU before claiming full utilization or speedup.
