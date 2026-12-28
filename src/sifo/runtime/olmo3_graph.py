@@ -923,6 +923,7 @@ class OLMo3CPUReferenceGraph:
         cancel_event: Any | None = None,
         progress_callback: Callable[[Mapping[str, Any]], None] | None = None,
         token_callback: Callable[[str], None] | None = None,
+        prompt_token_ids: Iterable[int] | None = None,
     ) -> str:
         """Generate text with cooperative cancellation, progress and incremental text output."""
         def report(phase: str, detail: str, **metrics: int) -> None:
@@ -978,7 +979,11 @@ class OLMo3CPUReferenceGraph:
         report("tokenizing", "Counting prompt tokens", prompt_tokens=0,
                processed_prompt_tokens=0, generated_tokens=0)
         check_cancelled()
-        prompt_ids = self.model.checkpoint.encode(prompt)
+        prompt_ids = (
+            self.model.checkpoint.encode(prompt)
+            if prompt_token_ids is None
+            else [int(token_id) for token_id in prompt_token_ids]
+        )
         if not prompt_ids:
             raise OLMo3OperatorError("tokenizer produced an empty prompt")
         if len(prompt_ids) + max_new_tokens > self.context_tokens:
