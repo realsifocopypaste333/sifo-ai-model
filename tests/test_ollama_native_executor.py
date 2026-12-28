@@ -71,16 +71,20 @@ def test_native_ollama_executor_uses_chat_template_and_serialized_graph():
 
     graph = Graph()
     execute = create_olmo3_native_executor(Model(), graph, "fixture")
+    streamed = []
+    token_callback = streamed.append
     result = execute("fixture", [{"role": "user", "content": "hi"}], {
         "_sifo_api_mode": "chat", "temperature": 0.2, "top_k": 8,
         "top_p": 0.9, "num_predict": 12, "seed": 4,
+        "_sifo_token_callback": token_callback,
     })
     assert result == "native completion"
     assert graph.calls == [(
         "user=hi;assistant=",
         {"max_new_tokens": 12, "temperature": 0.2, "top_k": 8,
          "top_p": 0.9, "seed": 4, "repeat_penalty": 1.0,
-         "repeat_last_n": 64, "stop": []},
+         "repeat_last_n": 64, "stop": [],
+         "token_callback": token_callback},
     )]
 
 
