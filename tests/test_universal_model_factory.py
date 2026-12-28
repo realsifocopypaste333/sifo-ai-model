@@ -119,6 +119,32 @@ def test_unknown_architecture_is_reported_instead_of_guessed():
     assert detection.warnings
 
 
+
+def test_detects_omni_models_as_multimodal_with_declared_input_modalities():
+    detection = detect_model_architecture({
+        "model_type": "qwen2_5_omni",
+        "architectures": ["Qwen2_5OmniForConditionalGeneration"],
+    })
+    assert detection.family == "multimodal"
+    assert detection.modalities == ("audio", "image", "text", "video")
+    assert detection.task == "multimodal-generation"
+
+
+def test_inspector_warns_about_untrusted_custom_code_without_executing_it():
+    inspection = inspect_model_config(
+        "custom/model",
+        {
+            "model_type": "private_architecture",
+            "architectures": ["PrivateForCausalLM"],
+            "auto_map": {"AutoModel": "modeling_private.PrivateModel"},
+        },
+        source_revision=PIN,
+    )
+    assert inspection.detection.family == "decoder-only"
+    assert any("does not execute" in warning for warning in inspection.warnings)
+    assert any("license metadata" in warning for warning in inspection.warnings)
+
+
 def test_config_dimension_validation_rejects_invalid_shapes():
     with pytest.raises(ModelCompatibilityError, match="hidden_size"):
         inspect_model_config(
