@@ -1,3 +1,7 @@
+import json
+import os
+import sqlite3
+
 import pytest
 
 from sifo.storage.knowledge_memory import SQLiteKnowledgeMemory
@@ -60,7 +64,6 @@ def test_memory_integrity_and_limits(tmp_path):
         memory.remember("x" * 200_001, source_type="test", source_id="2", approved=True)
 
 
-
 def test_memory_review_requires_approval_and_promotes_only_selected_record(tmp_path):
     memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
     result = memory.remember(
@@ -75,3 +78,149 @@ def test_memory_review_requires_approval_and_promotes_only_selected_record(tmp_p
     reviewed = memory.search("manually checked", include_unverified=False)
     assert len(reviewed) == 1
     assert reviewed[0]["trust"] == "reviewed"
+
+
+def test_batch_validation_fails_before_any_write(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    with pytest.raises(ValueError):
+        memory.remember_many([
+            {
+                "content": "valid first item",
+                "source_type": "chat",
+                "source_id": "first",
+            },
+            {
+                "content": "invalid trust must not be accepted",
+                "source_type": "chat",
+                "source_id": "second",
+                "trust": "verified",
+            },
+        ], approved=True)
+    assert memory.stats()["records"] == 0
+
+
+def test_batch_database_failure_rolls_back_records_and_audit(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    with memory._connect() as conn:
+        conn.execute("""
+            CREATE TRIGGER fail_selected_insert
+            BEFORE INSERT ON knowledge_records
+            WHEN NEW.source_id = 'fail'
+            BEGIN
+                SELECT RAISE(ABORT, 'forced test failure');
+            END
+        """)
+    with pytest.raises(sqlite3.IntegrityError):
+        memory.remember_many([
+            {"content": "first item should roll back", "source_type": "chat", "source_id": "first"},
+            {"content": "second item forces failure", "source_type": "chat", "source_id": "fail"},
+        ], approved=True)
+    assert memory.stats()["records"] == 0
+    with memory._connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM knowledge_audit").fetchone()[0] == 0
+        assert conn.execute("SELECT COUNT(*) FROM knowledge_fts").fetchone()[0] == 0
+
+
+def test_new_records_cannot_be_marked_reviewed_or_verified_at_ingestion(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    for trust in ("reviewed", "verified"):
+        with pytest.raises(ValueError):
+            memory.remember(
+                "A trust level must not be caller supplied.",
+                source_type="test",
+                source_id=f"trust-{trust}",
+                trust=trust,
+                approved=True,
+            )
+    assert memory.stats()["records"] == 0
+
+
+def test_review_does_not_downgrade_verified_legacy_record(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    result = memory.remember(
+        "Legacy verified record should retain its trust.",
+        source_type="test", source_id="legacy", approved=True,
+    )
+    record_id = result["record"]["id"]
+    with memory._connect() as conn:
+        conn.execute("UPDATE knowledge_records SET trust='verified' WHERE id=?", (record_id,))
+    assert memory.mark_reviewed(record_id, approved=True) is True
+    records = memory.search("Legacy verified", include_unverified=False)
+    assert len(records) == 1
+    assert records[0]["trust"] == "verified"
+
+
+def test_fts_rebuild_repairs_external_content_index(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    memory.remember(
+        "A unique reconstruction marker for the FTS index.",
+        source_type="test", source_id="fts", approved=True,
+    )
+    if not memory.fts5_available:
+        pytest.skip("SQLite build does not provide FTS5")
+    with memory._connect() as conn:
+        conn.execute("INSERT INTO knowledge_fts(knowledge_fts) VALUES ('delete-all')")
+    assert memory.integrity_check()["ok"] is False
+    assert memory.rebuild_fts_index() is True
+    assert memory.integrity_check()["ok"] is True
+    assert len(memory.search("reconstruction marker")) == 1
+
+
+def test_search_ranks_records_with_more_query_term_coverage_first(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    memory.remember(
+        "alpha is mentioned here",
+        source_type="test", source_id="partial", title="Partial match", approved=True,
+    )
+    memory.remember(
+        "alpha beta are both central concepts",
+        source_type="test", source_id="strong", title="Stronger match", approved=True,
+    )
+    results = memory.search("alpha beta gamma", limit=2)
+    assert len(results) == 2
+    assert results[0]["source_id"] == "strong"
+
+
+def test_search_fallback_includes_titles(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    memory.remember(
+        "A short body with no searchable title terms.",
+        source_type="test", source_id="title-only",
+        title="SIFO specialized retrieval subsystem", approved=True,
+    )
+    memory.fts5_available = False
+    results = memory.search("specialized retrieval")
+    assert len(results) == 1
+    assert results[0]["source_id"] == "title-only"
+
+
+def test_metadata_must_be_finite_json_and_bounded(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    with pytest.raises(ValueError):
+        memory.remember(
+            "Reject NaN metadata",
+            source_type="test", source_id="nan",
+            metadata={"value": float("nan")}, approved=True,
+        )
+    with pytest.raises(ValueError):
+        memory.remember(
+            "Reject oversized metadata",
+            source_type="test", source_id="large",
+            metadata={"value": "x" * 17_000}, approved=True,
+        )
+    assert memory.stats()["records"] == 0
+
+
+def test_stats_do_not_disclose_database_path(tmp_path):
+    path = tmp_path / "private" / "knowledge.sqlite3"
+    memory = SQLiteKnowledgeMemory(path)
+    stats = memory.stats()
+    assert "database" not in stats
+    assert str(path) not in json.dumps(stats)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX file permissions only")
+def test_database_file_permissions_are_private(tmp_path):
+    path = tmp_path / "knowledge.sqlite3"
+    SQLiteKnowledgeMemory(path)
+    assert path.stat().st_mode & 0o777 == 0o600
