@@ -2280,6 +2280,45 @@ def create_native_ollama_server(
     def _check_same_origin(handler: BaseHTTPRequestHandler) -> None:
         origin = handler.headers.get("Origin")
         fetch_site = (handler.headers.get("Sec-Fetch-Site") or "").strip().casefold()
+        host_header = (handler.headers.get("Host") or "").strip()
+        if not host_header:
+            raise ValueError("A valid Host header is required for knowledge-memory access.")
+
+        # The default SIFO listener is loopback-only. Do not let a browser
+        # DNS-rebinding hostname become its own matching Origin/Host pair.
+        bind_host = str(host).strip().casefold().strip("[]")
+        bind_is_loopback = bind_host in {"localhost", "localhost.localdomain"}
+        if not bind_is_loopback:
+            try:
+                bind_is_loopback = ipaddress.ip_address(bind_host).is_loopback
+            except ValueError:
+                bind_is_loopback = False
+        if bind_is_loopback:
+            try:
+                request_host = urlsplit("//" + host_header)
+                request_name = (request_host.hostname or "").casefold().rstrip(".")
+                request_port = request_host.port or 80
+                request_ip_is_loopback = request_name in {
+                    "localhost", "localhost.localdomain",
+                }
+                if not request_ip_is_loopback:
+                    try:
+                        request_ip_is_loopback = ipaddress.ip_address(request_name).is_loopback
+                    except ValueError:
+                        request_ip_is_loopback = False
+            except ValueError as exc:
+                raise ValueError("Invalid Host header for local SIFO service.") from exc
+            if (
+                not request_ip_is_loopback
+                or request_port != int(handler.server.server_port)
+                or request_host.path
+                or request_host.query
+                or request_host.fragment
+                or request_host.username
+                or request_host.password
+            ):
+                raise ValueError("Only localhost and loopback Host values are allowed.")
+
         # Non-browser local API clients commonly omit Origin. Browser requests
         # explicitly identified as cross-site are rejected even if Origin is
         # stripped by an intermediary.
@@ -2288,7 +2327,6 @@ def create_native_ollama_server(
                 raise ValueError("Cross-site knowledge-memory changes are not allowed.")
             return
         parsed = urlsplit(origin)
-        host = (handler.headers.get("Host") or "").strip()
         if (
             parsed.scheme not in {"http", "https"}
             or not parsed.netloc
@@ -2297,8 +2335,7 @@ def create_native_ollama_server(
             or parsed.fragment
             or parsed.username
             or parsed.password
-            or not host
-            or parsed.netloc.casefold() != host.casefold()
+            or parsed.netloc.casefold() != host_header.casefold()
         ):
             raise ValueError("Cross-origin knowledge-memory changes are not allowed.")
 
