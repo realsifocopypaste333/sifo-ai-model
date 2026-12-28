@@ -572,6 +572,8 @@ def test_range_read_fetches_selected_payloads_in_one_sql_statement(tmp_path, mon
             self.connection.close()
             return False
 
+    # Warm the one-time tensor/chunk offset metadata first.
+    assert store.read_tensor_range("m", "weights", 0, 1) == source[:1]
     monkeypatch.setattr(store, "_connect", lambda: TracedConnection(original_connect()))
     assert store.read_tensor_range("m", "weights", 3, 9) == source[3:12]
     selects = [
@@ -579,7 +581,7 @@ def test_range_read_fetches_selected_payloads_in_one_sql_statement(tmp_path, mon
         if sql.lstrip().upper().startswith(("SELECT", "WITH"))
     ]
     assert len(selects) == 1
-    assert "WITH chunk_layout AS" in selects[0]
+    assert "FROM tensor_chunks WHERE tensor_id=?" in selects[0]
 
 
 def test_range_read_detects_missing_chunk_inventory(tmp_path):
@@ -595,3 +597,30 @@ def test_range_read_detects_missing_chunk_inventory(tmp_path):
         )
     with pytest.raises(ModelStoreError, match="invalid chunk inventory|chunk inventory mismatch"):
         store.read_tensor_range("m", "weights", 0, 4)
+
+
+
+def test_range_read_reuses_chunk_layout_and_invalidates_after_tensor_replace(tmp_path, monkeypatch):
+    store = SQLiteModelStore(tmp_path / "range-layout-cache.sqlite3", chunk_bytes=4)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    first = b"abcdefghijkl"
+    store.put_tensor("m", "weights", first, dtype="U8", shape=(len(first),), compression=False)
+    assert store.read_tensor_range("m", "weights", 2, 6) == first[2:8]
+    assert ("m", "weights") in store._chunk_layout_cache
+
+    # A replacement must invalidate tensor_id, size and offsets in both caches.
+    second = b"ABCDEFGHIJKLMNOPQRST"
+    store.put_tensor("m", "weights", second, dtype="U8", shape=(len(second),), compression=False)
+    assert ("m", "weights") not in store._chunk_layout_cache
+    assert store.read_tensor_range("m", "weights", 10, 8) == second[10:18]
+    assert store._chunk_layout_cache[("m", "weights")][0][-1][2] == len(second)
+
+
+def test_range_read_checks_selected_chunk_limit_after_layout_cache_hit(tmp_path):
+    store = SQLiteModelStore(tmp_path / "range-limit-cache.sqlite3", chunk_bytes=8)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = b"abcdefghABCDEFGH"
+    store.put_tensor("m", "weights", source, dtype="U8", shape=(len(source),), compression=False)
+    assert store.read_tensor_range("m", "weights", 0, 2) == source[:2]
+    with pytest.raises(ModelStoreError, match="chunk exceeds decompression limit"):
+        store.read_tensor_range("m", "weights", 8, 2, max_chunk_bytes=4)
