@@ -581,7 +581,8 @@ def test_range_read_fetches_selected_payloads_in_one_sql_statement(tmp_path, mon
         if sql.lstrip().upper().startswith(("SELECT", "WITH"))
     ]
     assert len(selects) == 1
-    assert "FROM tensor_chunks WHERE tensor_id=?" in selects[0]
+    assert "FROM tensor_chunks WHERE tensor_id=" in selects[0]
+    assert "AND chunk_index IN (" in selects[0]
 
 
 def test_range_read_detects_missing_chunk_inventory(tmp_path):
