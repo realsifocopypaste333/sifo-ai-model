@@ -495,9 +495,9 @@ class SIFOCoordinator:
                 INSERT OR REPLACE INTO answer_coordinator_runs(
                     route_id,query_sha256,intent,decision,decision_reason,
                     local_enabled,local_source_count,local_coverage,web_allowed,
-                    web_planned,web_attempted,web_source_count,combined_coverage,
-                    evidence_status,search_kind,error_class,latency_ms,policy_version
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                    web_planned,web_attempted,web_source_count,page_read_count,
+                    combined_coverage,evidence_status,search_kind,error_class,latency_ms,policy_version
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, (
                 route_id, query_sha256, str(route.get("intent") or "factual"),
                 decision, reason, int(memory_enabled), len(local_sources),
