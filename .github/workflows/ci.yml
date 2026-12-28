@@ -37,6 +37,8 @@ jobs:
               echo "Checking $script"
               bash -n "$script"
             done
+      - name: Smoke-test installer safety preflight
+        run: bash tests/test_install_smoke.sh
       - name: Compile source and training scripts
         run: python -m compileall -q src training
       - name: Check Indonesian documentation synchronization
