@@ -613,6 +613,24 @@ def test_generate_uses_batched_prefill_once():
 
 
 
+
+
+
+def test_generate_streams_text_fragments_as_tokens_are_decoded():
+    graph = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    token_ids = iter([2, 3, 4])
+    graph._sample = lambda _logits, **_kwargs: next(token_ids)
+    fragments = []
+
+    result = graph.generate(
+        "hello", max_new_tokens=3, temperature=0, top_k=1, top_p=1,
+        token_callback=fragments.append,
+    )
+
+    assert len(fragments) == 3
+    assert "".join(fragments) == result
+
+
 def test_batched_prefill_can_be_cancelled_between_layers_and_resets_kv_state():
     import threading
     graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
