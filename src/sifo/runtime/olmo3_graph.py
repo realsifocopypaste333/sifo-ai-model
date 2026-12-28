@@ -1066,7 +1066,11 @@ class OLMo3CPUReferenceGraph:
                     hidden = self.forward_token(token_id, position)
                     logits = self.logits(hidden)
             check_cancelled()
-            decoded = self.model.checkpoint.decode(generated, skip_special_tokens=True)
+            decoded = (
+                stream_decoded_text
+                if stream_decoder is not None
+                else self.model.checkpoint.decode(generated, skip_special_tokens=True)
+            )
             stop_positions = [decoded.find(marker) for marker in stop_sequences if marker in decoded]
             if stop_positions:
                 decoded = decoded[:min(stop_positions)]
