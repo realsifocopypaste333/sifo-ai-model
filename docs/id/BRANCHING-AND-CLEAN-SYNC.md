@@ -7,51 +7,52 @@ Panduan ini menjelaskan branch untuk pekerjaan integrasi SIFO saat ini, cara mem
 Repositori: https://github.com/realsifocopypaste333/sifo-ai-model  
 Nama remote: **origin**  
 URL remote: https://github.com/realsifocopypaste333/sifo-ai-model.git  
-Branch integrasi: **sifo-native-ai-004**
+Branch staging integrasi: **integration/master-into-idtech4-current**  
+Branch tujuan IDTech4: **idtech4-sifo-adaptation**
 
-GitHub menetapkan **master** sebagai branch default repositori. Implementasi dan verifikasi dalam panduan ini menggunakan **sifo-native-ai-004**. Keduanya merupakan branch Git yang berbeda.
+GitHub menetapkan **master** sebagai branch default repositori. Integrasi saat ini ditinjau di **integration/master-into-idtech4-current** dan ditujukan ke **idtech4-sifo-adaptation** setelah CI dan review. **master** tetap menjadi branch default.
 
 Snapshot yang diverifikasi pada **29 Desember 2026**:
 
 | Item | Nilai |
 |---|---|
 | Branch default | master |
-| Branch integrasi | sifo-native-ai-004 |
-| Commit branch integrasi | f7b3596bf8bfc49515998093f42b8e487f2b8700 |
-| Commit master pada snapshot tersebut | 05141a0a691ea5d8e953ea966f589b057617b356 |
+| Branch staging integrasi | integration/master-into-idtech4-current |\n| Branch tujuan IDTech4 | idtech4-sifo-adaptation |
+| Commit branch integrasi | 93b2619ef1284b9194302ed4772cf29692c5c9a1 |
+| Commit master pada snapshot tersebut | a7c23e7aedee134db48acfaa1dd903ad86d7ccca |
 | Perbandingan branch saat itu | 35 commit lebih maju, 0 tertinggal |
-| Run CI yang dicatat | 52366202382 |
+| Run CI yang dicatat | 52386930500 |
 | Hasil CI yang dicatat | Job python dan olmo3-reference-parity berhasil |
 
 Ini merupakan catatan bertanggal, bukan janji bahwa branch tidak akan berubah. Selalu fetch sebelum menyatakan checkout lokal masih terbaru.
 
-- [Branch integrasi](https://github.com/realsifocopypaste333/sifo-ai-model/tree/sifo-native-ai-004)
-- [Commit yang dicatat](https://github.com/realsifocopypaste333/sifo-ai-model/commit/f7b3596bf8bfc49515998093f42b8e487f2b8700)
-- [Run CI yang dicatat](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52366202382)
+- [Branch integrasi](https://github.com/realsifocopypaste333/sifo-ai-model/tree/integration/master-into-idtech4-current)
+- [Commit yang dicatat](https://github.com/realsifocopypaste333/sifo-ai-model/commit/93b2619ef1284b9194302ed4772cf29692c5c9a1)
+- [Run CI yang dicatat](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52386930500)
 
-## 2. Perbedaan master dan sifo-native-ai-004
+## 2. Perbedaan master dan integration/master-into-idtech4-current
 
 Branch adalah referensi Git yang dapat bergerak ke commit baru.
 
 - **master** adalah branch default yang ditampilkan GitHub secara otomatis.
-- **sifo-native-ai-004** adalah branch integrasi yang dipakai panduan ini.
-- **origin/sifo-native-ai-004** adalah remote-tracking reference lokal yang diperbarui melalui fetch.
+- **integration/master-into-idtech4-current** adalah branch integrasi yang dipakai panduan ini.
+- **origin/integration/master-into-idtech4-current** adalah remote-tracking reference lokal yang diperbarui melalui fetch.
 - **HEAD** menunjukkan commit yang sedang aktif di checkout lokal.
 
-Berpindah ke sifo-native-ai-004 tidak menggabungkannya ke master. Fetch tidak mengubah master. Reset branch lokal yang dipilih ke origin/sifo-native-ai-004 hanya memindahkan branch lokal itu; perintah tersebut tidak memindahkan branch di GitHub dan tidak mengubah master.
+Berpindah ke integration/master-into-idtech4-current tidak menggabungkannya ke master. Fetch tidak mengubah master. Reset branch lokal yang dipilih ke origin/integration/master-into-idtech4-current hanya memindahkan branch lokal itu; perintah tersebut tidak memindahkan branch di GitHub dan tidak mengubah master.
 
-Jangan menggabungkan sifo-native-ai-004 ke master sebagai bagian dari instalasi lokal rutin. Keputusan merge atau rilis harus ditinjau secara terpisah.
+Jangan menggabungkan integrasi ini ke master. Target merge yang benar adalah idtech4-sifo-adaptation melalui PR yang ditinjau.
 
 ## 3. Bukti bahwa checkout lokal berstatus MATCH
 
 Gunakan empat kondisi berikut:
 
 1. **Identitas repositori:** origin menunjuk ke repositori GitHub yang benar.
-2. **Identitas branch:** branch lokal aktif adalah sifo-native-ai-004.
-3. **Identitas commit:** HEAD lokal sama dengan SHA origin/sifo-native-ai-004 yang sudah di-fetch.
+2. **Identitas branch:** branch lokal aktif adalah integration/master-into-idtech4-current.
+3. **Identitas commit:** HEAD lokal sama dengan SHA origin/integration/master-into-idtech4-current yang sudah di-fetch.
 4. **Status working tree:** git status tidak melaporkan perubahan staged, unstaged, atau file untracked yang tidak diabaikan Git.
 
-Lakukan fetch dahulu, baru membandingkan. Tanpa fetch, origin/sifo-native-ai-004 mungkin masih snapshot lama di komputer.
+Lakukan fetch dahulu, baru membandingkan. Tanpa fetch, origin/integration/master-into-idtech4-current mungkin masih snapshot lama di komputer.
 
 Commit yang cocok dan working tree bersih membuktikan source yang dilacak Git pada commit itu sudah sama. Pemeriksaan ini tidak membandingkan file ignored, virtual environment Python, database model, cache, konfigurasi lokal, atau data khusus komputer. Semua itu berada di luar pelacakan Git biasa.
 
@@ -118,31 +119,31 @@ git fetch origin --prune
 Pindah ke branch integrasi:
 
 ~~~bash
-git switch sifo-native-ai-004
+git switch integration/master-into-idtech4-current
 ~~~
 
 Jika branch belum ada secara lokal tetapi tersedia di remote:
 
 ~~~bash
-git switch --track -c sifo-native-ai-004 origin/sifo-native-ai-004
+git switch --track -c integration/master-into-idtech4-current origin/integration/master-into-idtech4-current
 ~~~
 
 Atur upstream jika diperlukan:
 
 ~~~bash
-git branch --set-upstream-to=origin/sifo-native-ai-004 sifo-native-ai-004
+git branch --set-upstream-to=origin/integration/master-into-idtech4-current integration/master-into-idtech4-current
 ~~~
 
 Periksa perbedaan commit:
 
 ~~~bash
-git rev-list --left-right --count HEAD...origin/sifo-native-ai-004
+git rev-list --left-right --count HEAD...origin/integration/master-into-idtech4-current
 ~~~
 
 Angka pertama adalah commit yang hanya ada lokal; angka kedua adalah commit yang hanya ada di remote. Pembaruan fast-forward normal seharusnya memiliki nol commit lokal saja. Jika working tree bersih dan branch lokal hanya tertinggal, perbarui tanpa membuat merge commit:
 
 ~~~bash
-git pull --ff-only origin sifo-native-ai-004
+git pull --ff-only origin integration/master-into-idtech4-current
 ~~~
 
 Jika terdapat commit lokal saja, hentikan dan tinjau commit tersebut. Jangan reset atau force-push hanya untuk membuat angka menjadi nol.
@@ -154,7 +155,7 @@ Jalankan setelah fetch berhasil:
 ~~~bash
 cd "$HOME/project/sifo-ai-model"
 
-EXPECTED_BRANCH="sifo-native-ai-004"
+EXPECTED_BRANCH="integration/master-into-idtech4-current"
 EXPECTED_REMOTE="https://github.com/realsifocopypaste333/sifo-ai-model.git"
 BRANCH="$(git branch --show-current)"
 REMOTE_URL="$(git remote get-url origin)"
@@ -201,7 +202,7 @@ Jangan hapus data ignored secara otomatis. Virtual environment, database model, 
 Perintah berikut bukan langkah update rutin:
 
 ~~~bash
-git reset --hard origin/sifo-native-ai-004
+git reset --hard origin/integration/master-into-idtech4-current
 git clean -fd
 git clean -fdx
 ~~~
@@ -261,7 +262,7 @@ File root install.sh meneruskan eksekusi ke packaging/install.sh. Installer meme
 
 ### Branch source dan rilis model adalah dua hal berbeda
 
-Source code berasal dari commit sifo-native-ai-004 yang sedang di-checkout. Database model tidak disimpan di Git: installer membaca metadata GitHub Release terbaru repositori dan mengunduh bagian SQLite model dari rilis tersebut.
+Source code berasal dari commit integration/master-into-idtech4-current yang sedang di-checkout. Database model tidak disimpan di Git: installer membaca metadata GitHub Release terbaru repositori dan mengunduh bagian SQLite model dari rilis tersebut.
 
 Pada snapshot 29 Desember 2026, rilis terbaru yang diperiksa adalah **sifo-olmo3-linux-x86_64-56**. Rilis tersebut memiliki 49 bagian SQLite OLMo bernomor dengan total sekitar 3,04 GiB. Untuk instalasi baru dengan aset itu, installer memperkirakan sekitar 8,69 GiB ruang kerja kosong. Angka ini adalah pengamatan bertanggal, bukan persyaratan tetap. Installer menghitung kebutuhan dari rilis yang benar-benar ditemukan; hasil preflight installer adalah acuan.
 
@@ -344,7 +345,7 @@ Jika installer berhenti sebelum layanan dijalankan, instalasi belum selesai mesk
 |---|---|---|
 | Direktori tidak ditemukan | Checkout berada di lokasi lain atau bernama backup | Cari direktori .git dan periksa origin masing-masing kandidat. |
 | fatal: not a git repository | Perintah dijalankan dari folder induk atau direktori lain | Masuk ke repositori dan periksa git rev-parse --show-toplevel. |
-| Branch salah | Checkout lokal berada di master atau branch lain | Fetch dan switch ke sifo-native-ai-004; jangan merge. |
+| Branch salah | Checkout lokal berada di master atau branch lain | Fetch dan switch ke integration/master-into-idtech4-current; jangan merge. |
 | SHA lokal dan remote berbeda | Checkout tertinggal, lebih maju, atau divergen | Periksa rev-list --left-right --count terlebih dahulu. |
 | pull --ff-only menolak | Branch lokal memiliki commit sendiri atau divergen | Hentikan dan tinjau commit lokal. |
 | Python terlalu lama | Versi Python di bawah 3.11 | Pasang Python yang didukung dan paket venv. |
@@ -359,9 +360,9 @@ Saat meminta bantuan, sertakan versi OS, versi Python, perintah persis, branch, 
 
 ## 12. Cakupan CI
 
-Workflow SIFO checks berjalan untuk sifo-native-ai-004 dan branch proyek lain yang dikonfigurasi.
+Workflow SIFO checks berjalan untuk integration/master-into-idtech4-current dan idtech4-sifo-adaptation.
 
-Run CI yang dicatat untuk commit f7b3596bf8bfc49515998093f42b8e487f2b8700 menyelesaikan kedua job:
+Run CI yang dicatat untuk commit 93b2619ef1284b9194302ed4772cf29692c5c9a1 menyelesaikan kedua job:
 
 - **python:** pemeriksaan sintaks shell, smoke test preflight keamanan installer, kompilasi Python, sinkronisasi dokumentasi, lint, test knowledge memory, dan seluruh test suite;
 - **olmo3-reference-parity:** perbandingan graf CPU native dengan referensi Transformers OLMo 3.
@@ -376,8 +377,8 @@ Untuk checkout yang sudah ada:
 cd "$HOME/project/sifo-ai-model"
 git status --short --branch
 git fetch origin --prune
-git switch sifo-native-ai-004
-git pull --ff-only origin sifo-native-ai-004
+git switch integration/master-into-idtech4-current
+git pull --ff-only origin integration/master-into-idtech4-current
 git status --short --branch
 ~~~
 
@@ -393,4 +394,4 @@ Jangan clone ulang checkout yang sudah ada, jangan reset branch hanya supaya ter
 
 ## 14. Aturan operasional
 
-Untuk pekerjaan integrasi ini, gunakan **sifo-native-ai-004** secara eksplisit dan verifikasi setelah sinkronisasi. Pisahkan **master** kecuali proses merge atau rilis yang ditinjau secara khusus menyatakan sebaliknya. Perlakukan sinkronisasi source Git, instalasi database model, dan startup layanan sebagai tiga status terpisah yang masing-masing membutuhkan verifikasi.
+Selama review gunakan **integration/master-into-idtech4-current**. Setelah PR #14 digabung, gunakan **idtech4-sifo-adaptation** dan verifikasi SHA HEAD lengkap sebelum build. Pisahkan **master** kecuali proses merge atau rilis yang ditinjau secara khusus menyatakan sebaliknya. Perlakukan sinkronisasi source Git, instalasi database model, dan startup layanan sebagai tiga status terpisah yang masing-masing membutuhkan verifikasi.

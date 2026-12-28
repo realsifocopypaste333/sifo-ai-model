@@ -93,7 +93,7 @@ Implementasi saat ini menerima PDF umum, DOCX/ODT/RTF, TXT/Markdown, CSV/TSV, XL
 Installer saat ini menargetkan Linux berbasis Debian 64-bit dan membutuhkan Python 3.11 atau lebih baru. Installer memeriksa ruang disk yang diperlukan sebelum memasang dependensi atau mengunduh basis data model.
 
 ~~~bash
-git clone --branch sifo-native-ai-004 --single-branch \
+git clone --branch integration/master-into-idtech4-current --single-branch \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
 ./install.sh

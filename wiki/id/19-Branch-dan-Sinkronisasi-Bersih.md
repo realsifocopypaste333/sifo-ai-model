@@ -4,15 +4,15 @@ Bab ini menjelaskan branch SIFO yang digunakan untuk pekerjaan integrasi saat in
 
 ## Menggunakan branch yang mana?
 
-Branch default repositori adalah **master**. Branch integrasi yang dibahas di sini adalah **sifo-native-ai-004**. Keduanya merupakan branch berbeda, bukan dua nama untuk kode yang sama.
+Branch default repositori adalah **master**. Branch staging integrasi yang dibahas di sini adalah **integration/master-into-idtech4-current**. Target setelah review adalah **idtech4-sifo-adaptation**. **master** tetap menjadi branch default.
 
 Snapshot yang dicatat pada 29 Desember 2026:
 
-- branch integrasi: sifo-native-ai-004
-- commit integrasi: f7b3596bf8bfc49515998093f42b8e487f2b8700
-- commit master saat itu: 05141a0a691ea5d8e953ea966f589b057617b356
+- branch integrasi: integration/master-into-idtech4-current
+- commit integrasi: 93b2619ef1284b9194302ed4772cf29692c5c9a1
+- commit master saat itu: a7c23e7aedee134db48acfaa1dd903ad86d7ccca
 - perbandingan saat itu: 35 commit lebih maju, 0 tertinggal
-- run CI: 52366202382, kedua job berhasil
+- run CI: 52386930500, run CI terbaru sedang berjalan
 
 Nilai tersebut merupakan snapshot bertanggal. Lakukan fetch ulang sebelum mengandalkannya di kemudian hari.
 
@@ -21,8 +21,8 @@ Nilai tersebut merupakan snapshot bertanggal. Lakukan fetch ulang sebelum mengan
 Checkout lokal cocok jika empat kondisi berikut terpenuhi:
 
 1. origin mengarah ke https://github.com/realsifocopypaste333/sifo-ai-model.git;
-2. branch aktif adalah sifo-native-ai-004;
-3. HEAD lokal sama dengan SHA origin/sifo-native-ai-004 yang sudah di-fetch;
+2. branch aktif adalah integration/master-into-idtech4-current;
+3. HEAD lokal sama dengan SHA origin/integration/master-into-idtech4-current yang sudah di-fetch;
 4. git status --porcelain kosong.
 
 Ini membuktikan source yang dilacak Git pada commit tersebut tersinkronisasi dan working tree biasa bersih. Ini tidak membuktikan database model sudah terpasang, paket Python siap, Vulkan berfungsi, atau server lokal berjalan. File ignored seperti virtual environment, database model, cache, dan data lokal berada di luar perbandingan Git ini.
@@ -42,20 +42,20 @@ Setelah memastikan remote benar dan menentukan cara mempertahankan perubahan lok
 
 ~~~bash
 git fetch origin --prune
-git switch sifo-native-ai-004
-git pull --ff-only origin sifo-native-ai-004
+git switch integration/master-into-idtech4-current
+git pull --ff-only origin integration/master-into-idtech4-current
 ~~~
 
 Jika branch belum ada secara lokal:
 
 ~~~bash
-git switch --track -c sifo-native-ai-004 origin/sifo-native-ai-004
+git switch --track -c integration/master-into-idtech4-current origin/integration/master-into-idtech4-current
 ~~~
 
 Periksa perbedaan commit:
 
 ~~~bash
-git rev-list --left-right --count HEAD...origin/sifo-native-ai-004
+git rev-list --left-right --count HEAD...origin/integration/master-into-idtech4-current
 ~~~
 
 Angka pertama adalah commit yang hanya ada lokal; angka kedua adalah commit yang hanya ada di remote. Jika ada commit lokal saja, berhenti dan tinjau, jangan membuangnya.
@@ -65,7 +65,7 @@ Angka pertama adalah commit yang hanya ada lokal; angka kedua adalah commit yang
 Jalankan setelah fetch berhasil:
 
 ~~~bash
-EXPECTED_BRANCH="sifo-native-ai-004"
+EXPECTED_BRANCH="integration/master-into-idtech4-current"
 EXPECTED_REMOTE="https://github.com/realsifocopypaste333/sifo-ai-model.git"
 BRANCH="$(git branch --show-current)"
 REMOTE_URL="$(git remote get-url origin)"
@@ -93,7 +93,7 @@ Bandingkan SHA lengkap 40 karakter. Short SHA hanyalah singkatan tampilan.
 Jangan gunakan perintah berikut sebagai langkah update rutin:
 
 ~~~bash
-git reset --hard origin/sifo-native-ai-004
+git reset --hard origin/integration/master-into-idtech4-current
 git clean -fd
 git clean -fdx
 ~~~
@@ -123,7 +123,7 @@ chmod +x install.sh
 
 Installer membuat virtual environment privat di ~/.local/share/sifo/venv, memasang SIFO dan dependensi pilihan, mengunduh serta memverifikasi aset database model, membuat perintah di ~/.local/bin, lalu menjalankan layanan.
 
-Source code dan biner model terpisah. Source code berasal dari commit sifo-native-ai-004 yang sedang di-checkout. Aset model diambil dari endpoint GitHub Release terbaru repositori, diperiksa ukuran dan SHA-256-nya, dirakit menjadi SQLite, lalu diverifikasi.
+Source code dan biner model terpisah. Source code berasal dari commit integration/master-into-idtech4-current yang sedang di-checkout. Aset model diambil dari endpoint GitHub Release terbaru repositori, diperiksa ukuran dan SHA-256-nya, dirakit menjadi SQLite, lalu diverifikasi.
 
 Pada snapshot 29 Desember 2026, rilis terbaru yang diperiksa adalah sifo-olmo3-linux-x86_64-56 dengan 49 bagian berukuran total sekitar 3,04 GiB. Installer memperkirakan sekitar 8,69 GiB ruang kerja kosong untuk instalasi baru. Nilainya dapat berubah; hasil preflight installer menjadi acuan.
 
@@ -143,7 +143,7 @@ Installer tidak membuat startup otomatis saat login atau boot.
 ## Checklist pemecahan masalah
 
 - Direktori salah: cari .git yang sudah ada dan periksa origin.
-- Branch salah: fetch lalu switch ke sifo-native-ai-004.
+- Branch salah: fetch lalu switch ke integration/master-into-idtech4-current.
 - SHA berbeda: periksa angka ahead/behind sebelum memilih fast-forward atau pemulihan.
 - Ada commit lokal: pertahankan dan tinjau; jangan dibuang membabi buta.
 - Python terlalu lama: pasang Python 3.11+ dan paket venv.

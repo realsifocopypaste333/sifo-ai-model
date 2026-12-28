@@ -4,15 +4,15 @@ This chapter explains which SIFO branch is used for the current integration work
 
 ## Which branch?
 
-The repository default branch is **master**. The integration branch covered here is **sifo-native-ai-004**. They are separate branches, not two names for the same code.
+The repository default branch is **master**. The integration staging branch covered here is **integration/master-into-idtech4-current**. The destination is **idtech4-sifo-adaptation** after PR review. **master** remains the default branch.
 
 Recorded snapshot from 29 December 2026:
 
-- integration branch: sifo-native-ai-004
-- integration commit: f7b3596bf8bfc49515998093f42b8e487f2b8700
-- master commit at that time: 05141a0a691ea5d8e953ea966f589b057617b356
+- integration branch: integration/master-into-idtech4-current
+- integration commit: 93b2619ef1284b9194302ed4772cf29692c5c9a1
+- master commit at that time: a7c23e7aedee134db48acfaa1dd903ad86d7ccca
 - comparison at that time: 35 commits ahead, 0 behind
-- CI run: 52366202382, both jobs successful
+- CI run: 52386930500, the latest CI run is in progress
 
 These values are a dated snapshot. Fetch the remote again before relying on them later.
 
@@ -21,8 +21,8 @@ These values are a dated snapshot. Fetch the remote again before relying on them
 A local checkout matches when all four conditions hold:
 
 1. origin points to https://github.com/realsifocopypaste333/sifo-ai-model.git;
-2. the active branch is sifo-native-ai-004;
-3. local HEAD equals the fetched origin/sifo-native-ai-004 SHA;
+2. the active branch is integration/master-into-idtech4-current;
+3. local HEAD equals the fetched origin/integration/master-into-idtech4-current SHA;
 4. git status --porcelain is empty.
 
 This proves Git-tracked source at that commit is synchronized and the ordinary working tree is clean. It does not prove the model database is installed, Python packages are ready, Vulkan works, or the local server is running. Ignored files such as virtual environments, model databases, caches, and local data are outside this Git comparison.
@@ -42,20 +42,20 @@ After confirming the remote and deciding how to preserve local changes, fetch an
 
 ~~~bash
 git fetch origin --prune
-git switch sifo-native-ai-004
-git pull --ff-only origin sifo-native-ai-004
+git switch integration/master-into-idtech4-current
+git pull --ff-only origin integration/master-into-idtech4-current
 ~~~
 
 If the branch does not exist locally yet:
 
 ~~~bash
-git switch --track -c sifo-native-ai-004 origin/sifo-native-ai-004
+git switch --track -c integration/master-into-idtech4-current origin/integration/master-into-idtech4-current
 ~~~
 
 Check divergence:
 
 ~~~bash
-git rev-list --left-right --count HEAD...origin/sifo-native-ai-004
+git rev-list --left-right --count HEAD...origin/integration/master-into-idtech4-current
 ~~~
 
 The first number is local-only commits; the second is remote-only commits. If local-only commits exist, stop and review them instead of discarding them.
@@ -65,7 +65,7 @@ The first number is local-only commits; the second is remote-only commits. If lo
 Run after a successful fetch:
 
 ~~~bash
-EXPECTED_BRANCH="sifo-native-ai-004"
+EXPECTED_BRANCH="integration/master-into-idtech4-current"
 EXPECTED_REMOTE="https://github.com/realsifocopypaste333/sifo-ai-model.git"
 BRANCH="$(git branch --show-current)"
 REMOTE_URL="$(git remote get-url origin)"
@@ -93,7 +93,7 @@ Compare full 40-character SHAs. A short SHA is only a display abbreviation.
 Do not use these as routine update steps:
 
 ~~~bash
-git reset --hard origin/sifo-native-ai-004
+git reset --hard origin/integration/master-into-idtech4-current
 git clean -fd
 git clean -fdx
 ~~~
@@ -123,7 +123,7 @@ chmod +x install.sh
 
 The installer creates a private Python environment under ~/.local/share/sifo/venv, installs SIFO and selected dependencies, downloads and verifies model database assets, creates commands in ~/.local/bin, and starts the service.
 
-Source code and model binaries are separate. Source code comes from the checked-out sifo-native-ai-004 commit. Model assets are fetched from the repository's latest GitHub Release endpoint, checked for size and SHA-256, assembled into SQLite, and verified.
+Source code and model binaries are separate. Source code comes from the checked-out integration/master-into-idtech4-current commit. Model assets are fetched from the repository's latest GitHub Release endpoint, checked for size and SHA-256, assembled into SQLite, and verified.
 
 At the 29 December 2026 snapshot, the latest inspected release was sifo-olmo3-linux-x86_64-56 with 49 parts totaling about 3.04 GiB. The installer estimated about 8.69 GiB of free workspace for a fresh install. Values may change; the installer's own disk preflight is authoritative.
 
@@ -143,7 +143,7 @@ The installer does not create automatic login or boot startup.
 ## Troubleshooting checklist
 
 - Wrong directory: find the existing .git directory and verify its origin.
-- Wrong branch: fetch and switch to sifo-native-ai-004.
+- Wrong branch: fetch and switch to integration/master-into-idtech4-current.
 - SHA mismatch: inspect ahead/behind counts before choosing a fast-forward or recovery.
 - Local commits: preserve and review them; do not discard blindly.
 - Python too old: install Python 3.11+ and the venv package.
