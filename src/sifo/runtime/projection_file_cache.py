@@ -128,8 +128,16 @@ class SQLiteProjectionFileCache:
         if path.exists() and (not path.is_file() or path.stat().st_size != expected):
             path.unlink()
         if not path.exists():
-            with path.open("wb") as stream:
-                stream.truncate(expected)
+            with path.open("w+b") as stream:
+                # Reserve real blocks before creating a writable mapping. A
+                # sparse truncate can SIGBUS later if the filesystem fills
+                # while NumPy writes through the mmap.
+                if hasattr(os, "posix_fallocate"):
+                    os.posix_fallocate(stream.fileno(), 0, expected)
+                else:
+                    stream.seek(expected - 1)
+                    stream.write(b"\\x00")
+                    stream.flush()
         mapped = np.memmap(
             path, dtype="<u2", mode="r+", shape=info["shape"], order="C"
         )
