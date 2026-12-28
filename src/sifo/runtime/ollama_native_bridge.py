@@ -2286,7 +2286,7 @@ def create_native_ollama_server(
 
         # The default SIFO listener is loopback-only. Do not let a browser
         # DNS-rebinding hostname become its own matching Origin/Host pair.
-        bind_host = str(host).strip().casefold().strip("[]")
+        bind_host = str(host).strip().casefold().strip("[]").rstrip(".")
         bind_is_loopback = bind_host in {"localhost", "localhost.localdomain"}
         if not bind_is_loopback:
             try:
