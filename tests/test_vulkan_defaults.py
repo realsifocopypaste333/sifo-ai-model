@@ -57,7 +57,7 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
 
     from sifo.runtime.vulkan_backend import VulkanComputeBackend
 
-    created = {"buffers": 0, "adapter_preference": None}
+    created = {"buffers": 0, "adapter_preference": None, "bind_groups": 0}
     destroyed = {"device": False}
 
     class FakeBuffer:
@@ -163,6 +163,7 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
             return FakeBuffer(memoryview(data).nbytes, usage, data)
 
         def create_bind_group(self, *, layout, entries):
+            created["bind_groups"] += 1
             return {"layout": layout, "entries": entries}
 
         def create_command_encoder(self, label=""):
@@ -217,6 +218,9 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
     assert stats["weight_uploads"] == 1
     assert stats["dispatches"] == 2
     assert stats["scratch_buffer_creations"] == 3
+    assert stats["bind_group_misses"] == 1
+    assert stats["bind_group_hits"] == 1
+    assert created["bind_groups"] == 1
     assert stats["model_cache_admissions"] == 1
     assert stats["model_cache_bypasses"] == 0
     assert created["buffers"] == initial_buffer_count
@@ -244,6 +248,8 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
     assert small_stats["weight_cache_bytes"] == 0
     assert small_stats["weight_uploads"] == 2
     assert small_stats["scratch_buffer_creations"] == 4
+    assert small_stats["bind_group_misses"] == 1
+    assert small_stats["bind_group_hits"] == 1
     backend_small.close()
 
 
@@ -377,6 +383,8 @@ def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
     stats=backend.cache_stats()
     assert stats["weight_cache_hits"]==1
     assert stats["weight_uploads"]==1
+    assert stats["bind_group_hits"]==1
+    assert stats["bind_group_misses"]==1
     assert stats["weight_cache_bytes"]==words.nbytes
     backend.close()
 
@@ -460,4 +468,77 @@ def test_vulkan_bf16_odd_element_tile_packing_preserves_padding_and_values(monke
     )
     np.testing.assert_allclose(result,left@exact,rtol=1e-6,atol=1e-6)
     assert backend.cache_stats()["weight_cache_bytes"]==((words.size+1)//2)*4
+    backend.close()
+
+
+
+def test_vulkan_bind_group_cache_is_cleared_when_scratch_buffer_grows(monkeypatch):
+    import sys
+    import types
+    import numpy as np
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    counters={"binds":0,"buffers":0}
+    class Buffer:
+        def __init__(self,size,usage): self.data=bytearray(size)
+        def destroy(self): pass
+    class Pass:
+        def set_pipeline(self,p): pass
+        def set_bind_group(self,i,b): self.bind_group=b
+        def dispatch_workgroups(self,*a): pass
+        def end(self): pass
+    class Encoder:
+        def begin_compute_pass(self): self.p=Pass(); return self.p
+        def finish(self): return self.p
+    class Queue:
+        def write_buffer(self,b,o,d):
+            raw=memoryview(d).cast("B"); b.data[o:o+len(raw)]=raw
+        def submit(self,commands):
+            for c in commands:
+                entries=[c.bind_group["entries"][i]["resource"] for i in range(4)]
+                m,n,k,_=np.frombuffer(entries[3]["buffer"].data,dtype=np.uint32,count=4)
+                a=np.frombuffer(entries[0]["buffer"].data,dtype=np.float32,count=int(m*k)).reshape(int(m),int(k))
+                b=np.frombuffer(entries[1]["buffer"].data,dtype=np.uint32).view(np.float32)[:int(k*n)].reshape(int(k),int(n))
+                out=a@b
+                entries[2]["buffer"].data[:out.nbytes]=out.tobytes()
+        def read_buffer(self,b,o,n): return memoryview(bytes(b.data[o:o+n]))
+    class Device:
+        limits={"max_buffer_size":1024*1024,"max_storage_buffer_binding_size":1024*1024,
+                "max_compute_workgroups_per_dimension":65535}
+        def __init__(self): self.queue=Queue()
+        def create_shader_module(self,code): return code
+        def create_bind_group_layout(self,entries): return entries
+        def create_pipeline_layout(self,bind_group_layouts): return bind_group_layouts
+        def create_compute_pipeline(self,layout,compute): return compute["entry_point"]
+        def create_buffer(self,*,size,usage,label=""): counters["buffers"]+=1; return Buffer(size,usage)
+        def create_buffer_with_data(self,*,data,usage,label=""):
+            counters["buffers"]+=1
+            b=Buffer(memoryview(data).nbytes,usage)
+            b.data[:]=memoryview(data).cast("B")
+            return b
+        def create_bind_group(self,*,layout,entries): counters["binds"]+=1; return {"entries":entries}
+        def create_command_encoder(self,label=""): return Encoder()
+        def destroy(self): pass
+    class Adapter:
+        info={"adapter_type":"DiscreteGpu"}
+        is_software=False
+        def request_device_sync(self): return Device()
+    fake=types.SimpleNamespace(
+        gpu=types.SimpleNamespace(request_adapter_sync=lambda **kw:Adapter()),
+        ShaderStage=types.SimpleNamespace(COMPUTE=1),
+        BufferUsage=types.SimpleNamespace(STORAGE=1,COPY_DST=2,COPY_SRC=4,UNIFORM=8),
+    )
+    monkeypatch.setitem(sys.modules,"wgpu",fake)
+    backend=VulkanComputeBackend(weight_cache_bytes=0,max_binding_bytes=4096)
+    x=np.ones((1,4),dtype=np.float32)
+    w=np.ones((4,4),dtype=np.float32)
+    backend.matmul(x,w)
+    first_binds=counters["binds"]
+    backend.matmul(x*2,w)
+    assert counters["binds"]==first_binds
+    # Force larger input/output/weight scratch buffers; old bind groups are discarded.
+    backend.matmul(np.ones((2,4),dtype=np.float32),np.ones((4,9),dtype=np.float32))
+    stats=backend.cache_stats()
+    assert stats["bind_group_misses"]>=2
+    assert stats["bind_group_hits"]>=1
     backend.close()

@@ -156,6 +156,8 @@ class VulkanComputeBackend:
             self._weight_cache_bytes = 0
             self._model_cache_policy: dict[Any, tuple[int | None, bool]] = {}
             self._scratch_buffers: dict[str, tuple[Any, int]] = {}
+            self._bind_group_cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
+            self._bind_group_cache_limit = 256
             self._closed = False
             self._stats = {
                 "weight_cache_hits": 0,
@@ -165,6 +167,8 @@ class VulkanComputeBackend:
                 "model_cache_bypasses": 0,
                 "weight_uploads": 0,
                 "scratch_buffer_creations": 0,
+                "bind_group_hits": 0,
+                "bind_group_misses": 0,
                 "dispatches": 0,
                 "readback_bytes": 0,
             }
@@ -230,6 +234,8 @@ class VulkanComputeBackend:
                 current[0].destroy()
             except Exception:
                 pass
+            # Cached bind groups retain references to the old scratch buffer.
+            self._bind_group_cache.clear()
         buffer = self.device.create_buffer(
             size=capacity, usage=usage, label=f"sifo-{name}-scratch"
         )
@@ -288,6 +294,8 @@ class VulkanComputeBackend:
                 _, (evicted_buffer, evicted_size) = self._weight_cache.popitem(last=False)
                 self._weight_cache_bytes -= evicted_size
                 self._stats["weight_cache_evictions"] += 1
+                # Bind groups keep strong references to the evicted buffer.
+                self._bind_group_cache.clear()
                 try:
                     evicted_buffer.destroy()
                 except Exception:
@@ -440,6 +448,43 @@ class VulkanComputeBackend:
                     output[row_start:row_end, col_start:col_end] = product
             return output
 
+    def _get_bind_group(
+        self,
+        a_buffer: Any,
+        b_buffer: Any,
+        c_buffer: Any,
+        params_buffer: Any,
+        *,
+        a_bytes: int,
+        b_bytes: int,
+        c_bytes: int,
+    ) -> Any:
+        """Reuse bind groups while the underlying GPU buffers and ranges match."""
+        key = (
+            id(a_buffer), id(b_buffer), id(c_buffer), id(params_buffer),
+            int(a_bytes), int(b_bytes), int(c_bytes),
+        )
+        cached = self._bind_group_cache.pop(key, None)
+        if cached is not None:
+            self._bind_group_cache[key] = cached
+            self._stats["bind_group_hits"] += 1
+            return cached
+
+        self._stats["bind_group_misses"] += 1
+        bind_group = self.device.create_bind_group(
+            layout=self._pipeline[0],
+            entries=[
+                {"binding": 0, "resource": {"buffer": a_buffer, "offset": 0, "size": a_bytes}},
+                {"binding": 1, "resource": {"buffer": b_buffer, "offset": 0, "size": b_bytes}},
+                {"binding": 2, "resource": {"buffer": c_buffer, "offset": 0, "size": c_bytes}},
+                {"binding": 3, "resource": {"buffer": params_buffer, "offset": 0, "size": 16}},
+            ],
+        )
+        self._bind_group_cache[key] = bind_group
+        while len(self._bind_group_cache) > self._bind_group_cache_limit:
+            self._bind_group_cache.popitem(last=False)
+        return bind_group
+
     def _dispatch_tile(
         self,
         a: np.ndarray,
@@ -474,14 +519,9 @@ class VulkanComputeBackend:
                 self.queue.write_buffer(b_buffer, 0, weight_data)
             params = np.asarray([m, n, k, 0 if weight_format == "float32" else 1], dtype=np.uint32)
             self.queue.write_buffer(params_buffer, 0, params)
-            bind_group = self.device.create_bind_group(
-                layout=self._pipeline[0],
-                entries=[
-                    {"binding": 0, "resource": {"buffer": a_buffer, "offset": 0, "size": a.nbytes}},
-                    {"binding": 1, "resource": {"buffer": b_buffer, "offset": 0, "size": b_bytes}},
-                    {"binding": 2, "resource": {"buffer": c_buffer, "offset": 0, "size": output_bytes}},
-                    {"binding": 3, "resource": {"buffer": params_buffer, "offset": 0, "size": 16}},
-                ],
+            bind_group = self._get_bind_group(
+                a_buffer, b_buffer, c_buffer, params_buffer,
+                a_bytes=a.nbytes, b_bytes=b_bytes, c_bytes=output_bytes,
             )
             encoder = self.device.create_command_encoder(label="sifo-matmul")
             compute_pass = encoder.begin_compute_pass()
@@ -526,6 +566,7 @@ class VulkanComputeBackend:
                     pass
             self._weight_cache.clear()
             self._weight_cache_bytes = 0
+            self._bind_group_cache.clear()
             for buffer, _ in self._scratch_buffers.values():
                 try:
                     buffer.destroy()
