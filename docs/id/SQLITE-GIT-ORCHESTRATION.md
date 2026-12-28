@@ -149,3 +149,22 @@ Katalog respons bersifat komposisional, bukan direktori jawaban siap pakai. Dime
 Native Chat menerima blueprint terpilih sebelum inferensi. Referensi Wiki/Wikipedia dan dokumen tersimpan tetap berasal dari fitur retrieval Knowledge Memory yang terpisah; routing jawaban dan retrieval sumber saling melengkapi.
 
 Ringkasan route tersedia melalui endpoint lokal hanya-baca `GET /api/answer-orchestration`. Lihat [Orkestrasi Jawaban SIFO](ANSWER-ORCHESTRATION.md) untuk taksonomi, skema SQLite, desain variasi, privasi, dan batasan.
+
+
+## Koordinator utama jawaban: merencanakan, mengambil data, meriset, mengevaluasi
+
+Planner tindakan Git dan koordinator jawaban Native Chat mempunyai tanggung jawab berbeda. Planner tindakan Git mengusulkan tindakan repositori/database bertipe dan mengunci operasi tulis dengan persetujuan eksplisit. Koordinator jawaban mengatur workflow penalaran untuk respons chat biasa; koordinator ini tidak mengeksekusi tindakan repositori.
+
+Koordinator jawaban menggabungkan:
+- Answer Orchestrator berversi Git untuk keluarga pertanyaan, struktur jawaban, dan variasi respons;
+- Knowledge Memory SQLite lokal sebagai sumber bukti pertama, mengikuti preferensi reviewed-only pengguna;
+- adapter pencarian publik yang sudah ada ketika informasi terkini dibutuhkan, bukti eksternal diminta, atau cakupan lokal lemah;
+- pembaca halaman publik yang sudah ada untuk maksimal dua ekstraksi halaman terbatas ketika cuplikan belum memadai;
+- inferensi Native OLMo 3 dengan blok bukti terbatas yang secara eksplisit tidak tepercaya;
+- audit route/riset SQLite dan feedback pengguna yang eksplisit.
+
+Pencarian otomatis bersifat kondisional. Secara default koordinator menjalankan maksimal satu query pencarian per giliran; pertanyaan orang/tempat dapat mencari Wikipedia dan indeks web secara paralel. Koordinator menyimpan maksimal enam hasil web dan lima referensi lokal. Pembacaan halaman asli dibatasi dua halaman, masing-masing 1 MB, dan timeout lima detik. Pertanyaan kode dan troubleshooting tetap lokal kecuali pengguna meminta dokumentasi eksternal terkini; permintaan yang menyerupai kredensial tidak dikirim ke pencarian publik. Cuplikan pencarian tidak pernah dinyatakan sebagai halaman yang telah dibaca atau diverifikasi penuh.
+
+Koordinator mencatat route ID, fingerprint pertanyaan SHA-256, keputusan pencarian, cakupan bukti, jumlah halaman yang dibaca, hasil feedback, latensi, dan versi kebijakan. Teks pertanyaan mentah tidak disimpan dalam audit koordinator. Sinyal feedback dapat merekomendasikan keluarga pertanyaan untuk ditinjau manusia, tetapi tidak otomatis menulis ulang katalog atau melatih model.
+
+Kegagalan route, provider pencarian yang tidak tersedia, atau kegagalan pembacaan halaman tidak menghalangi inferensi native. Model diarahkan untuk menyatakan kekurangan bukti, memakai hanya fakta yang didukung, dan meminta klarifikasi ketika bukti yang hilang bersifat penting. Cakupan bukti adalah heuristik leksikal untuk routing, bukan skor kebenaran terkalibrasi. Lihat [Orkestrasi Jawaban](ANSWER-ORCHESTRATION.md) dan [pipeline pembelajaran yang ditinjau](LEARNING-PIPELINE.md).
