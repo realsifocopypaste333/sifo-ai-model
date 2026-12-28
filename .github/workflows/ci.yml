@@ -45,6 +45,8 @@ jobs:
         run: >-
           python -m ruff check --select E4,E7,E9,F
           src/sifo/runtime/ollama_native_bridge.py
+          src/sifo/runtime/vulkan_backend.py
+          tests/test_vulkan_defaults.py
           src/sifo/storage/attachment_store.py
           tests/test_attachment_store.py
           tests/test_ollama_native_bridge.py
