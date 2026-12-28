@@ -9,9 +9,12 @@ import urllib.request
 from sifo.runtime.ollama_native_bridge import create_native_ollama_server
 
 
-def _request(url: str, payload: dict | None = None):
+def _request(url: str, payload: dict | None = None, extra_headers: dict | None = None):
     data = None if payload is None else json.dumps(payload).encode()
-    request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json"}
+    if extra_headers:
+        headers.update(extra_headers)
+    request = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(request, timeout=3) as response:
         raw = response.read()
         return response.status, response.headers.get("Content-Type", ""), raw
@@ -1725,6 +1728,120 @@ def test_memory_save_rejects_foreign_attachment_before_writing_chat(tmp_path, mo
         status, _, raw = _request(base + "/api/memory/search?q=partially%20saved")
         assert status == 200
         assert json.loads(raw)["results"] == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+
+def test_memory_write_rejects_cross_origin_and_cross_site_requests(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    server = create_native_ollama_server(
+        "127.0.0.1", 0, models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        payload = {
+            "approved": True,
+            "conversation_id": "origin-check",
+            "messages": [{"role": "user", "content": "Must not be written from another site."}],
+        }
+        for headers in (
+            {"Origin": "https://attacker.example"},
+            {"Sec-Fetch-Site": "cross-site"},
+        ):
+            try:
+                _request(base + "/api/memory/remember", payload, headers)
+                raise AssertionError("cross-origin memory write unexpectedly succeeded")
+            except urllib.error.HTTPError as exc:
+                assert exc.code == 400
+
+        status, _, raw = _request(base + "/api/memory/search?q=another%20site")
+        assert status == 200
+        assert json.loads(raw)["results"] == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_memory_batch_rolls_back_when_database_fails_during_write(tmp_path, monkeypatch):
+    import sqlite3
+
+    home = tmp_path / "sifo-home"
+    monkeypatch.setenv("SIFO_HOME", str(home))
+    server = create_native_ollama_server(
+        "127.0.0.1", 0, models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        status, _, _ = _request(base + "/api/memory")
+        assert status == 200
+
+        database = home / "knowledge.sqlite3"
+        with sqlite3.connect(database) as conn:
+            conn.execute("""
+                CREATE TRIGGER fail_second_memory_item
+                BEFORE INSERT ON knowledge_records
+                WHEN NEW.source_id = 'atomic-http:message:1'
+                BEGIN
+                    SELECT RAISE(ABORT, 'forced bridge transaction failure');
+                END
+            """)
+
+        try:
+            _request(base + "/api/memory/remember", {
+                "approved": True,
+                "conversation_id": "atomic-http",
+                "messages": [
+                    {"role": "user", "content": "First chat memory should roll back."},
+                    {"role": "assistant", "content": "Second item forces a database failure."},
+                ],
+            })
+            raise AssertionError("database failure unexpectedly returned success")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 503
+
+        status, _, raw = _request(base + "/api/memory/search?q=memory%20should%20roll%20back")
+        assert status == 200
+        assert json.loads(raw)["results"] == []
+        with sqlite3.connect(database) as conn:
+            assert conn.execute("SELECT COUNT(*) FROM knowledge_records").fetchone()[0] == 0
+            assert conn.execute("SELECT COUNT(*) FROM knowledge_audit").fetchone()[0] == 0
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_memory_api_responses_are_not_cacheable_and_hide_filesystem_path(tmp_path, monkeypatch):
+    home = tmp_path / "sifo-home"
+    monkeypatch.setenv("SIFO_HOME", str(home))
+    server = create_native_ollama_server(
+        "127.0.0.1", 0, models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        request = urllib.request.Request(f"http://{host}:{port}/api/memory")
+        with urllib.request.urlopen(request, timeout=3) as response:
+            raw = response.read()
+            assert response.headers.get("Cache-Control") == "private, no-store"
+            assert response.headers.get("X-Content-Type-Options") == "nosniff"
+        payload = json.loads(raw)
+        assert "database" not in payload["memory"]
+        assert str(home) not in raw.decode("utf-8")
     finally:
         server.shutdown()
         server.server_close()
