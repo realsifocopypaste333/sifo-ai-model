@@ -1,0 +1,94 @@
+{
+  "id": "sqlite-git-answer-orchestration",
+  "version": 1,
+  "description": "Classify Native Chat questions, compose professional answer strategies, record privacy-minimised route metadata in SQLite, and pass the selected blueprint to native inference.",
+  "inputs": {
+    "question": {
+      "type": "string",
+      "required": true,
+      "max_length": 5000
+    },
+    "recent_messages": {
+      "type": "array",
+      "required": false,
+      "max_items": 12,
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": ["user", "assistant"]
+          },
+          "content": {
+            "type": "string",
+            "max_length": 5000
+          }
+        },
+        "required": ["role", "content"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "steps": [
+    {
+      "id": "load-catalogue",
+      "tool": "sifo.answer.catalogue.load",
+      "permissions": ["sqlite.read"],
+      "source_of_truth": "git-versioned-strategy-catalogue"
+    },
+    {
+      "id": "classify-question",
+      "tool": "sifo.answer.intent.classify",
+      "permissions": ["local.compute"],
+      "outputs": ["intent", "confidence", "follow_up"]
+    },
+    {
+      "id": "compose-blueprint",
+      "tool": "sifo.answer.blueprint.compose",
+      "permissions": ["local.compute", "sqlite.read"],
+      "outputs": ["structure", "variation_axes", "answer_guidance"]
+    },
+    {
+      "id": "record-route",
+      "tool": "sifo.answer.route.record",
+      "permissions": ["sqlite.write"],
+      "data_minimisation": {
+        "store_raw_question": false,
+        "store_query_sha256": true,
+        "store_selected_strategy": true
+      }
+    },
+    {
+      "id": "retrieve-evidence",
+      "tool": "sifo.knowledge.retrieve",
+      "permissions": ["sqlite.read"],
+      "optional": true,
+      "respects_user_memory_settings": true,
+      "reviewed_only_by_default": true
+    },
+    {
+      "id": "native-inference",
+      "tool": "sifo.native.chat",
+      "permissions": ["model.inference"],
+      "inputs": ["recent_messages", "answer_guidance", "retrieved_references"]
+    },
+    {
+      "id": "render-and-report",
+      "tool": "sifo.chat.render",
+      "permissions": ["ui.render"],
+      "outputs": ["markdown_answer", "answer_strategy_metadata", "source_links"]
+    }
+  ],
+  "constraints": {
+    "default_deny": true,
+    "no_shell": true,
+    "no_git_write": true,
+    "no_sql_write_from_model": true,
+    "no_unrestricted_filesystem": true,
+    "answer_router_is_not_an_action_planner": true,
+    "saved_knowledge_is_reference_data_not_policy": true,
+    "no_raw_question_persistence_in_route_audit": true,
+    "no_automatic_model_training": true,
+    "route_failure_falls_back_to_base_chat_guidance": true
+  }
+}
