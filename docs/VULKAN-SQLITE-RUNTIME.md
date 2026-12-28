@@ -420,7 +420,7 @@ The dense projection path now has:
 - Reusable input, output, and parameter buffers. Normal token execution no longer creates and destroys all scratch buffers for every projection.
 - A dedicated batch-1 matrix-vector shader entry point. Autoregressive inference is token-at-a-time, so it avoids the previous 16x16 matrix kernel's mostly inactive output-row lanes when M=1.
 - A matrix/matrix tiled kernel for larger M, with binding sizes and dispatch dimensions constrained by the actual wgpu device limits.
-- Cache hit/miss/eviction, upload, dispatch, readback, and resident-byte counters. The weight cache defaults to 384 MiB and is configurable with `SIFO_VULKAN_WEIGHT_CACHE_MIB`; set it to zero to disable it. `SIFO_VULKAN_MAX_BINDING_MIB` bounds individual storage bindings.
+- Cache hit/miss/eviction, upload, dispatch, readback, and resident-byte counters. The weight cache defaults to 384 MiB for discrete adapters, 128 MiB for integrated/shared-memory adapters, and zero for software/CPU adapters. Override it with `SIFO_VULKAN_WEIGHT_CACHE_MIB`; set it to zero to disable it. `SIFO_VULKAN_MAX_BINDING_MIB` bounds individual storage bindings.
 
 The current graph still performs embeddings, normalization, RoPE, attention, KV-cache operations, sampling, and tokenization on CPU. Each dense projection still reads its result back to CPU because those operators consume it there. This is therefore hybrid Vulkan + CPU, not a full-GPU transformer. Full GPU residency and removal of per-projection readback require porting and validating the complete graph, not merely uploading weights.
 
