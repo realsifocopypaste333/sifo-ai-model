@@ -28,12 +28,12 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Person / biography",
         "priority": 90,
         "patterns": (
-            r"\\bwho\\s+(?:is|was|are|were)\\b",
-            r"\\bsiapa\\b",
-            r"\\bbiograph(?:y|ical)\\b",
-            r"\\btell\\s+me\\s+about\\s+(?:the\s+)?(?:person|founder|creator)\\b",
-            r"\\bsiapa\s+itu\\b",
-            r"\\briwayat\s+hidup\\b",
+            r"\bwho\s+(?:is|was|are|were)\b",
+            r"\bsiapa\b",
+            r"\bbiograph(?:y|ical)\b",
+            r"\btell\s+me\s+about\s+(?:the\s+)?(?:person|founder|creator)\b",
+            r"\bsiapa\s+itu\b",
+            r"\briwayat\s+hidup\b",
         ),
         "blueprint": (
             "Identify the person and canonical name first. Explain their role, "
@@ -48,13 +48,13 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Place / location",
         "priority": 88,
         "patterns": (
-            r"\\bwhere\\s+(?:is|are|was|were)\\b",
-            r"\\bwhere\\s+can\\s+i\\s+find\\b",
-            r"\\bdi\s+mana\\b",
-            r"\\blokasi\\b",
-            r"\\balamat\\b",
-            r"\\bhow\s+do\s+i\s+get\s+to\\b",
-            r"\\bcara\s+ke\\b",
+            r"\bwhere\s+(?:is|are|was|were)\b",
+            r"\bwhere\s+can\s+i\s+find\b",
+            r"\bdi\s+mana\b",
+            r"\blokasi\b",
+            r"\balamat\b",
+            r"\bhow\s+do\s+i\s+get\s+to\b",
+            r"\bcara\s+ke\b",
         ),
         "blueprint": (
             "Identify the place and its geographic context. Give country, region, "
@@ -69,13 +69,13 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Why / cause and explanation",
         "priority": 86,
         "patterns": (
-            r"\\bwhy\\b",
-            r"\\bwhy\s+does\\b",
-            r"\\bwhat\s+(?:caused|is\s+the\s+reason)\\b",
-            r"\\bkenapa\\b",
-            r"\\bmengapa\\b",
-            r"\\bpenyebab\\b",
-            r"\\balasan\s+sebab\\b",
+            r"\bwhy\b",
+            r"\bwhy\s+does\b",
+            r"\bwhat\s+(?:caused|is\s+the\s+reason)\b",
+            r"\bkenapa\b",
+            r"\bmengapa\b",
+            r"\bpenyebab\b",
+            r"\balasan\s+sebab\b",
         ),
         "blueprint": (
             "Answer the causal question directly. Separate primary causes from "
@@ -90,10 +90,10 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Programming / software engineering",
         "priority": 98,
         "patterns": (
-            r"\\b(program|programming|code|coding|script|function|class|module|api|sql|python|javascript|typescript|rust|java|c\\+\\+|bash|regex|compiler|algorithm)\\b",
-            r"\\b(write|implement|refactor|debug|optimi[sz]e)\\b.*\\b(code|function|class|script|api)\\b",
-            r"\\b(program|pemrograman|kode|coding|skrip|fungsi|kelas|modul|debugging)\\b",
-            r"\\b(stack\s*trace|traceback|segmentation\s+fault|syntax\s+error)\\b",
+            r"\b(program|programming|code|coding|script|function|class|module|api|sql|python|javascript|typescript|rust|java|c\+\+|bash|regex|compiler|algorithm)\b",
+            r"\b(write|implement|refactor|debug|optimi[sz]e)\b.*\b(code|function|class|script|api)\b",
+            r"\b(program|pemrograman|kode|coding|skrip|fungsi|kelas|modul|debugging)\b",
+            r"\b(stack\s*trace|traceback|segmentation\s+fault|syntax\s+error)\b",
         ),
         "blueprint": (
             "Treat this as a software-engineering task. Clarify requirements only "
@@ -109,9 +109,9 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Troubleshooting / diagnosis",
         "priority": 96,
         "patterns": (
-            r"\\b(error|exception|failed|failure|crash|broken|does\s+not\s+work|not\s+working|hangs|stuck|regression)\\b",
-            r"\\b(fix|resolve|diagnose|troubleshoot)\\b",
-            r"\\b(gagal|error|rusak|macet|tidak\s+berjalan|tidak\s+bisa|perbaiki|atasi)\\b",
+            r"\b(error|exception|failed|failure|crash|broken|does\s+not\s+work|not\s+working|hangs|stuck|regression)\b",
+            r"\b(fix|resolve|diagnose|troubleshoot)\b",
+            r"\b(gagal|error|rusak|macet|tidak\s+berjalan|tidak\s+bisa|perbaiki|atasi)\b",
         ),
         "blueprint": (
             "Diagnose rather than guess. State the most likely cause only when "
@@ -126,13 +126,13 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "How-to / procedure",
         "priority": 84,
         "patterns": (
-            r"\\bhow\s+(?:do\s+i|to|can\s+i|should\s+i)\\b",
-            r"\\bsteps?\s+to\\b",
-            r"\\bguide\s+to\\b",
-            r"\\bbagaimana\s+(?:cara|melakukan|membuat|menggunakan)\\b",
-            r"\\blangkah\\b",
-            r"\\btutorial\\b",
-            r"\\bcara\s+(?:membuat|menggunakan|memasang|menjalankan)\\b",
+            r"\bhow\s+(?:do\s+i|to|can\s+i|should\s+i)\b",
+            r"\bsteps?\s+to\b",
+            r"\bguide\s+to\b",
+            r"\bbagaimana\s+(?:cara|melakukan|membuat|menggunakan)\b",
+            r"\blangkah\b",
+            r"\btutorial\b",
+            r"\bcara\s+(?:membuat|menggunakan|memasang|menjalankan)\b",
         ),
         "blueprint": (
             "Give prerequisites first when needed, then a safe ordered procedure. "
@@ -146,8 +146,8 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Comparison / differences",
         "priority": 89,
         "patterns": (
-            r"\\b(compare|comparison|difference|differences|versus|vs\\.?|pros\s+and\s+cons)\\b",
-            r"\\b(beda|perbedaan|bandingkan|dibandingkan|kelebihan|kekurangan)\\b",
+            r"\b(compare|comparison|difference|differences|versus|vs\.?|pros\s+and\s+cons)\b",
+            r"\b(beda|perbedaan|bandingkan|dibandingkan|kelebihan|kekurangan)\b",
         ),
         "blueprint": (
             "Define the options and comparison criteria. Compare like with like, "
@@ -162,8 +162,8 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Recommendation / decision support",
         "priority": 83,
         "patterns": (
-            r"\\b(recommend|recommendation|which\s+(?:one|is\s+best)|best\s+(?:option|choice|tool|way)|suggest)\\b",
-            r"\\b(rekomendasi|sarankan|mana\s+(?:yang|yg)|pilih\s+yang|terbaik)\\b",
+            r"\b(recommend|recommendation|which\s+(?:one|is\s+best)|best\s+(?:option|choice|tool|way)|suggest)\b",
+            r"\b(rekomendasi|sarankan|mana\s+(?:yang|yg)|pilih\s+yang|terbaik)\b",
         ),
         "blueprint": (
             "Identify decision criteria and constraints. Give a justified shortlist "
@@ -177,12 +177,12 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Definition / concept",
         "priority": 80,
         "patterns": (
-            r"\\bwhat\s+is\\b",
-            r"\\bwhat\s+are\\b",
-            r"\\bdefine\\b",
-            r"\\bapa\s+itu\\b",
-            r"\\bpengertian\\b",
-            r"\\bdefinisi\\b",
+            r"\bwhat\s+is\b",
+            r"\bwhat\s+are\b",
+            r"\bdefine\b",
+            r"\bapa\s+itu\b",
+            r"\bpengertian\b",
+            r"\bdefinisi\b",
         ),
         "blueprint": (
             "Start with a concise definition in plain language. Then explain how "
@@ -196,8 +196,8 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Summary / synthesis",
         "priority": 82,
         "patterns": (
-            r"\\b(summarize|summary|summarise|in\s+short|key\s+points|tl;dr)\\b",
-            r"\\b(ringkas|rangkum|rangkuman|intisari|poin\s+utama)\\b",
+            r"\b(summarize|summary|summarise|in\s+short|key\s+points|tl;dr)\b",
+            r"\b(ringkas|rangkum|rangkuman|intisari|poin\s+utama)\b",
         ),
         "blueprint": (
             "Preserve the source's central meaning and important qualifications. "
@@ -211,8 +211,8 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Analysis / reasoning",
         "priority": 78,
         "patterns": (
-            r"\\b(analy[sz]e|analysis|explain\s+in\s+detail|evaluate|assess|implications|tradeoffs)\\b",
-            r"\\b(analisis|evaluasi|dampak|implikasi|telaah|kajian)\\b",
+            r"\b(analy[sz]e|analysis|explain\s+in\s+detail|evaluate|assess|implications|tradeoffs)\b",
+            r"\b(analisis|evaluasi|dampak|implikasi|telaah|kajian)\b",
         ),
         "blueprint": (
             "Make the reasoning explicit and organised. Separate facts, assumptions, "
@@ -226,9 +226,9 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Mathematics / calculation",
         "priority": 91,
         "patterns": (
-            r"\\b(calculate|compute|solve|equation|formula|percentage|convert\s+\d|how\s+many)\\b",
-            r"\\b(hitung|kalkulasi|persamaan|rumus|berapa\s+hasil|persentase)\\b",
-            r"[0-9]\\s*[+*/=^]\\s*[0-9]",
+            r"\b(calculate|compute|solve|equation|formula|percentage|convert\s+\d|how\s+many)\b",
+            r"\b(hitung|kalkulasi|persamaan|rumus|berapa\s+hasil|persentase)\b",
+            r"[0-9]\s*[+*/=^]\s*[0-9]",
         ),
         "blueprint": (
             "State the result with units where applicable. Show the formula and "
@@ -242,8 +242,8 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Translation / localisation",
         "priority": 93,
         "patterns": (
-            r"\\b(translate|translation|locali[sz]e|in\s+(?:english|indonesian|japanese|french|spanish))\\b",
-            r"\\b(terjemahkan|terjemahan|alih\s+bahasa|dalam\s+bahasa)\\b",
+            r"\b(translate|translation|locali[sz]e|in\s+(?:english|indonesian|japanese|french|spanish))\b",
+            r"\b(terjemahkan|terjemahan|alih\s+bahasa|dalam\s+bahasa)\b",
         ),
         "blueprint": (
             "Preserve meaning, names, formatting, and tone. Do not explain or embellish "
@@ -257,9 +257,9 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Writing / drafting",
         "priority": 85,
         "patterns": (
-            r"\\b(write|draft|compose|rewrite|polish|proofread|edit\s+this)\\b",
-            r"\\b(tulis|buatkan|susun|revisi|rapikan|perbaiki\s+teks)\\b",
-            r"\\b(email|memo|letter|proposal|report|announcement|caption)\\b",
+            r"\b(write|draft|compose|rewrite|polish|proofread|edit\s+this)\b",
+            r"\b(tulis|buatkan|susun|revisi|rapikan|perbaiki\s+teks)\b",
+            r"\b(email|memo|letter|proposal|report|announcement|caption)\b",
         ),
         "blueprint": (
             "Produce a complete usable draft in the requested format and tone. "
@@ -273,8 +273,8 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "label": "Creative / ideation",
         "priority": 75,
         "patterns": (
-            r"\\b(creative|brainstorm|story|fiction|poem|lyrics|imagine|design\s+a\s+concept)\\b",
-            r"\\b(kreatif|curah\s+ide|cerita|fiksi|puisi|imajinasi|konsep\s+desain)\\b",
+            r"\b(creative|brainstorm|story|fiction|poem|lyrics|imagine|design\s+a\s+concept)\b",
+            r"\b(kreatif|curah\s+ide|cerita|fiksi|puisi|imajinasi|konsep\s+desain)\b",
         ),
         "blueprint": (
             "Honor the creative brief, audience, genre, and constraints. Offer coherent "
@@ -311,19 +311,19 @@ _VARIATION_AXES: dict[str, tuple[str, ...]] = {
 }
 
 _FOLLOW_UP = re.compile(
-    r"\\b(?:it|he|she|they|him|her|his|this|that|these|those|there|then|why|how|"
+    r"\b(?:it|he|she|they|him|her|his|this|that|these|those|there|then|why|how|"
     r"what about|tell me more|explain more|and\s+what|dia|mereka|ini|itu|tersebut|"
-    r"bagaimana dengan|kenapa|mengapa|lalu|lanjutkan|terus)\\b",
+    r"bagaimana dengan|kenapa|mengapa|lalu|lanjutkan|terus)\b",
     re.IGNORECASE,
 )
 
 
 def _clean(value: str) -> str:
-    return re.sub(r"\\s+", " ", value).strip()
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def _question_text(value: Any) -> str:
-    return _clean(str(value or "").replace("\\x00", ""))[:_MAX_QUESTION_CHARS]
+    return _clean(str(value or "").replace("\x00", ""))[:_MAX_QUESTION_CHARS]
 
 
 def _detect_language(query: str) -> str:
