@@ -25,6 +25,26 @@ class ModelStoreError(RuntimeError):
     """Raised for model-store integrity or metadata errors."""
 
 
+def _decompress_zstd_chunk(
+    payload: Any, *, tensor_name: str, index: int, raw_size: int
+) -> bytes:
+    """Decompress one SQLite chunk and identify the exact failing tensor/chunk."""
+    try:
+        import zstandard
+    except ImportError as exc:
+        raise ModelStoreError(
+            "Reading this tensor requires the optional 'zstandard' package"
+        ) from exc
+    try:
+        return zstandard.ZstdDecompressor().decompress(
+            payload, max_output_size=raw_size
+        )
+    except zstandard.ZstdError as exc:
+        raise ModelStoreError(
+            f"Zstandard input stream is invalid for {tensor_name}[{index}]: {exc}"
+        ) from exc
+
+
 class SQLiteModelStore:
     def __init__(self, path: str | Path, *, chunk_bytes: int = 4 * 1024 * 1024):
         if chunk_bytes < 1:
@@ -430,14 +450,8 @@ class SQLiteModelStore:
                 if codec == "zlib":
                     raw = zlib.decompress(payload)
                 elif codec == "zstd":
-                    try:
-                        import zstandard
-                    except ImportError as exc:
-                        raise ModelStoreError(
-                            "Reading this tensor requires the optional 'zstandard' package"
-                        ) from exc
-                    raw = zstandard.ZstdDecompressor().decompress(
-                        payload, max_output_size=raw_size
+                    raw = _decompress_zstd_chunk(
+                        payload, tensor_name=tensor_name, index=index, raw_size=raw_size
                     )
                 elif codec == "none":
                     raw = bytes(payload)
@@ -533,14 +547,8 @@ class SQLiteModelStore:
                 if decoder.unconsumed_tail or not decoder.eof or decoder.unused_data:
                     raise ModelStoreError(f"invalid compressed chunk: {tensor_name}[{index}]")
             elif codec == "zstd":
-                try:
-                    import zstandard
-                except ImportError as exc:
-                    raise ModelStoreError(
-                        "Reading this tensor requires the optional 'zstandard' package"
-                    ) from exc
-                raw = zstandard.ZstdDecompressor().decompress(
-                    payload, max_output_size=raw_size
+                raw = _decompress_zstd_chunk(
+                    payload, tensor_name=tensor_name, index=index, raw_size=raw_size
                 )
             else:
                 raise ModelStoreError(f"unsupported chunk codec: {codec}")
@@ -687,14 +695,8 @@ class SQLiteModelStore:
                             f"invalid compressed chunk: {tensor_name}[{index}]"
                         )
                 elif codec == "zstd":
-                    try:
-                        import zstandard
-                    except ImportError as exc:
-                        raise ModelStoreError(
-                            "Reading this tensor requires the optional 'zstandard' package"
-                        ) from exc
-                    raw = zstandard.ZstdDecompressor().decompress(
-                        payload, max_output_size=raw_size
+                    raw = _decompress_zstd_chunk(
+                        payload, tensor_name=tensor_name, index=index, raw_size=raw_size
                     )
                 else:
                     raise ModelStoreError(f"unsupported chunk codec: {codec}")
@@ -841,14 +843,8 @@ class SQLiteModelStore:
                             f"invalid compressed chunk: {tensor_name}[{index}]"
                         )
                 elif codec == "zstd":
-                    try:
-                        import zstandard
-                    except ImportError as exc:
-                        raise ModelStoreError(
-                            "Reading this tensor requires the optional 'zstandard' package"
-                        ) from exc
-                    raw = zstandard.ZstdDecompressor().decompress(
-                        payload, max_output_size=raw_size
+                    raw = _decompress_zstd_chunk(
+                        payload, tensor_name=tensor_name, index=index, raw_size=raw_size
                     )
                 else:
                     raise ModelStoreError(f"unsupported chunk codec: {codec}")
