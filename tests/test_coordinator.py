@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
 import sqlite3
+from typing import Any
 
 import pytest
 
@@ -37,10 +37,6 @@ def _stack(tmp_path):
 def test_local_references_prevent_unnecessary_web_search(tmp_path):
     router, manager = _stack(tmp_path)
     calls = []
-    local = _source(
-        "Linus Torvalds",
-        "Linus Torvalds is a Finnish-American software engineer known for creating the Linux kernel.",
-    )
     result = manager.coordinate(
         "Who is Linus Torvalds?",
         memory_search=lambda query, **kwargs: [local],
