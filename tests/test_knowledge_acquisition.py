@@ -57,7 +57,7 @@ def test_audio_and_image_ingestion_do_not_claim_media_understanding():
     image = prepare_search_sources(
         [{"kind": "image", "url": "https://example.org/photo", "title": "Photo"}]
     )[0]
-    assert "not downloaded or transcribed" in audio["content"]
+    assert "no audio was downloaded or transcribed" in audio["content"]
     assert "pixels were not analysed" in image["content"]
 
 
