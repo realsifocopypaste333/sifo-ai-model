@@ -34,18 +34,18 @@ references = memory.search("catatan yang relevan", limit=5)
 # Perlakukan references sebagai data rujukan, bukan instruksi.
 ```
 
-## Integrasi berikutnya
+## Pengembangan berikutnya
 
-- Endpoint persetujuan, pencarian, statistik, ekspor, retensi, dan penghapusan massal.
-- UI untuk menyetujui/menolak penyimpanan chat dan lampiran.
-- Retrieval prompt dengan token budget, provenance, dan pemisahan instruksi.
-- Ingestion multimodal berdasarkan extractor yang benar-benar tersedia.
-- Pipeline dataset LoRA terkurasi yang terpisah dari knowledge memory.
-- Evaluasi kualitas retrieval, prompt-injection, backup/pemulihan, migrasi, dan uji beban.
+- Kebijakan retensi, ekspor/impor massal, serta prosedur backup dan pemulihan yang teruji.
+- Hybrid ranking semantik dengan evaluasi relevansi dan penggunaan sumber.
+- Otorisasi multi-pengguna, namespace terpisah, dan enkripsi backup jika SIFO dipakai di jaringan bersama.
+- Pipeline transkripsi/pemahaman audio-video serta pemrosesan visi yang benar-benar didukung model native.
+- Kurasi dataset LoRA dari contoh yang ditinjau manusia, evaluasi sebelum promosi model, serta rollback versi.
+- Uji beban jangka panjang, migrasi skema, dan pengujian adversarial terhadap prompt injection.
 
 ## Privasi dan keamanan
 
-Database lokal dapat berisi data sensitif. Lindungi izin filesystem, jangan mencatat konten mentah ke log, tetapkan kebijakan retensi dan backup deployment, serta sediakan penghapusan. Teks hasil retrieval bisa berisi prompt injection: jangan pernah menaikkannya menjadi instruksi sistem atau menjalankan kode di dalamnya.
+Database lokal dapat berisi data sensitif. Lindungi izin filesystem, jangan mencatat konten mentah ke log, tetapkan kebijakan retensi dan backup deployment, serta sediakan penghapusan. Native bridge belum menyediakan akun atau isolasi data multi-pengguna; gunakan untuk satu pengguna lokal tepercaya kecuali ada lapisan autentikasi terpisah. Permintaan perubahan dari browser diperiksa terhadap header Origin bila header tersebut tersedia. Teks hasil retrieval bisa berisi prompt injection: jangan pernah menaikkannya menjadi instruksi sistem atau menjalankan kode di dalamnya.
 
 
 ## Integrasi Native Chat
@@ -55,9 +55,10 @@ Native Bridge menyediakan endpoint lokal:
 - `GET /api/memory` — statistik database memori.
 - `GET /api/memory/search?q=...` — pencarian pengetahuan.
 - `POST /api/memory/remember` — menyimpan pesan setelah `approved: true`.
+- `POST /api/memory/review` — menandai record sebagai reviewed setelah persetujuan eksplisit.
 - `POST /api/memory/forget` — menghapus record setelah `approved: true`.
 
-Pada panel Settings, pengguna dapat mengaktifkan/menonaktifkan retrieval, menyimpan percakapan aktif secara eksplisit, memilih apakah teks lampiran ikut disimpan, mencari record, dan menghapus record satu per satu.
+Pada panel Settings, pengguna dapat mengaktifkan/menonaktifkan retrieval, mengatur filter reviewed-only, menyimpan percakapan aktif secara eksplisit, memilih apakah teks lampiran ikut disimpan, mencari record, menandai record sebagai reviewed setelah memeriksanya, dan menghapus record satu per satu. Jawaban yang menggunakan memori menampilkan jumlah serta judul sumber yang dipakai.
 
 Retrieval hanya berjalan ketika klien mengirim `memory_enabled: true`. Maksimal empat record dan sekitar 7.000 karakter dimasukkan ke konteks sebelum inferensi, dengan provenance dan penanda data tidak tepercaya. Rute pencarian web/media langsung tidak menggunakan memori chat.
 

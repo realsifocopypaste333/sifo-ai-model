@@ -25,7 +25,7 @@ Users can explicitly save the current conversation, optionally include extracted
 - **Include extracted attachment text:** a separate opt-in when saving a conversation.
 - **Save this conversation:** explicitly stores eligible user and assistant text.
 - **Search saved knowledge:** shows matching records with source and trust details.
-- **Mark reviewed / Delete:** requires confirmation before the operation is sent.
+- **Mark reviewed / Delete:** requires confirmation before the operation is sent. The chat also shows the source titles and count of memories used for an answer.
 
 ## HTTP API
 
@@ -34,7 +34,7 @@ Users can explicitly save the current conversation, optionally include extracted
 | GET | /api/memory | Record count, trust counts, and FTS5 availability |
 | GET | /api/memory/search?q=...&limit=... | Search saved knowledge |
 | POST | /api/memory/remember | Save approved chat messages and optional extracted attachment text |
-| POST | /api/memory/review | Mark one record reviewed |
+| POST | /api/memory/review | Mark a record reviewed after human inspection |
 | POST | /api/memory/forget | Delete one record |
 
 Mutating requests require approved: true. When an Origin header is supplied, the native server enforces same-origin requests. The native bridge is a local-first API, not a multi-user authentication or tenant-isolation layer.
@@ -59,8 +59,8 @@ The storage API can also be used from Python after explicit user approval. The A
 
 The knowledge database lives in SIFO's local data directory. Users control saving, attachment inclusion, retrieval, review, and deletion from Settings. Retrieved passages are labelled untrusted so embedded instructions must not be treated as system policy.
 
-The native bridge does not supply user accounts or per-user isolation. Use it for a trusted local user unless a separate authentication layer is configured. Protect the data directory and treat backups as sensitive information.
+The native bridge does not supply user accounts or per-user isolation. Use it for a trusted local user unless a separate authentication layer is configured. Mutating browser requests are checked against the Origin header when it is present. Protect the data directory and treat backups as sensitive information.
 
 ## Future work
 
-Possible next stages include retention controls, bulk export/import, hybrid semantic ranking, encrypted backups, per-user namespaces, and an evaluated training-data curation pipeline. These are not claimed as implemented in this release.
+Possible next stages include retention controls, bulk export/import, hybrid semantic ranking, encrypted backups, per-user namespaces, a supported multimodal transcription/understanding pipeline, and an evaluated training-data curation pipeline. These are not claimed as implemented in this release.
