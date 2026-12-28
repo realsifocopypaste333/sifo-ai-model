@@ -153,6 +153,10 @@ class SQLiteKnowledgeMemory:
             raise TypeError("metadata must be a JSON object.")
         digest = hashlib.sha256(clean.encode("utf-8")).hexdigest()
         metadata_json = json.dumps(metadata or {}, ensure_ascii=False, sort_keys=True)
+        if len(metadata_json) > 16_000:
+            raise ValueError("metadata exceeds the 16,000-character limit.")
+        if len(source_type) > 80 or len(source_id) > 240:
+            raise ValueError("source_type or source_id is too long.")
         with self._connect() as conn:
             cur = conn.execute("""
                 INSERT OR IGNORE INTO knowledge_records
@@ -184,7 +188,7 @@ class SQLiteKnowledgeMemory:
         with self._connect() as conn:
             rows = []
             if self.fts5_available:
-                match = " AND ".join('"' + term.replace('"', '""') + '"' for term in terms)
+                match = " OR ".join('"' + term.replace('"', '""') + '"' for term in terms)
                 try:
                     rows = conn.execute(
                         "SELECT r.* FROM knowledge_fts f "
