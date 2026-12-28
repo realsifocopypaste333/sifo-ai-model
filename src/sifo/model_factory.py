@@ -173,6 +173,8 @@ class ModelDescriptor:
             not isinstance(self.source_revision, str) or not self.source_revision.strip()
         ):
             raise ModelCompatibilityError("source_revision must be a non-empty string when supplied")
+        if not isinstance(self.requires_streaming_weights, bool):
+            raise ModelCompatibilityError("requires_streaming_weights must be a boolean")
 
 
 @dataclass(frozen=True)
@@ -220,6 +222,9 @@ class AdapterCapabilities:
             )
         if not self.quantizations:
             raise ModelCompatibilityError("adapter quantizations cannot be empty")
+        for name in ("native_cpu", "native_vulkan", "supports_streaming_weights"):
+            if not isinstance(getattr(self, name), bool):
+                raise ModelCompatibilityError(f"{name} must be a boolean")
         if (
             isinstance(self.runtime_abi_min, bool) or not isinstance(self.runtime_abi_min, int)
             or self.runtime_abi_min < 1
