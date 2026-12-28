@@ -156,7 +156,8 @@ def _validate_public_web_url(raw_url: str) -> str:
 
 
 def _fetch_public_web_page(
-    raw_url: str, *, max_bytes: int = 2_000_000, include_html: bool = False
+    raw_url: str, *, max_bytes: int = 2_000_000, include_html: bool = False,
+    timeout: float = 12.0,
 ) -> dict[str, str]:
     """Read a bounded public HTML/text page without following unchecked redirects.
 
@@ -185,7 +186,7 @@ def _fetch_public_web_page(
             },
         )
         try:
-            response = opener.open(request, timeout=12)
+            response = opener.open(request, timeout=max(1.0, min(float(timeout), 30.0)))
             break
         except HTTPError as exc:
             if exc.code not in {301, 302, 303, 307, 308}:
