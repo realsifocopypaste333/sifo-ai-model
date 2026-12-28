@@ -57,6 +57,13 @@ _SENSITIVE_CUES = re.compile(
     r"kunci privat|token akses)\b",
     re.IGNORECASE,
 )
+_PERSONAL_CUES = re.compile(
+    r"\b(my|mine|myself|my account|my favorite|my history|my project|"
+    r"my conversation|my file|my files|personal|"
+    r"saya|aku|milik saya|punya saya|favorit saya|riwayat saya|akun saya|"
+    r"proyek saya|file saya|percakapan saya)\b",
+    re.IGNORECASE,
+)
 _CODE_FENCE = re.compile(r"`{3,}[\s\S]*?`{3,}")
 _INLINE_CODE = re.compile(r"`[^`]{1,500}`")
 _URL = re.compile(r"https?://\S+", re.IGNORECASE)
@@ -184,6 +191,8 @@ def _web_policy(
         return False, "web_search_disabled_by_user", "web"
     if _SENSITIVE_CUES.search(question):
         return False, "sensitive_content_not_sent_to_web", "web"
+    if _PERSONAL_CUES.search(question):
+        return False, "personal_context_stays_local", "web"
     current = bool(_CURRENT_CUES.search(question))
     news = bool(_NEWS_CUES.search(question))
     explicit_sources = bool(_SOURCE_CUES.search(question))
@@ -206,6 +215,8 @@ def _web_policy(
         return False, "code_and_diagnostics_stay_local_unless_freshness_is_requested", "web"
     if intent == "how_to":
         return False, "procedural_answer_uses_local_and_model_knowledge_unless_current", "web"
+    if intent == "factual" and len(_terms(question)) < 3:
+        return False, "short_or_conversational_query_stays_local", "web"
     if intent in _RESEARCH_INTENTS:
         if local_count == 0:
             return True, "no_relevant_local_evidence_found", "web"
