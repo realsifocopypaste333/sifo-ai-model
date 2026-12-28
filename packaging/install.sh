@@ -47,7 +47,7 @@ open_default_browser(){
 python3 -c 'import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)' || die "Python 3.11+ required."
 for x in python3 curl wget; do command -v "$x" >/dev/null || die "$x missing. Install with: sudo apt install python3 python3-venv curl wget"; done
 banner
-mkdir -p "$SIFO_HOME"/{models,downloads,bin,logs,run,tmp,pip-cache} "$BIN_DIR"
+mkdir -p "$SIFO_HOME"/{models,downloads,bin,logs,run,tmp} "$BIN_DIR"
 
 say "1/7 · Inspect target disk and model release"
 if [[ ! -s "$DB" ]]; then
@@ -121,13 +121,12 @@ fi
 
 say "2/7 · Create isolated Python environment"
 export TMPDIR="$SIFO_HOME/tmp"
-export PIP_CACHE_DIR="$SIFO_HOME/pip-cache"
-python3 -m venv "$SIFO_HOME/venv"
-"$SIFO_HOME/venv/bin/python" -m pip install --upgrade pip
-"$SIFO_HOME/venv/bin/python" -m pip install --no-cache-dir "$ROOT[import,inference,vulkan,websearch,attachments]"
+python3 -m venv "$SIFO_HOME/venv" || die "Could not create the private Python environment. Install python3-venv and retry."
+"$SIFO_HOME/venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --prefer-binary --upgrade pip
+"$SIFO_HOME/venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --prefer-binary "$ROOT[import,inference,vulkan,websearch,attachments]"
 # Reinstall the local project even when its version is unchanged, so rerunning
 # this installer after a git pull actually refreshes the installed SIFO code.
-"$SIFO_HOME/venv/bin/python" -m pip install --no-cache-dir --no-deps --force-reinstall "$ROOT"
+"$SIFO_HOME/venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir --no-deps --force-reinstall "$ROOT"
 # Fail early if any direct-search runtime component is missing. In particular,
 # yt-dlp's Deno extra supplies the JS runtime needed for current YouTube search.
 "$SIFO_HOME/venv/bin/python" - <<'PY'
@@ -157,6 +156,50 @@ assert callable(requests.get)
 print("  direct web/media search dependency check: PASS")
 PY
 ok "SIFO package and all direct web/media search dependencies installed/refreshed in private virtualenv."
+
+# wgpu installs the user-space compute binding, not the system Vulkan loader or
+# GPU driver. Probe the actual adapter without modifying OS drivers or settings.
+say "2b/7 · Probe Vulkan GPU and device limits"
+if WGPU_BACKEND_TYPE=Vulkan "$SIFO_HOME/venv/bin/python" - <<'PY'
+import sys
+
+try:
+    import wgpu
+    adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
+    if adapter is None:
+        raise RuntimeError("wgpu returned no Vulkan adapter")
+    info = dict(adapter.info)
+    adapter_type = str(info.get("adapter_type", "unknown"))
+    software = bool(getattr(adapter, "is_software", False)) or adapter_type.lower() in {"cpu", "software"}
+    device = adapter.request_device_sync()
+    limits = dict(getattr(device, "limits", {}) or {})
+    print("Vulkan adapter:", info)
+    print("Vulkan device limits:", {
+        key: limits.get(key) for key in (
+            "max_buffer_size", "max_storage_buffer_binding_size",
+            "max_compute_workgroups_per_dimension",
+        ) if key in limits
+    })
+    print("SIFO GPU weight-cache default: 384 MiB (override SIFO_VULKAN_WEIGHT_CACHE_MIB)")
+    print("Adapter class:", "software/CPU" if software else "hardware/unknown")
+    device.destroy()
+    if software:
+        raise RuntimeError("only a software/CPU Vulkan adapter was selected")
+except Exception as exc:
+    print("VULKAN PROBE FAILED:", exc, file=sys.stderr)
+    raise SystemExit(3)
+PY
+then
+  ok "A Vulkan compute adapter is available."
+else
+  printf '  %sVulkan GPU not ready. SIFO can still install and run with CPU fallback.%s\n' "$Y" "$N"
+  printf '  Debian/Ubuntu AMD/Intel: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
+  printf '  NVIDIA: install the matching vendor driver for this kernel, then reboot.\n'
+  printf '  Check with: vulkaninfo --summary\n'
+  if [[ "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
+    die "SIFO_REQUIRE_VULKAN=1 but a hardware Vulkan adapter could not be initialized."
+  fi
+fi
 
 say "3/7 · Download and assemble the SIFO SQLite release (resumable)"
 if [[ ! -s "$DB" ]]; then
@@ -221,7 +264,7 @@ if [[ -s "$RELEASE_JSON" ]]; then
   rm -rf -- "$DOWNLOAD_ROOT/$RELEASE_TAG"
   ok "Verified release parts removed to reclaim disk space; final SQLite database retained."
 fi
-rm -rf -- "$SIFO_HOME/tmp" "$SIFO_HOME/pip-cache"
+rm -rf -- "$SIFO_HOME/tmp"
 
 say "5/7 · Install native terminal controls"
 for name in start stop status logs; do install -m 0755 "$SCRIPT_DIR/$name.sh" "$SIFO_HOME/bin/$name.sh"; done
