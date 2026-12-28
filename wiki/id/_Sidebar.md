@@ -14,6 +14,7 @@
 - [Keamanan dan Privasi](08-Keamanan-dan-Privasi.md)
 - [Panduan Pengembang](09-Panduan-Pengembang.md)
 - [Membangun SIFO dari Nol](17-Membangun-SIFO-dari-Nol.md)
+- [Pembelajaran Berkelanjutan dan Memori Pengetahuan](18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md)
 - [Rancangan Masa Depan dan Peta Jalan](10-Rancangan-Masa-Depan-dan-Peta-Jalan.md)
 - [Pemecahan Masalah](11-Pemecahan-Masalah.md)
 - [Glosarium](12-Glosarium.md)

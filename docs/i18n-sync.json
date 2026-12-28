@@ -25,12 +25,12 @@
     {
       "source": "wiki/Home.md",
       "translation": "wiki/id/Home.md",
-      "source_blob_sha": "030daf128bf5c61e5c6829b86538c0464e0f33db"
+      "source_blob_sha": "c2623504a0c1bcb6f9d0cf13e0ed7d6b1512c765"
     },
     {
       "source": "wiki/_Sidebar.md",
       "translation": "wiki/id/_Sidebar.md",
-      "source_blob_sha": "5c22118b47c8c6fbf7d28ae19763800d30aaa182"
+      "source_blob_sha": "397c9163ed012aa871d6cca4d21561f1aff18970"
     },
     {
       "source": "wiki/01-Project-Overview.md",
@@ -271,6 +271,11 @@
       "source": "docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
       "translation": "docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
       "source_blob_sha": "69b7d22b0d6ee4515c7376888aa1cbcdf2d10a45"
+    },
+    {
+      "source": "wiki/18-Continuous-Learning-and-Knowledge-Memory.md",
+      "translation": "wiki/id/18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md",
+      "source_blob_sha": "d60d33dc4bd6db5f2e1390bb98f56ea28c947d6c"
     }
   ]
 }

@@ -14,6 +14,7 @@ Implementasi saat ini merupakan jalur referensi eksperimental untuk OLMo 3. Visi
 - [Gambaran Umum Proyek](01-Gambaran-Umum-Proyek.md) — fitur yang telah tersedia, batasan, dan status eksperimental.
 - [Mulai Menggunakan SIFO](02-Mulai-Menggunakan-SIFO.md) — instalasi lokal pertama dan cara membuka chat.
 - [Membangun SIFO dari Nol](17-Membangun-SIFO-dari-Nol.md) — panduan teknis dari checkout bersih hingga penyimpanan SQLite, impor model, inferensi native, orkestrasi, chat, pengujian, dan paket rilis.
+- [Pembelajaran Berkelanjutan dan Memori Pengetahuan](18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md) — memori SQLite opt-in, peninjauan manusia, dan retrieval lintas percakapan.
 - [Instalasi dan Operasional](03-Instalasi-dan-Operasional.md) — prasyarat, pemeriksaan ruang disk, perintah layanan, dan pencopotan.
 
 ## Cara kerja SIFO
@@ -22,6 +23,7 @@ Implementasi saat ini merupakan jalur referensi eksperimental untuk OLMo 3. Visi
 - [Inferensi dan Arsitektur](05-Inferensi-dan-Arsitektur.md)
 - [Orkestrasi SQLite-Git](15-Orkestrasi-SQLite-Git.md)
 - [Lampiran Chat dan Input Multimodal](16-Lampiran-Chat-dan-Input-Multimodal.md)
+- [Pembelajaran Berkelanjutan dan Memori Pengetahuan](18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md)
 - [Pencarian Web dan Media](06-Pencarian-Web-dan-Media.md)
 - [API HTTP dan Kompatibilitas Klien](07-API-HTTP-dan-Kompatibilitas-Klien.md)
 

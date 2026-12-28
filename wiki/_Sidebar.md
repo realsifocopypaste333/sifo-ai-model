@@ -17,6 +17,7 @@
 - [Security and Privacy](08-Security-and-Privacy.md)
 - [Developer Guide](09-Developer-Guide.md)
 - [Building SIFO from Scratch](17-Building-SIFO-from-Scratch.md)
+- [Continuous Learning and Knowledge Memory](18-Continuous-Learning-and-Knowledge-Memory.md)
 - [Future Designs and Roadmap](10-Future-Designs-and-Roadmap.md)
 - [Troubleshooting](11-Troubleshooting.md)
 - [Glossary](12-Glossary.md)
