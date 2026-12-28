@@ -2834,6 +2834,7 @@ def create_native_ollama_server(
             heartbeat_thread = None
             stream_disconnected = threading.Event()
             streamed_output = [False]
+            request_error = [""]
             try:
                 payload = self._read()
                 if self.path == "/api/cancel":
@@ -3098,11 +3099,22 @@ def create_native_ollama_server(
                                       "cancelled": cancel_event.is_set(),
                                       "total_duration": int((time.monotonic()-started)*1e9)}
                         self._send(200, output)
+                except Exception as exc:
+                    request_error[0] = str(exc) or exc.__class__.__name__
+                    raise
                 finally:
-                    _set_state(request_id, active=False,
-                               phase="cancelled" if cancel_event.is_set() else "complete",
-                               detail="Generation stopped" if cancel_event.is_set() else "Ready",
-                               cancelled=cancel_event.is_set())
+                    failed = bool(request_error[0])
+                    _set_state(
+                        request_id,
+                        active=False,
+                        phase="cancelled" if cancel_event.is_set() else ("error" if failed else "complete"),
+                        detail=(
+                            "Generation stopped" if cancel_event.is_set()
+                            else (f"Inference failed: {request_error[0][:300]}" if failed else "Ready")
+                        ),
+                        error=request_error[0][:500] if failed else None,
+                        cancelled=cancel_event.is_set(),
+                    )
                     with request_lock:
                         request_events.pop(request_id, None)
                         pending_cancel_expiry.pop(request_id, None)
