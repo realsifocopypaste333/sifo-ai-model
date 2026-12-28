@@ -485,15 +485,25 @@ def inspect_model_config(
     tensor_names: Sequence[str] = (),
     processor_files: Sequence[str] | None = None,
     estimated_working_set_bytes: int = 0,
+    requested_architecture: str | None = None,
+    requested_family: str | None = None,
+    requested_modalities: Sequence[str] | None = None,
+    quantization: str = "none",
+    required_operators: Sequence[str] = (),
+    requires_streaming_weights: bool = False,
 ) -> ModelInspection:
     """Build a deterministic model descriptor from config and optional file inventory."""
     if not isinstance(config, Mapping):
         raise ModelCompatibilityError("model config must be a JSON object")
     _validate_config_dimensions(config)
     detection = detect_model_architecture(config)
-    architecture = (
+    architecture = requested_architecture or (
         detection.architectures[0] if detection.architectures
         else detection.model_type or "unknown"
+    )
+    family = requested_family or detection.family
+    modalities = tuple(requested_modalities) if requested_modalities is not None else (
+        detection.modalities or ("unknown",)
     )
     try:
         canonical_config = json.dumps(
@@ -508,14 +518,17 @@ def inspect_model_config(
         architecture=architecture,
         model_type=detection.model_type or "unknown",
         task=task,
-        modalities=detection.modalities or ("unknown",),
+        modalities=modalities,
         source_format=source_format,
         config=config,
         source_revision=source_revision,
         license_id=license_id,
-        family=detection.family,
+        family=family,
         tensor_dtypes=tuple(tensor_dtypes),
+        quantization=quantization,
+        required_operators=tuple(required_operators),
         estimated_working_set_bytes=estimated_working_set_bytes,
+        requires_streaming_weights=requires_streaming_weights,
         config_sha256=config_sha256,
     )
     warnings = list(detection.warnings)
@@ -536,8 +549,16 @@ def inspect_model_config(
         for modality, candidates in modality_files.items():
             if modality in detection.modalities and not file_names.intersection(candidates):
                 warnings.append(f"{modality} modality has no recognized processor config in the inspected file list")
+    if isinstance(tensor_names, (str, bytes)):
+        raise ModelCompatibilityError("tensor_names must be a sequence of complete tensor names")
     if tensor_names and len(set(tensor_names)) != len(tensor_names):
         raise ModelCompatibilityError("tensor inventory contains duplicate tensor names")
+    if requested_family:
+        warnings.append("architecture family was explicitly supplied by the caller")
+    if requested_modalities is not None:
+        warnings.append("input/output modalities were explicitly supplied by the caller")
+    if requested_architecture:
+        warnings.append("architecture class was explicitly supplied by the caller")
     return ModelInspection(descriptor, detection, tuple(dict.fromkeys(warnings)))
 
 
