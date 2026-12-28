@@ -3150,7 +3150,7 @@ def create_native_ollama_server(
                     try:
                         memory_sources = _get_knowledge_memory().search(
                             latest_user_query[:2000], limit=4,
-                            include_unverified=payload.get("memory_reviewed_only") is not True
+                            include_unverified=payload.get("memory_reviewed_only", True) is False
                         )
                     except (OSError, ValueError, sqlite3.Error):
                         memory_sources = []
