@@ -145,6 +145,21 @@ def patch_scons_utils(neo: Path) -> None:
     path.write_text(source, encoding="utf-8")
 
 
+
+def patch_legacy_runtime_helpers(neo: Path) -> None:
+    # The pinned engine's GL log parser is imported by SCons while generating
+    # build sources, but is outside the SCons script list. Python 3 removed
+    # string.split; convert this upstream Python-2 call in the ephemeral CI tree.
+    path = neo / "sys" / "gllog" / "read.py"
+    source = path.read_text(encoding="utf-8")
+    old = "    lines = string.split(buffer, '\\n')"
+    new = "    lines = buffer.split('\\n')"
+    if source.count(old) != 1:
+        raise RuntimeError("Could not locate the expected legacy string.split call in sys/gllog/read.py")
+    converted = source.replace(old, new, 1)
+    compile(converted, str(path), "exec")
+    path.write_text(converted, encoding="utf-8")
+
 def main() -> int:
     if sys.version_info < MIN_PYTHON:
         print("Python 3.11 or newer is required; found %s" % sys.version, file=sys.stderr)
@@ -164,6 +179,7 @@ def main() -> int:
         convert_file(path, tool)
     patch_sconstruct(neo)
     patch_scons_utils(neo)
+    patch_legacy_runtime_helpers(neo)
 
     # Final syntax gate over every transformed SCons entry point/helper.
     for path in files:
