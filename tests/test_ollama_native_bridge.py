@@ -1998,6 +1998,7 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         status, _, raw = _request(base + "/api/chat", {
             "model": "sifo/fixture",
             "messages": [{"role": "user", "content": "Who is Richard Stallman?"}],
+            "auto_web_search": False,
             "stream": False,
         })
         result = json.loads(raw)
@@ -2103,10 +2104,14 @@ def test_native_chat_coordinator_searches_web_for_missing_person_evidence_and_ac
         assert status == 201
         assert json.loads(raw)["recorded"] is True
 
-        status, _, raw = _request(
-            base + "/api/answer-orchestration/feedback",
-            {"route_id": route_id, "outcome": "needs_work", "tag": "sources"},
-        )
+        try:
+            status, _, raw = _request(
+                base + "/api/answer-orchestration/feedback",
+                {"route_id": route_id, "outcome": "needs_work", "tag": "sources"},
+            )
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            raw = exc.read().decode("utf-8", errors="replace")
         assert status == 409
 
         status, _, raw = _request(base + "/api/answer-orchestration")
