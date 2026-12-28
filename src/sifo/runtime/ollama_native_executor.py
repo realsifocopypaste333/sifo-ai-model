@@ -109,6 +109,9 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                     return ""
                 raise NativeBridgeError(f"SIFO native OLMo 3 generation failed: {exc}") from exc
 
+    execute.supports_sifo_control = True
+    return execute
+
 
 def validate_native_chat_path(executor: Any, model_id: str, graph: Any) -> dict[str, Any]:
     """Exercise the exact template → tokenizer → SQLite graph path before HTTP serving."""
@@ -147,5 +150,3 @@ def validate_native_chat_path(executor: Any, model_id: str, graph: Any) -> dict[
         if callable(reset):
             reset()
 
-    execute.supports_sifo_control = True
-    return execute
