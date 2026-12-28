@@ -59,7 +59,11 @@ The storage API can also be used from Python after explicit user approval. The A
 
 The knowledge database lives in SIFO's local data directory. Users control saving, attachment inclusion, retrieval, review, and deletion from Settings. Retrieved passages are labelled untrusted so embedded instructions must not be treated as system policy.
 
-The native bridge does not supply user accounts or per-user isolation. Use it for a trusted local user unless a separate authentication layer is configured. Mutating browser requests are checked against the Origin header when it is present. Protect the data directory and treat backups as sensitive information.
+The native bridge does not supply user accounts or per-user isolation. Use it for a trusted local user unless a separate authentication layer is configured. Browser mutation requests reject mismatched Origin values and requests explicitly marked cross-site by Fetch Metadata; non-browser local clients may omit Origin. This is a CSRF mitigation, not user authentication or tenant isolation. Keep the server bound to loopback unless a separate authenticated network-access layer is deployed. JSON API responses use private, no-store caching headers.
+
+New records are accepted only as unverified. The ordinary review action can promote them to reviewed but cannot create or downgrade a verified record. Saving a selected conversation and its extracted attachment text uses one SQLite transaction, including audit events, so a mid-batch database failure rolls back the entire batch. The database file is restricted to owner read/write permissions on POSIX systems; a newly created parent directory is created with owner-only permissions. The status API does not disclose the database filesystem path.
+
+FTS5 is an optional acceleration index; the records table remains the source of truth. Schema version 2 rebuilds the external-content FTS index when upgrading or creating it, and operators can invoke rebuild_fts_index() after an integrity failure. integrity_check() checks SQLite pages, record SHA-256 digests, and FTS external-content consistency. Protect the data directory and treat backups as sensitive information.
 
 ## Future work
 
