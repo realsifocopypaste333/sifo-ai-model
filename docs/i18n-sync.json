@@ -306,6 +306,11 @@
       "source": "docs/LICENSES-AND-THIRD-PARTY-NOTICES.md",
       "translation": "docs/id/LICENSES-AND-THIRD-PARTY-NOTICES.md",
       "source_blob_sha": "64948019e120850e53c13a71eb1baf3994d4a89f"
+    },
+    {
+      "source": "docs/LEARNING-PIPELINE.md",
+      "translation": "docs/id/LEARNING-PIPELINE.md",
+      "source_blob_sha": "45bf1b0a2d7b0910822a8bb2583a54fd5344c8e9"
     }
   ]
 }
