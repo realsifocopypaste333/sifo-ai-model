@@ -469,9 +469,11 @@ def test_webchat_supports_reviewed_only_memory_and_promoting_records():
 
 
 
-def test_chat_discloses_when_saved_knowledge_was_used():
+def test_chat_discloses_and_links_saved_knowledge_sources():
     assert "memory-source-note" in WEB_CHAT_HTML
-    assert 'note.textContent="Saved knowledge used ("+x.memorySources.length+"): "' in WEB_CHAT_HTML
+    assert 'lead.textContent="Saved knowledge used ("+x.memorySources.length+"): "' in WEB_CHAT_HTML
+    assert 'link.href=safeUrl' in WEB_CHAT_HTML
+    assert 'link.rel="noopener noreferrer"' in WEB_CHAT_HTML
     assert "liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[]" in WEB_CHAT_HTML
 
 
