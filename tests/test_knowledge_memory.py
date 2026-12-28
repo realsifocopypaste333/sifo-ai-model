@@ -224,3 +224,19 @@ def test_database_file_permissions_are_private(tmp_path):
     path = tmp_path / "knowledge.sqlite3"
     SQLiteKnowledgeMemory(path)
     assert path.stat().st_mode & 0o777 == 0o600
+
+
+
+def test_batch_limit_is_enforced_while_consuming_iterable(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    items = (
+        {
+            "content": f"bounded iterator item {index}",
+            "source_type": "test",
+            "source_id": str(index),
+        }
+        for index in range(501)
+    )
+    with pytest.raises(ValueError, match="at most 500"):
+        memory.remember_many(items, approved=True)
+    assert memory.stats()["records"] == 0
