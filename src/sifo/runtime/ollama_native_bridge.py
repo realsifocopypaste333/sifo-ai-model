@@ -3724,7 +3724,19 @@ def create_native_ollama_server(
                                              "variation": answer_plan["variation"],
                                              "combination_space": answer_plan["combination_space"],
                                          } if answer_plan else None),
-                                         "memory_sources_used": len(memory_sources),
+                                         "coordinator": coordinator_metadata,
+                                          "web_sources": [
+                                              {
+                                                  "title": item["title"],
+                                                  "url": str((item.get("metadata") or {}).get("source_url") or ""),
+                                                  "snippet": item["content"],
+                                                  "domain": str((item.get("metadata") or {}).get("domain") or ""),
+                                                  "source": str((item.get("metadata") or {}).get("source") or ""),
+                                                  "date": str((item.get("metadata") or {}).get("published_at") or ""),
+                                              }
+                                              for item in web_sources
+                                          ],
+                                          "memory_sources_used": len(memory_sources),
                                          "memory_sources": [
                                              {
                                                 "id": item["id"],
@@ -3753,7 +3765,7 @@ def create_native_ollama_server(
                                       "total_duration": int((time.monotonic()-started)*1e9),
                                       "sifo": {
                                           "memory_enabled": payload.get("memory_enabled") is True,
-"answer_orchestration": ({
+                                           "answer_orchestration": ({
                                               "route_id": answer_plan["route_id"],
                                               "intent": answer_plan["intent"],
                                               "label": answer_plan["label"],
@@ -3762,6 +3774,18 @@ def create_native_ollama_server(
                                               "variation": answer_plan["variation"],
                                               "combination_space": answer_plan["combination_space"],
                                           } if answer_plan else None),
+                                          "coordinator": coordinator_metadata,
+                                          "web_sources": [
+                                              {
+                                                  "title": item["title"],
+                                                  "url": str((item.get("metadata") or {}).get("source_url") or ""),
+                                                  "snippet": item["content"],
+                                                  "domain": str((item.get("metadata") or {}).get("domain") or ""),
+                                                  "source": str((item.get("metadata") or {}).get("source") or ""),
+                                                  "date": str((item.get("metadata") or {}).get("published_at") or ""),
+                                              }
+                                              for item in web_sources
+                                          ],
                                           "memory_sources_used": len(memory_sources),
                                           "memory_sources": [
                                               {
