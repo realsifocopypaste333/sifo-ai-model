@@ -100,10 +100,22 @@ class VulkanComputeBackend:
             self._max_workgroups = int(
                 self.device_limits.get("max_compute_workgroups_per_dimension", 65535)
             )
+            adapter_type = str(self.adapter_info.get("adapter_type", "unknown")).lower()
+            # Shared-memory GPUs and software adapters must not reserve the
+            # same large cache as a discrete GPU with separate VRAM.
+            default_cache_mib = (
+                0 if adapter_type in {"cpu", "software"}
+                else 128 if adapter_type in {"integratedgpu", "integrated_gpu"}
+                else 384
+            )
             self.weight_cache_limit_bytes = (
                 int(weight_cache_bytes)
                 if weight_cache_bytes is not None
-                else _env_mib("SIFO_VULKAN_WEIGHT_CACHE_MIB", 384, allow_zero=True) * _MIB
+                else _env_mib(
+                    "SIFO_VULKAN_WEIGHT_CACHE_MIB",
+                    default_cache_mib,
+                    allow_zero=True,
+                ) * _MIB
             )
             if self.weight_cache_limit_bytes < 0:
                 raise VulkanBackendError("weight_cache_bytes cannot be negative")
