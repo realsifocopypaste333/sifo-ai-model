@@ -352,3 +352,46 @@ def test_projection_cache_has_a_hard_byte_limit_and_evicts_lru_tiles():
     stats = model.cache_stats()
     assert stats["projection_cache_bytes"] <= stats["projection_cache_limit_bytes"]
     assert stats["projection_cache_evictions"] == 2
+
+
+def test_native_projection_uses_weight_aware_backend_cache_key():
+    from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+
+    matrix = np.arange(24, dtype=np.float32).reshape(6, 4)
+    seen = []
+
+    class Store:
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape": list(matrix.shape), "dtype": "BF16"}
+
+    class Checkpoint:
+        model_id = "test-model"
+        store = Store()
+
+        def tensor_array_range(self, tensor_name, start, stop, *, output_dtype, max_bytes):
+            return matrix[start:stop].astype(output_dtype, copy=True)
+
+    class WeightedBackend:
+        def matmul_weighted(self, left, right, *, cache_key):
+            seen.append((cache_key, right.shape))
+            return left @ right
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint = Checkpoint()
+    model._tensor_shapes = {"layer.weight": matrix.shape}
+    model.projection_tile_bytes = 2 * 4 * 4
+    model._projection_cache = __import__("collections").OrderedDict()
+    model._projection_cache_bytes = 0
+    model.projection_cache_limit = 0
+    model.projection_cache_hits = 0
+    model.projection_cache_misses = 0
+    model.projection_cache_evictions = 0
+
+    inputs = np.ones((1, 4), dtype=np.float32)
+    actual = model.linear("layer.weight", inputs, backend=WeightedBackend())
+    np.testing.assert_allclose(actual, inputs @ matrix.T)
+    assert [item[0] for item in seen] == [
+        ("test-model", "layer.weight", 0, 2),
+        ("test-model", "layer.weight", 2, 4),
+        ("test-model", "layer.weight", 4, 6),
+    ]
