@@ -1,0 +1,226 @@
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from sifo.orchestration.answering import AnswerOrchestrator
+from sifo.orchestration.coordinator import SIFOCoordinator, _safe_search_query
+
+
+def _source(
+    title: str,
+    content: str,
+    *,
+    trust: str = "reviewed",
+    url: str = "https://en.wikipedia.org/wiki/example",
+) -> dict[str, Any]:
+    return {
+        "id": 1,
+        "source_type": "wikipedia",
+        "source_id": url,
+        "title": title,
+        "content": content,
+        "trust": trust,
+        "created_at": "2026-12-29 00:00:00",
+        "metadata": {"source_url": url, "domain": "en.wikipedia.org"},
+    }
+
+
+def _stack(tmp_path):
+    database = tmp_path / "orchestration.sqlite3"
+    router = AnswerOrchestrator(database)
+    return router, SIFOCoordinator(database, router)
+
+
+def test_local_references_prevent_unnecessary_web_search(tmp_path):
+    router, manager = _stack(tmp_path)
+    calls = []
+    local = _source(
+        "Linus Torvalds",
+        "Linus Torvalds is a Finnish-American software engineer known for creating the Linux kernel.",
+    )
+    result = manager.coordinate(
+        "Who is Linus Torvalds?",
+        memory_search=lambda query, **kwargs: [local],
+        web_search=lambda query, kind: calls.append((query, kind)) or [],
+    )
+    assert result["metadata"]["decision"] == "local_only"
+    assert result["metadata"]["web_search_planned"] is False
+    assert result["metadata"]["evidence_status"] == "local_references_available"
+    assert result["sources"][0]["title"] == "Linus Torvalds"
+    assert calls == []
+    assert manager.stats()["runs_recorded"] == 1
+
+
+def test_missing_person_evidence_triggers_one_bounded_web_search(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+
+    def search(query, kind, intent):
+        calls.append((query, kind, intent))
+        return {
+            "provider": "test search provider",
+            "results": [{
+                "title": "Richard Stallman",
+                "url": "https://www.gnu.org/people/rms/",
+                "domain": "gnu.org",
+                "snippet": "Richard Stallman founded the GNU Project and the Free Software Foundation.",
+                "date": "",
+            }],
+        }
+
+    result = manager.coordinate(
+        "Who is Richard Stallman?",
+        memory_search=lambda query, **kwargs: [],
+        web_search=search,
+    )
+    assert len(calls) == 1
+    assert calls[0][1:] == ("web", "person")
+    assert result["metadata"]["web_search_attempted"] is True
+    assert result["metadata"]["web_source_count"] == 1
+    assert result["metadata"]["decision"] == "web_fallback"
+    assert result["metadata"]["evidence_status"] == "web_snippets_available"
+    assert result["web_sources"][0]["metadata"]["evidence_level"] == "search_result_snippet"
+    assert "not a full-page verification" in result["guidance"]
+
+
+def test_current_information_searches_even_when_local_memory_has_sources(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+    local = _source("Company overview", "This company was founded several years ago.")
+    result = manager.coordinate(
+        "Who is the current CEO of this company today?",
+        memory_search=lambda query, **kwargs: [local],
+        web_search=lambda query, kind, intent: calls.append((query, kind, intent)) or [],
+    )
+    assert calls
+    assert result["metadata"]["web_search_planned"] is True
+    assert result["metadata"]["decision_reason"] == "current_information_requires_fresh_sources"
+
+
+def test_programming_and_diagnostics_are_not_sent_to_web_by_default(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+    result = manager.coordinate(
+        "Fix this Python traceback in my local project",
+        memory_search=lambda query, **kwargs: [],
+        web_search=lambda query, kind, intent: calls.append(query) or [],
+    )
+    assert result["route"]["intent"] in {"troubleshooting", "programming"}
+    assert result["metadata"]["web_search_planned"] is False
+    assert result["metadata"]["decision_reason"] == "code_and_diagnostics_stay_local_unless_freshness_is_requested"
+    assert calls == []
+
+
+def test_explicit_code_documentation_request_can_use_sanitised_web_lookup(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+    result = manager.coordinate(
+        "Find the latest Python API documentation for pathlib",
+        memory_search=lambda query, **kwargs: [],
+        web_search=lambda query, kind, intent: calls.append(query) or [],
+    )
+    assert result["metadata"]["web_search_attempted"] is True
+    assert calls and "pathlib" in calls[0]
+
+
+def test_sensitive_request_is_not_sent_to_external_search(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+    result = manager.coordinate(
+        "What should I do with my password reset token?",
+        memory_search=lambda query, **kwargs: [],
+        web_search=lambda query, kind, intent: calls.append(query) or [],
+    )
+    assert result["metadata"]["web_search_planned"] is False
+    assert result["metadata"]["decision_reason"] == "sensitive_content_not_sent_to_web"
+    assert calls == []
+
+
+def test_web_search_can_be_disabled_without_disabling_local_retrieval(tmp_path):
+    _router, manager = _stack(tmp_path)
+    memory_calls = []
+    web_calls = []
+    result = manager.coordinate(
+        "Who is Ada Lovelace?",
+        allow_web_search=False,
+        memory_search=lambda query, **kwargs: memory_calls.append(query) or [],
+        web_search=lambda query, kind, intent: web_calls.append(query) or [],
+    )
+    assert memory_calls
+    assert web_calls == []
+    assert result["metadata"]["decision_reason"] == "web_search_disabled_by_user"
+
+
+def test_disabling_saved_memory_does_not_call_local_memory(tmp_path):
+    _router, manager = _stack(tmp_path)
+    memory_calls = []
+    result = manager.coordinate(
+        "Who is Ada Lovelace?",
+        memory_enabled=False,
+        memory_search=lambda query, **kwargs: memory_calls.append(query) or [],
+        web_search=lambda query, kind, intent: [],
+    )
+    assert memory_calls == []
+    assert result["metadata"]["local_source_count"] == 0
+
+
+def test_follow_up_search_resolves_simple_entity_and_sanitises_private_payload():
+    history = [
+        {"role": "user", "content": "Who is Linus Torvalds?"},
+        {"role": "assistant", "content": "He created the Linux kernel."},
+    ]
+    assert "Linus Torvalds" in _safe_search_query(
+        "What did he create?", follow_up=True, history=history
+    )
+    unsafe_history = [
+        {"role": "user", "content": "Who is Linus Torvalds? password=secret-value"},
+    ]
+    result = _safe_search_query("What did he create?", follow_up=True, history=unsafe_history)
+    assert "secret-value" not in result
+
+
+def test_feedback_is_explicit_deduplicated_and_aggregated(tmp_path):
+    _router, manager = _stack(tmp_path)
+    first = manager.coordinate("Who is Ada Lovelace?")
+    route_id = first["metadata"]["route_id"]
+    recorded = manager.record_feedback(route_id, "helpful", "accuracy")
+    duplicate = manager.record_feedback(route_id, "needs_work", "sources")
+    assert recorded["recorded"] is True
+    assert duplicate["recorded"] is False
+    stats = manager.stats()
+    assert stats["feedback"] == {"total": 1, "helpful": 1, "needs_work": 0}
+    assert stats["by_intent"]["person"]["helpful_rate"] == 1.0
+
+
+def test_feedback_rejects_unknown_route_and_unbounded_free_text(tmp_path):
+    _router, manager = _stack(tmp_path)
+    with pytest.raises(LookupError):
+        manager.record_feedback(999, "helpful")
+    result = manager.coordinate("Who is Grace Hopper?")
+    with pytest.raises(ValueError):
+        manager.record_feedback(result["metadata"]["route_id"], "excellent", "other")
+    with pytest.raises(ValueError):
+        manager.record_feedback(result["metadata"]["route_id"], "helpful", "private comment")
+
+
+def test_local_and_web_sources_are_deduplicated_and_bounded(tmp_path):
+    _router, manager = _stack(tmp_path)
+    local = _source("Linus Torvalds", "Linus Torvalds created Linux.", url="https://example.org/linus")
+    results = [
+        {"title": "same", "url": "https://example.org/linus", "snippet": "Duplicate source."},
+        *[
+            {"title": f"Result {i}", "url": f"https://source{i}.example/item", "snippet": "Linus Torvalds Linux kernel"}
+            for i in range(12)
+        ],
+    ]
+    result = manager.coordinate(
+        "Who is Linus Torvalds?",
+        memory_search=lambda query, **kwargs: [local],
+        web_search=lambda query, kind, intent: {"provider": "test", "results": results},
+    )
+    assert len(result["web_sources"]) <= 6
+    assert len(result["sources"]) <= 9
+    urls = [item["metadata"].get("source_url") or item["source_id"] for item in result["sources"]]
+    assert len(urls) == len(set(urls))
