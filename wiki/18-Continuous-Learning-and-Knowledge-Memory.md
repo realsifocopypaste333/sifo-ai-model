@@ -41,4 +41,4 @@ The chat API opts into retrieval with memory_enabled: true. The reviewed-only de
 - It does not retrain the native model's weights. LoRA training remains a separate, curated and evaluated process.
 - It does not provide multi-user authorization or tenant separation.
 
-See the technical implementation guide in docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md for the storage API, bounds, trust model, and operational considerations.
+See the technical implementation guide in ../docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md for the storage API, bounds, trust model, and operational considerations.

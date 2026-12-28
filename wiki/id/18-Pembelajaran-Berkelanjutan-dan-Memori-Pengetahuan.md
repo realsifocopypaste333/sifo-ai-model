@@ -41,4 +41,4 @@ API chat mengaktifkan retrieval melalui memory_enabled: true. Default reviewed-o
 - Fitur ini tidak melatih ulang bobot model native. Pelatihan LoRA tetap merupakan proses terpisah yang dikurasi dan dievaluasi.
 - Sistem saat ini belum menyediakan otorisasi multi-pengguna atau pemisahan tenant.
 
-Lihat catatan implementasi teknis di docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md untuk API storage, batas ukuran, model kepercayaan, dan operasional.
+Lihat catatan implementasi teknis di ../../docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md untuk API storage, batas ukuran, model kepercayaan, dan operasional.
