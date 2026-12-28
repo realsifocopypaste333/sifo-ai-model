@@ -2816,14 +2816,22 @@ def create_native_ollama_server(
                 if payload.get("approved") is not True:
                     raise ValueError("Explicit approval is required before saving knowledge.")
                 conversation_id = payload.get("conversation_id")
-                if not isinstance(conversation_id, str) or not conversation_id.strip() or len(conversation_id) > 128:
+                if (
+                    not isinstance(conversation_id, str)
+                    or not conversation_id.strip()
+                    or len(conversation_id) > 128
+                ):
                     raise ValueError("A valid conversation_id is required.")
                 messages = payload.get("messages")
                 if not isinstance(messages, list) or not messages or len(messages) > 200:
                     raise ValueError("Select a conversation with 1 to 200 messages.")
                 title = str(payload.get("title") or "Saved SIFO conversation")[:200]
-                memory = _get_knowledge_memory()
-                saved = duplicates = skipped = total_chars = 0
+
+                # Validate the entire batch before the first write. This avoids a
+                # 400 response leaving a partially saved conversation behind.
+                eligible_messages: list[tuple[int, str, str]] = []
+                total_chars = 0
+                skipped = 0
                 for index, item in enumerate(messages):
                     if not isinstance(item, dict):
                         raise ValueError("Each memory message must be an object.")
@@ -2839,6 +2847,34 @@ def create_native_ollama_server(
                     total_chars += len(content)
                     if total_chars > 1_000_000:
                         raise ValueError("The selected conversation exceeds the 1,000,000-character memory limit.")
+                    eligible_messages.append((index, role, content))
+
+                attachment_ids = payload.get("attachment_ids") or []
+                include_attachments = payload.get("include_attachments") is True
+                if not isinstance(attachment_ids, list) or len(attachment_ids) > 12:
+                    raise ValueError("attachment_ids must contain at most 12 entries.")
+                attachment_items: list[dict[str, Any]] = []
+                if attachment_ids and include_attachments:
+                    attachment_items = _get_attachment_store().knowledge_items_for(
+                        attachment_ids, conversation_id
+                    )
+                    for item in attachment_items:
+                        extracted = item["extracted_text"]
+                        if not extracted:
+                            continue
+                        if len(extracted) > 200_000:
+                            raise ValueError(
+                                "An extracted attachment exceeds the 200,000-character memory limit."
+                            )
+                        total_chars += len(extracted)
+                        if total_chars > 1_000_000:
+                            raise ValueError(
+                                "The selected conversation and attachments exceed the 1,000,000-character memory limit."
+                            )
+
+                memory = _get_knowledge_memory()
+                saved = duplicates = 0
+                for index, role, content in eligible_messages:
                     result = memory.remember(
                         content,
                         source_type="chat",
@@ -2856,39 +2892,31 @@ def create_native_ollama_server(
                         duplicates += 1
 
                 attachments_saved = attachments_skipped = 0
-                attachment_ids = payload.get("attachment_ids") or []
-                include_attachments = payload.get("include_attachments") is True
-                if not isinstance(attachment_ids, list) or len(attachment_ids) > 12:
-                    raise ValueError("attachment_ids must contain at most 12 entries.")
-                if attachment_ids and include_attachments:
-                    attachment_items = _get_attachment_store().knowledge_items_for(
-                        attachment_ids, conversation_id
+                for item in attachment_items:
+                    text_value = item["extracted_text"]
+                    if not text_value:
+                        attachments_skipped += 1
+                        continue
+                    result = memory.remember(
+                        text_value,
+                        source_type="attachment",
+                        source_id=str(item["id"]),
+                        conversation_id=conversation_id,
+                        title=str(item["filename"]),
+                        metadata={
+                            "filename": item["filename"],
+                            "category": item["category"],
+                            "sha256": item["sha256"],
+                            "extraction_status": item["extraction_status"],
+                        },
+                        trust="unverified",
+                        approved=True,
+                        actor="local-chat-user",
                     )
-                    for item in attachment_items:
-                        text_value = item["extracted_text"]
-                        if not text_value:
-                            attachments_skipped += 1
-                            continue
-                        result = memory.remember(
-                            text_value,
-                            source_type="attachment",
-                            source_id=str(item["id"]),
-                            conversation_id=conversation_id,
-                            title=str(item["filename"]),
-                            metadata={
-                                "filename": item["filename"],
-                                "category": item["category"],
-                                "sha256": item["sha256"],
-                                "extraction_status": item["extraction_status"],
-                            },
-                            trust="unverified",
-                            approved=True,
-                            actor="local-chat-user",
-                        )
-                        if result["created"]:
-                            attachments_saved += 1
-                        else:
-                            duplicates += 1
+                    if result["created"]:
+                        attachments_saved += 1
+                    else:
+                        duplicates += 1
 
                 if saved + duplicates + attachments_saved + attachments_skipped == 0:
                     raise ValueError("No readable messages or approved attachment text were selected.")

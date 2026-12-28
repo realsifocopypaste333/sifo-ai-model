@@ -1665,3 +1665,67 @@ def test_native_chat_excludes_unreviewed_knowledge_by_default(tmp_path, monkeypa
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_memory_save_validates_entire_batch_before_writing_any_record(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    server = create_native_ollama_server(
+        "127.0.0.1", 0, models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        try:
+            _request(base + "/api/memory/remember", {
+                "approved": True, "conversation_id": "batch-validation",
+                "messages": [
+                    {"role": "user", "content": "This first item must not be partially saved."},
+                    {"role": "user", "content": "x" * 200_001},
+                ],
+            })
+            raise AssertionError("Oversized batch unexpectedly succeeded")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+
+        status, _, raw = _request(base + "/api/memory/search?q=partially%20saved")
+        assert status == 200
+        assert json.loads(raw)["results"] == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_memory_save_rejects_foreign_attachment_before_writing_chat(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    server = create_native_ollama_server(
+        "127.0.0.1", 0, models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        try:
+            _request(base + "/api/memory/remember", {
+                "approved": True, "conversation_id": "batch-foreign-attachment",
+                "messages": [{"role": "user", "content": "This should not be partially saved."}],
+                "attachment_ids": ["00000000000000000000000000000000"],
+                "include_attachments": True,
+            })
+            raise AssertionError("Foreign attachment unexpectedly succeeded")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+
+        status, _, raw = _request(base + "/api/memory/search?q=partially%20saved")
+        assert status == 200
+        assert json.loads(raw)["results"] == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

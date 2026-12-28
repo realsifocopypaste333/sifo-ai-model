@@ -451,3 +451,10 @@ def test_webchat_supports_reviewed_only_memory_and_promoting_records():
     assert "memory_reviewed_only:prefs.memoryReviewedOnly!==false" in WEB_CHAT_HTML
     assert 'fetch("/api/memory/review"' in WEB_CHAT_HTML
     assert 'review.textContent="Mark reviewed"' in WEB_CHAT_HTML
+
+
+
+def test_chat_discloses_when_saved_knowledge_was_used():
+    assert "memory-source-note" in WEB_CHAT_HTML
+    assert 'note.textContent="Saved knowledge used ("+x.memorySources.length+"): "' in WEB_CHAT_HTML
+    assert "liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[]" in WEB_CHAT_HTML
