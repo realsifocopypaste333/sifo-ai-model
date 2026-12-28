@@ -2906,6 +2906,29 @@ def create_native_ollama_server(
             except (OSError, sqlite3.Error):
                 self._send(503, {"error": "Local knowledge memory could not store this data."})
 
+        def _serve_memory_review(self, payload: dict[str, Any]) -> None:
+            try:
+                _check_same_origin(self)
+                if payload.get("approved") is not True:
+                    raise ValueError("Explicit approval is required before marking knowledge reviewed.")
+                record_id = payload.get("record_id")
+                if not isinstance(record_id, int) or isinstance(record_id, bool) or record_id < 1:
+                    raise ValueError("record_id must be a positive integer.")
+                reviewed = _get_knowledge_memory().mark_reviewed(
+                    record_id, approved=True, actor="local-chat-user"
+                )
+                if not reviewed:
+                    self._send(404, {"error": "Knowledge record not found."})
+                    return
+                self._send(200, {
+                    "reviewed": True, "record_id": record_id,
+                    "memory": _get_knowledge_memory().stats(),
+                })
+            except (ValueError, TypeError) as exc:
+                self._send(400, {"error": str(exc)[:300]})
+            except (OSError, sqlite3.Error):
+                self._send(503, {"error": "Local knowledge memory could not update this record."})
+
         def _serve_memory_forget(self, payload: dict[str, Any]) -> None:
             try:
                 _check_same_origin(self)
@@ -3005,6 +3028,9 @@ def create_native_ollama_server(
                 payload = self._read()
                 if self.path == "/api/memory/remember":
                     self._serve_memory_remember(payload)
+                    return
+                if self.path == "/api/memory/review":
+                    self._serve_memory_review(payload)
                     return
                 if self.path == "/api/memory/forget":
                     self._serve_memory_forget(payload)
@@ -3123,7 +3149,8 @@ def create_native_ollama_server(
                     # approved for shared knowledge storage by the user.
                     try:
                         memory_sources = _get_knowledge_memory().search(
-                            latest_user_query[:2000], limit=4, include_unverified=True
+                            latest_user_query[:2000], limit=4,
+                            include_unverified=payload.get("memory_reviewed_only") is not True
                         )
                     except (OSError, ValueError, sqlite3.Error):
                         memory_sources = []

@@ -1505,11 +1505,19 @@ def test_knowledge_memory_save_retrieve_and_forget_through_native_api(tmp_path, 
         saved = json.loads(raw)
         assert status == 200
         assert saved["saved"] == 2
+        status, _, raw = _request(base + "/api/memory/search?q=jasmine%20tea")
+        review_candidates = json.loads(raw)["results"]
+        assert status == 200 and review_candidates
+        status, _, raw = _request(base + "/api/memory/review", {
+            "approved": True, "record_id": review_candidates[0]["id"],
+        })
+        assert status == 200
+        assert json.loads(raw)["reviewed"] is True
 
         status, _, raw = _request(base + "/api/chat", {
             "model": "sifo/fixture", "conversation_id": "chat-two",
             "messages": [{"role": "user", "content": "What tea do I prefer in the morning?"}],
-            "memory_enabled": True, "stream": False,
+            "memory_enabled": True, "memory_reviewed_only": True, "stream": False,
         })
         answer = json.loads(raw)
         assert status == 200
@@ -1620,6 +1628,39 @@ def test_knowledge_memory_attachment_ingestion_requires_explicit_attachment_flag
         assert status == 200
         assert any("User approved attachment memory content" in item["content"]
                    for item in json.loads(raw)["results"])
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+
+def test_native_chat_excludes_unreviewed_knowledge_by_default(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    received = []
+    server = create_native_ollama_server(
+        "127.0.0.1", 0, models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: received.append(messages) or "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        _request(base + "/api/memory/remember", {
+            "approved": True, "conversation_id": "unreviewed-chat",
+            "messages": [{"role": "user", "content": "My private code is ORCHID-731."}],
+        })
+        status, _, raw = _request(base + "/api/chat", {
+            "model": "sifo/fixture",
+            "messages": [{"role": "user", "content": "What is my private code?"}],
+            "memory_enabled": True, "stream": False,
+        })
+        result = json.loads(raw)
+        assert status == 200
+        assert result["sifo"]["memory_sources_used"] == 0
+        assert all("ORCHID-731" not in item["content"]
+                   for item in received[0] if item["role"] == "system")
     finally:
         server.shutdown()
         server.server_close()

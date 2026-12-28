@@ -66,3 +66,8 @@ Lampiran hanya diindeks jika pengguna memilih opsi sertakan lampiran, ID lampira
 ## Batas Continuous Learning
 
 Knowledge retrieval memberi model akses ke informasi baru tanpa mengubah bobot model. Fine-tuning/LoRA adalah jalur terpisah: dataset harus ditinjau dan divalidasi, training dijalankan eksplisit, hasil dievaluasi, dan versi model dipromosikan dengan mekanisme rollback. Percakapan tidak otomatis melatih bobot model.
+
+
+## Peninjauan kualitas pengetahuan
+
+Setiap record baru berstatus `unverified`. Native Chat secara default hanya mengambil record berstatus `reviewed`; pengguna dapat mematikan filter ini secara sadar untuk memakai juga data yang belum ditinjau. Dari hasil pencarian pada Settings, pengguna dapat menandai record sebagai reviewed setelah memeriksa isinya. Status reviewed berarti ditinjau manusia, bukan bukti kebenaran independen. Sistem tidak otomatis memberi status verified.

@@ -58,3 +58,20 @@ def test_memory_integrity_and_limits(tmp_path):
     assert memory.integrity_check()["ok"] is True
     with pytest.raises(ValueError):
         memory.remember("x" * 200_001, source_type="test", source_id="2", approved=True)
+
+
+
+def test_memory_review_requires_approval_and_promotes_only_selected_record(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    result = memory.remember(
+        "A fact that has been manually checked.",
+        source_type="chat", source_id="review-me", approved=True,
+    )
+    record_id = result["record"]["id"]
+    with pytest.raises(PermissionError):
+        memory.mark_reviewed(record_id)
+    assert memory.search("manually checked", include_unverified=False) == []
+    assert memory.mark_reviewed(record_id, approved=True) is True
+    reviewed = memory.search("manually checked", include_unverified=False)
+    assert len(reviewed) == 1
+    assert reviewed[0]["trust"] == "reviewed"

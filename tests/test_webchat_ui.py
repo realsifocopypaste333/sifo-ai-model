@@ -443,3 +443,11 @@ def test_webchat_exposes_explicit_knowledge_memory_controls_and_api_calls():
     assert 'fetch("/api/memory/search?"' in WEB_CHAT_HTML
     assert 'fetch("/api/memory/forget"' in WEB_CHAT_HTML
     assert "memory_enabled:prefs.memoryEnabled===true" in WEB_CHAT_HTML
+
+
+
+def test_webchat_supports_reviewed_only_memory_and_promoting_records():
+    assert 'id="memoryReviewedOnly" type="checkbox" checked' in WEB_CHAT_HTML
+    assert "memory_reviewed_only:prefs.memoryReviewedOnly!==false" in WEB_CHAT_HTML
+    assert 'fetch("/api/memory/review"' in WEB_CHAT_HTML
+    assert 'review.textContent="Mark reviewed"' in WEB_CHAT_HTML

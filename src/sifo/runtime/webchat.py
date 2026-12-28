@@ -406,6 +406,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    <div class="group-title">CONTINUOUS LEARNING & KNOWLEDGE MEMORY</div>
    <p class="settings-intro">Only data you explicitly save enters SIFO's local SQLite knowledge memory. Approved knowledge can be searched across conversations; it does not retrain model weights automatically.</p>
    <label class="setting"><span>Use saved knowledge in answers<small>Retrieve matching approved notes before local inference</small></span><input id="memoryEnabled" type="checkbox" checked></label>
+   <label class="setting"><span>Use reviewed knowledge only<small>Do not feed unreviewed chat or document text into the model</small></span><input id="memoryReviewedOnly" type="checkbox" checked></label>
    <div class="memory-status" id="memoryStats" aria-live="polite">Checking local knowledge memory…</div>
    <label class="setting"><span>Include extracted attachment text<small>Only readable text is saved; original media is not interpreted automatically</small></span><input id="includeMemoryAttachments" type="checkbox"></label>
    <button class="memory-action" id="rememberChat" type="button">＋ Save this conversation to shared memory</button>
@@ -421,7 +422,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null,pendingFiles=[];
  let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO";
- const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false,memoryEnabled:true};
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
@@ -1195,6 +1196,17 @@ function safeExternalUrl(value){
      const meta=document.createElement("small");
      meta.textContent="#"+record.id+" · "+record.source_type+" · "+record.trust+" · "+record.created_at;
      const content=document.createElement("p");content.textContent=String(record.content||"").slice(0,1500);
+     const review=document.createElement("button");review.type="button";review.textContent="Mark reviewed";
+     review.hidden=record.trust==="reviewed";
+     review.onclick=async()=>{
+      if(!window.confirm("Have you checked this content and approve it for use as reviewed knowledge?"))return;
+      review.disabled=true;
+      try{
+       const result=await fetch("/api/memory/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({approved:true,record_id:record.id})});
+       const payload=await result.json();if(!result.ok)throw new Error(payload.error||"Review failed");
+       notify("Knowledge marked as reviewed.");await searchMemory();await refreshMemoryStats();
+      }catch(error){review.disabled=false;notify("Could not review memory: "+String(error.message||error))}
+     };
      const remove=document.createElement("button");remove.type="button";remove.textContent="Delete this memory";
      remove.onclick=async()=>{
       if(!window.confirm("Delete this saved knowledge record? This cannot be undone."))return;
@@ -1205,7 +1217,7 @@ function safeExternalUrl(value){
        card.remove();notify("Saved knowledge deleted.");await refreshMemoryStats();
       }catch(error){remove.disabled=false;notify("Could not delete memory: "+String(error.message||error))}
      };
-     card.append(meta,content,remove);container.append(card);
+     card.append(meta,content,review,remove);container.append(card);
     }
    }catch(error){container.textContent="Memory search failed: "+String(error.message||error)}
   }
@@ -1243,7 +1255,7 @@ function safeExternalUrl(value){
     }
     c.messages.push(result);
    }else{
-    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),memory_enabled:prefs.memoryEnabled===true,stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
     liveDraft={role:"assistant",content:"",streaming:true};
     const liveIndex=c.messages.push(liveDraft)-1;save();render();
     let pendingLiveText="",livePaint=0;
@@ -1268,6 +1280,8 @@ function safeExternalUrl(value){
  document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus();resize()});
  $("memoryEnabled").checked=prefs.memoryEnabled!==false;
   $("memoryEnabled").onchange=()=>{prefs.memoryEnabled=$("memoryEnabled").checked;savePrefs();notify(prefs.memoryEnabled?"Saved knowledge will be used when relevant.":"Saved knowledge retrieval is disabled.")};
+  $("memoryReviewedOnly").checked=prefs.memoryReviewedOnly!==false;
+  $("memoryReviewedOnly").onchange=()=>{prefs.memoryReviewedOnly=$("memoryReviewedOnly").checked;savePrefs();notify(prefs.memoryReviewedOnly?"Only reviewed knowledge will be used.":"Unreviewed knowledge may be used when retrieval is enabled.")};
   $("rememberChat").onclick=rememberCurrentConversation;$("memorySearchButton").onclick=searchMemory;$("memoryQuery").onkeydown=event=>{if(event.key==="Enter"){event.preventDefault();searchMemory()}};
   $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value;applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Number($("fontSize").value);applyPrefs();savePrefs()};
  document.querySelectorAll(".accent-choice").forEach(b=>b.onclick=()=>{prefs.accent=b.dataset.value;applyPrefs();savePrefs()});

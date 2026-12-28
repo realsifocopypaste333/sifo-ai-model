@@ -227,6 +227,30 @@ class SQLiteKnowledgeMemory:
             """, (int(record_id), actor))
             return True
 
+    def mark_reviewed(
+        self, record_id: int, *, approved: bool = False, actor: str = "user"
+    ) -> bool:
+        """Mark one record reviewed after a person has checked it."""
+        if not approved:
+            raise PermissionError("Reviewing knowledge requires explicit user approval.")
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT trust FROM knowledge_records WHERE id=?", (int(record_id),)
+            ).fetchone()
+            if row is None:
+                return False
+            if row["trust"] == "reviewed":
+                return True
+            conn.execute(
+                "UPDATE knowledge_records SET trust='reviewed' WHERE id=?",
+                (int(record_id),),
+            )
+            conn.execute("""
+                INSERT INTO knowledge_audit(record_id, action, actor, details_json)
+                VALUES (?, 'marked_reviewed', ?, '{}')
+            """, (int(record_id), actor))
+            return True
+
     def stats(self) -> dict[str, object]:
         with self._connect() as conn:
             count = int(conn.execute("SELECT COUNT(*) FROM knowledge_records").fetchone()[0])
