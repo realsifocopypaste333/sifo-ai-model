@@ -6,12 +6,13 @@ compressed so callers can stream them without materializing whole tensors.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import sqlite3
 import zlib
 from pathlib import Path, PurePosixPath
 from typing import Iterable, Iterator, Any
+
+from sifo.storage.sha256 import TensorSHA256, new_sha256, sha256_hex
 
 
 SCHEMA_VERSION = 1
@@ -186,15 +187,43 @@ class SQLiteModelStore:
             )
 
     @staticmethod
-    def _split_chunks(source: Iterable[bytes], chunk_bytes: int) -> Iterator[bytes]:
+    def _split_chunks(
+        source: Iterable[bytes], chunk_bytes: int
+    ) -> Iterator[bytes | memoryview]:
+        """Yield exact-size read-only views wherever the source permits.
+
+        Large source buffers are sliced directly. Only bytes spanning source
+        boundaries need the pending buffer and an allocation.
+        """
+        if chunk_bytes < 1:
+            raise ValueError("chunk_bytes must be positive")
         pending = bytearray()
         for part in source:
             if not isinstance(part, (bytes, bytearray, memoryview)):
                 raise TypeError("tensor stream must yield bytes-like objects")
-            pending.extend(part)
-            while len(pending) >= chunk_bytes:
-                yield bytes(pending[:chunk_bytes])
-                del pending[:chunk_bytes]
+            view = memoryview(part)
+            if not view.c_contiguous:
+                view = memoryview(view.tobytes())
+            elif view.ndim != 1 or view.format != "B":
+                view = view.cast("B")
+
+            offset = 0
+            if pending:
+                take = min(chunk_bytes - len(pending), len(view))
+                if take:
+                    pending.extend(view[:take])
+                    offset = take
+                if len(pending) == chunk_bytes:
+                    yield bytes(pending)
+                    pending.clear()
+
+            while len(view) - offset >= chunk_bytes:
+                yield view[offset:offset + chunk_bytes].toreadonly()
+                offset += chunk_bytes
+
+            if offset < len(view):
+                pending.extend(view[offset:])
+
         if pending:
             yield bytes(pending)
 
@@ -227,7 +256,7 @@ class SQLiteModelStore:
                 ) from exc
             zstd_compressor = zstandard.ZstdCompressor(level=3)
 
-        digest = hashlib.sha256()
+        tensor_digest = TensorSHA256()
         total = 0
         count = 0
         with self._connect() as conn:
@@ -246,9 +275,8 @@ class SQLiteModelStore:
             )
             tensor_id = int(cursor.lastrowid)
             for raw in self._split_chunks(chunks, self.chunk_bytes):
-                digest.update(raw)
+                checksum = tensor_digest.add_chunk(raw)
                 total += len(raw)
-                checksum = hashlib.sha256(raw).hexdigest()
                 codec = compression_codec if compression else "none"
                 if not compression:
                     payload = raw
@@ -265,10 +293,10 @@ class SQLiteModelStore:
                 count += 1
             conn.execute(
                 "UPDATE tensors SET byte_length=?, chunk_count=?, sha256=? WHERE tensor_id=?",
-                (total, count, digest.hexdigest(), tensor_id),
+                (total, count, tensor_digest.hexdigest(), tensor_id),
             )
         return {"tensor_id": tensor_id, "byte_length": total, "chunk_count": count,
-                "sha256": digest.hexdigest()}
+                "sha256": tensor_digest.hexdigest()}
 
     def put_tensor(self, model_id: str, tensor_name: str, data: bytes, **metadata: Any) -> dict[str, Any]:
         return self.put_tensor_stream(model_id, tensor_name, (data,), **metadata)
@@ -307,7 +335,7 @@ class SQLiteModelStore:
                     raw = bytes(payload)
                 else:
                     raise ModelStoreError(f"unsupported chunk codec: {codec}")
-                if len(raw) != raw_size or hashlib.sha256(raw).hexdigest() != checksum:
+                if len(raw) != raw_size or sha256_hex(raw) != checksum:
                     raise ModelStoreError(f"chunk integrity failure: {tensor_name}[{index}]")
                 expected_index += 1
                 yield raw
@@ -408,7 +436,7 @@ class SQLiteModelStore:
                     )
                 else:
                     raise ModelStoreError(f"unsupported chunk codec: {codec}")
-                if len(raw) != raw_size or hashlib.sha256(raw).hexdigest() != checksum:
+                if len(raw) != raw_size or sha256_hex(raw) != checksum:
                     raise ModelStoreError(f"chunk integrity failure: {tensor_name}[{index}]")
                 left = max(offset, chunk_start) - chunk_start
                 right = min(request_end, chunk_end) - chunk_start
@@ -444,7 +472,7 @@ class SQLiteModelStore:
 
     def verify_tensor(self, model_id: str, tensor_name: str) -> bool:
         info = self.tensor_info(model_id, tensor_name)
-        digest = hashlib.sha256()
+        digest = new_sha256()
         total = 0
         for chunk in self.iter_tensor_chunks(model_id, tensor_name):
             digest.update(chunk)

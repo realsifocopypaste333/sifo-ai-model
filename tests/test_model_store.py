@@ -524,3 +524,29 @@ def test_promote_model_refuses_implicit_canonical_replacement(tmp_path):
     assert store.model_info("canonical")["upstream_name"] == "original"
     assert store.get_tensor_bytes("canonical", "original.weight") == b"old"
     assert store.get_tensor_bytes("staging", "replacement.weight") == b"new"
+
+
+
+def test_chunk_splitter_uses_read_only_views_for_full_source_chunks():
+    source = bytearray(b"abcdefghijkl")
+    chunks = list(SQLiteModelStore._split_chunks([source], 4))
+    assert [bytes(chunk) for chunk in chunks] == [b"abcd", b"efgh", b"ijkl"]
+    assert all(isinstance(chunk, memoryview) and chunk.readonly for chunk in chunks)
+
+
+def test_chunk_splitter_handles_boundaries_and_non_contiguous_views():
+    source = memoryview(b"0123456789")[::2]
+    chunks = list(SQLiteModelStore._split_chunks([b"ab", source, b"XYZ"], 4))
+    assert [bytes(chunk) for chunk in chunks] == [b"ab02", b"468X", b"YZ"]
+
+
+def test_model_store_accepts_zero_copy_views_as_sqlite_blobs(tmp_path):
+    store = SQLiteModelStore(tmp_path / "memoryview.sqlite3", chunk_bytes=4)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = bytearray(b"abcdefghijkl")
+    result = store.put_tensor_stream(
+        "m", "weights", [source], dtype="U8", shape=(len(source),), compression=False,
+    )
+    assert result["chunk_count"] == 3
+    assert store.get_tensor_bytes("m", "weights") == bytes(source)
+    assert store.verify_tensor("m", "weights")
