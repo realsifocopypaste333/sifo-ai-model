@@ -380,8 +380,9 @@ class SQLiteNativeOLMo3Model:
 
     def cache_stats(self) -> dict[str, int]:
         """Expose bounded cache usage so real-device benchmarks can audit RAM."""
+        stager = getattr(self, "stager", None)
         return {
-            "tensor_cache_bytes": int(self.stager.cached_bytes),
+            "tensor_cache_bytes": int(getattr(stager, "cached_bytes", 0)),
             "projection_cache_bytes": int(getattr(self, "_projection_cache_bytes", 0)),
             "projection_cache_limit_bytes": int(getattr(self, "projection_cache_limit", 0)),
             "projection_cache_hits": int(getattr(self, "projection_cache_hits", 0)),
