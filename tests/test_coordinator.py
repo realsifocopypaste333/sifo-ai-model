@@ -37,6 +37,10 @@ def _stack(tmp_path):
 def test_local_references_prevent_unnecessary_web_search(tmp_path):
     router, manager = _stack(tmp_path)
     calls = []
+    local = _source(
+        "Linus Torvalds",
+        "Linus Torvalds is a Finnish-American software engineer known for creating the Linux kernel.",
+    )
     result = manager.coordinate(
         "Who is Linus Torvalds?",
         memory_search=lambda query, **kwargs: [local],
@@ -224,10 +228,6 @@ def test_low_coverage_web_snippets_trigger_at_most_two_bounded_page_reads(tmp_pa
 def test_web_page_reader_is_skipped_when_snippets_have_sufficient_coverage(tmp_path):
     _router, manager = _stack(tmp_path)
     page_calls = []
-    local = _source(
-        "Linus Torvalds",
-        "Linus Torvalds is a Finnish-American software engineer who created the Linux kernel.",
-    )
     result = manager.coordinate(
         "Who is Linus Torvalds?",
         memory_search=lambda query, **kwargs: [],
