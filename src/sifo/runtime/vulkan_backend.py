@@ -578,7 +578,7 @@ class VulkanComputeBackend:
         reference_weights = (
             bf16.astype(np.uint32) << np.uint32(16)
         ).view(np.float32)
-        expected = np.matmul(left, reference_weights.T)
+        expected = np.matmul(left, reference_weights)
         cache_key = ("__sifo_startup_benchmark__", hidden_size, output_size)
 
         def run_gpu():
@@ -608,11 +608,11 @@ class VulkanComputeBackend:
 
         # Warm NumPy's BLAS path separately, then compare medians rather than
         # trusting one noisy timing sample.
-        np.matmul(left, reference_weights.T)
+        np.matmul(left, reference_weights)
         cpu_samples = []
         for _ in range(repeats):
             started = perf_counter()
-            np.matmul(left, reference_weights.T)
+            np.matmul(left, reference_weights)
             cpu_samples.append(perf_counter() - started)
 
         gpu_seconds = float(median(gpu_samples))
