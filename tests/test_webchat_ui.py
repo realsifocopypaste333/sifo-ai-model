@@ -1,6 +1,21 @@
 from sifo.runtime.webchat import WEB_CHAT_HTML
 
 
+
+
+
+def test_new_chat_button_always_opens_a_conversation_during_active_requests():
+    assert 'id="new" type="button"' in WEB_CHAT_HTML
+    start = WEB_CHAT_HTML.index("function fresh(){")
+    end = WEB_CHAT_HTML.index("function hideChat(", start)
+    handler = WEB_CHAT_HTML[start:end]
+    assert "const previousRequestActive=busy" in handler
+    assert "if(busy)return" not in handler
+    assert "chats.unshift(c);active=c.id;showHidden=false;save();render()" in handler
+    assert "previous response will continue in its original conversation" in handler.lower()
+    assert '$("new").onclick=fresh' in WEB_CHAT_HTML
+
+
 def test_chat_removal_only_hides_conversation_data():
     assert "function hideChat(chatId)" in WEB_CHAT_HTML
     assert "c.hidden=true" in WEB_CHAT_HTML

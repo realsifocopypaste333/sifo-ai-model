@@ -321,7 +321,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <div class="app" id="app">
  <aside class="side" id="side">
   <div class="brand"><div class="logo">S</div><div><div class="brand-name">SIFO AI</div><span class="brand-sub">Native Intelligence</span></div></div>
-  <button class="new" id="new"><span class="new-icon">＋</span><span>New chat</span></button>
+  <button class="new" id="new" type="button"><span class="new-icon">＋</span><span>New chat</span></button>
   <div class="search-wrap"><span>⌕</span><input class="search" id="search" type="search" placeholder="Search conversations..." aria-label="Search conversations"></div>
   <div class="section-head"><span class="label">CONVERSATIONS</span><span class="count" id="chatCount">0</span></div>
   <div class="tabs"><button class="tab active" id="activeTab" type="button">Active</button><button class="tab" id="hiddenTab" type="button">Hidden</button></div>
@@ -1112,7 +1112,7 @@ function safeExternalUrl(value){
   });
   if(busy&&!c.messages.some(x=>x.streaming)){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
  }
- function fresh(){if(busy)return;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;save();render();$("prompt").focus()}
+ function fresh(){const previousRequestActive=busy;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;save();render();$("prompt").focus();if(previousRequestActive)notify("New chat opened. The previous response will continue in its original conversation.")}
  function hideChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=true;c.hiddenAt=new Date().toISOString();if(active===chatId)active=null;save();render();notify("Chat hidden. Its messages are still saved.")}
  function restoreChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=false;delete c.hiddenAt;showHidden=false;active=chatId;save();render();notify("Conversation restored.")}
  function resize(){const t=$("prompt");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,170)+"px"}
