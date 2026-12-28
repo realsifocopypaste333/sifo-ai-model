@@ -718,6 +718,9 @@ class SIFOCoordinator:
             feedback = connection.execute(
                 "SELECT outcome,COUNT(*) AS count FROM answer_feedback GROUP BY outcome"
             ).fetchall()
+            feedback_tags = connection.execute(
+                "SELECT tag,COUNT(*) AS count FROM answer_feedback GROUP BY tag ORDER BY count DESC,tag"
+            ).fetchall()
             by_intent = connection.execute("""
                 SELECT r.intent,
                        COUNT(f.id) AS rated,
@@ -767,6 +770,9 @@ class SIFOCoordinator:
                 "total": sum(rated.values()),
                 "helpful": rated.get("helpful", 0),
                 "needs_work": rated.get("needs_work", 0),
+            },
+            "feedback_by_tag": {
+                row["tag"]: int(row["count"]) for row in feedback_tags
             },
             "by_intent": intent_feedback,
             "review_queue": review_queue,
