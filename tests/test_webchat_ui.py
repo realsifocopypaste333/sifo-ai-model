@@ -493,7 +493,9 @@ def test_answer_coordinator_sources_feedback_and_decision_are_rendered():
     assert 'strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label)' in WEB_CHAT_HTML
     assert "x.webSources" in WEB_CHAT_HTML
     assert 'fetch("/api/answer-orchestration/feedback"' in WEB_CHAT_HTML
-    assert 'outcome,tag:"other"' in WEB_CHAT_HTML
+    assert "body:JSON.stringify({route_id:x.answerOrchestration.route_id,outcome,tag})" in WEB_CHAT_HTML
+    assert '["accuracy","Accuracy"]' in WEB_CHAT_HTML
+    assert "answer-feedback-reason" in WEB_CHAT_HTML
     assert 'x.answerFeedback=outcome' in WEB_CHAT_HTML
     assert "feedbackStats.total" in WEB_CHAT_HTML
 
