@@ -2281,6 +2281,8 @@ def create_native_ollama_server(
     knowledge_memory_lock = threading.Lock()
     answer_orchestrator_instance = None
     answer_orchestrator_lock = threading.Lock()
+    answer_coordinator_instance = None
+    answer_coordinator_lock = threading.Lock()
 
     def _get_attachment_store():
         nonlocal attachment_store_instance
@@ -2318,6 +2320,21 @@ def create_native_ollama_server(
                         home / "orchestration.sqlite3"
                     )
         return answer_orchestrator_instance
+
+    def _get_answer_coordinator():
+        nonlocal answer_coordinator_instance
+        if answer_coordinator_instance is None:
+            with answer_coordinator_lock:
+                if answer_coordinator_instance is None:
+                    from sifo.orchestration.coordinator import SIFOCoordinator
+                    home = Path(os.environ.get(
+                        "SIFO_HOME", "~/.local/share/sifo"
+                    )).expanduser()
+                    answer_coordinator_instance = SIFOCoordinator(
+                        home / "orchestration.sqlite3",
+                        _get_answer_orchestrator(),
+                    )
+        return answer_coordinator_instance
 
     def _check_same_origin(handler: BaseHTTPRequestHandler) -> None:
         origin = handler.headers.get("Origin")
@@ -3157,6 +3174,26 @@ def create_native_ollama_server(
             except (OSError, sqlite3.Error):
                 self._send(503, {"error": "Local knowledge memory could not delete this record."})
 
+        def _serve_answer_feedback(self, payload: dict[str, Any]) -> None:
+            try:
+                _check_same_origin(self)
+                route_id = payload.get("route_id")
+                outcome = payload.get("outcome")
+                tag = payload.get("tag") or "other"
+                result = _get_answer_coordinator().record_feedback(
+                    route_id, outcome, tag
+                )
+                if not result["recorded"]:
+                    self._send(409, {"error": "Feedback has already been recorded for this answer.", **result})
+                    return
+                self._send(201, result)
+            except LookupError as exc:
+                self._send(404, {"error": str(exc)[:300]})
+            except (ValueError, TypeError) as exc:
+                self._send(400, {"error": str(exc)[:300]})
+            except (OSError, sqlite3.Error):
+                self._send(503, {"error": "Answer feedback could not be recorded."})
+
         def do_GET(self) -> None:
             try:
                 _check_same_origin(self)
@@ -3210,7 +3247,9 @@ def create_native_ollama_server(
                 self._serve_memory_search()
             elif urlsplit(self.path).path == "/api/answer-orchestration":
                 try:
-                    self._send(200, {"answer_orchestration": _get_answer_orchestrator().stats()})
+                    answer_stats = _get_answer_orchestrator().stats()
+                    answer_stats["coordinator"] = _get_answer_coordinator().stats()
+                    self._send(200, {"answer_orchestration": answer_stats})
                 except (OSError, RuntimeError, sqlite3.Error):
                     self._send(503, {"error": "Answer orchestration statistics are temporarily unavailable."})
             elif urlsplit(self.path).path == "/api/status":
@@ -3259,6 +3298,9 @@ def create_native_ollama_server(
                     return
                 if self.path == "/api/memory/forget":
                     self._serve_memory_forget(payload)
+                    return
+                if self.path == "/api/answer-orchestration/feedback":
+                    self._serve_answer_feedback(payload)
                     return
                 if self.path == "/api/cancel":
                     request_id = payload.get("request_id")
