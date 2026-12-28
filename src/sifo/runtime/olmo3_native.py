@@ -357,6 +357,13 @@ class SQLiteNativeOLMo3Model:
         """
         if not 0 <= index < self.profile.layers:
             raise IndexError("OLMo 3 layer index out of range")
+        prefix = f"model.layers.{index}."
+        selected_suffixes = (
+            "self_attn.q_norm.weight",
+            "self_attn.k_norm.weight",
+            "post_attention_layernorm.weight",
+            "post_feedforward_layernorm.weight",
+        )
         names = self._layer_parameter_names[index]
         result = {name: self.stager.get(name) for name in names}
         missing = [prefix + suffix for suffix in selected_suffixes if prefix + suffix not in result]
