@@ -192,6 +192,7 @@ def _llama_inspection(**overrides):
         "source_revision": PIN,
         "requested_task": "text-generation",
         "tensor_dtypes": ["BF16"],
+        "required_operators": ("attention", "matmul", "rmsnorm", "rope"),
         "estimated_working_set_bytes": 512 * 1024**2,
     }
     options.update(overrides)
