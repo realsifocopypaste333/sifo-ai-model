@@ -100,3 +100,25 @@ Prototipe compiler.py, vulkan_engine.py, runtime.py, dan main.py berguna sebagai
 ## Status
 
 Dokumen ini adalah desain teknis. Backend Vulkan saat ini di branch aktif hanya mempercepat perkalian matriks padat. Jangan menyatakan keseluruhan graf OLMo berjalan di Vulkan sebelum semua operator, parity, sinkronisasi, memori, dan penerimaan perangkat nyata berhasil.
+
+
+## Jalur eksekusi Vulkan saat ini dan efisiensi GPU
+
+Backend opsional saat ini memakai wgpu-native melalui backend Vulkan. Pemilihan perangkat meminta preferensi adapter berkinerja tinggi dan mencatat informasi adapter serta limit perangkat WebGPU. Ini tidak mengubah driver vendor dan tidak mengklaim memiliki kueri portable untuk budget VRAM yang tersedia saat itu.
+
+Jalur proyeksi padat kini memiliki:
+- LRU buffer bobot device-side dengan batas byte. Pemanggilan proyeksi OLMo membawa kunci model/tensor/rentang baris yang stabil agar langkah decode berikutnya dapat memakai ulang bobot yang sudah diunggah.
+- Buffer input, output, dan parameter yang dapat digunakan ulang. Eksekusi token normal tidak lagi membuat dan menghancurkan seluruh scratch buffer pada setiap proyeksi.
+- Entry point shader matrix-vector khusus batch-1. Inferensi autoregresif memproses satu token per langkah, sehingga kernel ini menghindari sebagian besar lane baris output yang tidak aktif pada kernel matriks 16x16 ketika M=1.
+- Kernel matrix/matrix bertile untuk M lebih besar, dengan ukuran binding dan dimensi dispatch dibatasi oleh limit perangkat wgpu yang nyata.
+- Penghitung hit/miss/eviction cache, upload, dispatch, readback, dan byte resident. Cache bobot default 384 MiB dan dapat diatur dengan `SIFO_VULKAN_WEIGHT_CACHE_MIB`; isi nol menonaktifkan cache. `SIFO_VULKAN_MAX_BINDING_MIB` membatasi setiap storage binding.
+
+Graf saat ini masih menjalankan embedding, normalisasi, RoPE, attention, operasi KV cache, sampling, dan tokenisasi di CPU. Setiap proyeksi padat masih melakukan readback hasil ke CPU karena operator tersebut memakainya di sana. Jadi jalurnya hybrid Vulkan + CPU, bukan transformer full-GPU. Residensi penuh di GPU dan penghapusan readback per proyeksi membutuhkan porting serta validasi seluruh graf, bukan sekadar mengunggah bobot.
+
+### Pemeriksaan installer dan driver
+
+`./install.sh` memasang paket Python wgpu, lalu menguji apakah adapter Vulkan perangkat keras benar-benar dapat diinisialisasi. Installer melaporkan informasi adapter dan limit perangkat. Installer tidak memasang paket dengan sudo, mengganti driver NVIDIA/AMD/Intel, mengubah file Vulkan ICD, atau memodifikasi modul kernel. Pada Debian/Ubuntu, installer menampilkan petunjuk paket loader Vulkan/Mesa yang relevan jika pemeriksaan gagal. Atur `SIFO_REQUIRE_VULKAN=1` agar adapter perangkat keras yang tidak tersedia menjadi kegagalan instalasi; secara default fallback CPU tetap tersedia.
+
+### Penerimaan
+
+Jalankan pada perangkat target dan bandingkan CPU dengan Vulkan untuk matriks identik serta output model lengkap. Catat model GPU/driver, tipe adapter, limit wgpu, hit rate cache bobot, MiB upload, MiB readback, jumlah dispatch, peak RSS, penggunaan VRAM, latensi per token, dan tokens/detik. Tes software yang lulus atau keberhasilan inisialisasi adapter bukan bukti jalur GPU nyata lebih cepat. Backend harus di-benchmark pada GPU target sebelum mengklaim utilisasi penuh atau peningkatan kecepatan.
