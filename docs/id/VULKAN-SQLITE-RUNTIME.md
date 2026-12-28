@@ -111,7 +111,7 @@ Jalur proyeksi padat kini memiliki:
 - Buffer input, output, dan parameter yang dapat digunakan ulang. Eksekusi token normal tidak lagi membuat dan menghancurkan seluruh scratch buffer pada setiap proyeksi.
 - Entry point shader matrix-vector khusus batch-1. Inferensi autoregresif memproses satu token per langkah, sehingga kernel ini menghindari sebagian besar lane baris output yang tidak aktif pada kernel matriks 16x16 ketika M=1.
 - Kernel matrix/matrix bertile untuk M lebih besar, dengan ukuran binding dan dimensi dispatch dibatasi oleh limit perangkat wgpu yang nyata.
-- Penghitung hit/miss/eviction cache, upload, dispatch, readback, dan byte resident. Cache bobot default 384 MiB dan dapat diatur dengan `SIFO_VULKAN_WEIGHT_CACHE_MIB`; isi nol menonaktifkan cache. `SIFO_VULKAN_MAX_BINDING_MIB` membatasi setiap storage binding.
+- Penghitung hit/miss/eviction cache, upload, dispatch, readback, dan byte resident. Cache bobot default 384 MiB untuk adapter diskret, 128 MiB untuk adapter terintegrasi/memori bersama, dan nol untuk adapter software/CPU. Atur dengan `SIFO_VULKAN_WEIGHT_CACHE_MIB`; isi nol menonaktifkan cache. `SIFO_VULKAN_MAX_BINDING_MIB` membatasi setiap storage binding.
 
 Graf saat ini masih menjalankan embedding, normalisasi, RoPE, attention, operasi KV cache, sampling, dan tokenisasi di CPU. Setiap proyeksi padat masih melakukan readback hasil ke CPU karena operator tersebut memakainya di sana. Jadi jalurnya hybrid Vulkan + CPU, bukan transformer full-GPU. Residensi penuh di GPU dan penghapusan readback per proyeksi membutuhkan porting serta validasi seluruh graf, bukan sekadar mengunggah bobot.
 
