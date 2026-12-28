@@ -701,11 +701,18 @@ class AnswerOrchestrator:
                 "WHERE catalogue_version=? GROUP BY axis ORDER BY axis",
                 (CATALOGUE_VERSION,),
             ).fetchall()
+            route_catalogues = connection.execute(
+                "SELECT catalogue_version,COUNT(*) AS count "
+                "FROM answer_route_events GROUP BY catalogue_version ORDER BY catalogue_version"
+            ).fetchall()
         return {
             "routes_recorded": int(routes),
             "intent_counts": {row["intent"]: int(row["count"]) for row in intents},
             "variation_axes": {row["axis"]: int(row["values_count"]) for row in axes},
             "combination_space": self.combination_count(),
             "catalogue_version": meta.get("catalogue_version", ""),
+            "route_catalogue_counts": {
+                row["catalogue_version"]: int(row["count"]) for row in route_catalogues
+            },
             "schema_version": int(meta.get("schema_version", "0")),
         }
