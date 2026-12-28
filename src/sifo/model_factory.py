@@ -161,8 +161,10 @@ class ModelDescriptor:
         )
         if isinstance(self.estimated_working_set_bytes, bool) or not isinstance(self.estimated_working_set_bytes, int) or self.estimated_working_set_bytes < 0:
             raise ModelCompatibilityError("estimated_working_set_bytes cannot be negative")
-        if self.source_revision is not None and not self.source_revision.strip():
-            raise ModelCompatibilityError("source_revision cannot be blank")
+        if self.source_revision is not None and (
+            not isinstance(self.source_revision, str) or not self.source_revision.strip()
+        ):
+            raise ModelCompatibilityError("source_revision must be a non-empty string when supplied")
 
 
 @dataclass(frozen=True)
@@ -461,12 +463,21 @@ def detect_model_architecture(config: Mapping[str, Any]) -> ArchitectureDetectio
 
 
 def _validate_config_dimensions(config: Mapping[str, Any], prefix: str = "config") -> None:
+    vector_keys = {"image_size", "patch_size"}
     for key in _DIMENSION_KEYS:
         value = config.get(key)
         if value is None:
             continue
-        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-            raise ModelCompatibilityError(f"{prefix}.{key} must be a positive integer")
+        if key in vector_keys and isinstance(value, (list, tuple)):
+            valid = bool(value) and all(
+                isinstance(item, int) and not isinstance(item, bool) and item > 0
+                for item in value
+            )
+        else:
+            valid = isinstance(value, int) and not isinstance(value, bool) and value > 0
+        if not valid:
+            expected = "positive integer(s)" if key in vector_keys else "a positive integer"
+            raise ModelCompatibilityError(f"{prefix}.{key} must contain {expected}")
     for key in ("text_config", "vision_config", "image_config", "audio_config", "video_config"):
         nested = config.get(key)
         if isinstance(nested, Mapping):
@@ -624,7 +635,9 @@ class AdapterRegistry:
             blockers.append("unsupported modalities: " + ", ".join(missing_modalities))
         if descriptor.source_format not in caps.source_formats:
             blockers.append(f"source format '{descriptor.source_format}' is not supported")
-        if caps.supported_dtypes:
+        if descriptor.tensor_dtypes and not caps.supported_dtypes:
+            blockers.append("adapter does not declare supported tensor dtypes")
+        elif caps.supported_dtypes:
             missing_dtypes = sorted(set(descriptor.tensor_dtypes) - set(caps.supported_dtypes))
             if missing_dtypes:
                 blockers.append("unsupported tensor dtypes: " + ", ".join(missing_dtypes))
@@ -732,6 +745,8 @@ class AdapterRegistry:
         """Choose only among caller-supplied, freshly measured native runtimes."""
         if not runtime_targets:
             raise ModelCompatibilityError("no native runtime capabilities were supplied")
+        if any(not isinstance(target, RuntimeCapabilities) for target in runtime_targets):
+            raise ModelCompatibilityError("runtime_targets must contain RuntimeCapabilities objects")
         adapter = self.resolve(descriptor)
         caps = adapter.capabilities
         rejected: list[str] = []
@@ -742,8 +757,9 @@ class AdapterRegistry:
             if target.backend == "vulkan" and not caps.native_vulkan:
                 rejected.append("Vulkan: adapter has no qualified native Vulkan graph")
                 continue
-            if not caps.runtime_abi_min <= target.runtime_abi and (
-                caps.runtime_abi_max is None or target.runtime_abi <= caps.runtime_abi_max
+            if (
+                target.runtime_abi < caps.runtime_abi_min
+                or (caps.runtime_abi_max is not None and target.runtime_abi > caps.runtime_abi_max)
             ):
                 rejected.append(f"{target.backend}: runtime ABI {target.runtime_abi} is incompatible")
                 continue
@@ -752,6 +768,9 @@ class AdapterRegistry:
                 rejected.append(
                     f"{target.backend}: runtime lacks operators " + ", ".join(missing_ops)
                 )
+                continue
+            if descriptor.tensor_dtypes and not target.supported_dtypes:
+                rejected.append(f"{target.backend}: runtime did not declare supported tensor dtypes")
                 continue
             if target.supported_dtypes:
                 missing_dtypes = sorted(
