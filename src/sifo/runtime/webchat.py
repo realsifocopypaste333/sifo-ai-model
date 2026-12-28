@@ -160,6 +160,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .accent-choice[data-value="lime"]{background:#b9f36b}.accent-choice[data-value="blue"]{background:#80b9ff}.accent-choice[data-value="violet"]{background:#c5a4ff}.accent-choice[data-value="orange"]{background:#ffbd79}
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:10px 14px;border-radius:10px;font-size:11px;z-index:30;box-shadow:var(--shadow);transition:.2s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+.memory-action{width:100%;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);padding:9px 11px;font-size:11px;font-weight:750;text-align:left;margin:6px 0}.memory-action:hover{border-color:var(--accent)}.memory-action:disabled{opacity:.55;cursor:wait}.memory-search-row{display:flex;gap:6px;margin-top:8px}.memory-search-row input{min-width:0;flex:1;background:var(--input);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px;font-size:11px}.memory-results{display:grid;gap:7px;margin-top:9px}.memory-result{border:1px solid var(--line);border-radius:9px;background:var(--input);padding:9px;font-size:10px;line-height:1.5;overflow-wrap:anywhere}.memory-result small{display:block;color:var(--muted);margin-bottom:5px}.memory-result p{margin:0 0 7px;white-space:pre-wrap}.memory-result button{border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);padding:4px 7px;font-size:9px}.memory-status{font-size:10px;color:var(--muted);line-height:1.5;margin:8px 0}
 .mobile-overlay{display:none}
 .ai-status{width:min(var(--content-width),calc(100% - 36px));margin:14px auto 0;padding:14px 16px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:16px;background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 62%);box-shadow:0 12px 36px #00000012;display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:13px;animation:status-in .24s ease-out}
 @keyframes status-in{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}
@@ -401,7 +402,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   <label class="setting"><span>Maximum new tokens</span><input id="tokens" type="number" min="1" max="1024" step="16" value="256"></label>
   <label class="setting"><span>Top-p</span><input id="topP" type="number" min=".01" max="1" step=".05" value=".95"></label>
  </div>
- <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">The remove button only hides a conversation from the active list. Its messages remain in this browser and are included in exported backups.</p></div>
+ <div class="setting-group">
+   <div class="group-title">CONTINUOUS LEARNING & KNOWLEDGE MEMORY</div>
+   <p class="settings-intro">Only data you explicitly save enters SIFO's local SQLite knowledge memory. Approved knowledge can be searched across conversations; it does not retrain model weights automatically.</p>
+   <label class="setting"><span>Use saved knowledge in answers<small>Retrieve matching approved notes before local inference</small></span><input id="memoryEnabled" type="checkbox" checked></label>
+   <div class="memory-status" id="memoryStats" aria-live="polite">Checking local knowledge memory…</div>
+   <label class="setting"><span>Include extracted attachment text<small>Only readable text is saved; original media is not interpreted automatically</small></span><input id="includeMemoryAttachments" type="checkbox"></label>
+   <button class="memory-action" id="rememberChat" type="button">＋ Save this conversation to shared memory</button>
+   <div class="memory-search-row"><input id="memoryQuery" type="search" maxlength="300" placeholder="Search saved knowledge"><button class="memory-action" id="memorySearchButton" type="button" style="width:auto">Search</button></div>
+   <div class="memory-results" id="memoryResults" aria-live="polite"></div>
+  </div>
+  <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">Chat history remains in this browser. Saving to shared knowledge memory is a separate action. You can disable retrieval or delete individual saved records above.</p></div>
 </aside>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -410,7 +421,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null,pendingFiles=[];
  let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO";
- const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false};
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false,memoryEnabled:true};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
@@ -1130,7 +1141,75 @@ function safeExternalUrl(value){
   if(!terminal)throw new Error("The SIFO stream ended before its completion frame. Check the server log and connection.");
   return {message:{role:"assistant",content:answer},cancelled:Boolean(terminal.cancelled)};
  }
- async function send(value){
+ async function refreshMemoryStats(){
+   try{
+    const response=await fetch("/api/memory",{cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Memory status unavailable");
+    const info=data.memory||{};
+    $("memoryStats").textContent=(Number(info.records)||0)+" saved records · "+(info.fts5?"FTS5 search":"SQLite fallback search")+" · local SQLite";
+   }catch(error){$("memoryStats").textContent="Memory unavailable: "+String(error.message||error)}
+  }
+  async function rememberCurrentConversation(){
+   const conversation=current();
+   if(!conversation){notify("There is no active conversation to save.");return}
+   const messages=(conversation.messages||[]).filter(message=>
+    ["user","assistant"].includes(message.role)&&!message.directSearch&&!message.streaming&&String(message.content||"").trim()
+   ).map(message=>({role:message.role,content:String(message.content).slice(0,200000)}));
+   if(!messages.length){notify("No readable chat messages are available to save.");return}
+   const attachmentIds=$("includeMemoryAttachments").checked
+    ? [...new Set((conversation.messages||[]).flatMap(message=>
+       Array.isArray(message.attachments)?message.attachments.map(file=>file.id):[]
+      ).filter(value=>typeof value==="string"))].slice(0,12):[];
+   const button=$("rememberChat");button.disabled=true;button.textContent="Saving approved knowledge…";
+   try{
+    const response=await fetch("/api/memory/remember",{
+     method:"POST",headers:{"Content-Type":"application/json"},
+     body:JSON.stringify({
+      approved:true,conversation_id:conversation.id,title:title(conversation),
+      messages,include_attachments:$("includeMemoryAttachments").checked,
+      attachment_ids:attachmentIds
+     })
+    });
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Knowledge save failed");
+    const total=(Number(data.saved)||0)+(Number(data.attachments_saved)||0);
+    notify("Saved "+total+" new records; "+(Number(data.duplicates)||0)+" duplicates skipped.");
+    await refreshMemoryStats();
+   }catch(error){notify("Could not save knowledge: "+String(error.message||error))}
+   finally{button.disabled=false;button.textContent="＋ Save this conversation to shared memory"}
+  }
+  async function searchMemory(){
+   const query=$("memoryQuery").value.trim(),container=$("memoryResults");
+   container.replaceChildren();
+   if(!query){container.textContent="Enter a search phrase.";return}
+   container.textContent="Searching local memory…";
+   try{
+    const response=await fetch("/api/memory/search?"+new URLSearchParams({q:query,limit:"8"}),{cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Memory search failed");
+    container.replaceChildren();
+    if(!data.results.length){container.textContent="No matching saved knowledge.";return}
+    for(const record of data.results){
+     const card=document.createElement("article");card.className="memory-result";
+     const meta=document.createElement("small");
+     meta.textContent="#"+record.id+" · "+record.source_type+" · "+record.trust+" · "+record.created_at;
+     const content=document.createElement("p");content.textContent=String(record.content||"").slice(0,1500);
+     const remove=document.createElement("button");remove.type="button";remove.textContent="Delete this memory";
+     remove.onclick=async()=>{
+      if(!window.confirm("Delete this saved knowledge record? This cannot be undone."))return;
+      remove.disabled=true;
+      try{
+       const result=await fetch("/api/memory/forget",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({approved:true,record_id:record.id})});
+       const payload=await result.json();if(!result.ok)throw new Error(payload.error||"Delete failed");
+       card.remove();notify("Saved knowledge deleted.");await refreshMemoryStats();
+      }catch(error){remove.disabled=false;notify("Could not delete memory: "+String(error.message||error))}
+     };
+     card.append(meta,content,remove);container.append(card);
+    }
+   }catch(error){container.textContent="Memory search failed: "+String(error.message||error)}
+  }
+  async function send(value){
   value=String(value||"").trim();const filesToUpload=pendingFiles.slice();if((!value&&!filesToUpload.length)||busy)return;if(!value)value="Please review the attached file(s) and help me understand them.";
   if(!active)fresh();let c=current();if(!c)return;
   if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}
@@ -1164,7 +1243,7 @@ function safeExternalUrl(value){
     }
     c.messages.push(result);
    }else{
-    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),memory_enabled:prefs.memoryEnabled===true,stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
     liveDraft={role:"assistant",content:"",streaming:true};
     const liveIndex=c.messages.push(liveDraft)-1;save();render();
     let pendingLiveText="",livePaint=0;
@@ -1187,13 +1266,16 @@ function safeExternalUrl(value){
  $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=toggleSidebar;$("mobileOverlay").onclick=closeMobileSidebar;$("export").onclick=exportChats;$("search").oninput=renderHistory;
  $("activeTab").onclick=()=>{showHidden=false;if(current()&&current().hidden)active=null;render()};$("hiddenTab").onclick=()=>{showHidden=true;if(current()&&!current().hidden)active=null;render()};
  document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus();resize()});
- $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value;applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Number($("fontSize").value);applyPrefs();savePrefs()};
+ $("memoryEnabled").checked=prefs.memoryEnabled!==false;
+  $("memoryEnabled").onchange=()=>{prefs.memoryEnabled=$("memoryEnabled").checked;savePrefs();notify(prefs.memoryEnabled?"Saved knowledge will be used when relevant.":"Saved knowledge retrieval is disabled.")};
+  $("rememberChat").onclick=rememberCurrentConversation;$("memorySearchButton").onclick=searchMemory;$("memoryQuery").onkeydown=event=>{if(event.key==="Enter"){event.preventDefault();searchMemory()}};
+  $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value;applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Number($("fontSize").value);applyPrefs();savePrefs()};
  document.querySelectorAll(".accent-choice").forEach(b=>b.onclick=()=>{prefs.accent=b.dataset.value;applyPrefs();savePrefs()});
  ["temp","topP","tokens"].forEach((key)=>$(key).onchange=()=>{const v=Number($(key).value);if(!Number.isFinite(v))return;if(key==="temp")prefs.temperature=Math.max(0,Math.min(2,v));if(key==="topP")prefs.topP=Math.max(.01,Math.min(1,v));if(key==="tokens")prefs.tokens=Math.max(1,Math.min(1024,Math.round(v)));applyPrefs();savePrefs()});
  window.addEventListener("resize",scrollToLatest,{passive:true});if(window.visualViewport)window.visualViewport.addEventListener("resize",scrollToLatest,{passive:true});
  try{const parsed=JSON.parse(localStorage.getItem(CHAT_KEY)||"[]");if(Array.isArray(parsed))chats=parsed.map(c=>({...c,hidden:Boolean(c.hidden),messages:Array.isArray(c.messages)?c.messages:[]}))}catch{chats=[]}
  try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})}}catch{prefs={...defaults}}
- applyPrefs();render()
+ applyPrefs();render();refreshMemoryStats()
 })();
 </script>
 </body>

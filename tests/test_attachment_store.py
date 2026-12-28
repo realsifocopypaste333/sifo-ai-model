@@ -105,3 +105,15 @@ def test_streaming_store_accepts_files_larger_than_32_mib(tmp_path):
     chunks = list(store.iter_chunks(item["id"], "chat_large"))
     assert sum(map(len, chunks)) == expected_size
     assert max(map(len, chunks)) <= 256 * 1024
+
+
+
+def test_knowledge_items_for_requires_same_conversation_and_returns_extracted_text(tmp_path):
+    store = SQLiteAttachmentStore(tmp_path / "attachments.sqlite3")
+    item = store.store("conversation-a", "notes.txt", b"Only extracted text enters memory.")
+    values = store.knowledge_items_for([item["id"]], "conversation-a")
+    assert len(values) == 1
+    assert values[0]["extracted_text"] == "Only extracted text enters memory."
+    assert values[0]["sha256"] == item["sha256"]
+    with pytest.raises(AttachmentError):
+        store.knowledge_items_for([item["id"]], "conversation-b")

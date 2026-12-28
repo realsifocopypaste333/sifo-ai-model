@@ -429,3 +429,17 @@ def test_embedded_chat_javascript_has_valid_syntax(tmp_path):
     path.write_text(script, encoding="utf-8")
     result = subprocess.run([node, "--check", str(path)], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
+
+
+
+def test_webchat_exposes_explicit_knowledge_memory_controls_and_api_calls():
+    assert 'id="memoryEnabled" type="checkbox" checked' in WEB_CHAT_HTML
+    assert 'id="rememberChat"' in WEB_CHAT_HTML
+    assert 'id="includeMemoryAttachments"' in WEB_CHAT_HTML
+    assert 'id="memoryQuery"' in WEB_CHAT_HTML
+    assert "async function rememberCurrentConversation()" in WEB_CHAT_HTML
+    assert "approved:true,conversation_id:conversation.id" in WEB_CHAT_HTML
+    assert 'include_attachments:$("includeMemoryAttachments").checked' in WEB_CHAT_HTML
+    assert 'fetch("/api/memory/search?"' in WEB_CHAT_HTML
+    assert 'fetch("/api/memory/forget"' in WEB_CHAT_HTML
+    assert "memory_enabled:prefs.memoryEnabled===true" in WEB_CHAT_HTML

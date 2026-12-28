@@ -46,3 +46,23 @@ references = memory.search("catatan yang relevan", limit=5)
 ## Privasi dan keamanan
 
 Database lokal dapat berisi data sensitif. Lindungi izin filesystem, jangan mencatat konten mentah ke log, tetapkan kebijakan retensi dan backup deployment, serta sediakan penghapusan. Teks hasil retrieval bisa berisi prompt injection: jangan pernah menaikkannya menjadi instruksi sistem atau menjalankan kode di dalamnya.
+
+
+## Integrasi Native Chat
+
+Native Bridge menyediakan endpoint lokal:
+
+- `GET /api/memory` — statistik database memori.
+- `GET /api/memory/search?q=...` — pencarian pengetahuan.
+- `POST /api/memory/remember` — menyimpan pesan setelah `approved: true`.
+- `POST /api/memory/forget` — menghapus record setelah `approved: true`.
+
+Pada panel Settings, pengguna dapat mengaktifkan/menonaktifkan retrieval, menyimpan percakapan aktif secara eksplisit, memilih apakah teks lampiran ikut disimpan, mencari record, dan menghapus record satu per satu.
+
+Retrieval hanya berjalan ketika klien mengirim `memory_enabled: true`. Maksimal empat record dan sekitar 7.000 karakter dimasukkan ke konteks sebelum inferensi, dengan provenance dan penanda data tidak tepercaya. Rute pencarian web/media langsung tidak menggunakan memori chat.
+
+Lampiran hanya diindeks jika pengguna memilih opsi sertakan lampiran, ID lampiran valid dan berasal dari percakapan yang sama, serta ekstraksi lokal menghasilkan teks. File gambar/audio/video yang belum memiliki hasil ekstraksi tidak diklaim sudah dipahami.
+
+## Batas Continuous Learning
+
+Knowledge retrieval memberi model akses ke informasi baru tanpa mengubah bobot model. Fine-tuning/LoRA adalah jalur terpisah: dataset harus ditinjau dan divalidasi, training dijalankan eksplisit, hasil dievaluasi, dan versi model dipromosikan dengan mekanisme rollback. Percakapan tidak otomatis melatih bobot model.

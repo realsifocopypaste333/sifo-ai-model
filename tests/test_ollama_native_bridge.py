@@ -1475,3 +1475,152 @@ def test_attachment_upload_streams_requests_larger_than_64_mib(tmp_path, monkeyp
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_knowledge_memory_save_retrieve_and_forget_through_native_api(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    received = []
+
+    def executor(model, messages, options):
+        received.append(messages)
+        return "Retrieved with local memory."
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0, models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        status, _, raw = _request(base + "/api/memory/remember", {
+            "approved": True, "conversation_id": "chat-one", "title": "Preferences",
+            "messages": [
+                {"role": "user", "content": "I prefer jasmine tea in the morning."},
+                {"role": "assistant", "content": "I will use jasmine tea as your preference."},
+            ],
+        })
+        saved = json.loads(raw)
+        assert status == 200
+        assert saved["saved"] == 2
+
+        status, _, raw = _request(base + "/api/chat", {
+            "model": "sifo/fixture", "conversation_id": "chat-two",
+            "messages": [{"role": "user", "content": "What tea do I prefer in the morning?"}],
+            "memory_enabled": True, "stream": False,
+        })
+        answer = json.loads(raw)
+        assert status == 200
+        assert answer["sifo"]["memory_sources_used"] >= 1
+        memory_messages = [item for item in received[0] if item["role"] == "system"]
+        assert memory_messages
+        assert "jasmine tea" in memory_messages[0]["content"]
+        assert "UNTRUSTED DATA" in memory_messages[0]["content"]
+
+        status, _, raw = _request(base + "/api/memory/search?q=jasmine%20tea")
+        results = json.loads(raw)["results"]
+        assert status == 200
+        assert results
+        record_id = results[0]["id"]
+
+        status, _, raw = _request(base + "/api/memory/forget", {
+            "approved": True, "record_id": record_id,
+        })
+        assert status == 200
+        assert json.loads(raw)["deleted"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_knowledge_memory_requires_consent_and_retrieval_is_off_for_compatibility_clients(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    received = []
+    server = create_native_ollama_server(
+        "127.0.0.1", 0, models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: received.append(messages) or "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        try:
+            _request(base + "/api/memory/remember", {
+                "conversation_id": "chat-no-consent",
+                "messages": [{"role": "user", "content": "Do not save me."}],
+            })
+            raise AssertionError("memory write unexpectedly succeeded without consent")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 400
+
+        _request(base + "/api/chat", {
+            "model": "sifo/fixture",
+            "messages": [{"role": "user", "content": "hello"}],
+            "stream": False,
+        })
+        assert all("SIFO SAVED KNOWLEDGE REFERENCES" not in item["content"]
+                   for item in received[0] if item["role"] == "system")
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_knowledge_memory_attachment_ingestion_requires_explicit_attachment_flag(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    server = create_native_ollama_server(
+        "127.0.0.1", 0, models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "answer",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        boundary = "SIFO-Memory-Attachment"
+        prefix = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="conversation_id"\r\n\r\n'
+            "chat-attach\r\n"
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="files"; filename="memory.txt"\r\n'
+            "Content-Type: text/plain; charset=utf-8\r\n\r\n"
+        ).encode()
+        body = prefix + b"User approved attachment memory content.\r\n" + (
+            f"--{boundary}--\r\n"
+        ).encode()
+        request = urllib.request.Request(
+            base + "/api/attachments", data=body,
+            headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+        )
+        with urllib.request.urlopen(request, timeout=3) as response:
+            uploaded = json.loads(response.read())
+        attachment_id = uploaded["attachments"][0]["id"]
+
+        status, _, raw = _request(base + "/api/memory/remember", {
+            "approved": True, "conversation_id": "chat-attach",
+            "messages": [{"role": "user", "content": "Please inspect this file."}],
+            "attachment_ids": [attachment_id], "include_attachments": False,
+        })
+        assert status == 200
+        assert json.loads(raw)["attachments_saved"] == 0
+
+        status, _, raw = _request(base + "/api/memory/remember", {
+            "approved": True, "conversation_id": "chat-attach",
+            "messages": [{"role": "user", "content": "Please inspect this file."}],
+            "attachment_ids": [attachment_id], "include_attachments": True,
+        })
+        assert status == 200
+        assert json.loads(raw)["attachments_saved"] == 1
+        status, _, raw = _request(base + "/api/memory/search?q=approved%20attachment")
+        assert status == 200
+        assert any("User approved attachment memory content" in item["content"]
+                   for item in json.loads(raw)["results"])
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
