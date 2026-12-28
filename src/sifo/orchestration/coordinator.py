@@ -11,6 +11,7 @@ coordinator never promises zero hallucinations and never grants tool authority.
 from __future__ import annotations
 
 import hashlib
+import json
 from concurrent.futures import ThreadPoolExecutor
 import os
 import re
@@ -292,6 +293,7 @@ class SIFOCoordinator:
                     web_attempted INTEGER NOT NULL,
                     web_source_count INTEGER NOT NULL,
                     page_read_count INTEGER NOT NULL DEFAULT 0,
+                    plan_json TEXT NOT NULL DEFAULT '[]',
                     combined_coverage REAL NOT NULL,
                     evidence_status TEXT NOT NULL,
                     search_kind TEXT NOT NULL,
@@ -314,6 +316,11 @@ class SIFOCoordinator:
                 connection.execute(
                     "ALTER TABLE answer_coordinator_runs "
                     "ADD COLUMN page_read_count INTEGER NOT NULL DEFAULT 0"
+                )
+            if "plan_json" not in run_columns:
+                connection.execute(
+                    "ALTER TABLE answer_coordinator_runs "
+                    "ADD COLUMN plan_json TEXT NOT NULL DEFAULT '[]'"
                 )
             connection.executescript("""
                 CREATE TABLE IF NOT EXISTS answer_feedback (
@@ -502,6 +509,45 @@ class SIFOCoordinator:
             search_kind=search_kind,
         )
         route_id = int(route["route_id"])
+        plan_steps = [
+            {"step": "question_routing", "status": "completed", "intent": route.get("intent")},
+            {
+                "step": "local_memory_retrieval",
+                "status": "completed" if memory_enabled else "disabled_by_user",
+                "source_count": len(local_sources),
+            },
+            {
+                "step": "evidence_assessment",
+                "status": "completed",
+                "coverage": combined_metrics["coverage"],
+                "evidence_status": evidence_status,
+            },
+            {
+                "step": "web_search",
+                "status": (
+                    "completed" if web_attempted and web_sources else
+                    "no_results" if web_attempted and not web_sources and not web_error else
+                    "failed" if web_attempted and web_error else
+                    "skipped" if not web_planned else "unavailable"
+                ),
+                "reason": reason,
+                "source_count": len(web_sources),
+                "search_kind": search_kind if web_attempted else "",
+            },
+            {
+                "step": "bounded_page_extraction",
+                "status": "completed" if page_read_count else (
+                    "skipped" if not web_sources or page_fetch is None else "not_needed"
+                ),
+                "page_count": page_read_count,
+            },
+            {
+                "step": "evidence_assembly",
+                "status": "completed",
+                "source_count": len(combined),
+            },
+            {"step": "native_inference", "status": "ready"},
+        ]
         query_sha256 = hashlib.sha256(query.casefold().encode("utf-8")).hexdigest()
         latency_ms = int((time.monotonic() - started) * 1000)
         error_class = local_error or web_error
@@ -510,14 +556,15 @@ class SIFOCoordinator:
                 INSERT OR REPLACE INTO answer_coordinator_runs(
                     route_id,query_sha256,intent,decision,decision_reason,
                     local_enabled,local_source_count,local_coverage,web_allowed,
-                    web_planned,web_attempted,web_source_count,page_read_count,
+                    web_planned,web_attempted,web_source_count,page_read_count,plan_json,
                     combined_coverage,evidence_status,search_kind,error_class,latency_ms,policy_version
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, (
                 route_id, query_sha256, str(route.get("intent") or "factual"),
                 decision, reason, int(memory_enabled), len(local_sources),
                 float(local_metrics["coverage"]), int(allow_web_search),
                 int(web_planned), int(web_attempted), len(web_sources), page_read_count,
+                json.dumps(plan_steps, ensure_ascii=False, sort_keys=True),
                 float(combined_metrics["coverage"]), evidence_status, search_kind,
                 error_class, latency_ms, POLICY_VERSION,
             ))
@@ -537,6 +584,7 @@ class SIFOCoordinator:
             "metadata": {
                 "route_id": route_id,
                 "intent": route.get("intent"),
+                "plan_steps": plan_steps,
                 "decision": decision,
                 "decision_reason": reason,
                 "evidence_status": evidence_status,
