@@ -3491,6 +3491,11 @@ def create_native_ollama_server(
                                 lambda query, **kwargs: _get_knowledge_memory().search(query, **kwargs)
                             ) if memory_enabled else None,
                             web_search=_coordinator_web_search if auto_web_search else None,
+                            page_fetch=(
+                                lambda source_url: _fetch_public_web_page(
+                                    source_url, max_bytes=1_000_000, timeout=5.0
+                                )
+                            ) if auto_web_search else None,
                         )
                         answer_plan = coordination_result["route"]
                         coordinator_metadata = coordination_result["metadata"]
