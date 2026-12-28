@@ -304,6 +304,7 @@ class SIFOCoordinator:
                     ON answer_coordinator_runs(created_at);
                 CREATE INDEX IF NOT EXISTS idx_coordinator_decision
                     ON answer_coordinator_runs(decision, created_at);
+            """)
             run_columns = {
                 str(row["name"])
                 for row in connection.execute("PRAGMA table_info(answer_coordinator_runs)")
@@ -313,6 +314,7 @@ class SIFOCoordinator:
                     "ALTER TABLE answer_coordinator_runs "
                     "ADD COLUMN page_read_count INTEGER NOT NULL DEFAULT 0"
                 )
+            connection.executescript("""
                 CREATE TABLE IF NOT EXISTS answer_feedback (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     route_id INTEGER NOT NULL UNIQUE,
