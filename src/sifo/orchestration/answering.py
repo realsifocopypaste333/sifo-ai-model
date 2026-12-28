@@ -15,9 +15,9 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 _MAX_ROUTE_EVENTS = 10_000
-CATALOGUE_VERSION = "2026.12.1"
+CATALOGUE_VERSION = "2026.12.2"
 _MAX_QUESTION_CHARS = 5_000
 _MAX_HISTORY_ITEMS = 12
 
@@ -398,6 +398,7 @@ class AnswerOrchestrator:
                     confidence REAL NOT NULL,
                     variation_json TEXT NOT NULL,
                     language TEXT NOT NULL,
+                    catalogue_version TEXT NOT NULL DEFAULT 'legacy',
                     follow_up INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(intent) REFERENCES answer_intents(intent)
@@ -405,6 +406,15 @@ class AnswerOrchestrator:
                 CREATE INDEX IF NOT EXISTS idx_answer_routes_intent_created
                     ON answer_route_events(intent, created_at);
             """)
+            route_columns = {
+                str(row["name"])
+                for row in connection.execute("PRAGMA table_info(answer_route_events)")
+            }
+            if "catalogue_version" not in route_columns:
+                connection.execute(
+                    "ALTER TABLE answer_route_events "
+                    "ADD COLUMN catalogue_version TEXT NOT NULL DEFAULT 'legacy'"
+                )
             for item in _INTENTS:
                 connection.execute("""
                     INSERT INTO answer_intents(
@@ -532,10 +542,12 @@ class AnswerOrchestrator:
                 raise RuntimeError("answer intent catalogue is unavailable")
             cursor = connection.execute("""
                 INSERT INTO answer_route_events(
-                    query_sha256,intent,base_intent,confidence,variation_json,language,follow_up
-                ) VALUES(?,?,?,?,?,?,?)
+                    query_sha256,intent,base_intent,confidence,variation_json,language,
+                    catalogue_version,follow_up
+                ) VALUES(?,?,?,?,?,?,?,?)
             """, (
-                query_hash, intent, base_intent, confidence, "{}", _detect_language(query), int(follow_up),
+                query_hash, intent, base_intent, confidence, "{}", _detect_language(query),
+                CATALOGUE_VERSION, int(follow_up),
             ))
             route_id = int(cursor.lastrowid)
             structures = json.loads(row["structures_json"])
