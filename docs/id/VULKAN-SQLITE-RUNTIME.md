@@ -117,7 +117,7 @@ Graf saat ini masih menjalankan embedding, normalisasi, RoPE, attention, operasi
 
 ### Pemeriksaan installer dan driver
 
-`./install.sh` memasang paket Python wgpu, lalu menguji apakah adapter Vulkan perangkat keras benar-benar dapat diinisialisasi. Installer melaporkan informasi adapter dan limit perangkat. Installer tidak memasang paket dengan sudo, mengganti driver NVIDIA/AMD/Intel, mengubah file Vulkan ICD, atau memodifikasi modul kernel. Pada Debian/Ubuntu, installer menampilkan petunjuk paket loader Vulkan/Mesa yang relevan jika pemeriksaan gagal. Atur `SIFO_REQUIRE_VULKAN=1` agar adapter perangkat keras yang tidak tersedia menjadi kegagalan instalasi; secara default fallback CPU tetap tersedia.
+`./install.sh` memasang paket Python wgpu, lalu menguji apakah adapter Vulkan perangkat keras benar-benar dapat diinisialisasi. Runtime meminta adapter berkinerja tinggi dan secara default menolak adapter Vulkan software/CPU; atur `SIFO_VULKAN_ALLOW_SOFTWARE=1` hanya untuk debugging. Installer melaporkan informasi adapter dan limit perangkat. Installer tidak memasang paket dengan sudo, mengganti driver NVIDIA/AMD/Intel, mengubah file Vulkan ICD, atau memodifikasi modul kernel. Pada Debian/Ubuntu, installer menampilkan petunjuk paket loader Vulkan/Mesa yang relevan jika pemeriksaan gagal. Atur `SIFO_REQUIRE_VULKAN=1` agar adapter perangkat keras yang tidak tersedia menjadi kegagalan instalasi; secara default fallback CPU tetap tersedia.
 
 ### Penerimaan
 
