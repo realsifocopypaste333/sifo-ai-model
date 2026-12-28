@@ -372,13 +372,16 @@ def test_native_projection_uses_weight_aware_backend_cache_key():
             return matrix[start:stop].astype(output_dtype, copy=True)
 
     class WeightedBackend:
-        def matmul_weighted(self, left, right, *, cache_key):
-            seen.append((cache_key, right.shape))
+        def matmul_weighted(
+            self, left, right, *, cache_key, cache_model_bytes=None
+        ):
+            seen.append((cache_key, right.shape, cache_model_bytes))
             return left @ right
 
     model = object.__new__(SQLiteNativeOLMo3Model)
     model.checkpoint = Checkpoint()
     model._tensor_shapes = {"layer.weight": matrix.shape}
+    model.device_projection_bytes = matrix.size * 4
     model.projection_tile_bytes = 2 * 4 * 4
     model._projection_cache = __import__("collections").OrderedDict()
     model._projection_cache_bytes = 0
@@ -395,3 +398,4 @@ def test_native_projection_uses_weight_aware_backend_cache_key():
         ("test-model", "layer.weight", 2, 4),
         ("test-model", "layer.weight", 4, 6),
     ]
+    assert all(item[2] == matrix.size * 4 for item in seen)
