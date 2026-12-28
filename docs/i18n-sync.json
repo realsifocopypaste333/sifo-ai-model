@@ -5,7 +5,7 @@
     {
       "source": "README.md",
       "translation": "README.id.md",
-      "source_blob_sha": "1fef75cbf079c726b486e93453ba15de8cd8a30d"
+      "source_blob_sha": "0dc1c07c1e38ee66762ccc732143bb73b676d9e3"
     },
     {
       "source": "ROADMAP.md",
@@ -25,12 +25,12 @@
     {
       "source": "wiki/Home.md",
       "translation": "wiki/id/Home.md",
-      "source_blob_sha": "030daf128bf5c61e5c6829b86538c0464e0f33db"
+      "source_blob_sha": "6995a0a703656b4d813ec1a79e8f34867351200a"
     },
     {
       "source": "wiki/_Sidebar.md",
       "translation": "wiki/id/_Sidebar.md",
-      "source_blob_sha": "5c22118b47c8c6fbf7d28ae19763800d30aaa182"
+      "source_blob_sha": "bfafb7ec82c27bbbe47bfda26669448ab7bc91a8"
     },
     {
       "source": "wiki/01-Project-Overview.md",
@@ -266,6 +266,26 @@
       "source": "docs/SHA256-OPTIMIZATION.md",
       "translation": "docs/id/SHA256-OPTIMIZATION.md",
       "source_blob_sha": "a0716902d41a5c5ac0cfd1da82309ab3f5575a19"
+    },
+    {
+      "source": "docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
+      "translation": "docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
+      "source_blob_sha": "13e80ce31acc59a838376bba1d0133412fdf62ac"
+    },
+    {
+      "source": "wiki/18-Continuous-Learning-and-Knowledge-Memory.md",
+      "translation": "wiki/id/18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md",
+      "source_blob_sha": "bf37065cb33085b23ef5cc14f0b37b93d06c6a59"
+    },
+    {
+      "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
+      "translation": "docs/id/BRANCHING-AND-CLEAN-SYNC.md",
+      "source_blob_sha": "aa1aa7c688ab5ffac1fc67eeed2c0db2e6ce7258"
+    },
+    {
+      "source": "wiki/19-Branching-and-Clean-Synchronization.md",
+      "translation": "wiki/id/19-Branch-dan-Sinkronisasi-Bersih.md",
+      "source_blob_sha": "ce2f90d6329cf6b68f5067c7ad93845361833be0"
     }
   ]
 }

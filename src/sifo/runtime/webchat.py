@@ -12,8 +12,8 @@ WEB_CHAT_HTML = r'''<!doctype html>
  color-scheme:dark;--bg:#101319;--side:#151a22;--panel:#1b222d;--panel2:#202936;
  --line:#2c3746;--text:#edf2f8;--muted:#98a5b5;--subtle:#718096;
  --accent:#b9f36b;--accentText:#15200e;--bubble:#1b222c;--input:#151b24;
- --shadow:0 24px 70px #0008;--font:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
- --font-size:15px;--content-width:900px;
+ --shadow:0 24px 70px #0008;--font:system-ui,"Noto Sans","DejaVu Sans",sans-serif;
+ --font-size:15px;--ui-font-scale:1;--content-width:900px;
  font-family:var(--font);font-size:var(--font-size);background:var(--bg);color:var(--text)
 }
 :root[data-theme="light"]{
@@ -39,61 +39,61 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .app{display:grid;grid-template-columns:292px minmax(0,1fr);width:100%;height:100vh;height:100dvh;min-height:0;overflow:hidden}
 .side{background:var(--side);border-right:1px solid var(--line);padding:19px 15px 14px;display:flex;flex-direction:column;min-height:0;overflow:hidden;z-index:8}
 .brand{display:flex;align-items:center;gap:11px;padding:2px 7px 22px}
-.logo{width:38px;height:38px;flex:0 0 38px;border-radius:13px;background:var(--accent);color:var(--accentText);display:grid;place-items:center;font-weight:950;font-size:21px;box-shadow:0 8px 24px color-mix(in srgb,var(--accent) 20%,transparent)}
-.brand-name{font-size:16px;font-weight:850;letter-spacing:.03em}
-.brand-sub{display:block;color:var(--muted);font-size:11px;margin-top:3px}
+.logo{width:38px;height:38px;flex:0 0 38px;border-radius:13px;background:var(--accent);color:var(--accentText);display:grid;place-items:center;font-weight:950;font-size:calc(21px * var(--ui-font-scale,1));box-shadow:0 8px 24px color-mix(in srgb,var(--accent) 20%,transparent)}
+.brand-name{font-size:calc(16px * var(--ui-font-scale,1));font-weight:850;letter-spacing:.03em}
+.brand-sub{display:block;color:var(--muted);font-size:calc(11px * var(--ui-font-scale,1));margin-top:3px}
 .new{width:100%;border:1px solid var(--line);background:var(--panel2);border-radius:13px;padding:12px 13px;text-align:left;font-weight:700;display:flex;align-items:center;gap:10px;transition:.18s}
 .new:hover{border-color:var(--accent);transform:translateY(-1px)}
-.new-icon{width:24px;height:24px;display:grid;place-items:center;background:var(--accent);color:var(--accentText);border-radius:8px;font-size:18px}
+.new-icon{width:24px;height:24px;display:grid;place-items:center;background:var(--accent);color:var(--accentText);border-radius:8px;font-size:calc(18px * var(--ui-font-scale,1))}
 .search-wrap{position:relative;margin-top:15px}
-.search-wrap span{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--subtle);font-size:14px}
-.search{width:100%;border:1px solid var(--line);background:var(--input);color:var(--text);border-radius:11px;padding:10px 11px 10px 34px;font-size:12px}
+.search-wrap span{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--subtle);font-size:calc(14px * var(--ui-font-scale,1))}
+.search{width:100%;border:1px solid var(--line);background:var(--input);color:var(--text);border-radius:11px;padding:10px 11px 10px 34px;font-size:calc(12px * var(--ui-font-scale,1))}
 .section-head{display:flex;align-items:center;justify-content:space-between;margin:22px 5px 9px}
-.label{font-size:10px;letter-spacing:.13em;color:var(--subtle);font-weight:850}
-.count{font-size:10px;color:var(--subtle);background:var(--panel2);padding:3px 7px;border-radius:20px}
+.label{font-size:calc(10px * var(--ui-font-scale,1));letter-spacing:.13em;color:var(--subtle);font-weight:850}
+.count{font-size:calc(10px * var(--ui-font-scale,1));color:var(--subtle);background:var(--panel2);padding:3px 7px;border-radius:20px}
 .tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:var(--panel2);padding:4px;border-radius:10px;margin-bottom:9px}
-.tab{border:0;background:transparent;color:var(--muted);padding:7px 8px;border-radius:7px;font-size:11px;font-weight:700}
+.tab{border:0;background:transparent;color:var(--muted);padding:7px 8px;border-radius:7px;font-size:calc(11px * var(--ui-font-scale,1));font-weight:700}
 .tab.active{background:var(--panel);color:var(--text);box-shadow:0 1px 4px #0002}
 .history{display:flex;flex-direction:column;gap:4px;overflow:auto;min-height:0;padding:0 1px 8px}
 .chat-item{display:flex;align-items:center;gap:4px;border:1px solid transparent;border-radius:10px;padding:3px;background:transparent}
 .chat-item.active{background:var(--panel2);border-color:var(--line)}
-.chat-open{min-width:0;flex:1;border:0;background:transparent;text-align:left;padding:8px 7px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}
+.chat-open{min-width:0;flex:1;border:0;background:transparent;text-align:left;padding:8px 7px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:calc(12px * var(--ui-font-scale,1))}
 .chat-item.active .chat-open,.chat-open:hover{color:var(--text)}
-.chat-action{flex:0 0 29px;width:29px;height:29px;border:0;border-radius:8px;background:transparent;color:var(--subtle);font-size:14px;opacity:.25}
+.chat-action{flex:0 0 29px;width:29px;height:29px;border:0;border-radius:8px;background:transparent;color:var(--subtle);font-size:calc(14px * var(--ui-font-scale,1));opacity:.25}
 .chat-item:hover .chat-action,.chat-item:focus-within .chat-action{opacity:1}
 .chat-action:hover{background:var(--panel);color:var(--accent)}
-.empty-history{padding:15px 9px;color:var(--subtle);font-size:11px;line-height:1.6;text-align:center}
+.empty-history{padding:15px 9px;color:var(--subtle);font-size:calc(11px * var(--ui-font-scale,1));line-height:1.6;text-align:center}
 .side-bottom{margin-top:auto;border-top:1px solid var(--line);padding:12px 5px 1px;display:grid;gap:8px}
-.local-note{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:10px;line-height:1.45}
+.local-note{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:calc(10px * var(--ui-font-scale,1));line-height:1.45}
 .dot{display:inline-block;width:7px;height:7px;flex:0 0 7px;border-radius:50%;background:#79d89a;box-shadow:0 0 0 4px #79d89a18}
-.backup{border:0;background:transparent;text-align:left;color:var(--muted);font-size:11px;padding:7px;border-radius:8px}
+.backup{border:0;background:transparent;text-align:left;color:var(--muted);font-size:calc(11px * var(--ui-font-scale,1));padding:7px;border-radius:8px}
 .backup:hover{background:var(--panel2);color:var(--text)}
 .main{display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;overflow:hidden;background:var(--bg)}
 .top{height:70px;flex:0 0 70px;min-width:0;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 clamp(14px,3vw,34px);background:color-mix(in srgb,var(--bg) 92%,transparent);z-index:3}
 .top-left{display:flex;align-items:center;min-width:0;gap:12px}
-.top-title{font-size:14px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.top-sub{display:block;color:var(--muted);font-size:10px;margin-top:4px}
+.top-title{font-size:calc(14px * var(--ui-font-scale,1));font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top-sub{display:block;color:var(--muted);font-size:calc(10px * var(--ui-font-scale,1));margin-top:4px}
 .top-tools{display:flex;align-items:center;gap:8px}
-.status-pill{font-size:9px;color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 28%,var(--line));border-radius:30px;padding:6px 10px;font-weight:900;letter-spacing:.12em}
-.icon{width:37px;height:37px;border:1px solid var(--line);background:var(--panel);border-radius:11px;display:grid;place-items:center;color:var(--muted);font-size:16px;transition:.15s}
+.status-pill{font-size:calc(9px * var(--ui-font-scale,1));color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--accent) 28%,var(--line));border-radius:30px;padding:6px 10px;font-weight:900;letter-spacing:.12em}
+.icon{width:37px;height:37px;border:1px solid var(--line);background:var(--panel);border-radius:11px;display:grid;place-items:center;color:var(--muted);font-size:calc(16px * var(--ui-font-scale,1));transition:.15s}
 .icon:hover{color:var(--text);border-color:var(--accent)}
 .mobile{display:none}
 .content{flex:1 1 auto;min-height:0;min-width:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scroll-behavior:smooth;scrollbar-gutter:stable}
 .welcome{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:42px 20px 70px}
-.orb{width:68px;height:68px;border-radius:23px;background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 70%,white),var(--accent));color:var(--accentText);display:grid;place-items:center;font-size:31px;font-weight:950;margin-bottom:24px;box-shadow:0 14px 55px color-mix(in srgb,var(--accent) 15%,transparent)}
+.orb{width:68px;height:68px;border-radius:23px;background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 70%,white),var(--accent));color:var(--accentText);display:grid;place-items:center;font-size:calc(31px * var(--ui-font-scale,1));font-weight:950;margin-bottom:24px;box-shadow:0 14px 55px color-mix(in srgb,var(--accent) 15%,transparent)}
 .welcome h1{font-size:clamp(28px,4vw,43px);letter-spacing:-.045em;margin:0 0 12px;font-weight:850}
-.welcome p{color:var(--muted);max-width:540px;line-height:1.7;margin:0;font-size:13px}
+.welcome p{color:var(--muted);max-width:540px;line-height:1.7;margin:0;font-size:calc(13px * var(--ui-font-scale,1))}
 .suggestions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:min(650px,100%);margin-top:33px;text-align:left}
-.suggestion{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:15px 16px;text-align:left;color:var(--muted);font-size:12px;line-height:1.5;transition:.18s}
+.suggestion{border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:15px 16px;text-align:left;color:var(--muted);font-size:calc(12px * var(--ui-font-scale,1));line-height:1.5;transition:.18s}
 .suggestion:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--panel2)}
-.suggestion strong{display:block;color:var(--text);font-size:12px;margin-bottom:5px}
+.suggestion strong{display:block;color:var(--text);font-size:calc(12px * var(--ui-font-scale,1));margin-bottom:5px}
 .messages{width:min(var(--content-width),100%);min-height:100%;margin:0 auto;padding:32px clamp(16px,4vw,44px) 50px;display:flex;flex-direction:column;gap:25px}
 .msg{display:grid;grid-template-columns:36px minmax(0,1fr);gap:13px;min-width:0;animation:appear .2s ease-out}
 @keyframes appear{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
-.avatar{width:34px;height:34px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;font-size:11px;font-weight:900;color:var(--muted)}
+.avatar{width:34px;height:34px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;font-size:calc(11px * var(--ui-font-scale,1));font-weight:900;color:var(--muted)}
 .msg.assistant .avatar{background:var(--accent);border-color:transparent;color:var(--accentText)}
 .body{min-width:0;padding-top:3px}
-.who{font-size:10px;font-weight:900;letter-spacing:.08em;color:var(--muted);margin-bottom:8px}
+.who{font-size:calc(10px * var(--ui-font-scale,1));font-weight:900;letter-spacing:.08em;color:var(--muted);margin-bottom:8px}
 .text{font-size:var(--font-size);line-height:1.78;overflow-wrap:anywhere;word-break:break-word;max-width:100%;color:var(--text)}.text.stream-live{white-space:pre-wrap}
 .msg.user .text{display:inline-block;max-width:min(760px,100%);padding:12px 15px;background:var(--bubble);border:1px solid var(--line);border-radius:4px 15px 15px 15px}
 .text p{margin:0 0 12px}.text p:last-child{margin-bottom:0}
@@ -103,80 +103,81 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .text h2,.text h3{margin:18px 0 9px;line-height:1.35}.text ul{padding-left:22px}
 .msg-tools{display:flex;gap:6px;margin-top:9px;opacity:0;transition:opacity .15s}
 .msg:hover .msg-tools,.msg:focus-within .msg-tools{opacity:1}
-.msg-tool{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:7px;padding:5px 8px;font-size:10px}
+.msg-tool{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:7px;padding:5px 8px;font-size:calc(10px * var(--ui-font-scale,1))}
 .msg-tool:hover{color:var(--text);border-color:var(--accent)}
 .composer-wrap{flex:0 0 auto;position:relative;z-index:2;padding:12px 20px max(16px,env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 20%)}
 .composer{width:min(var(--content-width),100%);margin:auto;background:var(--input);border:1px solid var(--line);border-radius:17px;padding:10px 12px 9px;box-shadow:0 8px 28px #00000012}
 .composer:focus-within{border-color:color-mix(in srgb,var(--accent) 65%,var(--line));box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 11%,transparent)}
-.composer textarea{width:100%;min-height:31px;max-height:170px;resize:none;background:transparent;border:0;outline:0;color:var(--text);padding:6px 5px;font-size:14px;line-height:1.55}
+.composer textarea{width:100%;min-height:31px;max-height:170px;resize:none;background:transparent;border:0;outline:0;color:var(--text);padding:6px 5px;font-size:calc(14px * var(--ui-font-scale,1));line-height:1.55}
 .attach-toolbar{display:flex;align-items:center;gap:10px;padding:1px 2px 8px;flex-wrap:wrap}
-.attach-button{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:9px;padding:7px 10px;font-size:10px;font-weight:800}
+.attach-button{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:9px;padding:7px 10px;font-size:calc(10px * var(--ui-font-scale,1));font-weight:800}
 .attach-button:hover{color:var(--accent);border-color:var(--accent)}
-.attach-hint{font-size:9px;color:var(--subtle)}
+.attach-hint{font-size:calc(9px * var(--ui-font-scale,1));color:var(--subtle)}
 .attachment-tray{display:flex;gap:7px;flex-wrap:wrap;padding:0 2px 8px}
 .attachment-tray[hidden]{display:none}
-.file-chip{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:10px;color:var(--text)}
+.file-chip{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:calc(10px * var(--ui-font-scale,1));color:var(--text)}
 .file-chip-name{min-width:0;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:750}
-.file-chip-meta{font-size:9px;color:var(--subtle)}
-.file-chip-remove{border:0;background:transparent;color:var(--muted);padding:2px 4px;font-size:14px}
+.file-chip-meta{font-size:calc(9px * var(--ui-font-scale,1));color:var(--subtle)}
+.file-chip-remove{border:0;background:transparent;color:var(--muted);padding:2px 4px;font-size:calc(14px * var(--ui-font-scale,1))}
 .file-chip-remove:hover{color:#ff7b86}
 .message-attachments{display:grid;gap:8px;margin-top:10px;max-width:min(560px,100%)}
 .message-attachment{border:1px solid var(--line);background:var(--panel);border-radius:11px;padding:10px;min-width:0}
 .message-attachment-head{display:flex;align-items:center;gap:8px;min-width:0}
-.message-attachment-link{color:var(--text);font-size:11px;font-weight:800;overflow-wrap:anywhere;text-decoration:none}
+.message-attachment-link{color:var(--text);font-size:calc(11px * var(--ui-font-scale,1));font-weight:800;overflow-wrap:anywhere;text-decoration:none}
 .message-attachment-link:hover{color:var(--accent)}
-.message-attachment-note{font-size:9px;line-height:1.5;color:var(--subtle);margin-top:5px}
+.message-attachment-note{font-size:calc(9px * var(--ui-font-scale,1));line-height:1.5;color:var(--subtle);margin-top:5px}
 .message-attachment-preview{display:block;max-width:100%;max-height:300px;margin-top:8px;border-radius:8px;background:var(--panel2)}
 .message-attachment-preview audio{width:100%}
 .message-attachment-preview video{max-width:100%;max-height:300px}
-.message-attachment-delete{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:7px;padding:4px 7px;font-size:9px;margin-left:auto;flex:0 0 auto}
+.message-attachment-delete{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:7px;padding:4px 7px;font-size:calc(9px * var(--ui-font-scale,1));margin-left:auto;flex:0 0 auto}
 .message-attachment-delete:hover{border-color:#ff7b86;color:#ff7b86}
 .composer textarea::placeholder{color:var(--subtle)}
 .compose-foot{display:flex;align-items:center;justify-content:space-between;padding:3px 2px 0}
-.hint{font-size:10px;color:var(--subtle)}
-.send{width:36px;height:36px;border:0;border-radius:11px;background:var(--accent);color:var(--accentText);font-size:19px;font-weight:950;transition:.15s}
+.hint{font-size:calc(10px * var(--ui-font-scale,1));color:var(--subtle)}
+.send{width:36px;height:36px;border:0;border-radius:11px;background:var(--accent);color:var(--accentText);font-size:calc(19px * var(--ui-font-scale,1));font-weight:950;transition:.15s}
 .send:hover{filter:brightness(1.05);transform:translateY(-1px)}
 .send:disabled{opacity:.45;cursor:wait}
-.fine{text-align:center;color:var(--subtle);font-size:10px;margin:8px auto 0;max-width:850px}
-.typing{color:var(--accent);letter-spacing:4px;font-size:12px;padding-top:4px;animation:pulse 1.1s infinite}
+.fine{text-align:center;color:var(--subtle);font-size:calc(10px * var(--ui-font-scale,1));margin:8px auto 0;max-width:850px}
+.typing{color:var(--accent);letter-spacing:4px;font-size:calc(12px * var(--ui-font-scale,1));padding-top:4px;animation:pulse 1.1s infinite}
 @keyframes pulse{50%{opacity:.35}}
 .settings-backdrop{display:none;position:fixed;inset:0;background:#03060b88;z-index:19}
 .settings-backdrop.open{display:block}
 .settings{position:fixed;right:18px;top:82px;bottom:18px;width:min(370px,calc(100vw - 28px));background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:18px;z-index:20;box-shadow:var(--shadow);display:none;overflow:auto}
 .settings.open{display:block;animation:appear .16s ease-out}
 .settings-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:7px}
-.settings-head b{font-size:15px}
-.settings-intro{font-size:11px;color:var(--muted);line-height:1.6;margin:0 0 17px}
+.settings-head b{font-size:calc(15px * var(--ui-font-scale,1))}
+.settings-intro{font-size:calc(11px * var(--ui-font-scale,1));color:var(--muted);line-height:1.6;margin:0 0 17px}
 .setting-group{border-top:1px solid var(--line);padding:15px 0}
-.group-title{font-size:10px;letter-spacing:.12em;color:var(--subtle);font-weight:900;margin-bottom:12px}
-.setting{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:12px 0;font-size:12px;color:var(--text)}
-.setting span small{display:block;color:var(--muted);font-size:10px;margin-top:3px}
+.group-title{font-size:calc(10px * var(--ui-font-scale,1));letter-spacing:.12em;color:var(--subtle);font-weight:900;margin-bottom:12px}
+.setting{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:12px 0;font-size:calc(12px * var(--ui-font-scale,1));color:var(--text)}
+.setting span small{display:block;color:var(--muted);font-size:calc(10px * var(--ui-font-scale,1));margin-top:3px}
 .setting input[type="number"]{width:84px}
 .setting input[type="range"]{width:125px;accent-color:var(--accent)}
-.setting select,.setting input[type="number"]{background:var(--input);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:7px 8px;font-size:11px}
+.setting select,.setting input[type="number"]{background:var(--input);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:7px 8px;font-size:calc(11px * var(--ui-font-scale,1))}
 .accent-options{display:flex;gap:8px}
 .accent-choice{width:27px;height:27px;border-radius:50%;border:2px solid var(--line);padding:0}
 .accent-choice[aria-pressed="true"]{outline:2px solid var(--text);outline-offset:2px}
 .accent-choice[data-value="lime"]{background:#b9f36b}.accent-choice[data-value="blue"]{background:#80b9ff}.accent-choice[data-value="violet"]{background:#c5a4ff}.accent-choice[data-value="orange"]{background:#ffbd79}
-.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:10px 14px;border-radius:10px;font-size:11px;z-index:30;box-shadow:var(--shadow);transition:.2s}
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:10px 14px;border-radius:10px;font-size:calc(11px * var(--ui-font-scale,1));z-index:30;box-shadow:var(--shadow);transition:.2s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+.memory-action{width:100%;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);padding:9px 11px;font-size:calc(11px * var(--ui-font-scale,1));font-weight:750;text-align:left;margin:6px 0}.memory-action:hover{border-color:var(--accent)}.memory-action:disabled{opacity:.55;cursor:wait}.memory-search-row{display:flex;gap:6px;margin-top:8px}.memory-search-row input{min-width:0;flex:1;background:var(--input);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px;font-size:calc(11px * var(--ui-font-scale,1))}.memory-results{display:grid;gap:7px;margin-top:9px}.memory-result{border:1px solid var(--line);border-radius:9px;background:var(--input);padding:9px;font-size:calc(10px * var(--ui-font-scale,1));line-height:1.5;overflow-wrap:anywhere}.memory-result small{display:block;color:var(--muted);margin-bottom:5px}.memory-result p{margin:0 0 7px;white-space:pre-wrap}.memory-result button{border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);padding:4px 7px;font-size:calc(9px * var(--ui-font-scale,1))}.memory-status{font-size:calc(10px * var(--ui-font-scale,1));color:var(--muted);line-height:1.5;margin:8px 0}.memory-source-note{font-size:calc(10px * var(--ui-font-scale,1));line-height:1.5;color:var(--muted);margin:7px 0 0;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);overflow-wrap:anywhere}.knowledge-save{display:inline-flex;align-items:center;gap:5px;margin:7px 6px 0 0;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);padding:6px 9px;font-size:calc(10px * var(--ui-font-scale,1));font-weight:700;cursor:pointer}.knowledge-save:hover{border-color:var(--accent)}.knowledge-save:disabled{opacity:.55;cursor:wait}
 .mobile-overlay{display:none}
 .ai-status{width:min(var(--content-width),calc(100% - 36px));margin:14px auto 0;padding:14px 16px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:16px;background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 62%);box-shadow:0 12px 36px #00000012;display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:13px;animation:status-in .24s ease-out}
 @keyframes status-in{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}
 .ai-status[hidden]{display:none}
 .status-orb{width:40px;height:40px;border-radius:13px;background:var(--panel2);border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));display:grid;place-items:center;position:relative;overflow:hidden}
 .status-orb:before{content:"";position:absolute;inset:-30%;background:conic-gradient(from 0deg,transparent 0 52%,var(--accent) 75%,transparent 92%);animation:spin 2.3s linear infinite}
-.status-orb:after{content:"S";position:absolute;inset:3px;border-radius:10px;background:var(--panel);display:grid;place-items:center;font-weight:950;font-size:14px;color:var(--accent)}
+.status-orb:after{content:"S";position:absolute;inset:3px;border-radius:10px;background:var(--panel);display:grid;place-items:center;font-weight:950;font-size:calc(14px * var(--ui-font-scale,1));color:var(--accent)}
 @keyframes spin{to{transform:rotate(360deg)}}
 .status-copy{min-width:0}
 .status-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.status-head strong{font-size:12px;letter-spacing:.01em}
+.status-head strong{font-size:calc(12px * var(--ui-font-scale,1));letter-spacing:.01em}
 .status-live{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 15%,transparent);animation:live-pulse 1.5s ease-in-out infinite}
 @keyframes live-pulse{50%{opacity:.35;transform:scale(.8)}}
-.status-detail{font-size:10px;color:var(--muted);margin-top:5px;overflow-wrap:anywhere}
+.status-detail{font-size:calc(10px * var(--ui-font-scale,1));color:var(--muted);margin-top:5px;overflow-wrap:anywhere}
 .status-metrics{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
-.status-metric{font-size:9px;color:var(--subtle)}
-.status-metric b{color:var(--text);font-variant-numeric:tabular-nums;font-size:10px;margin-left:3px}
+.status-metric{font-size:calc(9px * var(--ui-font-scale,1));color:var(--subtle)}
+.status-metric b{color:var(--text);font-variant-numeric:tabular-nums;font-size:calc(10px * var(--ui-font-scale,1));margin-left:3px}
 .status-bars{display:flex;gap:3px;align-items:center;height:13px;margin-left:auto}
 .status-bars i{display:block;width:3px;height:5px;border-radius:5px;background:var(--accent);animation:equalize .8s ease-in-out infinite alternate}
 .status-bars i:nth-child(2){animation-delay:.12s}.status-bars i:nth-child(3){animation-delay:.24s}.status-bars i:nth-child(4){animation-delay:.36s}.status-bars i:nth-child(5){animation-delay:.48s}
@@ -185,8 +186,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .status-track span{display:block;height:100%;width:24%;border-radius:4px;background:var(--accent);transition:width .22s ease}
 .status-track span.indeterminate{width:35%;animation:track-slide 1.3s ease-in-out infinite}
 @keyframes track-slide{from{transform:translateX(-110%)}to{transform:translateX(320%)}}
-.status-backend{font-size:9px;color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:20px;padding:5px 8px;white-space:nowrap}
-.stop{min-height:35px;border:1px solid #a94c55;background:#3a1e27;color:#ffd9dc;border-radius:10px;padding:0 12px;font-size:11px;font-weight:800;transition:.15s}
+.status-backend{font-size:calc(9px * var(--ui-font-scale,1));color:var(--accent);border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));border-radius:20px;padding:5px 8px;white-space:nowrap}
+.stop{min-height:35px;border:1px solid #a94c55;background:#3a1e27;color:#ffd9dc;border-radius:10px;padding:0 12px;font-size:calc(11px * var(--ui-font-scale,1));font-weight:800;transition:.15s}
 :root[data-theme="light"] .stop{background:#fff0f1;color:#a52d3b}
 .stop:hover{background:#54232f;border-color:#ff7b86}
 .stop:disabled{opacity:.5;cursor:wait}
@@ -201,6 +202,30 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 :root[data-theme="ocean"]{color-scheme:dark;--bg:#071923;--side:#0b2230;--panel:#103040;--panel2:#163b4d;--line:#285366;--text:#e8f8ff;--muted:#a4c2d0;--subtle:#7698a8;--bubble:#113144;--input:#0c2635}
 :root[data-theme="forest"]{color-scheme:dark;--bg:#101b17;--side:#17251e;--panel:#1e3027;--panel2:#263b30;--line:#3b5647;--text:#eef8f0;--muted:#b0c8b6;--subtle:#809d88;--bubble:#203329;--input:#182820}
 :root[data-theme="sakura"]{color-scheme:dark;--bg:#21151f;--side:#2b1c2a;--panel:#382536;--panel2:#452d43;--line:#61415d;--text:#fff0f7;--muted:#d8b8ca;--subtle:#aa879e;--bubble:#392637;--input:#2e202d}
+
+/* Community-inspired editor themes */
+:root[data-theme="dracula"]{color-scheme:dark;--bg:#282a36;--side:#21222c;--panel:#343746;--panel2:#3b3e50;--line:#50546b;--text:#f8f8f2;--muted:#c6c6d1;--subtle:#9da0b5;--bubble:#343746;--input:#242631;--accent:#bd93f9;--accentText:#171321}
+:root[data-theme="nord"]{color-scheme:dark;--bg:#2e3440;--side:#272d38;--panel:#3b4252;--panel2:#434c5e;--line:#4c566a;--text:#eceff4;--muted:#d8dee9;--subtle:#a3b1c6;--bubble:#343c4b;--input:#303744;--accent:#88c0d0;--accentText:#202b35}
+:root[data-theme="catppuccin-mocha"]{color-scheme:dark;--bg:#1e1e2e;--side:#181825;--panel:#242438;--panel2:#313149;--line:#45475a;--text:#cdd6f4;--muted:#bac2de;--subtle:#9399b2;--bubble:#29293f;--input:#242438;--accent:#cba6f7;--accentText:#211b2b}
+:root[data-theme="catppuccin-latte"]{color-scheme:light;--bg:#eff1f5;--side:#e6e9ef;--panel:#e6e9ef;--panel2:#dce0e8;--line:#ccd0da;--text:#4c4f69;--muted:#5c5f77;--subtle:#7c7f93;--bubble:#ffffff;--input:#f5f5f7;--accent:#8839ef;--accentText:#ffffff}
+:root[data-theme="tokyo-night"]{color-scheme:dark;--bg:#1a1b26;--side:#16161e;--panel:#24283b;--panel2:#292e42;--line:#3b4261;--text:#c0caf5;--muted:#a9b1d6;--subtle:#7982a9;--bubble:#222638;--input:#1f2335;--accent:#7aa2f7;--accentText:#151827}
+:root[data-theme="gruvbox-dark"]{color-scheme:dark;--bg:#282828;--side:#1d2021;--panel:#32302f;--panel2:#3c3836;--line:#504945;--text:#ebdbb2;--muted:#d5c4a1;--subtle:#a89984;--bubble:#32302f;--input:#292524;--accent:#fabd2f;--accentText:#282828}
+:root[data-theme="gruvbox-light"]{color-scheme:light;--bg:#fbf1c7;--side:#f2e5bc;--panel:#f2e5bc;--panel2:#ebdbb2;--line:#d5c4a1;--text:#3c3836;--muted:#504945;--subtle:#7c6f64;--bubble:#fff8dc;--input:#f8edc3;--accent:#b57614;--accentText:#fff8dc}
+:root[data-theme="solarized-dark"]{color-scheme:dark;--bg:#002b36;--side:#073642;--panel:#0b3b46;--panel2:#104651;--line:#28545d;--text:#fdf6e3;--muted:#eee8d5;--subtle:#93a1a1;--bubble:#073642;--input:#06313c;--accent:#268bd2;--accentText:#fdf6e3}
+:root[data-theme="solarized-light"]{color-scheme:light;--bg:#fdf6e3;--side:#eee8d5;--panel:#f5efdc;--panel2:#eee8d5;--line:#d8d1bd;--text:#586e75;--muted:#657b83;--subtle:#839496;--bubble:#fffaf0;--input:#f8f1df;--accent:#268bd2;--accentText:#ffffff}
+:root[data-theme="one-dark"]{color-scheme:dark;--bg:#282c34;--side:#21252b;--panel:#2c313a;--panel2:#333943;--line:#454c59;--text:#abb2bf;--muted:#9da5b4;--subtle:#777f8e;--bubble:#2c313a;--input:#252a31;--accent:#61afef;--accentText:#15202b}
+:root[data-theme="monokai"]{color-scheme:dark;--bg:#272822;--side:#202117;--panel:#303127;--panel2:#3a3b30;--line:#515247;--text:#f8f8f2;--muted:#cfcfc2;--subtle:#a6a69a;--bubble:#303127;--input:#25261f;--accent:#a6e22e;--accentText:#202117}
+:root[data-theme="github-dark"]{color-scheme:dark;--bg:#0d1117;--side:#010409;--panel:#161b22;--panel2:#21262d;--line:#30363d;--text:#e6edf3;--muted:#b1bac4;--subtle:#8b949e;--bubble:#161b22;--input:#0d1117;--accent:#2f81f7;--accentText:#ffffff}
+:root[data-theme="github-light"]{color-scheme:light;--bg:#ffffff;--side:#f6f8fa;--panel:#ffffff;--panel2:#f6f8fa;--line:#d0d7de;--text:#1f2328;--muted:#59636e;--subtle:#6e7781;--bubble:#f6f8fa;--input:#ffffff;--accent:#0969da;--accentText:#ffffff}
+:root[data-theme="rose-pine"]{color-scheme:dark;--bg:#191724;--side:#1f1d2e;--panel:#26233a;--panel2:#312e49;--line:#403d5b;--text:#e0def4;--muted:#c6c3df;--subtle:#908caa;--bubble:#26233a;--input:#1f1d2e;--accent:#ebbcba;--accentText:#2b2027}
+:root[data-theme="everforest"]{color-scheme:dark;--bg:#2d353b;--side:#272e33;--panel:#343f44;--panel2:#3d484d;--line:#4b565c;--text:#d3c6aa;--muted:#c0b9a3;--subtle:#9da99b;--bubble:#343f44;--input:#2f393e;--accent:#a7c080;--accentText:#26302b}
+:root[data-theme="kanagawa"]{color-scheme:dark;--bg:#1f1f28;--side:#16161d;--panel:#2a2a37;--panel2:#363646;--line:#49495a;--text:#dcd7ba;--muted:#c8c093;--subtle:#938aa9;--bubble:#2a2a37;--input:#22222d;--accent:#7e9cd8;--accentText:#171923}
+:root[data-theme="ayu-dark"]{color-scheme:dark;--bg:#0b0e14;--side:#0f131a;--panel:#171b24;--panel2:#202632;--line:#303744;--text:#bfbdb6;--muted:#a6a69c;--subtle:#777e8b;--bubble:#171b24;--input:#11151d;--accent:#e6b450;--accentText:#242016}
+:root[data-theme="high-contrast"]{color-scheme:dark;--bg:#000000;--side:#050505;--panel:#111111;--panel2:#1b1b1b;--line:#777777;--text:#ffffff;--muted:#e6e6e6;--subtle:#c2c2c2;--bubble:#111111;--input:#050505;--accent:#ffff00;--accentText:#000000}
+:root[data-theme="catppuccin-latte"] .stop,
+:root[data-theme="gruvbox-light"] .stop,
+:root[data-theme="solarized-light"] .stop,
+:root[data-theme="github-light"] .stop{background:#fff0f1;color:#a52d3b}
 :root[data-accent="sky"]{--accent:#7dd3fc;--accentText:#08202b}
 :root[data-accent="rose"]{--accent:#fb7185;--accentText:#300a12}
 :root[data-accent="teal"]{--accent:#2dd4bf;--accentText:#06231f}
@@ -236,43 +261,43 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 
 /* Search results rendered as first-class, independent chat timeline entries */
 .web-chat-msg{grid-template-columns:36px minmax(0,1fr);width:100%}
-.web-chat-msg .avatar{background:color-mix(in srgb,var(--accent) 14%,var(--panel));border-color:color-mix(in srgb,var(--accent) 35%,var(--line));color:var(--accent);font-size:18px}
+.web-chat-msg .avatar{background:color-mix(in srgb,var(--accent) 14%,var(--panel));border-color:color-mix(in srgb,var(--accent) 35%,var(--line));color:var(--accent);font-size:calc(18px * var(--ui-font-scale,1))}
 .web-chat-body{min-width:0;padding:2px 0 0}
 .web-chat-topline{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:11px}
-.web-chat-label{color:var(--accent);font-size:10px;letter-spacing:.11em;font-weight:950}
-.web-chat-count{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:20px;padding:4px 8px;font-size:9px}
-.web-chat-query{font-size:15px;font-weight:850;line-height:1.45;margin:0 0 5px;overflow-wrap:anywhere}
-.web-chat-meta{color:var(--subtle);font-size:10px;margin:0 0 13px}
+.web-chat-label{color:var(--accent);font-size:calc(10px * var(--ui-font-scale,1));letter-spacing:.11em;font-weight:950}
+.web-chat-count{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:20px;padding:4px 8px;font-size:calc(9px * var(--ui-font-scale,1))}
+.web-chat-query{font-size:calc(15px * var(--ui-font-scale,1));font-weight:850;line-height:1.45;margin:0 0 5px;overflow-wrap:anywhere}
+.web-chat-meta{color:var(--subtle);font-size:calc(10px * var(--ui-font-scale,1));margin:0 0 13px}
 .web-chat-results{display:grid;gap:9px;min-width:0}
 .web-chat-wiki-notice{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:13px 15px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:12px;background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
-.web-chat-wiki-notice strong{font-size:13px;font-weight:850;color:var(--text)}
-.web-chat-wiki-notice span{font-size:10px;font-weight:800;color:var(--accent)}
-.web-chat-wiki-section{margin:3px 0 2px;color:var(--muted);font-size:10px;font-weight:850;letter-spacing:.1em;text-transform:uppercase}
+.web-chat-wiki-notice strong{font-size:calc(13px * var(--ui-font-scale,1));font-weight:850;color:var(--text)}
+.web-chat-wiki-notice span{font-size:calc(10px * var(--ui-font-scale,1));font-weight:800;color:var(--accent)}
+.web-chat-wiki-section{margin:3px 0 2px;color:var(--muted);font-size:calc(10px * var(--ui-font-scale,1));font-weight:850;letter-spacing:.1em;text-transform:uppercase}
 .web-chat-image{display:block;width:min(100%,360px);max-height:220px;object-fit:contain;object-position:left center;margin:9px 0;border:1px solid var(--line);border-radius:10px;background:var(--panel2)}
 .web-chat-result{min-width:0;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:13px;transition:border-color .16s,background .16s,transform .16s}
 .web-chat-result:hover{border-color:color-mix(in srgb,var(--accent) 44%,var(--line));background:var(--panel2);transform:translateY(-1px)}
-.web-chat-source{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--accent);font-size:10px;font-weight:800;margin-bottom:7px}
-.web-chat-date{color:var(--subtle);font-size:9px;font-weight:500}
-.web-chat-link{display:inline-block;padding:0;border:0;background:none;color:var(--text);font:inherit;font-size:14px;line-height:1.45;font-weight:850;text-align:left;text-decoration:none;overflow-wrap:anywhere;cursor:pointer}
+.web-chat-source{display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--accent);font-size:calc(10px * var(--ui-font-scale,1));font-weight:800;margin-bottom:7px}
+.web-chat-date{color:var(--subtle);font-size:calc(9px * var(--ui-font-scale,1));font-weight:500}
+.web-chat-link{display:inline-block;padding:0;border:0;background:none;color:var(--text);font:inherit;font-size:calc(14px * var(--ui-font-scale,1));line-height:1.45;font-weight:850;text-align:left;text-decoration:none;overflow-wrap:anywhere;cursor:pointer}
 .web-chat-link:hover{text-decoration:underline;text-decoration-color:var(--accent);text-underline-offset:3px}
-.web-chat-snippet{color:var(--muted);font-size:12px;line-height:1.7;margin:7px 0 0;overflow-wrap:anywhere}
-.web-chat-open{display:inline-flex;gap:5px;align-items:center;margin-top:9px;color:var(--subtle);font-size:10px;text-decoration:none}
+.web-chat-snippet{color:var(--muted);font-size:calc(12px * var(--ui-font-scale,1));line-height:1.7;margin:7px 0 0;overflow-wrap:anywhere}
+.web-chat-open{display:inline-flex;gap:5px;align-items:center;margin-top:9px;color:var(--subtle);font-size:calc(10px * var(--ui-font-scale,1));text-decoration:none}
 .web-chat-open:hover{color:var(--accent)}
-.web-chat-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:11px;color:var(--subtle);font-size:9px}
-.web-chat-again{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:8px;padding:6px 9px;font-size:10px}
+.web-chat-footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:11px;color:var(--subtle);font-size:calc(9px * var(--ui-font-scale,1))}
+.web-chat-again{border:1px solid var(--line);background:var(--panel);color:var(--muted);border-radius:8px;padding:6px 9px;font-size:calc(10px * var(--ui-font-scale,1))}
 .web-chat-again:hover{border-color:var(--accent);color:var(--text)}
 
 
-.web-chat-read{display:inline-flex;align-items:center;gap:5px;margin:9px 0 0 10px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));background:color-mix(in srgb,var(--accent) 8%,var(--panel));color:var(--accent);border-radius:8px;padding:6px 9px;font-size:10px;font-weight:800}
+.web-chat-read{display:inline-flex;align-items:center;gap:5px;margin:9px 0 0 10px;border:1px solid color-mix(in srgb,var(--accent) 35%,var(--line));background:color-mix(in srgb,var(--accent) 8%,var(--panel));color:var(--accent);border-radius:8px;padding:6px 9px;font-size:calc(10px * var(--ui-font-scale,1));font-weight:800}
 .web-chat-read:hover{background:color-mix(in srgb,var(--accent) 17%,var(--panel))}
 .web-chat-read:disabled{opacity:.55;cursor:wait}
 .web-page-msg .avatar{background:color-mix(in srgb,var(--accent) 14%,var(--panel));color:var(--accent)}
 .web-page-body{min-width:0;padding:2px 0 0}
-.web-page-content{max-height:54vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px 17px;color:var(--muted);font-size:12px;line-height:1.75;scrollbar-gutter:stable}
-.web-original-button{display:inline-flex;align-items:center;margin-top:11px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:9px;padding:9px 12px;background:color-mix(in srgb,var(--accent) 9%,var(--panel));color:var(--accent);font-size:11px;font-weight:800}
+.web-page-content{max-height:54vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px 17px;color:var(--muted);font-size:calc(12px * var(--ui-font-scale,1));line-height:1.75;scrollbar-gutter:stable}
+.web-original-button{display:inline-flex;align-items:center;margin-top:11px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:9px;padding:9px 12px;background:color-mix(in srgb,var(--accent) 9%,var(--panel));color:var(--accent);font-size:calc(11px * var(--ui-font-scale,1));font-weight:800}
 .web-original-button:hover{background:color-mix(in srgb,var(--accent) 17%,var(--panel))}
 .web-original-button:disabled{opacity:.55;cursor:wait}
-.web-original-content{max-width:100%;max-height:75vh;overflow:auto;margin-top:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+.web-original-content{max-width:100%;max-height:75vh;overflow:auto;margin-top:12px;padding:16px;border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--text);font-size:calc(13px * var(--ui-font-scale,1));line-height:1.7;overflow-wrap:anywhere}
 .web-original-content img,.web-original-content video,.web-original-content audio{max-width:100%;height:auto}
 .web-original-content a{color:var(--accent);overflow-wrap:anywhere}
 .web-live-frame{display:block;width:100%;min-height:70vh;margin-top:10px;border:1px solid var(--line);border-radius:12px;background:#fff}
@@ -280,8 +305,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .web-original-content th,.web-original-content td{padding:7px 10px;border:1px solid var(--line);vertical-align:top}
 .web-original-content th{background:var(--panel2)}
 .web-original-table{max-width:100%;overflow:auto;margin:12px 0;border:1px solid var(--line);border-radius:9px}
-.web-original-error{color:#e3a45b;font-size:12px}
-.web-page-link{color:var(--accent);font-size:10px;text-decoration:none;overflow-wrap:anywhere}
+.web-original-error{color:#e3a45b;font-size:calc(12px * var(--ui-font-scale,1))}
+.web-page-link{color:var(--accent);font-size:calc(10px * var(--ui-font-scale,1));text-decoration:none;overflow-wrap:anywhere}
 .web-page-link:hover{text-decoration:underline}
 
 /* Search media is rendered inline in the native chat timeline. */
@@ -293,26 +318,26 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .media-thumb{display:block;width:100%;height:100%;object-fit:cover}
 .media-video-preview{position:relative;aspect-ratio:16/9;overflow:hidden;background:#080b10}
 .media-video-preview .media-thumb{width:100%;height:100%;object-fit:cover}
-.media-play{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:52px;height:52px;border:1px solid #ffffff88;border-radius:50%;background:#090d17cc;color:#fff;font-size:20px;box-shadow:0 5px 20px #0008}
+.media-play{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:52px;height:52px;border:1px solid #ffffff88;border-radius:50%;background:#090d17cc;color:#fff;font-size:calc(20px * var(--ui-font-scale,1));box-shadow:0 5px 20px #0008}
 .media-play:hover{background:var(--accent);color:var(--accentText)}
 .media-player{display:block;width:100%;aspect-ratio:16/9;border:0;background:#080b10}
 .media-info{padding:10px 11px}
-.media-title{display:block;color:var(--text);font-size:11px;line-height:1.5;font-weight:800;text-decoration:none;overflow-wrap:anywhere}
+.media-title{display:block;color:var(--text);font-size:calc(11px * var(--ui-font-scale,1));line-height:1.5;font-weight:800;text-decoration:none;overflow-wrap:anywhere}
 .media-title:hover{color:var(--accent)}
-.media-source{margin-top:5px;color:var(--subtle);font-size:9px;overflow-wrap:anywhere}
-.media-open{display:inline-block;margin-top:7px;color:var(--accent);font-size:9px;font-weight:800;text-decoration:none}
+.media-source{margin-top:5px;color:var(--subtle);font-size:calc(9px * var(--ui-font-scale,1));overflow-wrap:anywhere}
+.media-open{display:inline-block;margin-top:7px;color:var(--accent);font-size:calc(9px * var(--ui-font-scale,1));font-weight:800;text-decoration:none}
 .media-open:hover{text-decoration:underline}
-.media-snippet{margin:6px 0 0;color:var(--muted);font-size:10px;line-height:1.55}
-.media-next,.media-download{display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-top:12px;border:1px solid var(--line);border-radius:9px;padding:9px 12px;background:var(--panel);color:var(--text);font-size:10px;font-weight:850;text-decoration:none}
+.media-snippet{margin:6px 0 0;color:var(--muted);font-size:calc(10px * var(--ui-font-scale,1));line-height:1.55}
+.media-next,.media-download{display:inline-flex;align-items:center;justify-content:center;gap:7px;margin-top:12px;border:1px solid var(--line);border-radius:9px;padding:9px 12px;background:var(--panel);color:var(--text);font-size:calc(10px * var(--ui-font-scale,1));font-weight:850;text-decoration:none}
 .media-next:hover,.media-download:hover{border-color:var(--accent);color:var(--accent)}
 .media-next:disabled{opacity:.55;cursor:wait}
 .search-pagination{display:flex;align-items:center;justify-content:flex-start;gap:8px;flex-wrap:wrap;margin-top:12px}
-.search-page-button{border:1px solid var(--line);border-radius:9px;padding:8px 12px;background:var(--panel);color:var(--text);font-size:10px;font-weight:850}
+.search-page-button{border:1px solid var(--line);border-radius:9px;padding:8px 12px;background:var(--panel);color:var(--text);font-size:calc(10px * var(--ui-font-scale,1));font-weight:850}
 .search-page-button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
 .search-page-button:disabled{opacity:.42;cursor:not-allowed}
-.search-page-status{color:var(--subtle);font-size:10px;font-weight:750;padding:0 4px}
+.search-page-status{color:var(--subtle);font-size:calc(10px * var(--ui-font-scale,1));font-weight:750;padding:0 4px}
 .media-download{border-color:color-mix(in srgb,var(--accent) 38%,var(--line));background:color-mix(in srgb,var(--accent) 8%,var(--panel));color:var(--accent)}
-.media-archive-meta{margin-top:7px;color:var(--subtle);font-size:9px;line-height:1.5}
+.media-archive-meta{margin-top:7px;color:var(--subtle);font-size:calc(9px * var(--ui-font-scale,1));line-height:1.5}
 
 </style>
 </head>
@@ -320,7 +345,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <div class="app" id="app">
  <aside class="side" id="side">
   <div class="brand"><div class="logo">S</div><div><div class="brand-name">SIFO AI</div><span class="brand-sub">Native Intelligence</span></div></div>
-  <button class="new" id="new"><span class="new-icon">＋</span><span>New chat</span></button>
+  <button class="new" id="new" type="button"><span class="new-icon">＋</span><span>New chat</span></button>
   <div class="search-wrap"><span>⌕</span><input class="search" id="search" type="search" placeholder="Search conversations..." aria-label="Search conversations"></div>
   <div class="section-head"><span class="label">CONVERSATIONS</span><span class="count" id="chatCount">0</span></div>
   <div class="tabs"><button class="tab active" id="activeTab" type="button">Active</button><button class="tab" id="hiddenTab" type="button">Hidden</button></div>
@@ -390,10 +415,23 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  <p class="settings-intro">Customize the chat appearance and generation parameters. These preferences are saved in this browser.</p>
  <div class="setting-group">
   <div class="group-title">APPEARANCE</div>
-  <label class="setting"><span>Theme<small>Choose light, dark, or follow your system</small></span><select id="theme"><option value="midnight">Midnight</option><option value="dark">Classic dark</option><option value="graphite">Graphite</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sakura">Sakura</option><option value="light">Light</option><option value="system">System</option></select></label>
+  <label class="setting"><span>Theme<small>Choose a complete color palette</small></span><select id="theme">
+   <optgroup label="SIFO classics">
+    <option value="midnight">Midnight</option><option value="dark">Classic dark</option><option value="graphite">Graphite</option><option value="ocean">Ocean</option><option value="forest">Forest</option><option value="sakura">Sakura</option><option value="light">Light</option><option value="system">Follow system</option>
+   </optgroup>
+   <optgroup label="Popular editor themes">
+    <option value="dracula">Dracula</option><option value="nord">Nord</option><option value="one-dark">One Dark</option><option value="monokai">Monokai</option><option value="github-dark">GitHub Dark</option><option value="github-light">GitHub Light</option>
+   </optgroup>
+   <optgroup label="Pastel & nature">
+    <option value="catppuccin-mocha">Catppuccin Mocha</option><option value="catppuccin-latte">Catppuccin Latte</option><option value="rose-pine">Rosé Pine</option><option value="everforest">Everforest</option>
+   </optgroup>
+   <optgroup label="Night, retro & classic palettes">
+    <option value="tokyo-night">Tokyo Night</option><option value="gruvbox-dark">Gruvbox Dark</option><option value="gruvbox-light">Gruvbox Light</option><option value="solarized-dark">Solarized Dark</option><option value="solarized-light">Solarized Light</option><option value="kanagawa">Kanagawa</option><option value="ayu-dark">Ayu Dark</option><option value="high-contrast">High Contrast Black</option>
+   </optgroup>
+  </select></label>
   <div class="setting"><span>Accent color<small>Choose from thirteen UI highlight colors</small></span><div class="accent-options"><button class="accent-choice" type="button" data-value="lime" title="Lime" aria-label="Lime" aria-pressed="true"></button><button class="accent-choice" type="button" data-value="blue" title="Blue" aria-label="Blue" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="violet" title="Violet" aria-label="Violet" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="orange" title="Orange" aria-label="Orange" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="sky" title="Sky" aria-label="Sky" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="rose" title="Rose" aria-label="Rose" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="teal" title="Teal" aria-label="Teal" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="cyan" title="Cyan" aria-label="Cyan" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="pink" title="Pink" aria-label="Pink" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="red" title="Red" aria-label="Red" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="amber" title="Amber" aria-label="Amber" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="emerald" title="Emerald" aria-label="Emerald" aria-pressed="false"></button><button class="accent-choice" type="button" data-value="indigo" title="Indigo" aria-label="Indigo" aria-pressed="false"></button></div></div>
-  <label class="setting"><span>Font family</span><select id="font"><option value="system">System UI</option><option value="serif">Serif</option><option value="mono">Monospace</option></select></label>
-  <label class="setting"><span>Font size <small id="fontValue">15 px</small></span><input id="fontSize" type="range" min="13" max="21" step="1" value="15"></label>
+  <label class="setting"><span>Font family<small id="fontStatus">Loading fonts from GNU/Linux fontconfig…</small></span><select id="font"><option value="system">System default (GNU/Linux)</option><option value="serif">Generic serif</option><option value="mono">Generic monospace</option></select></label>
+  <label class="setting"><span>Font size <small id="fontValue">15 px</small></span><input id="fontSize" type="range" min="13" max="48" step="1" value="15"></label>
  </div>
  <div class="setting-group">
   <div class="group-title">AI GENERATION</div>
@@ -401,7 +439,20 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   <label class="setting"><span>Maximum new tokens</span><input id="tokens" type="number" min="1" max="1024" step="16" value="256"></label>
   <label class="setting"><span>Top-p</span><input id="topP" type="number" min=".01" max="1" step=".05" value=".95"></label>
  </div>
- <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">The remove button only hides a conversation from the active list. Its messages remain in this browser and are included in exported backups.</p></div>
+ <div class="setting-group">
+   <div class="group-title">CONTINUOUS LEARNING & KNOWLEDGE MEMORY</div>
+   <p class="settings-intro">Only items you save manually or explicitly opt into auto-saving enter local SQLite memory. New sources remain unverified until you review them. This does not retrain model weights.</p>
+   <label class="setting"><span>Use saved knowledge in answers<small>Retrieve matching approved notes before local inference</small></span><input id="memoryEnabled" type="checkbox" checked></label>
+   <label class="setting"><span>Use reviewed knowledge only<small>Do not feed unreviewed chat or document text into the model</small></span><input id="memoryReviewedOnly" type="checkbox" checked></label>
+   <label class="setting"><span>Auto-save completed AI chats<small>Opt in to add chat text to the unreviewed queue. Off by default.</small></span><input id="autoSaveChats" type="checkbox"></label>
+   <label class="setting"><span>Auto-save web, Wikipedia and media search results<small>Save titles, URLs and short descriptions only. Video/audio content is not downloaded or transcribed. Off by default.</small></span><input id="autoSaveSearchSources" type="checkbox"></label>
+   <div class="memory-status" id="memoryStats" aria-live="polite">Checking local knowledge memory…</div>
+   <label class="setting"><span>Include extracted attachment text<small>Only readable text is saved; original media is not interpreted automatically</small></span><input id="includeMemoryAttachments" type="checkbox"></label>
+   <button class="memory-action" id="rememberChat" type="button">＋ Save this conversation to shared memory</button>
+   <div class="memory-search-row"><input id="memoryQuery" type="search" maxlength="300" placeholder="Search saved knowledge"><button class="memory-action" id="memorySearchButton" type="button" style="width:auto">Search</button></div>
+   <div class="memory-results" id="memoryResults" aria-live="polite"></div>
+  </div>
+  <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">Auto-capture is off until enabled. Each captured source is unverified; the default reviewed-only retrieval excludes it until you review it. You can disable capture, disable retrieval, or delete individual records above.</p></div>
 </aside>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -410,7 +461,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null,pendingFiles=[];
  let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO";
- const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false};
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
@@ -663,14 +714,76 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   const original=document.createElement("p");original.className="web-page-link";original.textContent=String(page.url||"Original source URL unavailable");
   const content=document.createElement("div");content.className="web-page-content";content.textContent=String(page.content||page.reader_error||"No readable text was extracted from this page.");
   const note=document.createElement("div");note.className="web-chat-footer";note.textContent=page.reader_error?"The text reader could not extract this source. Use the live-site button below for an embedded view when the website permits it.":"Readable public-page extract · not included in AI prompts.";
+  const saveSource=document.createElement("button");saveSource.type="button";saveSource.className="knowledge-save";saveSource.textContent=page.sifoMemorySaved?"Saved to review queue":(page.content?"Save extracted text to SIFO memory":"Save source metadata to SIFO memory");saveSource.disabled=Boolean(page.sifoMemorySaved);
+  saveSource.onclick=()=>saveKnowledgeSource(page,"web_page",{provider:"SIFO web reader"},saveSource);
   const fullPage=document.createElement("button");fullPage.type="button";fullPage.className="web-original-button";fullPage.textContent=page.reader_error?"Retry text extraction":"Read full page in chat";
   const livePage=document.createElement("button");livePage.type="button";livePage.className="web-original-button";livePage.textContent=page.reader_error?"Try live website inside chat":"View live website in chat";
   const fullPageContent=document.createElement("div");fullPageContent.className="web-original-content";
   fullPage.onclick=()=>readOriginalWebPage(page.url,fullPage,fullPageContent);
   livePage.onclick=()=>mountLiveWebsiteInline(fullPageContent,page.url,page.reader_error||"");
-  body.append(top,title,meta,original,content,note,fullPage,livePage,fullPageContent);row.append(avatar,body);return row;
+  body.append(top,title,meta,original,content,note,saveSource,fullPage,livePage,fullPageContent);row.append(avatar,body);return row;
  }
- function applyPrefs(){const root=document.documentElement;root.dataset.theme=prefs.theme;root.dataset.accent=prefs.accent;root.dataset.font=prefs.font;root.style.setProperty("--font-size",prefs.fontSize+"px");$("app").classList.toggle("sidebar-collapsed",Boolean(prefs.sidebarCollapsed));$("theme").value=prefs.theme;$("font").value=prefs.font;$("fontSize").value=prefs.fontSize;$("fontValue").textContent=prefs.fontSize+" px";document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));$("temp").value=prefs.temperature;$("topP").value=prefs.topP;$("tokens").value=prefs.tokens}
+ function selectedFontStack(value){
+  if(value==="serif")return "serif";
+  if(value==="mono")return "ui-monospace, SFMono-Regular, monospace";
+  if(value==="system"||!value)return 'system-ui, "Noto Sans", "DejaVu Sans", sans-serif';
+  const family=String(value).replace(/[\u0000-\u001f\u007f"\\]/g,"").trim();
+  return family?'"'+family+'", sans-serif':'system-ui, "Noto Sans", "DejaVu Sans", sans-serif';
+ }
+ function applyPrefs(){
+  const root=document.documentElement;
+  const fontSize=Math.max(13,Math.min(48,Number(prefs.fontSize)||15));
+  prefs.fontSize=fontSize;
+  root.dataset.theme=prefs.theme;
+  root.dataset.accent=prefs.accent;
+  root.dataset.font=["system","serif","mono"].includes(prefs.font)?prefs.font:"custom";
+  root.style.setProperty("--font",selectedFontStack(prefs.font));
+  root.style.setProperty("--font-size",fontSize+"px");
+  root.style.setProperty("--ui-font-scale",String(Math.min(1.5,Math.max(1,fontSize/22))));
+  $("app").classList.toggle("sidebar-collapsed",Boolean(prefs.sidebarCollapsed));
+  $("theme").value=prefs.theme;
+  $("font").value=prefs.font;
+  $("fontSize").value=fontSize;
+  $("fontValue").textContent=fontSize+" px";
+  document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));
+  $("temp").value=prefs.temperature;
+  $("topP").value=prefs.topP;
+  $("tokens").value=prefs.tokens;
+  $("memoryEnabled").checked=prefs.memoryEnabled!==false;
+  $("memoryReviewedOnly").checked=prefs.memoryReviewedOnly!==false;
+  $("autoSaveChats").checked=prefs.autoSaveChats===true;
+  $("autoSaveSearchSources").checked=prefs.autoSaveSearchSources===true;
+ }
+ async function loadSystemFonts(){
+  const status=$("fontStatus"),select=$("font");
+  try{
+   const response=await fetch("/api/fonts",{cache:"no-store"});
+   const data=await response.json();
+   if(!response.ok)throw new Error(data.error||"System font list is unavailable");
+   const families=Array.isArray(data.families)?data.families:[];
+   const known=new Set(Array.from(select.options,option=>option.value));
+   for(const family of families){
+    if(typeof family!=="string"||!family.trim()||known.has(family))continue;
+    const option=document.createElement("option");
+    option.value=family;
+    option.textContent=family;
+    option.style.fontFamily=selectedFontStack(family);
+    select.add(option);
+    known.add(family);
+   }
+   if(!known.has(prefs.font)){
+    prefs.font="system";
+    savePrefs();
+   }
+   status.textContent=data.available
+    ? families.length.toLocaleString()+" font families detected on this GNU/Linux system."
+    : "fontconfig is unavailable; showing generic fallback fonts.";
+   applyPrefs();
+  }catch(error){
+   status.textContent="Could not load system fonts: "+String(error.message||error);
+   applyPrefs();
+  }
+ }
  function renderHistory(){const h=$("history");h.innerHTML="";const term=$("search").value.trim().toLowerCase();const visible=chats.filter(c=>Boolean(c.hidden)===showHidden).filter(c=>!term||title(c).toLowerCase().includes(term));$("chatCount").textContent=String(visible.length);$("activeTab").classList.toggle("active",!showHidden);$("hiddenTab").classList.toggle("active",showHidden);
   if(!visible.length){const empty=document.createElement("div");empty.className="empty-history";empty.textContent=term?"No matching conversations found.":(showHidden?"There are no hidden conversations yet.":"No conversations yet. Start a new chat.");h.append(empty);return}
   visible.forEach(c=>{const row=document.createElement("div");row.className="chat-item"+(c.id===active?" active":"");const open=document.createElement("button");open.type="button";open.className="chat-open";open.textContent=title(c);open.title=title(c);open.onclick=()=>{active=c.id;render();closeMobileSidebar()};const action=document.createElement("button");action.type="button";action.className="chat-action";action.textContent=showHidden?"↶":"×";action.title=showHidden?"Restore conversation":"Hide from active list (messages are preserved)";action.setAttribute("aria-label",action.title);action.onclick=()=>{if(showHidden)restoreChat(c.id);else hideChat(c.id)};row.append(open,action);h.append(row)})
@@ -723,7 +836,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     const image=document.createElement("img");image.className="web-chat-image";image.src=imageUrl.href;
     image.alt=String(result.title||"Wikipedia article image");image.loading="lazy";image.decoding="async";image.referrerPolicy="no-referrer";card.append(source,image);
    }else card.append(source);
-   card.append(link,snippet,read);list.append(card);
+   const sourceKind=isWikipediaLookup?"wikipedia":(search.type==="news"?"news":"web");
+   const saveSource=document.createElement("button");saveSource.type="button";saveSource.className="knowledge-save";saveSource.textContent=result.sifoMemorySaved?"Saved to review queue":"Save to SIFO memory";saveSource.disabled=Boolean(result.sifoMemorySaved);
+   saveSource.onclick=()=>saveKnowledgeSource(result,sourceKind,{provider:search.provider,query:search.query},saveSource);
+   card.append(link,snippet,read,saveSource);list.append(card);
   });
   if(!list.children.length){const empty=document.createElement("div");empty.className="web-chat-result";empty.textContent="No usable results were returned for this search.";list.append(empty)}
   const footer=document.createElement("div");footer.className="web-chat-footer";
@@ -936,7 +1052,10 @@ function safeExternalUrl(value){
     const info=document.createElement("div");info.className="media-info";
     const title=document.createElement("a");title.className="media-title";title.href=pageUrl.href;title.target="_blank";title.rel="noopener noreferrer";title.textContent=String(result.title||"Open image source");
     const source=document.createElement("div");source.className="media-source";source.textContent=String(result.source||result.domain||pageUrl.hostname);
-    info.append(title,source);card.append(link,info);
+    info.append(title,source);
+    const saveSource=document.createElement("button");saveSource.type="button";saveSource.className="knowledge-save";saveSource.textContent=result.sifoMemorySaved?"Saved to review queue":"Save source metadata";saveSource.disabled=Boolean(result.sifoMemorySaved);
+    saveSource.onclick=()=>saveKnowledgeSource(result,kind,{provider:media.provider,query:media.query},saveSource);
+    info.append(saveSource);card.append(link,info);
    }else{
     const platform=String(result.platform||result.source||"");
     const embed=safeMediaEmbed(platform,result.embed_url);
@@ -960,7 +1079,9 @@ function safeExternalUrl(value){
     const open=document.createElement("a");open.className="media-open";open.href=pageUrl.href;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Open on "+platform+" ↗";
     info.append(title,source,open);
     if(result.snippet){const snippet=document.createElement("p");snippet.className="media-snippet";snippet.textContent=String(result.snippet);info.append(snippet)}
-    card.append(preview,info);
+    const saveSource=document.createElement("button");saveSource.type="button";saveSource.className="knowledge-save";saveSource.textContent=result.sifoMemorySaved?"Saved to review queue":"Save source metadata";saveSource.disabled=Boolean(result.sifoMemorySaved);
+    saveSource.onclick=()=>saveKnowledgeSource(result,kind,{provider:media.provider,query:media.query},saveSource);
+    info.append(saveSource);card.append(preview,info);
    }
    grid.append(card);
   });
@@ -1083,12 +1204,12 @@ function safeExternalUrl(value){
   return wrap;
  }
  function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;return}w.hidden=true;m.hidden=false;m.innerHTML="";
-  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);if(Array.isArray(x.attachments)&&x.attachments.length)body.append(renderAttachmentCards(x.attachments,c.id));
+  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);if(Array.isArray(x.memorySources)&&x.memorySources.length){const note=document.createElement("div");note.className="memory-source-note";note.textContent="Saved knowledge used ("+x.memorySources.length+"): "+x.memorySources.map(source=>String(source.title||source.source_type||"Saved record")).join(", ");body.append(note)}if(Array.isArray(x.attachments)&&x.attachments.length)body.append(renderAttachmentCards(x.attachments,c.id));
    const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Copy";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row)
   });
   if(busy&&!c.messages.some(x=>x.streaming)){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
  }
- function fresh(){if(busy)return;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;save();render();$("prompt").focus()}
+ function fresh(){const previousRequestActive=busy;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;save();render();$("prompt").focus();if(previousRequestActive)notify("New chat opened. The previous response will continue in its original conversation.")}
  function hideChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=true;c.hiddenAt=new Date().toISOString();if(active===chatId)active=null;save();render();notify("Chat hidden. Its messages are still saved.")}
  function restoreChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=false;delete c.hiddenAt;showHidden=false;active=chatId;save();render();notify("Conversation restored.")}
  function resize(){const t=$("prompt");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,170)+"px"}
@@ -1130,7 +1251,163 @@ function safeExternalUrl(value){
   if(!terminal)throw new Error("The SIFO stream ended before its completion frame. Check the server log and connection.");
   return {message:{role:"assistant",content:answer},cancelled:Boolean(terminal.cancelled)};
  }
- async function send(value){
+ async function refreshMemoryStats(){
+   try{
+    const response=await fetch("/api/memory",{cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Memory status unavailable");
+    const info=data.memory||{};
+    $("memoryStats").textContent=(Number(info.records)||0)+" saved records · "+(Number(info.by_trust?.unverified)||0)+" awaiting review · "+(info.fts5?"FTS5 search":"SQLite fallback search")+" · local SQLite";
+   }catch(error){$("memoryStats").textContent="Memory unavailable: "+String(error.message||error)}
+  }
+  async function rememberCurrentConversation(){
+   const conversation=current();
+   if(!conversation){notify("There is no active conversation to save.");return}
+   const messages=(conversation.messages||[]).filter(message=>
+    ["user","assistant"].includes(message.role)&&!message.directSearch&&!message.streaming&&String(message.content||"").trim()
+   ).map(message=>({role:message.role,content:String(message.content).slice(0,200000)}));
+   if(!messages.length){notify("No readable chat messages are available to save.");return}
+   const attachmentIds=$("includeMemoryAttachments").checked
+    ? [...new Set((conversation.messages||[]).flatMap(message=>
+       Array.isArray(message.attachments)?message.attachments.map(file=>file.id):[]
+      ).filter(value=>typeof value==="string"))].slice(0,12):[];
+   const button=$("rememberChat");button.disabled=true;button.textContent="Saving approved knowledge…";
+   try{
+    const response=await fetch("/api/memory/remember",{
+     method:"POST",headers:{"Content-Type":"application/json"},
+     body:JSON.stringify({
+      approved:true,conversation_id:conversation.id,title:title(conversation),
+      messages,include_attachments:$("includeMemoryAttachments").checked,
+      attachment_ids:attachmentIds
+     })
+    });
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Knowledge save failed");
+    const total=(Number(data.saved)||0)+(Number(data.attachments_saved)||0);
+    notify("Saved "+total+" new records; "+(Number(data.duplicates)||0)+" duplicates skipped.");
+    await refreshMemoryStats();
+   }catch(error){notify("Could not save knowledge: "+String(error.message||error))}
+   finally{button.disabled=false;button.textContent="＋ Save this conversation to shared memory"}
+  }
+    function sourceMemoryPayload(source,kind,context={}){
+   return {
+    kind,url:String(source.url||""),title:String(source.title||source.name||""),
+    snippet:String(source.snippet||source.description||""),
+    content:kind==="web_page"?String(source.content||""):"",
+    provider:String(context.provider||""),query:String(context.query||""),
+    published_at:String(source.date||source.published_at||""),
+    source:String(source.source||source.domain||""),
+    platform:String(source.platform||""),duration:String(source.duration||"")
+   };
+  }
+  async function sendKnowledgeSources(items,conversationId){
+   const response=await fetch("/api/memory/ingest",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({approved:true,conversation_id:conversationId||null,items})
+   });
+   const data=await response.json();
+   if(!response.ok)throw new Error(data.error||"Source ingestion failed");
+   return data;
+  }
+  async function saveKnowledgeSource(source,kind,context,button){
+   if(source.sifoMemorySaved){if(button){button.disabled=true;button.textContent="Saved to review queue"}return}
+   const item=sourceMemoryPayload(source,kind,context);
+   if(!item.url){notify("This result has no usable source URL.");return}
+   if(button){button.disabled=true;button.textContent="Saving…"}
+   try{
+    await sendKnowledgeSources([item],active);
+    source.sifoMemorySaved=true;save();
+    if(button){button.disabled=true;button.textContent="Saved to review queue"}
+    notify("Source saved as unverified knowledge. Review it before trusted retrieval.");
+    await refreshMemoryStats();
+   }catch(error){
+    if(button){button.disabled=false;button.textContent="Save to SIFO memory"}
+    notify("Could not save source: "+String(error.message||error));
+   }
+  }
+  async function autoSaveSearchResults(item){
+   if(prefs.autoSaveSearchSources!==true)return;
+   const isWeb=item.role==="web_search",search=isWeb?(item.search||{}):(item.media||{});
+   const results=Array.isArray(search.results)?search.results:[];
+   const kind=isWeb?(search.source==="wikipedia"?"wikipedia":(search.type==="news"?"news":"web")):String(search.kind||"");
+   const candidates=results.filter(result=>{
+    if(!result||result.sifoMemorySaved||typeof result.url!=="string")return false;
+    try{const url=new URL(result.url);return ["http:","https:"].includes(url.protocol)&&!url.username&&!url.password}
+    catch{return false}
+   }).slice(0,50);
+   if(!candidates.length)return;
+   const payload=candidates.map(result=>sourceMemoryPayload(result,kind,{provider:search.provider,query:search.query}));
+   try{
+    await sendKnowledgeSources(payload,item.conversationId||active);
+    candidates.forEach(result=>{result.sifoMemorySaved=true});
+    save();
+    notify("Auto-saved "+candidates.length+" source(s) to the review queue.");
+    await refreshMemoryStats();
+   }catch(error){notify("Search results remain in chat; auto-save failed: "+String(error.message||error))}
+  }
+  async function autoSaveConversation(conversation){
+   const messages=(conversation.messages||[]).filter(message=>
+    ["user","assistant"].includes(message.role)&&!message.directSearch&&!message.streaming&&String(message.content||"").trim()
+   ).map(message=>({role:message.role,content:String(message.content).slice(0,200000)}));
+   if(!messages.length)return;
+   const includeAttachments=$("includeMemoryAttachments").checked;
+   const attachmentIds=includeAttachments
+    ? [...new Set((conversation.messages||[]).flatMap(message=>
+       Array.isArray(message.attachments)?message.attachments.map(file=>file.id):[]
+      ).filter(value=>typeof value==="string"))].slice(0,12):[];
+   try{
+    const response=await fetch("/api/memory/remember",{
+     method:"POST",headers:{"Content-Type":"application/json"},
+     body:JSON.stringify({approved:true,conversation_id:conversation.id,title:title(conversation),messages,include_attachments:includeAttachments,attachment_ids:attachmentIds})
+    });
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Chat memory save failed");
+    notify("Auto-saved completed chat text to the unreviewed knowledge queue.");
+    await refreshMemoryStats();
+   }catch(error){notify("Chat remains available locally; auto-save failed: "+String(error.message||error))}
+  }
+ async function searchMemory(){
+   const query=$("memoryQuery").value.trim(),container=$("memoryResults");
+   container.replaceChildren();
+   if(!query){container.textContent="Enter a search phrase.";return}
+   container.textContent="Searching local memory…";
+   try{
+    const response=await fetch("/api/memory/search?"+new URLSearchParams({q:query,limit:"8"}),{cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Memory search failed");
+    container.replaceChildren();
+    if(!data.results.length){container.textContent="No matching saved knowledge.";return}
+    for(const record of data.results){
+     const card=document.createElement("article");card.className="memory-result";
+     const meta=document.createElement("small");
+     meta.textContent="#"+record.id+" · "+record.source_type+" · "+record.trust+" · "+record.created_at;
+     const content=document.createElement("p");content.textContent=String(record.content||"").slice(0,1500);
+     const review=document.createElement("button");review.type="button";review.textContent="Mark reviewed";
+     review.hidden=record.trust==="reviewed";
+     review.onclick=async()=>{
+      if(!window.confirm("Have you checked this content and approve it for use as reviewed knowledge?"))return;
+      review.disabled=true;
+      try{
+       const result=await fetch("/api/memory/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({approved:true,record_id:record.id})});
+       const payload=await result.json();if(!result.ok)throw new Error(payload.error||"Review failed");
+       notify("Knowledge marked as reviewed.");await searchMemory();await refreshMemoryStats();
+      }catch(error){review.disabled=false;notify("Could not review memory: "+String(error.message||error))}
+     };
+     const remove=document.createElement("button");remove.type="button";remove.textContent="Delete this memory";
+     remove.onclick=async()=>{
+      if(!window.confirm("Delete this saved knowledge record? This cannot be undone."))return;
+      remove.disabled=true;
+      try{
+       const result=await fetch("/api/memory/forget",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({approved:true,record_id:record.id})});
+       const payload=await result.json();if(!result.ok)throw new Error(payload.error||"Delete failed");
+       card.remove();notify("Saved knowledge deleted.");await refreshMemoryStats();
+      }catch(error){remove.disabled=false;notify("Could not delete memory: "+String(error.message||error))}
+     };
+     card.append(meta,content,review,remove);container.append(card);
+    }
+   }catch(error){container.textContent="Memory search failed: "+String(error.message||error)}
+  }
+  async function send(value){
   value=String(value||"").trim();const filesToUpload=pendingFiles.slice();if((!value&&!filesToUpload.length)||busy)return;if(!value)value="Please review the attached file(s) and help me understand them.";
   if(!active)fresh();let c=current();if(!c)return;
   if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}
@@ -1146,7 +1423,7 @@ function safeExternalUrl(value){
    updateActivity({phase:"searching",detail:"Searching public sources directly. The native AI model is not being called.",backend:"Direct web/media",model:"Search provider"});
   }
   render();
-  let liveDraft=null;
+  let liveDraft=null,completedChatTurn=false;
   try{
    if(filesToUpload.length){
     updateActivity({phase:"preparing",detail:"Uploading and extracting attachments locally in SIFO",backend:"Local SQLite storage",model:"Attachment processing"});
@@ -1162,9 +1439,11 @@ function safeExternalUrl(value){
      result.media.results=result.media.results.slice(0,remaining);
      result.media.has_more=Boolean(result.media.has_more)&&remaining>result.media.results.length;
     }
+    result.conversationId=c.id;
     c.messages.push(result);
+    await autoSaveSearchResults(result);
    }else{
-    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
     liveDraft={role:"assistant",content:"",streaming:true};
     const liveIndex=c.messages.push(liveDraft)-1;save();render();
     let pendingLiveText="",livePaint=0;
@@ -1172,28 +1451,37 @@ function safeExternalUrl(value){
     const data=await readChatStream(r,partial=>{liveDraft.content=partial;pendingLiveText=partial;if(!livePaint)livePaint=requestAnimationFrame(paintLiveText)});
     if(livePaint)cancelAnimationFrame(livePaint);
     const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");
-    liveDraft.streaming=false;liveDraft.content=answer;
+    liveDraft.streaming=false;liveDraft.content=answer;liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[];
     if(!answer&&!data.cancelled){const draftIndex=c.messages.indexOf(liveDraft);if(draftIndex>=0)c.messages.splice(draftIndex,1);liveDraft=null}
     if(data.cancelled&&!answer)liveDraft.content="Generation stopped.";
+    if(!data.cancelled)completedChatTurn=true;
    }
   }catch(e){
    if(liveDraft){liveDraft.streaming=false;if(!liveDraft.content){const draftIndex=c.messages.indexOf(liveDraft);if(draftIndex>=0)c.messages.splice(draftIndex,1);liveDraft=null}}
    if((stopRequested&&stopAccepted)||(direct&&e.name==="AbortError"))c.messages.push({role:"assistant",content:direct?"Search stopped at your request.":"Generation stopped at your request."});
    else c.messages.push({role:"assistant",content:(direct?"Search failed: ":"Request failed: ")+String(e.message||e)});
   }
+  if(!direct&&completedChatTurn&&prefs.autoSaveChats===true)await autoSaveConversation(c);
   save();busy=false;busyLabel="SIFO";setBusyUI(false);finishActivity();render();
  }
  $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("attachButton").onclick=()=>$("fileInput").click();$("fileInput").onchange=e=>{queueFiles(e.target.files);e.target.value=""};$("form").addEventListener("dragover",e=>{e.preventDefault()});$("form").addEventListener("drop",e=>{if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length){e.preventDefault();queueFiles(e.dataTransfer.files)}});$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
  $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=toggleSidebar;$("mobileOverlay").onclick=closeMobileSidebar;$("export").onclick=exportChats;$("search").oninput=renderHistory;
  $("activeTab").onclick=()=>{showHidden=false;if(current()&&current().hidden)active=null;render()};$("hiddenTab").onclick=()=>{showHidden=true;if(current()&&!current().hidden)active=null;render()};
  document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus();resize()});
- $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value;applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Number($("fontSize").value);applyPrefs();savePrefs()};
+ $("memoryEnabled").checked=prefs.memoryEnabled!==false;
+  $("memoryEnabled").onchange=()=>{prefs.memoryEnabled=$("memoryEnabled").checked;savePrefs();notify(prefs.memoryEnabled?"Saved knowledge will be used when relevant.":"Saved knowledge retrieval is disabled.")};
+  $("memoryReviewedOnly").checked=prefs.memoryReviewedOnly!==false;
+  $("memoryReviewedOnly").onchange=()=>{prefs.memoryReviewedOnly=$("memoryReviewedOnly").checked;savePrefs();notify(prefs.memoryReviewedOnly?"Only reviewed knowledge will be used.":"Unreviewed knowledge may be used when retrieval is enabled.")};
+  $("autoSaveChats").onchange=()=>{prefs.autoSaveChats=$("autoSaveChats").checked;savePrefs();notify(prefs.autoSaveChats?"Completed AI chat turns will be added to the review queue.":"Automatic chat capture is off.")};
+  $("autoSaveSearchSources").onchange=()=>{prefs.autoSaveSearchSources=$("autoSaveSearchSources").checked;savePrefs();notify(prefs.autoSaveSearchSources?"Web, Wikipedia and media search summaries will be queued for review.":"Automatic search-source capture is off.")};
+  $("rememberChat").onclick=rememberCurrentConversation;$("memorySearchButton").onclick=searchMemory;$("memoryQuery").onkeydown=event=>{if(event.key==="Enter"){event.preventDefault();searchMemory()}};
+  $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value||"system";applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Math.max(13,Math.min(48,Number($("fontSize").value)||15));applyPrefs();savePrefs()};
  document.querySelectorAll(".accent-choice").forEach(b=>b.onclick=()=>{prefs.accent=b.dataset.value;applyPrefs();savePrefs()});
  ["temp","topP","tokens"].forEach((key)=>$(key).onchange=()=>{const v=Number($(key).value);if(!Number.isFinite(v))return;if(key==="temp")prefs.temperature=Math.max(0,Math.min(2,v));if(key==="topP")prefs.topP=Math.max(.01,Math.min(1,v));if(key==="tokens")prefs.tokens=Math.max(1,Math.min(1024,Math.round(v)));applyPrefs();savePrefs()});
  window.addEventListener("resize",scrollToLatest,{passive:true});if(window.visualViewport)window.visualViewport.addEventListener("resize",scrollToLatest,{passive:true});
  try{const parsed=JSON.parse(localStorage.getItem(CHAT_KEY)||"[]");if(Array.isArray(parsed))chats=parsed.map(c=>({...c,hidden:Boolean(c.hidden),messages:Array.isArray(c.messages)?c.messages:[]}))}catch{chats=[]}
  try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})}}catch{prefs={...defaults}}
- applyPrefs();render()
+ applyPrefs();render();refreshMemoryStats();loadSystemFonts()
 })();
 </script>
 </body>

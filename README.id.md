@@ -93,7 +93,7 @@ Implementasi saat ini menerima PDF umum, DOCX/ODT/RTF, TXT/Markdown, CSV/TSV, XL
 Installer saat ini menargetkan Linux berbasis Debian 64-bit dan membutuhkan Python 3.11 atau lebih baru. Installer memeriksa ruang disk yang diperlukan sebelum memasang dependensi atau mengunduh basis data model.
 
 ~~~bash
-git clone --branch sifo-native-ai-002 --single-branch \
+git clone --branch sifo-native-ai-004 --single-branch \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
 ./install.sh
@@ -138,12 +138,18 @@ Baca [Rancangan Masa Depan dan Peta Jalan](wiki/id/10-Rancangan-Masa-Depan-dan-P
 
 ## Dokumentasi
 
+- [Branch, Sinkronisasi Bersih, dan Instalasi Lokal](wiki/id/19-Branch-dan-Sinkronisasi-Bersih.md)
+- [Panduan teknis branch dan instalasi](docs/id/BRANCHING-AND-CLEAN-SYNC.md)
 - [Wiki Bahasa Indonesia](wiki/id/Home.md) · [Wiki Bahasa Inggris](wiki/Home.md)
 - [Mengapa SIFO Berbeda](wiki/id/14-Mengapa-SIFO-Berbeda.md)
 - [Orkestrasi SQLite-Git](wiki/id/15-Orkestrasi-SQLite-Git.md)
 - [Lampiran Chat dan Input Multimodal](wiki/id/16-Lampiran-Chat-dan-Input-Multimodal.md)
 - [Membangun SIFO dari Nol](wiki/id/17-Membangun-SIFO-dari-Nol.md)
 - [Indeks referensi teknis Bahasa Indonesia](docs/id/README.md)
+
+## Pembelajaran Berkelanjutan & Memori Pengetahuan
+
+Native Chat mendukung memori pengetahuan SQLite lintas percakapan yang bersifat opt-in. Pengguna secara eksplisit menyimpan percakapan, dapat menyetujui teks hasil ekstraksi lampiran secara terpisah, meninjau record, mencarinya kembali, dan memilih apakah hanya pengetahuan reviewed yang boleh menjadi rujukan jawaban native berikutnya. Memori retrieval ini tidak otomatis melatih ulang bobot model. Baca [panduan teknis](docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md) dan [bab Wiki](wiki/id/18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md).
 
 ## Kontribusi
 

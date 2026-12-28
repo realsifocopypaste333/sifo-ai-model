@@ -15,7 +15,9 @@ The current implementation is an experimental OLMo 3 reference path. The long-te
 - [Project Overview](01-Project-Overview.md) — implemented features, limits and experimental status.
 - [Getting Started](02-Getting-Started.md) — first local installation and chat.
 - [Building SIFO from Scratch](17-Building-SIFO-from-Scratch.md) — a detailed, code-oriented walkthrough from a clean checkout through SQLite storage, model import, native inference, orchestration, chat, tests, and packaging.
+- [Continuous Learning and Knowledge Memory](18-Continuous-Learning-and-Knowledge-Memory.md) — opt-in, reviewed SQLite knowledge available across Native Chat conversations.
 - [Installation and Operations](03-Installation-and-Operations.md) — prerequisites, disk checks, lifecycle commands and uninstall.
+- [Branching and Clean Synchronization](19-Branching-and-Clean-Synchronization.md) — master versus sifo-native-ai-004, local MATCH verification, safe updates, and installation from an existing checkout.
 
 ## How SIFO works
 
@@ -23,6 +25,7 @@ The current implementation is an experimental OLMo 3 reference path. The long-te
 - [Inference and Architecture](05-Inference-and-Architecture.md) — the SIFO-native execution path, CPU/Vulkan boundaries and service routing.
 - [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md) — durable plans, task records, audit events and controlled Git actions.
 - [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md) — current file uploads and document extraction, plus the roadmap for vision, audio and video understanding.
+- [Continuous Learning and Knowledge Memory](18-Continuous-Learning-and-Knowledge-Memory.md) — persistent, consent-gated memory, human review, and retrieval before inference.
 - [Web and Media Search](06-Web-and-Media-Search.md) — web, news, Wikipedia, images, video, music and audio.
 - [HTTP API and Client Compatibility](07-HTTP-API-and-Client-Compatibility.md) — local server and the experimental Ollama-compatible client interface.
 

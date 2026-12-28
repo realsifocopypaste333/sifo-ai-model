@@ -1,6 +1,21 @@
 from sifo.runtime.webchat import WEB_CHAT_HTML
 
 
+
+
+
+def test_new_chat_button_always_opens_a_conversation_during_active_requests():
+    assert 'id="new" type="button"' in WEB_CHAT_HTML
+    start = WEB_CHAT_HTML.index("function fresh(){")
+    end = WEB_CHAT_HTML.index("function hideChat(", start)
+    handler = WEB_CHAT_HTML[start:end]
+    assert "const previousRequestActive=busy" in handler
+    assert "if(busy)return" not in handler
+    assert "chats.unshift(c);active=c.id;showHidden=false;save();render()" in handler
+    assert "previous response will continue in its original conversation" in handler.lower()
+    assert '$("new").onclick=fresh' in WEB_CHAT_HTML
+
+
 def test_chat_removal_only_hides_conversation_data():
     assert "function hideChat(chatId)" in WEB_CHAT_HTML
     assert "c.hidden=true" in WEB_CHAT_HTML
@@ -429,3 +444,65 @@ def test_embedded_chat_javascript_has_valid_syntax(tmp_path):
     path.write_text(script, encoding="utf-8")
     result = subprocess.run([node, "--check", str(path)], capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
+
+
+
+def test_webchat_exposes_explicit_knowledge_memory_controls_and_api_calls():
+    assert 'id="memoryEnabled" type="checkbox" checked' in WEB_CHAT_HTML
+    assert 'id="rememberChat"' in WEB_CHAT_HTML
+    assert 'id="includeMemoryAttachments"' in WEB_CHAT_HTML
+    assert 'id="memoryQuery"' in WEB_CHAT_HTML
+    assert "async function rememberCurrentConversation()" in WEB_CHAT_HTML
+    assert "approved:true,conversation_id:conversation.id" in WEB_CHAT_HTML
+    assert 'include_attachments:$("includeMemoryAttachments").checked' in WEB_CHAT_HTML
+    assert 'fetch("/api/memory/search?"' in WEB_CHAT_HTML
+    assert 'fetch("/api/memory/forget"' in WEB_CHAT_HTML
+    assert "memory_enabled:prefs.memoryEnabled===true" in WEB_CHAT_HTML
+
+
+
+def test_webchat_supports_reviewed_only_memory_and_promoting_records():
+    assert 'id="memoryReviewedOnly" type="checkbox" checked' in WEB_CHAT_HTML
+    assert "memory_reviewed_only:prefs.memoryReviewedOnly!==false" in WEB_CHAT_HTML
+    assert 'fetch("/api/memory/review"' in WEB_CHAT_HTML
+    assert 'review.textContent="Mark reviewed"' in WEB_CHAT_HTML
+
+
+
+def test_chat_discloses_when_saved_knowledge_was_used():
+    assert "memory-source-note" in WEB_CHAT_HTML
+    assert 'note.textContent="Saved knowledge used ("+x.memorySources.length+"): "' in WEB_CHAT_HTML
+    assert "liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[]" in WEB_CHAT_HTML
+
+
+
+def test_font_settings_use_installed_gnu_linux_families_and_allow_larger_text():
+    assert 'id="fontStatus"' in WEB_CHAT_HTML
+    assert 'option value="system">System default (GNU/Linux)' in WEB_CHAT_HTML
+    assert 'option value="serif">Generic serif' in WEB_CHAT_HTML
+    assert 'option value="mono">Generic monospace' in WEB_CHAT_HTML
+    assert 'fetch("/api/fonts"' in WEB_CHAT_HTML
+    assert "async function loadSystemFonts()" in WEB_CHAT_HTML
+    assert 'max="48"' in WEB_CHAT_HTML
+    assert 'root.style.setProperty("--font",selectedFontStack(prefs.font))' in WEB_CHAT_HTML
+    assert 'root.style.setProperty("--ui-font-scale"' in WEB_CHAT_HTML
+    assert "loadSystemFonts()" in WEB_CHAT_HTML
+    assert "font-size:calc(" in WEB_CHAT_HTML
+
+
+
+def test_web_chat_includes_many_named_color_themes():
+    themes = {
+        "dracula", "nord", "catppuccin-mocha", "catppuccin-latte",
+        "tokyo-night", "gruvbox-dark", "gruvbox-light",
+        "solarized-dark", "solarized-light", "one-dark", "monokai",
+        "github-dark", "github-light", "rose-pine", "everforest",
+        "kanagawa", "ayu-dark", "high-contrast",
+    }
+    for theme in themes:
+        assert f'<option value="{theme}">' in WEB_CHAT_HTML
+        assert f':root[data-theme="{theme}"]' in WEB_CHAT_HTML
+    assert '<optgroup label="Popular editor themes">' in WEB_CHAT_HTML
+    assert '<optgroup label="Pastel & nature">' in WEB_CHAT_HTML
+    assert 'prefs.theme=$("theme").value' in WEB_CHAT_HTML
+    assert 'savePrefs()' in WEB_CHAT_HTML
