@@ -416,8 +416,8 @@ persistent does not itself prevent leaks, races, or out-of-bounds access.
 The current optional backend uses wgpu-native with the Vulkan backend. Device selection requests the high-performance adapter preference and records adapter information plus WebGPU device limits. This does not override vendor drivers or claim access to a portable live VRAM-budget query.
 
 The dense projection path now has:
-- A byte-bounded LRU of immutable device-side weight buffers. OLMo projection calls provide stable model/tensor/row-range keys so repeated decode steps can reuse the already uploaded weights.
-- Reusable input, output, and parameter buffers. Normal token execution no longer creates and destroys all scratch buffers for every projection.
+- A whole-working-set admission policy for the device-weight cache. OLMo reports the FP32 byte size of all dense layer projections; the backend retains model weights in VRAM only when that complete set fits the configured byte budget. This avoids an LRU scan that would evict every layer before the next autoregressive token. Models that fit use stable model/tensor/row-range keys and reuse resident weights across decode steps.
+- A reusable weight scratch buffer for models that do not fit the whole-set cache, plus reusable input, output, and parameter buffers. Large models therefore avoid per-projection buffer creation/destruction and avoid a partial weight cache that cannot produce reuse hits.
 - A dedicated batch-1 matrix-vector shader entry point. Autoregressive inference is token-at-a-time, so it avoids the previous 16x16 matrix kernel's mostly inactive output-row lanes when M=1.
 - A matrix/matrix tiled kernel for larger M, with binding sizes and dispatch dimensions constrained by the actual wgpu device limits.
 - Cache hit/miss/eviction, upload, dispatch, readback, and resident-byte counters. The weight cache defaults to 384 MiB for discrete adapters, 128 MiB for integrated/shared-memory adapters, and zero for software/CPU adapters. Override it with `SIFO_VULKAN_WEIGHT_CACHE_MIB`; set it to zero to disable it. `SIFO_VULKAN_MAX_BINDING_MIB` bounds individual storage bindings.
