@@ -341,7 +341,11 @@ class SQLiteKnowledgeMemory:
                 folded = term.casefold()
                 if len(folded) < 5 or folded in title_terms:
                     continue
-                matches = difflib.get_close_matches(folded, title_terms, n=1, cutoff=0.84)
+                # Short named-entity tokens need a slightly lower threshold to
+                # tolerate one-character substitutions (for example linux -> linus).
+                # Longer tokens retain the stricter threshold to avoid noisy matches.
+                cutoff = 0.78 if len(folded) <= 6 else 0.84
+                matches = difflib.get_close_matches(folded, title_terms, n=1, cutoff=cutoff)
                 if matches:
                     aliases[folded] = matches[0]
             search_terms = list(dict.fromkeys([*terms, *aliases.values()]))[:24]
