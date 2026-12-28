@@ -306,6 +306,7 @@ def test_feedback_is_explicit_deduplicated_and_aggregated(tmp_path):
     assert duplicate["recorded"] is False
     stats = manager.stats()
     assert stats["feedback"] == {"total": 1, "helpful": 1, "needs_work": 0}
+    assert stats["feedback_by_tag"] == {"accuracy": 1}
     assert stats["by_intent"]["person"]["helpful_rate"] == 1.0
 
 
