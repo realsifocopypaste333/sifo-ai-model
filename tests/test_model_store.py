@@ -155,6 +155,32 @@ def test_zstd_chunk_round_trip_when_available(tmp_path):
     assert store.verify_tensor("m", "compressed")
 
 
+
+
+
+def test_corrupt_zstd_chunk_reports_tensor_and_chunk_index(tmp_path):
+    pytest.importorskip("zstandard")
+    store = SQLiteModelStore(tmp_path / "zstd-corrupt.sqlite3", chunk_bytes=128)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    store.put_tensor(
+        "m", "model.layers.0.weight", b"valid model bytes",
+        dtype="U8", shape=(17,), compression=True, compression_codec="zstd",
+    )
+    with store._connect() as conn:
+        conn.execute(
+            "UPDATE tensor_chunks SET payload=? WHERE tensor_id=("
+            "SELECT tensor_id FROM tensors WHERE model_id=? AND tensor_name=?) "
+            "AND chunk_index=0",
+            (sqlite3.Binary(b"not a valid zstandard frame"), "m", "model.layers.0.weight"),
+        )
+
+    with pytest.raises(
+        ModelStoreError,
+        match=r"Zstandard input stream is invalid for model\\.layers\\.0\\.weight\\[0\\]",
+    ):
+        store.get_tensor_bytes("m", "model.layers.0.weight")
+
+
 def test_promote_model_atomically_replaces_old_tensor_payloads(tmp_path):
     store = SQLiteModelStore(tmp_path / "promote.sqlite3", chunk_bytes=2)
     store.register_model("canonical", upstream_name="old-source", upstream_revision="old")
