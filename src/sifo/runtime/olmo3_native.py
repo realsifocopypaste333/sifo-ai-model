@@ -428,11 +428,18 @@ class SQLiteNativeOLMo3Model:
                 raise NativeRuntimeError(
                     f"SQLite returned an invalid projection tile for {tensor_name}: {tile.shape}"
                 )
-            product = (
-                backend.matmul(flattened, tile.T)
-                if backend is not None
-                else np.matmul(flattened, tile.T)
-            )
+            if backend is None:
+                product = np.matmul(flattened, tile.T)
+            else:
+                weighted_matmul = getattr(backend, "matmul_weighted", None)
+                if callable(weighted_matmul):
+                    product = weighted_matmul(
+                        flattened,
+                        tile.T,
+                        cache_key=(self.checkpoint.model_id, tensor_name, start, stop),
+                    )
+                else:
+                    product = backend.matmul(flattened, tile.T)
             output[:, start:stop] = product
         return output.reshape(*values.shape[:-1], output_rows)
 
