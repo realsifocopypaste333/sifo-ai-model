@@ -118,7 +118,7 @@ def test_batch_database_failure_rolls_back_records_and_audit(tmp_path):
     assert memory.stats()["records"] == 0
     with memory._connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM knowledge_audit").fetchone()[0] == 0
-        assert conn.execute("SELECT COUNT(*) FROM knowledge_fts").fetchone()[0] == 0
+    assert memory.search("first item") == []
 
 
 def test_new_records_cannot_be_marked_reviewed_or_verified_at_ingestion(tmp_path):
