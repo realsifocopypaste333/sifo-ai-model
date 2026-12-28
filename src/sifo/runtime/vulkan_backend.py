@@ -46,6 +46,27 @@ def _round_capacity(size: int) -> int:
     return 1 << (required - 1).bit_length()
 
 
+def _adapter_memory_profile(adapter: Any) -> tuple[str, bool, int]:
+    """Return normalized type, software flag, and conservative default cache MiB."""
+    info = dict(adapter.info)
+    adapter_type = str(info.get("adapter_type", "unknown"))
+    normalized = (
+        adapter_type.lower()
+        .replace(" ", "")
+        .replace("_", "")
+        .replace("-", "")
+    )
+    software = bool(getattr(adapter, "is_software", False)) or (
+        normalized in {"cpu", "software"}
+    )
+    default_cache_mib = (
+        0 if software
+        else 128 if normalized == "integratedgpu"
+        else 384
+    )
+    return adapter_type, software, default_cache_mib
+
+
 class VulkanComputeBackend:
     """Synchronous matmul backend with reusable GPU weights and bounded VRAM use.
 
@@ -100,17 +121,10 @@ class VulkanComputeBackend:
             self._max_workgroups = int(
                 self.device_limits.get("max_compute_workgroups_per_dimension", 65535)
             )
-            adapter_type = str(self.adapter_info.get("adapter_type", "unknown"))
-            adapter_type_key = adapter_type.lower().replace(" ", "").replace("_", "")
-            software_adapter = bool(getattr(self.adapter, "is_software", False)) or (
-                adapter_type_key in {"cpu", "software"}
-            )
             # Shared-memory GPUs and software adapters must not reserve the
             # same large cache as a discrete GPU with separate VRAM.
-            default_cache_mib = (
-                0 if software_adapter
-                else 128 if adapter_type_key == "integratedgpu"
-                else 384
+            adapter_type, software_adapter, default_cache_mib = _adapter_memory_profile(
+                self.adapter
             )
             self.weight_cache_limit_bytes = (
                 int(weight_cache_bytes)
@@ -142,10 +156,6 @@ class VulkanComputeBackend:
         except Exception as exc:
             raise VulkanBackendError(f"Vulkan initialization failed: {exc}") from exc
 
-        adapter_type = str(self.adapter_info.get("adapter_type", "unknown"))
-        software_adapter = bool(getattr(self.adapter, "is_software", False)) or (
-            adapter_type.lower().replace(" ", "").replace("_", "") in {"cpu", "software"}
-        )
         self.capability_info = {
             "backend": "Vulkan",
             "adapter_type": adapter_type,
@@ -183,7 +193,12 @@ class VulkanComputeBackend:
         return layout, pipeline_layout, matrix_pipeline, vector_pipeline
 
     def _ensure_scratch(self, name: str, size: int, usage: int):
-        capacity = _round_capacity(size)
+        required = max(4, (int(size) + 3) & ~3)
+        capacity = _round_capacity(required)
+        # A non-power-of-two device limit can make geometric growth overshoot
+        # even though the requested aligned buffer itself is valid.
+        if capacity > self._max_buffer_size and required <= self._max_buffer_size:
+            capacity = required
         if capacity > self._max_buffer_size:
             raise VulkanBackendError(
                 f"Vulkan {name} scratch buffer requires {capacity} bytes, "
