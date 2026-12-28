@@ -35,6 +35,24 @@ Inspection validates basic dimensional metadata, produces a stable SHA-256 finge
 
 Hugging Face model repositories commonly separate architecture metadata, sharded tensor indexes, tokenizer assets, generation settings and modality-specific processor files. A complete import therefore needs to inspect all relevant assets, not just `config.json`. See the [Hugging Face repository file guide](https://huggingface.co/docs/hub/transformers).
 
+
+## Command-line inspection
+
+Use the metadata-only command to inspect a local Transformers `config.json` before downloading or importing checkpoint weights:
+
+```bash
+sifo model-inspect-config \
+  --config ./model/config.json \
+  --model-id example/model \
+  --source-format safetensors \
+  --revision <40-character-hugging-face-commit-sha> \
+  --license Apache-2.0 \
+  --processor-file tokenizer.json \
+  --processor-file tokenizer_config.json
+```
+
+The JSON report contains the detected family/task/modalities, config fingerprint, warnings, adapter selection/rejection reasons and an explicit metadata-only scope. With no adapter registered in the current process, a recognized model is reported as `recognized-but-not-supported`; this is expected and does not imply a broken config. The command never downloads weights, reads tensor payloads, imports to SQLite or runs inference.
+
 ## Adapter contract and resolution
 
 Every concrete SIFO adapter declares an `AdapterCapabilities` contract:
