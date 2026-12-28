@@ -635,7 +635,6 @@ class AnswerOrchestrator:
             variation=variation,
             language=language,
             follow_up=follow_up,
-            previous_question=previous_users[-1] if follow_up else "",
         )
         return {
             "route_id": route_id,
@@ -659,7 +658,6 @@ class AnswerOrchestrator:
         variation: Mapping[str, str],
         language: str,
         follow_up: bool,
-        previous_question: str,
     ) -> str:
         axes = "\n".join(f"- {key.replace('_', ' ').title()}: {value}" for key, value in variation.items())
         followup_note = (
@@ -667,7 +665,6 @@ class AnswerOrchestrator:
             "do not restart as an unrelated question."
             if follow_up else "Treat this as a new question unless the conversation clearly links it to earlier context."
         )
-        prior = f"\nPrevious user question (context only): {previous_question[:700]}" if previous_question else ""
         return (
             "[SIFO ANSWER ORCHESTRATION — GIT-VERSIONED STRATEGY / SQLITE ROUTE]\n"
             f"Question family: {label} ({intent})\n"
@@ -675,7 +672,7 @@ class AnswerOrchestrator:
             f"Language: {language}\n"
             f"Composition choices:\n{axes}\n"
             f"Answer blueprint: {blueprint}\n"
-            f"Context rule: {followup_note}{prior}\n"
+            f"Context rule: {followup_note}\n"
             "Professional quality gate: answer the actual question first; match depth to the request; "
             "separate facts, assumptions, and uncertainty; use headings only when helpful; keep "
             "paragraphs readable; treat composition choices as adaptive defaults and discard any "
