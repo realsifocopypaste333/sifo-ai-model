@@ -3044,6 +3044,11 @@ def create_native_ollama_server(
                 self._send(503, {"error": "Local knowledge memory could not delete this record."})
 
         def do_GET(self) -> None:
+            try:
+                _check_same_origin(self)
+            except ValueError as exc:
+                self._send(400, {"error": str(exc)[:300]})
+                return
             if urlsplit(self.path).path == "/api/attachments":
                 self._serve_attachment_list()
             elif urlsplit(self.path).path.startswith("/api/attachments/"):
@@ -3106,6 +3111,11 @@ def create_native_ollama_server(
                 self._send(404, {"error": "endpoint not found"})
 
         def do_POST(self) -> None:
+            try:
+                _check_same_origin(self)
+            except ValueError as exc:
+                self._send(400, {"error": str(exc)[:300]})
+                return
             if urlsplit(self.path).path == "/api/attachments":
                 self._serve_attachment_upload()
                 return
