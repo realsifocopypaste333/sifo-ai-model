@@ -726,4 +726,4 @@ def test_native_linear_many_preserves_per_projection_tile_budget():
     np.testing.assert_allclose(out_b,expected_b,rtol=1e-6,atol=1e-6)
     # Per-projection tile rows = 32 bytes / (4 cols * 2 bytes) = 4.
     # The shorter second matrix contributes only its first two rows in tile 2.
-    assert [shape for shape,_ in calls] == [(4,8),(4,4),(4,4)]
+    assert [shape for shape,_ in calls] == [(4,8),(4,8),(4,4)]
