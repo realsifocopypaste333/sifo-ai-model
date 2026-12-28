@@ -14,6 +14,7 @@
 - [Model Storage and Packages](04-Model-Storage-and-Packages.md)
 - [Inference and Architecture](05-Inference-and-Architecture.md)
 - [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md)
+- [Answer Orchestration](22-Answer-Orchestration.md)
 - [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md)
 - [Web and Media Search](06-Web-and-Media-Search.md)
 - [HTTP API and Client Compatibility](07-HTTP-API-and-Client-Compatibility.md)
