@@ -400,6 +400,7 @@ def main() -> None:
         from sifo.runtime.olmo3_graph import OLMo3CPUReferenceGraph
         from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
         from sifo.runtime.ollama_native_bridge import create_native_ollama_server
+        from sifo.runtime.ollama_native_executor import validate_native_chat_path
         from sifo.runtime.ollama_native_executor import create_olmo3_native_executor
         from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
         from sifo.storage.model_store import SQLiteModelStore
@@ -449,6 +450,19 @@ def main() -> None:
                 int(item["byte_length"]) for item in store.list_tensors(args.model_id)
             )
             executor = create_olmo3_native_executor(model, graph, args.model_id)
+            print("Mengujicoba jalur chat native (template, tokenizer, SQLite, dan graph)...", flush=True)
+            try:
+                smoke_test = validate_native_chat_path(executor, args.model_id, graph)
+            except Exception as exc:
+                raise SystemExit(
+                    f"Uji awal chat native gagal; server tidak dijalankan: {exc}"
+                ) from exc
+            print(
+                "Uji chat native lulus: "
+                f"{smoke_test['generated_tokens']} token diproses, "
+                f"{smoke_test['generated_characters']} karakter dihasilkan.",
+                flush=True,
+            )
             runtime_backend = "Vulkan + CPU ops" if backend is not None else "CPU"
             runtime_device = str(backend.adapter_info) if backend is not None else "CPU reference device"
             server = create_native_ollama_server(
