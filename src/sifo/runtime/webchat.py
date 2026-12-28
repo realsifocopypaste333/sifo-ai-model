@@ -1465,7 +1465,9 @@ function safeExternalUrl(value){
      " theoretical combinations · "+(Number(info.routes_recorded)||0)+
      " routes · "+(Number(coordinator.web_search_attempted)||0)+
      " web searches · "+(Number(coordinator.web_pages_read)||0)+
-     " pages read · "+(Number(feedbackStats.needs_work)||0)+
+     " pages read · avg "+(Number(coordinator.average_latency_ms)||0)+
+     " ms / p95 "+(Number(coordinator.p95_latency_ms)||0)+
+     " ms · "+(Number(feedbackStats.needs_work)||0)+
      " needs-work ratings · "+reviewQueue.length+" families flagged for review · catalogue "+
      String(info.catalogue_version||"unknown");
    }catch(error){
