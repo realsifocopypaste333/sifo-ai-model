@@ -2119,6 +2119,7 @@ def test_native_chat_coordinator_searches_web_for_missing_person_evidence_and_ac
         assert stats["coordinator"]["feedback"] == {
             "total": 1, "helpful": 1, "needs_work": 0,
         }
+        assert stats["coordinator"]["feedback_by_tag"] == {"accuracy": 1}
     finally:
         server.shutdown()
         server.server_close()
