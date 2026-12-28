@@ -607,3 +607,48 @@ def test_generate_uses_batched_prefill_once():
         "hello",max_new_tokens=2,temperature=0,top_k=1,top_p=1
     )
     assert calls==[(1,2)]
+
+
+
+def test_batched_prefill_can_be_cancelled_between_layers_and_resets_kv_state():
+    import threading
+    graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
+    cancel=threading.Event()
+    progress=[]
+    def on_progress(item):
+        progress.append(item)
+        if item.get("layer_index")==0:
+            cancel.set()
+
+    from sifo.runtime.olmo3_graph import GenerationCancelledError
+    import pytest
+    with pytest.raises(GenerationCancelledError,match="between transformer layers"):
+        graph.prefill_tokens(
+            [1,2,3,4],cancel_event=cancel,progress_callback=on_progress,
+        )
+    assert graph._position==0
+    assert graph.kv.length(0)==0
+    assert len(progress)==1
+
+
+def test_sequence_attention_checks_cancellation_between_query_tiles():
+    import threading
+    import pytest
+    from sifo.runtime.olmo3_graph import GenerationCancelledError
+
+    rng=np.random.default_rng(9912)
+    query=rng.normal(size=(20,4,8)).astype(np.float32)
+    keys=rng.normal(size=(20,2,8)).astype(np.float16)
+    values=rng.normal(size=(20,2,8)).astype(np.float16)
+    event=threading.Event()
+    class CancellingEvent:
+        def __init__(self): self.calls=0
+        def is_set(self):
+            self.calls+=1
+            return self.calls>1
+    with pytest.raises(GenerationCancelledError,match="during attention"):
+        grouped_causal_attention_sequence(
+            query,keys,values,num_query_heads=4,
+            query_tile_tokens=4,key_tile_tokens=5,
+            cancel_event=CancellingEvent(),
+        )

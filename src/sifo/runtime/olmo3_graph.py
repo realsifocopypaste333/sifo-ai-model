@@ -287,6 +287,7 @@ def grouped_causal_attention_sequence(
     sliding_window: int | None = None,
     query_tile_tokens: int = 16,
     key_tile_tokens: int = 256,
+    cancel_event: Any | None = None,
 ) -> np.ndarray:
     """Causal GQA attention for a prompt using bounded online-softmax tiles."""
     if (
@@ -314,6 +315,8 @@ def grouped_causal_attention_sequence(
     scale = 1.0 / math.sqrt(head_dim)
 
     for query_start in range(0, sequence, query_tile_tokens):
+        if cancel_event is not None and cancel_event.is_set():
+            raise GenerationCancelledError("prefill cancelled during attention")
         query_stop = min(sequence, query_start + query_tile_tokens)
         query_positions = np.arange(query_start, query_stop, dtype=np.int64)
         q_block = grouped_query[query_start:query_stop]
@@ -594,7 +597,13 @@ class OLMo3CPUReferenceGraph:
             return tuple(adjusted)
         return tuple(self._project(x, weights, name) for name in names)
 
-    def prefill_tokens(self, token_ids: Iterable[int]) -> np.ndarray:
+    def prefill_tokens(
+        self,
+        token_ids: Iterable[int],
+        *,
+        cancel_event: Any | None = None,
+        progress_callback: Callable[[Mapping[str, Any]], None] | None = None,
+    ) -> np.ndarray:
         """Process an entire prompt layer-by-layer with batched projections."""
         ids = tuple(int(token_id) for token_id in token_ids)
         if not ids:
@@ -604,6 +613,8 @@ class OLMo3CPUReferenceGraph:
         if len(ids) > self.context_tokens:
             raise OLMo3OperatorError("prompt exceeds the configured context budget")
         try:
+            if cancel_event is not None and cancel_event.is_set():
+                raise GenerationCancelledError("prefill cancelled before embedding gather")
             embedding_rows = getattr(self.model, "embedding_rows", None)
             if callable(embedding_rows):
                 hidden = embedding_rows(ids)
@@ -619,6 +630,18 @@ class OLMo3CPUReferenceGraph:
 
             profile = self.profile
             for layer_index in range(profile.layers):
+                if cancel_event is not None and cancel_event.is_set():
+                    raise GenerationCancelledError("prefill cancelled between transformer layers")
+                if progress_callback is not None:
+                    progress_callback({
+                        "phase": "prefill",
+                        "detail": f"Processing transformer layer {layer_index + 1}/{profile.layers}",
+                        "prompt_tokens": len(ids),
+                        "processed_prompt_tokens": 0,
+                        "generated_tokens": 0,
+                        "layer_index": layer_index,
+                        "layers_total": profile.layers,
+                    })
                 weights = self.model.layer(layer_index)
                 prefix = f"model.layers.{layer_index}."
                 attn = prefix + "self_attn."
@@ -654,6 +677,7 @@ class OLMo3CPUReferenceGraph:
                     sliding_window=(
                         profile.sliding_window if kind == "sliding_attention" else None
                     ),
+                    cancel_event=cancel_event,
                 ).reshape(len(ids), profile.hidden_size)
                 self.kv.append_many(
                     layer_index, 0, cached_keys, cached_values
@@ -924,7 +948,10 @@ class OLMo3CPUReferenceGraph:
         logits = None
         try:
             check_cancelled()
-            hidden_states = self.prefill_tokens(prompt_ids)
+            hidden_states = self.prefill_tokens(
+                prompt_ids, cancel_event=cancel_event,
+                progress_callback=progress_callback,
+            )
             check_cancelled()
             # Only the last prefilled position supplies the first generation logits.
             logits = self.logits(hidden_states[-1:])
