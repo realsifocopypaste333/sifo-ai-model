@@ -621,6 +621,19 @@ def test_generate_streams_text_fragments_as_tokens_are_decoded():
     model.checkpoint.encode = lambda _text: (_ for _ in ()).throw(
         AssertionError("pre-tokenized prompts must not be encoded again")
     )
+    decoder_args = {}
+
+    class _Decoder:
+        def step(self, token_id):
+            return str(token_id)
+
+    class _Tokenizer:
+        def decode_stream(self, *, ids=None, skip_special_tokens=False):
+            decoder_args["ids"] = ids
+            decoder_args["skip_special_tokens"] = skip_special_tokens
+            return _Decoder()
+
+    model.checkpoint.tokenizer = lambda: _Tokenizer()
     graph = OLMo3CPUReferenceGraph(model, context_tokens=8)
     token_ids = iter([2, 3, 4])
     graph._sample = lambda _logits, **_kwargs: next(token_ids)
@@ -631,6 +644,7 @@ def test_generate_streams_text_fragments_as_tokens_are_decoded():
         prompt_token_ids=[1, 2], token_callback=fragments.append,
     )
 
+    assert decoder_args == {"ids": [1, 2], "skip_special_tokens": True}
     assert len(fragments) == 3
     assert "".join(fragments) == result
 
