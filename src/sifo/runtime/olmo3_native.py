@@ -263,6 +263,9 @@ class SQLiteNativeOLMo3Model:
             if not item["tensor_name"].startswith("__asset__/")
         }
         self.tensor_names = set(tensor_rows)
+        prime_tensor_info = getattr(checkpoint, "prime_tensor_info_cache", None)
+        if callable(prime_tensor_info):
+            prime_tensor_info(tensor_rows.values())
         # Cache tensor shapes from the validated inventory: avoid a SQLite
         # metadata query on every projection call during autoregressive decode.
         self._tensor_shapes = {
@@ -491,7 +494,7 @@ class SQLiteNativeOLMo3Model:
 
     def embedding_row(self, token_id: int) -> np.ndarray:
         """Fetch one embedding row directly from SQLite."""
-        info = self.checkpoint.store.tensor_info(self.checkpoint.model_id, "model.embed_tokens.weight")
+        info = self.checkpoint.tensor_info("model.embed_tokens.weight")
         if not 0 <= token_id < int(info["shape"][0]):
             raise NativeRuntimeError(f"token id {token_id} is outside embedding table")
         return self.checkpoint.tensor_array_range(
@@ -506,7 +509,7 @@ class SQLiteNativeOLMo3Model:
             if self.checkpoint.config.get("tie_word_embeddings", False)
             else "lm_head.weight"
         )
-        return int(self.checkpoint.store.tensor_info(self.checkpoint.model_id, name)["shape"][0])
+        return int(self.checkpoint.tensor_info(name)["shape"][0])
 
     def output_rows(self, start: int, stop: int) -> np.ndarray:
         """Fetch a bounded vocabulary tile from the tied or untied output matrix."""

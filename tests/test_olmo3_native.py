@@ -467,3 +467,33 @@ def test_native_projection_cache_bypasses_partial_working_set_cache():
     assert stats["projection_cache_admitted"] == 0
     assert stats["projection_cache_bytes"] == 0
     assert stats["projection_cache_bypasses"] > 0
+
+
+
+def test_checkpoint_tensor_info_cache_uses_inventory_then_caches_cold_lookups():
+    from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
+
+    class Store:
+        def __init__(self):
+            self.calls = []
+        def tensor_info(self, model_id, tensor_name):
+            self.calls.append((model_id, tensor_name))
+            return {
+                "dtype": "BF16", "shape": [4, 4], "layer_index": 0,
+                "byte_length": 32, "chunk_count": 1, "sha256": "a" * 64,
+            }
+
+    checkpoint = object.__new__(SQLiteOLMo3Checkpoint)
+    checkpoint.store = Store()
+    checkpoint.model_id = "fixture"
+    checkpoint.prime_tensor_info_cache([
+        {"tensor_name": "layer.weight", "dtype": "BF16", "shape": [4, 4],
+         "layer_index": 0, "byte_length": 32, "chunk_count": 1, "sha256": "a" * 64}
+    ])
+    first = checkpoint.tensor_info("layer.weight")
+    assert first["shape"] == [4, 4]
+    assert checkpoint.store.calls == []
+
+    checkpoint.tensor_info("other.weight")
+    checkpoint.tensor_info("other.weight")
+    assert checkpoint.store.calls == [("fixture", "other.weight")]

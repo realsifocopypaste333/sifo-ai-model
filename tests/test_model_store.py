@@ -550,3 +550,48 @@ def test_model_store_accepts_zero_copy_views_as_sqlite_blobs(tmp_path):
     assert result["chunk_count"] == 3
     assert store.get_tensor_bytes("m", "weights") == bytes(source)
     assert store.verify_tensor("m", "weights")
+
+
+
+def test_range_read_fetches_selected_payloads_in_one_sql_statement(tmp_path, monkeypatch):
+    store = SQLiteModelStore(tmp_path / "range-one-query.sqlite3", chunk_bytes=4)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = b"0123456789abcdef"
+    store.put_tensor("m", "weights", source, dtype="U8", shape=(len(source),), compression=False)
+
+    statements = []
+    original_connect = store._connect
+
+    class TracedConnection:
+        def __init__(self, connection):
+            self.connection = connection
+        def __enter__(self):
+            self.connection.set_trace_callback(statements.append)
+            return self.connection
+        def __exit__(self, exc_type, exc, tb):
+            self.connection.close()
+            return False
+
+    monkeypatch.setattr(store, "_connect", lambda: TracedConnection(original_connect()))
+    assert store.read_tensor_range("m", "weights", 3, 9) == source[3:12]
+    selects = [
+        sql for sql in statements
+        if sql.lstrip().upper().startswith(("SELECT", "WITH"))
+    ]
+    assert len(selects) == 1
+    assert "WITH chunk_layout AS" in selects[0]
+
+
+def test_range_read_detects_missing_chunk_inventory(tmp_path):
+    store = SQLiteModelStore(tmp_path / "range-missing.sqlite3", chunk_bytes=4)
+    store.register_model("m", upstream_name="source", upstream_revision="rev")
+    source = b"abcdefgh"
+    store.put_tensor("m", "weights", source, dtype="U8", shape=(len(source),), compression=False)
+    with store._connect() as conn:
+        conn.execute(
+            "DELETE FROM tensor_chunks WHERE tensor_id=("
+            "SELECT tensor_id FROM tensors WHERE model_id=? AND tensor_name=?) AND chunk_index=1",
+            ("m", "weights"),
+        )
+    with pytest.raises(ModelStoreError, match="invalid chunk inventory|chunk inventory mismatch"):
+        store.read_tensor_range("m", "weights", 0, 4)

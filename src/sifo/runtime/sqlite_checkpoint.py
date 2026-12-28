@@ -79,13 +79,42 @@ class SQLiteOLMoCheckpoint:
         except (KeyError, UnicodeDecodeError, ValueError, TypeError) as exc:
             raise CheckpointError(f"cannot load executable tokenizer.json from SQLite: {exc}") from exc
 
+    def prime_tensor_info_cache(self, rows: Any) -> None:
+        """Seed immutable metadata from the checkpoint's existing tensor inventory."""
+        cache = getattr(self, "_tensor_info_cache", None)
+        if cache is None:
+            cache = {}
+            self._tensor_info_cache = cache
+        for row in rows:
+            name = row.get("tensor_name")
+            if name:
+                cache[name] = {
+                    key: row[key]
+                    for key in ("dtype", "shape", "layer_index", "byte_length",
+                                "chunk_count", "sha256")
+                    if key in row
+                }
+
+    def tensor_info(self, tensor_name: str) -> dict[str, Any]:
+        """Return metadata from the local inventory or one cold SQLite lookup."""
+        cache = getattr(self, "_tensor_info_cache", None)
+        if cache is None:
+            cache = {}
+            self._tensor_info_cache = cache
+        info = cache.get(tensor_name)
+        if info is None:
+            fetched = self.store.tensor_info(self.model_id, tensor_name)
+            cache[tensor_name] = fetched
+            return fetched
+        return info
+
     def tensor_array(self, tensor_name: str, *, output_dtype="float32"):
         """Decode one tensor incrementally, avoiding a second full-size raw-byte copy."""
         try:
             import numpy as np
         except ImportError as exc:
             raise CheckpointError("tensor inference requires the optional numpy package") from exc
-        info = self.store.tensor_info(self.model_id, tensor_name)
+        info = self.tensor_info(tensor_name)
         if output_dtype not in {"float32", "float16"}:
             raise ValueError("output_dtype must be float32 or float16")
         dtype = info["dtype"].upper()
