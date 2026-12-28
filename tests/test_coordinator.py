@@ -43,7 +43,7 @@ def test_local_references_prevent_unnecessary_web_search(tmp_path):
     result = manager.coordinate(
         "Who is Linus Torvalds?",
         memory_search=lambda query, **kwargs: [local],
-        web_search=lambda query, kind: calls.append((query, kind)) or [],
+        web_search=lambda query, kind, intent: calls.append((query, kind, intent)) or [],
     )
     assert result["metadata"]["decision"] == "local_only"
     assert result["metadata"]["web_search_planned"] is False
