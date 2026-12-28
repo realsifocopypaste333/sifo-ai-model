@@ -6,11 +6,13 @@ on:
       - master
       - olmo3-1b-stage4-sft
       - sifo-native-ai-002
+      - sifo-native-ai-003
   pull_request:
     branches:
       - master
       - olmo3-1b-stage4-sft
       - sifo-native-ai-002
+      - sifo-native-ai-003
 
 jobs:
   python:
