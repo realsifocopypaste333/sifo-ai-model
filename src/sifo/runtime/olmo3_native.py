@@ -407,8 +407,9 @@ class SQLiteNativeOLMo3Model:
             return tile
 
         self.projection_cache_misses += 1
+        tile_dtype = getattr(self, "projection_tile_dtype", "float32")
         tile = self.checkpoint.tensor_array_range(
-            tensor_name, start, stop, output_dtype=self.projection_tile_dtype,
+            tensor_name, start, stop, output_dtype=tile_dtype,
             max_bytes=max_read_bytes,
         )
         cache_admitted = bool(getattr(self, "projection_cache_admitted", True))
