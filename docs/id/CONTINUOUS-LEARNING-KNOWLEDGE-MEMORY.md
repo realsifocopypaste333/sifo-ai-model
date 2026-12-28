@@ -76,3 +76,15 @@ Knowledge retrieval memberi model akses ke informasi baru tanpa mengubah bobot m
 ## Peninjauan kualitas pengetahuan
 
 Setiap record baru berstatus `unverified`. Native Chat secara default hanya mengambil record berstatus `reviewed`; pengguna dapat mematikan filter ini secara sadar untuk memakai juga data yang belum ditinjau. Dari hasil pencarian pada Settings, pengguna dapat menandai record sebagai reviewed setelah memeriksa isinya. Status reviewed berarti ditinjau manusia, bukan bukti kebenaran independen. Sistem tidak otomatis memberi status verified.
+
+## Penyajian jawaban dan retrieval berbasis sumber
+
+Native Chat menambahkan panduan respons bersama pada setiap permintaan chat. Panduan tersebut meminta model menjawab dalam bahasa pengguna, menggunakan Markdown dengan jarak paragraf yang rapi, menyusun penjelasan panjang menggunakan heading, serta memakai daftar, tabel, kutipan, dan blok kode jika sesuai. Renderer browser mendukung jenis blok tersebut dan menampilkan judul sumber tersimpan sebagai tautan ketika URL HTTP atau HTTPS yang tervalidasi tersedia.
+
+Pencarian pengetahuan juga mendukung pencocokan typo berbasis judul secara konservatif. Jika suatu query memuat token yang cukup panjang tetapi tidak ditemukan persis pada judul sumber tersimpan, pencarian dapat menambahkan token judul terdekat sebagai istilah alternatif. Mekanisme ini membantu menangani nama orang yang salah ketik ketika halaman Wikipedia terkait sudah tersimpan. Ambang kemiripan dibuat konservatif; fitur ini merupakan bantuan retrieval, bukan pemeriksa ejaan umum atau jaminan bahwa semua nama ambigu dapat diidentifikasi.
+
+Untuk pertanyaan lanjutan yang singkat dan mengandung rujukan seperti “dia”, “itu”, “kenapa”, atau “bagaimana dengan itu”, proses retrieval dapat menggabungkan pertanyaan terbaru dengan pertanyaan pengguna sebelumnya. Riwayat chat lengkap tetap diberikan kepada model seperti biasa.
+
+Jika metadata sumber menyimpan URL atau tanggal publikasi, native bridge menyertakan provenance tersebut di dalam konteks referensi yang dibatasi dan mengembalikan URL sumber kepada web chat. UI kemudian menampilkan sumber tersimpan sebagai referensi yang dapat diklik. Tautan hanya ditampilkan jika URL tersedia dan lolos validasi HTTP/HTTPS di browser.
+
+Pengaturan default maximum-new-token pada web chat adalah 512 token, sedangkan kontrol dapat dinaikkan hingga 1.024 token. Preferensi browser yang pernah disimpan pengguna dapat tetap menggantikan nilai default ini sampai pengaturan diubah melalui Settings.
