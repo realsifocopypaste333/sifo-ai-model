@@ -1306,7 +1306,24 @@ function safeExternalUrl(value){
   return wrap;
  }
  function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;return}w.hidden=true;m.hidden=false;m.innerHTML="";
-  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);if(Array.isArray(x.memorySources)&&x.memorySources.length){const note=document.createElement("div");note.className="memory-source-note";note.textContent="Saved knowledge used ("+x.memorySources.length+"): "+x.memorySources.map(source=>String(source.title||source.source_type||"Saved record")).join(", ");body.append(note)}if(Array.isArray(x.attachments)&&x.attachments.length)body.append(renderAttachmentCards(x.attachments,c.id));
+  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);if(Array.isArray(x.memorySources)&&x.memorySources.length){
+    const note=document.createElement("div");note.className="memory-source-note";
+    const lead=document.createElement("span");lead.textContent="Saved knowledge used ("+x.memorySources.length+"): ";note.append(lead);
+    x.memorySources.forEach((source,index)=>{
+     if(index)note.append(document.createTextNode(" · "));
+     const label=String(source.title||source.source_type||"Saved record");
+     let safeUrl="";
+     try{
+      const parsed=new URL(String(source.url||""));
+      if(["http:","https:"].includes(parsed.protocol)&&!parsed.username&&!parsed.password)safeUrl=parsed.href;
+     }catch{}
+     if(safeUrl){
+      const link=document.createElement("a");link.href=safeUrl;link.target="_blank";link.rel="noopener noreferrer";
+      link.textContent=label;note.append(link);
+     }else note.append(document.createTextNode(label));
+    });
+    body.append(note);
+   }if(Array.isArray(x.attachments)&&x.attachments.length)body.append(renderAttachmentCards(x.attachments,c.id));
    const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Copy";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row)
   });
   if(busy&&!c.messages.some(x=>x.streaming)){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}scrollToLatest()
