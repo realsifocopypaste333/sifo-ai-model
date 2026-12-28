@@ -2997,7 +2997,41 @@ def create_native_ollama_server(
             except (OSError, sqlite3.Error):
                 self._send(503, {"error": "Local knowledge memory could not store this data."})
 
-        def _serve_memory_review(self, payload: dict[str, Any]) -> None:
+                def _serve_memory_ingest(self, payload: dict[str, Any]) -> None:
+            try:
+                _check_same_origin(self)
+                from sifo.storage.knowledge_acquisition import ingest_search_sources
+
+                if payload.get("approved") is not True:
+                    raise PermissionError("Explicit approval is required before saving search sources.")
+                conversation_id = payload.get("conversation_id")
+                if conversation_id is not None and (
+                    not isinstance(conversation_id, str) or not conversation_id.strip()
+                    or len(conversation_id) > 128
+                ):
+                    raise ValueError("conversation_id must be a non-empty string of at most 128 characters.")
+                results = ingest_search_sources(
+                    _get_knowledge_memory(),
+                    payload.get("items"),
+                    approved=True,
+                    conversation_id=conversation_id,
+                    actor="local-search-user",
+                )
+                saved = sum(1 for result in results if result.get("created") is True)
+                self._send(200, {
+                    "saved": saved,
+                    "duplicates": len(results) - saved,
+                    "records": len(results),
+                    "memory": _get_knowledge_memory().stats(),
+                })
+            except PermissionError as exc:
+                self._send(400, {"error": str(exc)[:300]})
+            except (ValueError, TypeError) as exc:
+                self._send(400, {"error": str(exc)[:300]})
+            except (OSError, sqlite3.Error):
+                self._send(503, {"error": "Local knowledge memory could not store these sources."})
+
+def _serve_memory_review(self, payload: dict[str, Any]) -> None:
             try:
                 _check_same_origin(self)
                 if payload.get("approved") is not True:
@@ -3129,6 +3163,9 @@ def create_native_ollama_server(
                 payload = self._read()
                 if self.path == "/api/memory/remember":
                     self._serve_memory_remember(payload)
+                    return
+                if self.path == "/api/memory/ingest":
+                    self._serve_memory_ingest(payload)
                     return
                 if self.path == "/api/memory/review":
                     self._serve_memory_review(payload)

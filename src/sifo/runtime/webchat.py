@@ -160,7 +160,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .accent-choice[data-value="lime"]{background:#b9f36b}.accent-choice[data-value="blue"]{background:#80b9ff}.accent-choice[data-value="violet"]{background:#c5a4ff}.accent-choice[data-value="orange"]{background:#ffbd79}
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:10px 14px;border-radius:10px;font-size:11px;z-index:30;box-shadow:var(--shadow);transition:.2s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
-.memory-action{width:100%;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);padding:9px 11px;font-size:11px;font-weight:750;text-align:left;margin:6px 0}.memory-action:hover{border-color:var(--accent)}.memory-action:disabled{opacity:.55;cursor:wait}.memory-search-row{display:flex;gap:6px;margin-top:8px}.memory-search-row input{min-width:0;flex:1;background:var(--input);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px;font-size:11px}.memory-results{display:grid;gap:7px;margin-top:9px}.memory-result{border:1px solid var(--line);border-radius:9px;background:var(--input);padding:9px;font-size:10px;line-height:1.5;overflow-wrap:anywhere}.memory-result small{display:block;color:var(--muted);margin-bottom:5px}.memory-result p{margin:0 0 7px;white-space:pre-wrap}.memory-result button{border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);padding:4px 7px;font-size:9px}.memory-status{font-size:10px;color:var(--muted);line-height:1.5;margin:8px 0}.memory-source-note{font-size:10px;line-height:1.5;color:var(--muted);margin:7px 0 0;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);overflow-wrap:anywhere}
+.memory-action{width:100%;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);padding:9px 11px;font-size:11px;font-weight:750;text-align:left;margin:6px 0}.memory-action:hover{border-color:var(--accent)}.memory-action:disabled{opacity:.55;cursor:wait}.memory-search-row{display:flex;gap:6px;margin-top:8px}.memory-search-row input{min-width:0;flex:1;background:var(--input);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px;font-size:11px}.memory-results{display:grid;gap:7px;margin-top:9px}.memory-result{border:1px solid var(--line);border-radius:9px;background:var(--input);padding:9px;font-size:10px;line-height:1.5;overflow-wrap:anywhere}.memory-result small{display:block;color:var(--muted);margin-bottom:5px}.memory-result p{margin:0 0 7px;white-space:pre-wrap}.memory-result button{border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);padding:4px 7px;font-size:9px}.memory-status{font-size:10px;color:var(--muted);line-height:1.5;margin:8px 0}.memory-source-note{font-size:10px;line-height:1.5;color:var(--muted);margin:7px 0 0;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);overflow-wrap:anywhere}.knowledge-save{display:inline-flex;align-items:center;gap:5px;margin:7px 6px 0 0;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);padding:6px 9px;font-size:10px;font-weight:700;cursor:pointer}.knowledge-save:hover{border-color:var(--accent)}.knowledge-save:disabled{opacity:.55;cursor:wait}
 .mobile-overlay{display:none}
 .ai-status{width:min(var(--content-width),calc(100% - 36px));margin:14px auto 0;padding:14px 16px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:16px;background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 62%);box-shadow:0 12px 36px #00000012;display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:13px;animation:status-in .24s ease-out}
 @keyframes status-in{from{opacity:0;transform:translateY(-7px)}to{opacity:1;transform:translateY(0)}}
@@ -404,16 +404,18 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  </div>
  <div class="setting-group">
    <div class="group-title">CONTINUOUS LEARNING & KNOWLEDGE MEMORY</div>
-   <p class="settings-intro">Only data you explicitly save enters SIFO's local SQLite knowledge memory. Approved knowledge can be searched across conversations; it does not retrain model weights automatically.</p>
+   <p class="settings-intro">Only items you save manually or explicitly opt into auto-saving enter local SQLite memory. New sources remain unverified until you review them. This does not retrain model weights.</p>
    <label class="setting"><span>Use saved knowledge in answers<small>Retrieve matching approved notes before local inference</small></span><input id="memoryEnabled" type="checkbox" checked></label>
    <label class="setting"><span>Use reviewed knowledge only<small>Do not feed unreviewed chat or document text into the model</small></span><input id="memoryReviewedOnly" type="checkbox" checked></label>
+   <label class="setting"><span>Auto-save completed AI chats<small>Opt in to add chat text to the unreviewed queue. Off by default.</small></span><input id="autoSaveChats" type="checkbox"></label>
+   <label class="setting"><span>Auto-save web, Wikipedia and media search results<small>Save titles, URLs and short descriptions only. Video/audio content is not downloaded or transcribed. Off by default.</small></span><input id="autoSaveSearchSources" type="checkbox"></label>
    <div class="memory-status" id="memoryStats" aria-live="polite">Checking local knowledge memory…</div>
    <label class="setting"><span>Include extracted attachment text<small>Only readable text is saved; original media is not interpreted automatically</small></span><input id="includeMemoryAttachments" type="checkbox"></label>
    <button class="memory-action" id="rememberChat" type="button">＋ Save this conversation to shared memory</button>
    <div class="memory-search-row"><input id="memoryQuery" type="search" maxlength="300" placeholder="Search saved knowledge"><button class="memory-action" id="memorySearchButton" type="button" style="width:auto">Search</button></div>
    <div class="memory-results" id="memoryResults" aria-live="polite"></div>
   </div>
-  <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">Chat history remains in this browser. Saving to shared knowledge memory is a separate action. You can disable retrieval or delete individual saved records above.</p></div>
+  <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">Auto-capture is off until enabled. Each captured source is unverified; the default reviewed-only retrieval excludes it until you review it. You can disable capture, disable retrieval, or delete individual records above.</p></div>
 </aside>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -422,7 +424,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null,pendingFiles=[];
  let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO";
- const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true};
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:256,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
@@ -675,14 +677,16 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   const original=document.createElement("p");original.className="web-page-link";original.textContent=String(page.url||"Original source URL unavailable");
   const content=document.createElement("div");content.className="web-page-content";content.textContent=String(page.content||page.reader_error||"No readable text was extracted from this page.");
   const note=document.createElement("div");note.className="web-chat-footer";note.textContent=page.reader_error?"The text reader could not extract this source. Use the live-site button below for an embedded view when the website permits it.":"Readable public-page extract · not included in AI prompts.";
+  const saveSource=document.createElement("button");saveSource.type="button";saveSource.className="knowledge-save";saveSource.textContent=page.sifoMemorySaved?"Saved to review queue":(page.content?"Save extracted text to SIFO memory":"Save source metadata to SIFO memory");saveSource.disabled=Boolean(page.sifoMemorySaved);
+  saveSource.onclick=()=>saveKnowledgeSource(page,"web_page",{provider:"SIFO web reader"},saveSource);
   const fullPage=document.createElement("button");fullPage.type="button";fullPage.className="web-original-button";fullPage.textContent=page.reader_error?"Retry text extraction":"Read full page in chat";
   const livePage=document.createElement("button");livePage.type="button";livePage.className="web-original-button";livePage.textContent=page.reader_error?"Try live website inside chat":"View live website in chat";
   const fullPageContent=document.createElement("div");fullPageContent.className="web-original-content";
   fullPage.onclick=()=>readOriginalWebPage(page.url,fullPage,fullPageContent);
   livePage.onclick=()=>mountLiveWebsiteInline(fullPageContent,page.url,page.reader_error||"");
-  body.append(top,title,meta,original,content,note,fullPage,livePage,fullPageContent);row.append(avatar,body);return row;
+  body.append(top,title,meta,original,content,note,saveSource,fullPage,livePage,fullPageContent);row.append(avatar,body);return row;
  }
- function applyPrefs(){const root=document.documentElement;root.dataset.theme=prefs.theme;root.dataset.accent=prefs.accent;root.dataset.font=prefs.font;root.style.setProperty("--font-size",prefs.fontSize+"px");$("app").classList.toggle("sidebar-collapsed",Boolean(prefs.sidebarCollapsed));$("theme").value=prefs.theme;$("font").value=prefs.font;$("fontSize").value=prefs.fontSize;$("fontValue").textContent=prefs.fontSize+" px";document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));$("temp").value=prefs.temperature;$("topP").value=prefs.topP;$("tokens").value=prefs.tokens}
+ function applyPrefs(){const root=document.documentElement;root.dataset.theme=prefs.theme;root.dataset.accent=prefs.accent;root.dataset.font=prefs.font;root.style.setProperty("--font-size",prefs.fontSize+"px");$("app").classList.toggle("sidebar-collapsed",Boolean(prefs.sidebarCollapsed));$("theme").value=prefs.theme;$("font").value=prefs.font;$("fontSize").value=prefs.fontSize;$("fontValue").textContent=prefs.fontSize+" px";document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));$("temp").value=prefs.temperature;$("topP").value=prefs.topP;$("tokens").value=prefs.tokens;$("memoryEnabled").checked=prefs.memoryEnabled!==false;$("memoryReviewedOnly").checked=prefs.memoryReviewedOnly!==false;$("autoSaveChats").checked=prefs.autoSaveChats===true;$("autoSaveSearchSources").checked=prefs.autoSaveSearchSources===true}
  function renderHistory(){const h=$("history");h.innerHTML="";const term=$("search").value.trim().toLowerCase();const visible=chats.filter(c=>Boolean(c.hidden)===showHidden).filter(c=>!term||title(c).toLowerCase().includes(term));$("chatCount").textContent=String(visible.length);$("activeTab").classList.toggle("active",!showHidden);$("hiddenTab").classList.toggle("active",showHidden);
   if(!visible.length){const empty=document.createElement("div");empty.className="empty-history";empty.textContent=term?"No matching conversations found.":(showHidden?"There are no hidden conversations yet.":"No conversations yet. Start a new chat.");h.append(empty);return}
   visible.forEach(c=>{const row=document.createElement("div");row.className="chat-item"+(c.id===active?" active":"");const open=document.createElement("button");open.type="button";open.className="chat-open";open.textContent=title(c);open.title=title(c);open.onclick=()=>{active=c.id;render();closeMobileSidebar()};const action=document.createElement("button");action.type="button";action.className="chat-action";action.textContent=showHidden?"↶":"×";action.title=showHidden?"Restore conversation":"Hide from active list (messages are preserved)";action.setAttribute("aria-label",action.title);action.onclick=()=>{if(showHidden)restoreChat(c.id);else hideChat(c.id)};row.append(open,action);h.append(row)})
@@ -735,7 +739,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     const image=document.createElement("img");image.className="web-chat-image";image.src=imageUrl.href;
     image.alt=String(result.title||"Wikipedia article image");image.loading="lazy";image.decoding="async";image.referrerPolicy="no-referrer";card.append(source,image);
    }else card.append(source);
-   card.append(link,snippet,read);list.append(card);
+   const sourceKind=isWikipediaLookup?"wikipedia":(search.type==="news"?"news":"web");
+   const saveSource=document.createElement("button");saveSource.type="button";saveSource.className="knowledge-save";saveSource.textContent=result.sifoMemorySaved?"Saved to review queue":"Save to SIFO memory";saveSource.disabled=Boolean(result.sifoMemorySaved);
+   saveSource.onclick=()=>saveKnowledgeSource(result,sourceKind,{provider:search.provider,query:search.query},saveSource);
+   card.append(link,snippet,read,saveSource);list.append(card);
   });
   if(!list.children.length){const empty=document.createElement("div");empty.className="web-chat-result";empty.textContent="No usable results were returned for this search.";list.append(empty)}
   const footer=document.createElement("div");footer.className="web-chat-footer";
@@ -948,7 +955,10 @@ function safeExternalUrl(value){
     const info=document.createElement("div");info.className="media-info";
     const title=document.createElement("a");title.className="media-title";title.href=pageUrl.href;title.target="_blank";title.rel="noopener noreferrer";title.textContent=String(result.title||"Open image source");
     const source=document.createElement("div");source.className="media-source";source.textContent=String(result.source||result.domain||pageUrl.hostname);
-    info.append(title,source);card.append(link,info);
+    info.append(title,source);
+    const saveSource=document.createElement("button");saveSource.type="button";saveSource.className="knowledge-save";saveSource.textContent=result.sifoMemorySaved?"Saved to review queue":"Save source metadata";saveSource.disabled=Boolean(result.sifoMemorySaved);
+    saveSource.onclick=()=>saveKnowledgeSource(result,kind,{provider:media.provider,query:media.query},saveSource);
+    info.append(saveSource);card.append(link,info);
    }else{
     const platform=String(result.platform||result.source||"");
     const embed=safeMediaEmbed(platform,result.embed_url);
@@ -972,7 +982,9 @@ function safeExternalUrl(value){
     const open=document.createElement("a");open.className="media-open";open.href=pageUrl.href;open.target="_blank";open.rel="noopener noreferrer";open.textContent="Open on "+platform+" ↗";
     info.append(title,source,open);
     if(result.snippet){const snippet=document.createElement("p");snippet.className="media-snippet";snippet.textContent=String(result.snippet);info.append(snippet)}
-    card.append(preview,info);
+    const saveSource=document.createElement("button");saveSource.type="button";saveSource.className="knowledge-save";saveSource.textContent=result.sifoMemorySaved?"Saved to review queue":"Save source metadata";saveSource.disabled=Boolean(result.sifoMemorySaved);
+    saveSource.onclick=()=>saveKnowledgeSource(result,kind,{provider:media.provider,query:media.query},saveSource);
+    info.append(saveSource);card.append(preview,info);
    }
    grid.append(card);
   });
@@ -1148,7 +1160,7 @@ function safeExternalUrl(value){
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||"Memory status unavailable");
     const info=data.memory||{};
-    $("memoryStats").textContent=(Number(info.records)||0)+" saved records · "+(info.fts5?"FTS5 search":"SQLite fallback search")+" · local SQLite";
+    $("memoryStats").textContent=(Number(info.records)||0)+" saved records · "+(Number(info.by_trust?.unverified)||0)+" awaiting review · "+(info.fts5?"FTS5 search":"SQLite fallback search")+" · local SQLite";
    }catch(error){$("memoryStats").textContent="Memory unavailable: "+String(error.message||error)}
   }
   async function rememberCurrentConversation(){
@@ -1180,7 +1192,84 @@ function safeExternalUrl(value){
    }catch(error){notify("Could not save knowledge: "+String(error.message||error))}
    finally{button.disabled=false;button.textContent="＋ Save this conversation to shared memory"}
   }
-  async function searchMemory(){
+    function sourceMemoryPayload(source,kind,context={}){
+   return {
+    kind,url:String(source.url||""),title:String(source.title||source.name||""),
+    snippet:String(source.snippet||source.description||""),
+    content:kind==="web_page"?String(source.content||""):"",
+    provider:String(context.provider||""),query:String(context.query||""),
+    published_at:String(source.date||source.published_at||""),
+    source:String(source.source||source.domain||""),
+    platform:String(source.platform||""),duration:String(source.duration||"")
+   };
+  }
+  async function sendKnowledgeSources(items,conversationId){
+   const response=await fetch("/api/memory/ingest",{
+    method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({approved:true,conversation_id:conversationId||null,items})
+   });
+   const data=await response.json();
+   if(!response.ok)throw new Error(data.error||"Source ingestion failed");
+   return data;
+  }
+  async function saveKnowledgeSource(source,kind,context,button){
+   if(source.sifoMemorySaved){if(button){button.disabled=true;button.textContent="Saved to review queue"}return}
+   const item=sourceMemoryPayload(source,kind,context);
+   if(!item.url){notify("This result has no usable source URL.");return}
+   if(button){button.disabled=true;button.textContent="Saving…"}
+   try{
+    await sendKnowledgeSources([item],active);
+    source.sifoMemorySaved=true;save();
+    if(button){button.disabled=true;button.textContent="Saved to review queue"}
+    notify("Source saved as unverified knowledge. Review it before trusted retrieval.");
+    await refreshMemoryStats();
+   }catch(error){
+    if(button){button.disabled=false;button.textContent="Save to SIFO memory"}
+    notify("Could not save source: "+String(error.message||error));
+   }
+  }
+  async function autoSaveSearchResults(item){
+   if(prefs.autoSaveSearchSources!==true)return;
+   const isWeb=item.role==="web_search",search=isWeb?(item.search||{}):(item.media||{});
+   const results=Array.isArray(search.results)?search.results:[];
+   const kind=isWeb?(search.source==="wikipedia"?"wikipedia":(search.type==="news"?"news":"web")):String(search.kind||"");
+   const candidates=results.filter(result=>{
+    if(!result||result.sifoMemorySaved||typeof result.url!=="string")return false;
+    try{const url=new URL(result.url);return ["http:","https:"].includes(url.protocol)&&!url.username&&!url.password}
+    catch{return false}
+   }).slice(0,50);
+   if(!candidates.length)return;
+   const payload=candidates.map(result=>sourceMemoryPayload(result,kind,{provider:search.provider,query:search.query}));
+   try{
+    await sendKnowledgeSources(payload,item.conversationId||active);
+    candidates.forEach(result=>{result.sifoMemorySaved=true});
+    save();
+    notify("Auto-saved "+candidates.length+" source(s) to the review queue.");
+    await refreshMemoryStats();
+   }catch(error){notify("Search results remain in chat; auto-save failed: "+String(error.message||error))}
+  }
+  async function autoSaveConversation(conversation){
+   const messages=(conversation.messages||[]).filter(message=>
+    ["user","assistant"].includes(message.role)&&!message.directSearch&&!message.streaming&&String(message.content||"").trim()
+   ).map(message=>({role:message.role,content:String(message.content).slice(0,200000)}));
+   if(!messages.length)return;
+   const includeAttachments=$("includeMemoryAttachments").checked;
+   const attachmentIds=includeAttachments
+    ? [...new Set((conversation.messages||[]).flatMap(message=>
+       Array.isArray(message.attachments)?message.attachments.map(file=>file.id):[]
+      ).filter(value=>typeof value==="string"))].slice(0,12):[];
+   try{
+    const response=await fetch("/api/memory/remember",{
+     method:"POST",headers:{"Content-Type":"application/json"},
+     body:JSON.stringify({approved:true,conversation_id:conversation.id,title:title(conversation),messages,include_attachments:includeAttachments,attachment_ids:attachmentIds})
+    });
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||"Chat memory save failed");
+    notify("Auto-saved completed chat text to the unreviewed knowledge queue.");
+    await refreshMemoryStats();
+   }catch(error){notify("Chat remains available locally; auto-save failed: "+String(error.message||error))}
+  }
+ async function searchMemory(){
    const query=$("memoryQuery").value.trim(),container=$("memoryResults");
    container.replaceChildren();
    if(!query){container.textContent="Enter a search phrase.";return}
@@ -1237,7 +1326,7 @@ function safeExternalUrl(value){
    updateActivity({phase:"searching",detail:"Searching public sources directly. The native AI model is not being called.",backend:"Direct web/media",model:"Search provider"});
   }
   render();
-  let liveDraft=null;
+  let liveDraft=null,completedChatTurn=false;
   try{
    if(filesToUpload.length){
     updateActivity({phase:"preparing",detail:"Uploading and extracting attachments locally in SIFO",backend:"Local SQLite storage",model:"Attachment processing"});
@@ -1253,7 +1342,9 @@ function safeExternalUrl(value){
      result.media.results=result.media.results.slice(0,remaining);
      result.media.has_more=Boolean(result.media.has_more)&&remaining>result.media.results.length;
     }
+    result.conversationId=c.id;
     c.messages.push(result);
+    await autoSaveSearchResults(result);
    }else{
     const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
     liveDraft={role:"assistant",content:"",streaming:true};
@@ -1266,12 +1357,14 @@ function safeExternalUrl(value){
     liveDraft.streaming=false;liveDraft.content=answer;liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[];
     if(!answer&&!data.cancelled){const draftIndex=c.messages.indexOf(liveDraft);if(draftIndex>=0)c.messages.splice(draftIndex,1);liveDraft=null}
     if(data.cancelled&&!answer)liveDraft.content="Generation stopped.";
+    if(!data.cancelled)completedChatTurn=true;
    }
   }catch(e){
    if(liveDraft){liveDraft.streaming=false;if(!liveDraft.content){const draftIndex=c.messages.indexOf(liveDraft);if(draftIndex>=0)c.messages.splice(draftIndex,1);liveDraft=null}}
    if((stopRequested&&stopAccepted)||(direct&&e.name==="AbortError"))c.messages.push({role:"assistant",content:direct?"Search stopped at your request.":"Generation stopped at your request."});
    else c.messages.push({role:"assistant",content:(direct?"Search failed: ":"Request failed: ")+String(e.message||e)});
   }
+  if(!direct&&completedChatTurn&&prefs.autoSaveChats===true)await autoSaveConversation(c);
   save();busy=false;busyLabel="SIFO";setBusyUI(false);finishActivity();render();
  }
  $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("attachButton").onclick=()=>$("fileInput").click();$("fileInput").onchange=e=>{queueFiles(e.target.files);e.target.value=""};$("form").addEventListener("dragover",e=>{e.preventDefault()});$("form").addEventListener("drop",e=>{if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length){e.preventDefault();queueFiles(e.dataTransfer.files)}});$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
@@ -1282,6 +1375,8 @@ function safeExternalUrl(value){
   $("memoryEnabled").onchange=()=>{prefs.memoryEnabled=$("memoryEnabled").checked;savePrefs();notify(prefs.memoryEnabled?"Saved knowledge will be used when relevant.":"Saved knowledge retrieval is disabled.")};
   $("memoryReviewedOnly").checked=prefs.memoryReviewedOnly!==false;
   $("memoryReviewedOnly").onchange=()=>{prefs.memoryReviewedOnly=$("memoryReviewedOnly").checked;savePrefs();notify(prefs.memoryReviewedOnly?"Only reviewed knowledge will be used.":"Unreviewed knowledge may be used when retrieval is enabled.")};
+  $("autoSaveChats").onchange=()=>{prefs.autoSaveChats=$("autoSaveChats").checked;savePrefs();notify(prefs.autoSaveChats?"Completed AI chat turns will be added to the review queue.":"Automatic chat capture is off.")};
+  $("autoSaveSearchSources").onchange=()=>{prefs.autoSaveSearchSources=$("autoSaveSearchSources").checked;savePrefs();notify(prefs.autoSaveSearchSources?"Web, Wikipedia and media search summaries will be queued for review.":"Automatic search-source capture is off.")};
   $("rememberChat").onclick=rememberCurrentConversation;$("memorySearchButton").onclick=searchMemory;$("memoryQuery").onkeydown=event=>{if(event.key==="Enter"){event.preventDefault();searchMemory()}};
   $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value;applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Number($("fontSize").value);applyPrefs();savePrefs()};
  document.querySelectorAll(".accent-choice").forEach(b=>b.onclick=()=>{prefs.accent=b.dataset.value;applyPrefs();savePrefs()});
