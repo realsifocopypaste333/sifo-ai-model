@@ -465,8 +465,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    <div class="memory-results" id="memoryResults" aria-live="polite"></div>
   </div>
   <div class="setting-group">
-   <div class="group-title">ANSWER ORCHESTRATION</div>
-   <p class="settings-intro">Question-specific response strategies are composed dynamically from the Git-versioned catalogue. The combination count is a theoretical design space, not a collection of prewritten answers.</p>
+   <div class="group-title">ANSWER ORCHESTRATION & RESEARCH</div>
+   <p class="settings-intro">SIFO plans each answer from the Git-versioned strategy catalogue, searches local memory first, and uses a bounded web lookup only when the evidence policy identifies a gap.</p>
+   <label class="setting"><span>Automatic web research when evidence is insufficient<small>Current facts and weak local evidence can trigger one bounded public search. Code and diagnostics remain local by default.</small></span><input id="autoWebSearch" type="checkbox" checked></label>
    <div class="memory-status" id="answerOrchestrationStats" aria-live="polite">Checking answer strategy catalogue…</div>
   </div>
   <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">Auto-capture is off until enabled. Each captured source is unverified; the default reviewed-only retrieval excludes it until you review it. You can disable capture, disable retrieval, or delete individual records above.</p></div>
@@ -478,7 +479,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null,pendingFiles=[];
  let activeRequestId=null,requestController=null,statusPoller=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO";
- const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false};
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false,autoWebSearch:true};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
@@ -857,7 +858,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   $("temp").value=prefs.temperature;
   $("topP").value=prefs.topP;
   $("tokens").value=prefs.tokens;
-  $("memoryEnabled").checked=prefs.memoryEnabled!==false;
+  $("autoWebSearch").checked=prefs.autoWebSearch!==false;
+  $("autoWebSearch").onchange=()=>{prefs.autoWebSearch=$("autoWebSearch").checked;savePrefs();notify(prefs.autoWebSearch?"SIFO may search public sources when evidence is insufficient.":"Automatic web research is off.")};
+ $("memoryEnabled").checked=prefs.memoryEnabled!==false;
   $("memoryReviewedOnly").checked=prefs.memoryReviewedOnly!==false;
   $("autoSaveChats").checked=prefs.autoSaveChats===true;
   $("autoSaveSearchSources").checked=prefs.autoSaveSearchSources===true;
@@ -1589,7 +1592,7 @@ function safeExternalUrl(value){
     c.messages.push(result);
     await autoSaveSearchResults(result);
    }else{
-    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,auto_web_search:prefs.autoWebSearch!==false,auto_save_search_sources:prefs.autoSaveSearchSources===true,stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||256))}})});
     liveDraft={role:"assistant",content:"",streaming:true};
     const liveIndex=c.messages.push(liveDraft)-1;save();render();
     let pendingLiveText="",livePaint=0;
