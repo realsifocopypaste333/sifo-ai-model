@@ -180,7 +180,7 @@ class SQLiteProjectionFileCache:
                 self._verified.add(key)
             self.hits += 1
             return tile
-        except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, json.JSONDecodeError):
             self.errors += 1
             self.misses += 1
             try:
@@ -239,7 +239,7 @@ class SQLiteProjectionFileCache:
             self.writes += 1
             self.bytes_written += int(values.nbytes)
             return True
-        except OSError as exc:
+        except (OSError, ValueError, MemoryError) as exc:
             self.errors += 1
             self._disabled = True
             self.reason = f"projection file cache disabled after filesystem error: {exc}"
