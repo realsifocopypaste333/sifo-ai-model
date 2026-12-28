@@ -218,11 +218,6 @@
       "source_blob_sha": "622bdde7601229642cbf3d841b7be11f8fc9c142"
     },
     {
-      "source": "docs/UNIVERSAL-MODEL-FACTORY.md",
-      "translation": "docs/id/UNIVERSAL-MODEL-FACTORY.md",
-      "source_blob_sha": "c1dd361fe391697bdf024599ebe5e865453bd2ce"
-    },
-    {
       "source": "docs/VULKAN-SHADER-SPEC.md",
       "translation": "docs/id/VULKAN-SHADER-SPEC.md",
       "source_blob_sha": "ace1e56ceb1439ad7ff1ce6ab2b94da3abdf35bf"
@@ -261,6 +256,11 @@
       "source": "docs/MOLMO3-4B-PORTING.md",
       "translation": "docs/id/MOLMO3-4B-PORTING.md",
       "source_blob_sha": "6bfea32c02e0c29ef7fb8e7d03b05dce60596abb"
+    },
+    {
+      "source": "docs/UNIVERSAL-MODEL-FACTORY.md",
+      "translation": "docs/id/UNIVERSAL-MODEL-FACTORY.md",
+      "source_blob_sha": "a1feaa8d381e6f3545ca5fbe82117645c6151970"
     }
   ]
 }
