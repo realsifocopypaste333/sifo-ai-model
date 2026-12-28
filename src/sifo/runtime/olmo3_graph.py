@@ -959,17 +959,6 @@ class OLMo3CPUReferenceGraph:
                 streamed_text = safe_text
 
         stream_decoder = None
-        if token_callback is not None:
-            tokenizer_factory = getattr(self.model.checkpoint, "tokenizer", None)
-            if callable(tokenizer_factory):
-                try:
-                    tokenizer = tokenizer_factory()
-                    decoder_factory = getattr(tokenizer, "decode_stream", None)
-                    if callable(decoder_factory):
-                        stream_decoder = decoder_factory(skip_special_tokens=True)
-                except Exception:
-                    # Tokenizer.decode below remains the compatibility fallback.
-                    stream_decoder = None
         stream_decoded_text = ""
 
         if max_new_tokens == 0:
@@ -991,6 +980,21 @@ class OLMo3CPUReferenceGraph:
                 f"prompt plus generation ({len(prompt_ids) + max_new_tokens}) exceeds "
                 f"the configured context budget ({self.context_tokens})"
             )
+        if token_callback is not None:
+            tokenizer_factory = getattr(self.model.checkpoint, "tokenizer", None)
+            if callable(tokenizer_factory):
+                try:
+                    tokenizer = tokenizer_factory()
+                    decoder_factory = getattr(tokenizer, "decode_stream", None)
+                    if callable(decoder_factory):
+                        # DecodeStream needs the prompt IDs for decoders whose
+                        # first continuation token depends on left context.
+                        stream_decoder = decoder_factory(
+                            ids=prompt_ids, skip_special_tokens=True
+                        )
+                except Exception:
+                    # Tokenizer.decode below remains the compatibility fallback.
+                    stream_decoder = None
         self.reset()
         report("prefill", "Processing conversation context", prompt_tokens=len(prompt_ids),
                processed_prompt_tokens=0, generated_tokens=0)
