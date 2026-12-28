@@ -27,8 +27,14 @@ def _recommended_cache_budgets() -> tuple[int, int]:
         return 8 * _MIB, 64 * _MIB
     tensor_cache = min(32 * _MIB, max(1 * _MIB, available // 96))
     reserve = max(768 * _MIB, min(1280 * _MIB, available // 5 + 256 * _MIB))
+    # The complete BF16 transformer projection set is larger than 2 GiB
+    # for this checkpoint.  A 2 GiB hard cap silently disabled the entire
+    # cache on otherwise capable workstations, forcing every decode token to
+    # reread and decompress the same SQLite weight chunks.  Use only memory
+    # reported as currently available, retain the existing safety reserve,
+    # and allow a larger cache when the host genuinely has room.
     projection_cache = min(
-        2048 * _MIB, max(0, available - reserve - tensor_cache)
+        16 * 1024 * _MIB, max(0, available - reserve - tensor_cache)
     )
     return tensor_cache, projection_cache
 
