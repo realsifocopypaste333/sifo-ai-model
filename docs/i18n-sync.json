@@ -5,7 +5,7 @@
     {
       "source": "README.md",
       "translation": "README.id.md",
-      "source_blob_sha": "886b7804eaeebe8d192134166f9bf41148064091"
+      "source_blob_sha": "1fef75cbf079c726b486e93453ba15de8cd8a30"
     },
     {
       "source": "ROADMAP.md",
@@ -256,6 +256,11 @@
       "source": "workflows/README.md",
       "translation": "workflows/README.id.md",
       "source_blob_sha": "f5d2aac72c7d6d97f7d9d04db96e9e186ffd94e6"
+    },
+    {
+      "source": "docs/MOLMO3-4B-PORTING.md",
+      "translation": "docs/id/MOLMO3-4B-PORTING.md",
+      "source_blob_sha": "6bfea32c02e0c29ef7fb8e7d03b05dce60596abb"
     }
   ]
 }
