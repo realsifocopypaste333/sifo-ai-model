@@ -2833,6 +2833,7 @@ def create_native_ollama_server(
             stream_stop = None
             heartbeat_thread = None
             stream_disconnected = threading.Event()
+            streamed_output = [False]
             try:
                 payload = self._read()
                 if self.path == "/api/cancel":
@@ -3030,6 +3031,31 @@ def create_native_ollama_server(
                 if getattr(executor, "supports_sifo_control", False):
                     options["_sifo_cancel_event"] = cancel_event
                     options["_sifo_progress_callback"] = progress
+                    if streaming:
+                        def stream_token_text(fragment: str) -> None:
+                            if not isinstance(fragment, str):
+                                raise NativeBridgeError("native executor emitted non-text output")
+                            if not fragment or stream_disconnected.is_set():
+                                return
+                            if self.path == "/api/generate":
+                                item = {
+                                    "model": public["name"], "created_at": public["modified_at"],
+                                    "response": fragment, "done": False,
+                                }
+                            else:
+                                item = {
+                                    "model": public["name"], "created_at": public["modified_at"],
+                                    "message": {"role": "assistant", "content": fragment},
+                                    "done": False,
+                                }
+                            try:
+                                self._write_chunk(_json_bytes(item) + b"\\n")
+                                streamed_output[0] = True
+                            except OSError:
+                                stream_disconnected.set()
+                                cancel_event.set()
+
+                        options["_sifo_token_callback"] = stream_token_text
                 try:
                     result = executor(model_id, normalised, options)
                     chunks = (result,) if isinstance(result, str) else result
@@ -3037,7 +3063,7 @@ def create_native_ollama_server(
                         stream_stop.set()
                         if heartbeat_thread is not None:
                             heartbeat_thread.join(timeout=1.0)
-                        if not stream_disconnected.is_set():
+                        if not stream_disconnected.is_set() and not streamed_output[0]:
                             for chunk in chunks:
                                 if not isinstance(chunk, str):
                                     raise NativeBridgeError("native executor yielded a non-text chunk")
