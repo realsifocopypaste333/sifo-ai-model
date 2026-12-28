@@ -584,8 +584,8 @@ def inspect_model_config(
         warnings.append("input/output modalities were explicitly supplied by the caller")
     if requested_architecture:
         warnings.append("architecture class was explicitly supplied by the caller")
-    if requested_task:
-        warnings.append("task was explicitly supplied by the caller")
+    if requested_task and task != detection.task:
+        warnings.append("task differs from the task inferred from the architecture")
     return ModelInspection(descriptor, detection, tuple(dict.fromkeys(warnings)))
 
 
