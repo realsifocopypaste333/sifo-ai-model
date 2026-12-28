@@ -3381,7 +3381,7 @@ def create_native_ollama_server(
                     try:
                         answer_plan = _get_answer_orchestrator().route(
                             latest_user_query,
-                            history=normalised[:-1],
+                            history=normalised,
                         )
                         normalised[0]["content"] += "\n\n" + answer_plan["guidance"]
                     except (OSError, ValueError, RuntimeError, sqlite3.Error):
