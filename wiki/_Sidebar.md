@@ -8,6 +8,7 @@
 - [Project Overview](01-Project-Overview.md)
 - [Getting Started](02-Getting-Started.md)
 - [Installation and Operations](03-Installation-and-Operations.md)
+- [Branching and Clean Synchronization](19-Branching-and-Clean-Synchronization.md)
 - [Model Storage and Packages](04-Model-Storage-and-Packages.md)
 - [Inference and Architecture](05-Inference-and-Architecture.md)
 - [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md)

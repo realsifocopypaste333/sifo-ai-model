@@ -16,6 +16,7 @@ Implementasi saat ini merupakan jalur referensi eksperimental untuk OLMo 3. Visi
 - [Membangun SIFO dari Nol](17-Membangun-SIFO-dari-Nol.md) — panduan teknis dari checkout bersih hingga penyimpanan SQLite, impor model, inferensi native, orkestrasi, chat, pengujian, dan paket rilis.
 - [Pembelajaran Berkelanjutan dan Memori Pengetahuan](18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md) — memori SQLite opt-in, peninjauan manusia, dan retrieval lintas percakapan.
 - [Instalasi dan Operasional](03-Instalasi-dan-Operasional.md) — prasyarat, pemeriksaan ruang disk, perintah layanan, dan pencopotan.
+- [Branch dan Sinkronisasi Bersih](19-Branch-dan-Sinkronisasi-Bersih.md) — perbedaan master dan sifo-native-ai-004, verifikasi MATCH lokal, pembaruan aman, dan instalasi dari checkout yang sudah ada.
 
 ## Cara kerja SIFO
 

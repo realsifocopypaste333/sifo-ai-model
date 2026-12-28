@@ -100,7 +100,7 @@ The current implementation accepts common PDFs, DOCX/ODT/RTF documents, TXT/Mark
 The current installer targets 64-bit Debian-based Linux systems and requires Python 3.11 or newer. It checks required disk space before installing dependencies or downloading the model database.
 
 ~~~bash
-git clone --branch sifo-native-ai-002 --single-branch \
+git clone --branch sifo-native-ai-004 --single-branch \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
 ./install.sh
@@ -150,6 +150,8 @@ This could eventually cover far more than text chat: embeddings, reranking, visi
 Read the [Future Designs and Roadmap](wiki/10-Future-Designs-and-Roadmap.md) and the [Universal Model Factory reference](docs/UNIVERSAL-MODEL-FACTORY.md).
 
 ## Documentation
+
+- [Branch Selection, Clean Synchronization, and Local Installation](wiki/19-Branching-and-Clean-Synchronization.md) — branch selection, verification of an existing local checkout, safe synchronization, and installation.
 
 The [SIFO Wiki](wiki/Home.md) contains beginner guides and detailed engineering references:
 
