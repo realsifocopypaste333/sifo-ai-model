@@ -99,3 +99,71 @@ The read-only endpoint **GET /api/answer-orchestration** reports route counts, i
 This initial router uses versioned pattern rules and a constrained composition catalogue. It is not yet a learned semantic classifier, a calibrated confidence model, or an automatically self-improving policy engine. Future improvements should be driven by evaluated, consented examples: measure intent accuracy, source-use accuracy, factuality, usefulness, language quality, and refusal/clarification behaviour by family before promoting a catalogue version.
 
 The theoretical combination count must never be used as a proxy for quality. Quality comes from compatible strategies, evaluation, source integrity, and feedback reviewed by a human.
+
+
+## Evidence-first coordinator and research manager
+
+The answer-family router is now coordinated by a separate `SIFOCoordinator`. It is the planning and evidence-management layer for Native Chat, not a claim that the model has become a deterministic fact verifier.
+
+### Coordinated lifecycle
+
+1. Route the latest user request and recent turns through the Git-versioned answer catalogue.
+2. Search local Knowledge Memory first when the user has enabled memory. Reviewed-only remains the default.
+3. Estimate lexical coverage of the local records against the question. This is a routing heuristic, not a semantic truth score.
+4. Decide whether external search is useful:
+   - Current, date-sensitive or explicitly fresh information can trigger search even when older local notes exist.
+   - Research-oriented questions can trigger search when local evidence is absent or has weak query coverage.
+   - Programming and troubleshooting remain local by default so code, stack traces and private project details are not routinely sent to a public search provider.
+   - Translation, writing, creative work and basic calculation do not trigger web search without a clear freshness or evidence request.
+   - Credential-related questions are not sent to web search by this coordinator.
+5. Build a short search query. Code blocks, inline code, URLs, e-mail addresses, local file paths and credential-like values are removed. Follow-up expansion is limited to a simple prior entity-introduction pattern; arbitrary conversation history is not submitted.
+6. Use one bounded web query. Person and place searches can query the Wikipedia API and the web index in parallel; other categories use one web-index query. News queries use the existing news path.
+7. Keep at most six search results. If fewer than two results are available or their lexical coverage is weak, read no more than two original pages. Each page read is validated as a public HTTP(S) URL, limited to 1 MB, and uses a five-second fetch timeout.
+8. Combine no more than five local records and six web records, deduplicate sources, and place a bounded evidence block in the model context.
+9. The model answers with explicit instructions to distinguish sourced claims, general knowledge, assumptions and uncertainty. It must not invent citations or claim to have read a full page when it only received a snippet.
+10. Persist the decision metadata and optional user rating in SQLite.
+
+### Evidence levels and what they mean
+
+| Evidence status | Meaning | Required answer behaviour |
+|---|---|---|
+| Insufficient | No relevant retrieved sources | Do not invent sources; qualify uncertainty or ask a focused question |
+| Partial | Retrieved items cover only part of the query | Answer supported parts and identify the gap |
+| Local references | Matching saved records were found | Use them cautiously; reviewed status is not proof of truth |
+| Web snippets | Search titles/snippets were retrieved | Attribute claims and do not imply full-page reading |
+| Page extracts | Bounded text was read from original pages | Attribute to those pages; note omitted sections, age and need for cross-checking |
+
+The current coverage metric uses token overlap. It is useful for choosing whether to search, but it is **not** a calibrated probability, a fact-checker, or a guarantee that evidence is sufficient. A source marked reviewed or verified can still be outdated, incomplete or wrong. Important, disputed and current claims should be checked against independent sources and publication dates.
+
+### Search and performance guardrails
+
+- Local memory lookup precedes network lookup.
+- Search is conditional, not run for every chat message.
+- At most one web query is made by default; people and places use two parallel providers as one research operation.
+- The coordinator keeps at most six web results and five local records.
+- Original-page extraction is capped at two pages per turn, 1 MB each, with a five-second fetch timeout.
+- Duplicate URLs are removed before evidence is passed to the model.
+- Web-search failure does not fail native inference. The coordinator records the failure and tells the model to disclose the evidence gap.
+- Users can disable automatic web research in Settings without disabling local knowledge retrieval.
+
+These bounds limit ordinary traffic and prompt size; they do not guarantee a fixed end-to-end latency because public search providers and the network can still be slow.
+
+### Feedback and controlled improvement
+
+The web chat offers two explicit answer ratings: **Helpful** and **Needs improvement**. SQLite records the route ID, outcome and a fixed feedback tag; it does not save an additional free-text comment or copy the raw user question into the coordinator audit.
+
+Aggregated feedback can identify answer families that deserve human review. The current review signal is raised only after at least five ratings, including at least three "needs work" ratings and a helpful rate below 60%. This is an operational signal, not an automatic change to the strategy catalogue.
+
+Learning remains a reviewed pipeline:
+- Save a conversation or source only when the existing user consent controls permit it.
+- Review and correct knowledge before promoting it.
+- Use the existing QA curation pipeline to create approved examples, deterministic train/evaluation splits and held-out evaluations.
+- Promote a new catalogue or model adapter only after reviewing evaluation results.
+
+Route feedback alone does not retrain model weights, rewrite policies or promote a template. This prevents a single bad answer, malicious source or coordinated low-quality rating from teaching SIFO incorrect behaviour.
+
+### Operational monitoring
+
+`GET /api/answer-orchestration` returns aggregate counts for question families, route decisions, web searches, pages read, evidence coverage, feedback and catalogue versions. It does not return raw user questions. The web chat displays the chosen answer family, research decision, evidence status and source links.
+
+The coordinator is intentionally best-effort: if its database or search service fails, Native Chat falls back to the base answer strategy and local-memory path where available. No coordinator action grants shell, Git-write, SQL-write or unrestricted filesystem authority.
