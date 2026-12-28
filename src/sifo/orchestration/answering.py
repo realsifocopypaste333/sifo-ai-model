@@ -110,9 +110,9 @@ _INTENTS: tuple[dict[str, Any], ...] = (
     {
         "intent": "troubleshooting",
         "label": "Troubleshooting / diagnosis",
-        "priority": 96,
+        "priority": 104,
         "patterns": (
-            r"\b(error|exception|failed|failure|crash|broken|does\s+not\s+work|not\s+working|hangs|stuck|regression)\b",
+            r"\b(error|exception|failed|failure|crash|broken|does\s+not\s+work|not\s+working|hangs|stuck|regression|traceback|stack\s*trace)\b",
             r"\b(fix|resolve|diagnose|troubleshoot)\b",
             r"\b(gagal|error|rusak|macet|tidak\s+berjalan|tidak\s+bisa|perbaiki|atasi)\b",
         ),
