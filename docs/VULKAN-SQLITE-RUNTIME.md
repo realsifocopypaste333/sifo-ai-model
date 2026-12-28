@@ -426,7 +426,7 @@ The current graph still performs embeddings, normalization, RoPE, attention, KV-
 
 ### Installer and driver checks
 
-`./install.sh` installs the Python wgpu package, then probes whether a hardware Vulkan adapter can actually be initialized. It reports adapter and device-limit information. It does not install packages with sudo, replace NVIDIA/AMD/Intel drivers, modify Vulkan ICD files, or change kernel modules. On Debian/Ubuntu, the installer prints the relevant Vulkan loader/Mesa package hint when the probe fails. Set `SIFO_REQUIRE_VULKAN=1` to make a missing hardware adapter a hard installation error; by default CPU fallback remains available.
+`./install.sh` installs the Python wgpu package, then probes whether a hardware Vulkan adapter can actually be initialized. The runtime requests the high-performance adapter and rejects software/CPU Vulkan adapters by default; set `SIFO_VULKAN_ALLOW_SOFTWARE=1` only for debugging. It reports adapter and device-limit information. It does not install packages with sudo, replace NVIDIA/AMD/Intel drivers, modify Vulkan ICD files, or change kernel modules. On Debian/Ubuntu, the installer prints the relevant Vulkan loader/Mesa package hint when the probe fails. Set `SIFO_REQUIRE_VULKAN=1` to make a missing hardware adapter a hard installation error; by default CPU fallback remains available.
 
 ### Acceptance
 
