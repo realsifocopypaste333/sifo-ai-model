@@ -172,6 +172,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:10px 14px;border-radius:10px;font-size:calc(11px * var(--ui-font-scale,1));z-index:30;box-shadow:var(--shadow);transition:.2s}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 .memory-action{width:100%;border:1px solid var(--line);border-radius:9px;background:var(--panel2);color:var(--text);padding:9px 11px;font-size:calc(11px * var(--ui-font-scale,1));font-weight:750;text-align:left;margin:6px 0}.memory-action:hover{border-color:var(--accent)}.memory-action:disabled{opacity:.55;cursor:wait}.memory-search-row{display:flex;gap:6px;margin-top:8px}.memory-search-row input{min-width:0;flex:1;background:var(--input);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px;font-size:calc(11px * var(--ui-font-scale,1))}.memory-results{display:grid;gap:7px;margin-top:9px}.memory-result{border:1px solid var(--line);border-radius:9px;background:var(--input);padding:9px;font-size:calc(10px * var(--ui-font-scale,1));line-height:1.5;overflow-wrap:anywhere}.memory-result small{display:block;color:var(--muted);margin-bottom:5px}.memory-result p{margin:0 0 7px;white-space:pre-wrap}.memory-result button{border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--muted);padding:4px 7px;font-size:calc(9px * var(--ui-font-scale,1))}.memory-status{font-size:calc(10px * var(--ui-font-scale,1));color:var(--muted);line-height:1.5;margin:8px 0}.answer-strategy-note{margin-top:9px;color:var(--subtle);font-size:calc(10px * var(--ui-font-scale,1));line-height:1.45}
+.answer-feedback{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:9px;color:var(--muted);font-size:calc(10px * var(--ui-font-scale,1))}
+.answer-feedback button{border:1px solid var(--line);background:var(--panel2);color:var(--muted);padding:5px 9px;border-radius:7px;font-size:inherit;cursor:pointer}
+.answer-feedback button:hover{border-color:var(--accent);color:var(--text)}
+.answer-feedback button:disabled{opacity:.55;cursor:wait}
 .memory-source-note{font-size:calc(10px * var(--ui-font-scale,1));line-height:1.5;color:var(--muted);margin:7px 0 0;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);overflow-wrap:anywhere}.knowledge-save{display:inline-flex;align-items:center;gap:5px;margin:7px 6px 0 0;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);padding:6px 9px;font-size:calc(10px * var(--ui-font-scale,1));font-weight:700;cursor:pointer}.knowledge-save:hover{border-color:var(--accent)}.knowledge-save:disabled{opacity:.55;cursor:wait}
 .mobile-overlay{display:none}
 .ai-status{width:min(var(--content-width),calc(100% - 36px));margin:14px auto 0;padding:14px 16px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:16px;background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 62%);box-shadow:0 12px 36px #00000012;display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:13px;animation:status-in .24s ease-out}
@@ -1337,6 +1341,58 @@ function safeExternalUrl(value){
      }else note.append(document.createTextNode(label));
     });
     body.append(note);
+   }if(x.coordinator&&x.coordinator.decision){
+    const research=document.createElement("div");research.className="answer-strategy-note";
+    const decision=String(x.coordinator.decision).replace(/_/g," ");
+    const evidence=String(x.coordinator.evidence_status||"not assessed").replace(/_/g," ");
+    research.textContent="Research plan · "+decision+" · evidence "+evidence;
+    if(x.coordinator.search_error)research.textContent+=" · search unavailable";
+    body.append(research);
+   }if(Array.isArray(x.webSources)&&x.webSources.length){
+    const note=document.createElement("div");note.className="memory-source-note";
+    const lead=document.createElement("span");lead.textContent="Web research snippets ("+x.webSources.length+"): ";note.append(lead);
+    x.webSources.forEach((source,index)=>{
+     if(index)note.append(document.createTextNode(" · "));
+     const label=String(source.title||source.domain||"Web source");
+     let safeUrl="";
+     try{
+      const parsed=new URL(String(source.url||""));
+      if(["http:","https:"].includes(parsed.protocol)&&!parsed.username&&!parsed.password)safeUrl=parsed.href;
+     }catch{}
+     if(safeUrl){
+      const link=document.createElement("a");link.href=safeUrl;link.target="_blank";link.rel="noopener noreferrer";
+      link.textContent=label;note.append(link);
+     }else note.append(document.createTextNode(label));
+    });
+    body.append(note);
+   }if(x.role==="assistant"&&x.answerOrchestration&&x.answerOrchestration.route_id&&!x.streaming){
+    const feedback=document.createElement("div");feedback.className="answer-feedback";
+    if(x.answerFeedback){
+     feedback.textContent=x.answerFeedback==="helpful"?"Feedback saved · helpful":"Feedback saved · needs improvement";
+    }else{
+     const label=document.createElement("span");label.textContent="Was this answer useful?";feedback.append(label);
+     const helpful=document.createElement("button");helpful.type="button";helpful.textContent="Helpful";
+     const needsWork=document.createElement("button");needsWork.type="button";needsWork.textContent="Needs improvement";
+     const submitFeedback=async(outcome)=>{
+      helpful.disabled=true;needsWork.disabled=true;
+      try{
+       const response=await fetch("/api/answer-orchestration/feedback",{
+        method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({route_id:x.answerOrchestration.route_id,outcome,tag:"other"})
+       });
+       const data=await response.json();
+       if(!response.ok)throw new Error(data.error||"Feedback could not be saved");
+       x.answerFeedback=outcome;save();render();
+      }catch(error){
+       helpful.disabled=false;needsWork.disabled=false;
+       notify(String(error.message||error));
+      }
+     };
+     helpful.onclick=()=>submitFeedback("helpful");
+     needsWork.onclick=()=>submitFeedback("needs_work");
+     feedback.append(helpful,needsWork);
+    }
+    body.append(feedback);
    }if(Array.isArray(x.attachments)&&x.attachments.length)body.append(renderAttachmentCards(x.attachments,c.id));
    const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Copy";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row)
   });
@@ -1401,10 +1457,14 @@ function safeExternalUrl(value){
     const info=data.answer_orchestration||{};
     const combinations=Number(info.combination_space)||0;
     const formatted=combinations>=1e9?(combinations/1e9).toFixed(1)+"B":combinations.toLocaleString();
+    const coordinator=info.coordinator||{};
+    const feedbackStats=coordinator.feedback||{};
     $("answerOrchestrationStats").textContent=
      (Number(info.intent_families)||0)+" question families · "+formatted+
      " theoretical combinations · "+(Number(info.routes_recorded)||0)+
-     " routes recorded · catalogue "+String(info.catalogue_version||"unknown");
+     " routes · "+(Number(coordinator.web_search_attempted)||0)+
+     " web searches · "+(Number(feedbackStats.total)||0)+" answer ratings · catalogue "+
+     String(info.catalogue_version||"unknown");
    }catch(error){
     $("answerOrchestrationStats").textContent="Answer orchestration unavailable: "+String(error.message||error);
    }
@@ -1600,7 +1660,22 @@ function safeExternalUrl(value){
     const data=await readChatStream(r,partial=>{liveDraft.content=partial;pendingLiveText=partial;if(!livePaint)livePaint=requestAnimationFrame(paintLiveText)});
     if(livePaint)cancelAnimationFrame(livePaint);
     const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");
-    liveDraft.streaming=false;liveDraft.content=answer;liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[];liveDraft.answerOrchestration=data.sifo?.answer_orchestration||null;
+    liveDraft.streaming=false;liveDraft.content=answer;
+     liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[];
+     liveDraft.webSources=Array.isArray(data.sifo?.web_sources)?data.sifo.web_sources:[];
+     liveDraft.answerOrchestration=data.sifo?.answer_orchestration||null;
+     liveDraft.coordinator=data.sifo?.coordinator||null;
+     if(prefs.autoSaveSearchSources===true&&liveDraft.webSources.length){
+      await autoSaveSearchResults({
+       role:"web_search",conversationId:c.id,
+       search:{
+        source:"web",
+        type:liveDraft.coordinator?.search_kind==="news"?"news":"web",
+        provider:liveDraft.coordinator?.provider||"SIFO automatic research",
+        query:value,results:liveDraft.webSources
+       }
+      });
+     }
     if(!answer&&!data.cancelled){const draftIndex=c.messages.indexOf(liveDraft);if(draftIndex>=0)c.messages.splice(draftIndex,1);liveDraft=null}
     if(data.cancelled&&!answer)liveDraft.content="Generation stopped.";
     if(!data.cancelled)completedChatTurn=true;
