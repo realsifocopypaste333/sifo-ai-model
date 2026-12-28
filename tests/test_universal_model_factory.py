@@ -384,3 +384,25 @@ def test_runtime_planner_refuses_an_unmeasured_working_set():
 def test_runtime_capability_refuses_unknown_or_zero_memory_budget():
     with pytest.raises(ModelCompatibilityError, match="measured positive byte count"):
         RuntimeCapabilities(backend="cpu", runtime_abi=1, memory_budget_bytes=0)
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"tensor_dtypes": []}, "tensor dtype inventory is missing"),
+        ({"required_operators": []}, "required operator inventory is missing"),
+    ],
+)
+def test_runtime_planner_requires_tensor_and_operator_evidence(overrides, message):
+    registry = AdapterRegistry()
+    registry.register(LlamaCPUAdapter())
+    inspection = _llama_inspection(**overrides)
+    runtime = RuntimeCapabilities(
+        backend="cpu",
+        runtime_abi=2,
+        operators=("attention", "matmul", "rmsnorm", "rope"),
+        supported_dtypes=("bfloat16",),
+        memory_budget_bytes=1024 * 1024**2,
+    )
+    with pytest.raises(ModelCompatibilityError, match=message):
+        registry.plan_execution(inspection.descriptor, [runtime])
