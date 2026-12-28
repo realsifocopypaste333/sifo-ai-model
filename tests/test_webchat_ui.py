@@ -497,7 +497,7 @@ def test_answer_coordinator_sources_feedback_and_decision_are_rendered():
     assert '["accuracy","Accuracy"]' in WEB_CHAT_HTML
     assert "answer-feedback-reason" in WEB_CHAT_HTML
     assert 'x.answerFeedback=outcome' in WEB_CHAT_HTML
-    assert "feedbackStats.total" in WEB_CHAT_HTML
+    assert "feedbackStats.needs_work" in WEB_CHAT_HTML
 
 
 def test_chat_discloses_answer_strategy_and_saved_knowledge_sources():
