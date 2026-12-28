@@ -2860,7 +2860,7 @@ def create_native_ollama_server(
                 return
             try:
                 result = subprocess.run(
-                    [fontconfig, "--format", "%{family}\\n"],
+                    [fontconfig, "--format", "%{family}\n"],
                     capture_output=True, text=True, encoding="utf-8",
                     errors="replace", timeout=5, check=False,
                 )
@@ -2880,7 +2880,7 @@ def create_native_ollama_server(
                     family = candidate.strip()
                     if (
                         family and len(family) <= 120
-                        and re.fullmatch(r"[\\w ._+()\\-]+", family, flags=re.UNICODE)
+                        and all(char.isalnum() or char in " ._+()-" for char in family)
                     ):
                         families.add(family)
             ordered = sorted(families, key=str.casefold)

@@ -13,7 +13,7 @@ WEB_CHAT_HTML = r'''<!doctype html>
  --line:#2c3746;--text:#edf2f8;--muted:#98a5b5;--subtle:#718096;
  --accent:#b9f36b;--accentText:#15200e;--bubble:#1b222c;--input:#151b24;
  --shadow:0 24px 70px #0008;--font:system-ui,"Noto Sans","DejaVu Sans",sans-serif;
- --font-size:calc(15px * var(--ui-font-scale,1));--ui-font-scale:1;--content-width:900px;
+ --font-size:15px;--ui-font-scale:1;--content-width:900px;
  font-family:var(--font);font-size:var(--font-size);background:var(--bg);color:var(--text)
 }
 :root[data-theme="light"]{

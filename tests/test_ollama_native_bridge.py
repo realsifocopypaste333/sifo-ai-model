@@ -1874,11 +1874,11 @@ def test_memory_api_responses_are_not_cacheable_and_hide_filesystem_path(tmp_pat
 
 def test_native_bridge_lists_gnu_linux_fontconfig_families(monkeypatch):
     def fake_run(args, **kwargs):
-        assert args == ["/usr/bin/fc-list", "--format", "%{family}\\n"]
+        assert args == ["/usr/bin/fc-list", "--format", "%{family}\n"]
         assert kwargs["timeout"] == 5
         return SimpleNamespace(
             returncode=0,
-            stdout="Ubuntu, Ubuntu Regular\\nNoto Sans\\n",
+            stdout="Ubuntu, Ubuntu Regular\nNoto Sans\n",
         )
 
     monkeypatch.setattr(
