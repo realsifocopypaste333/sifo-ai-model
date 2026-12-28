@@ -13,6 +13,23 @@ from typing import Any, Iterable
 import numpy as np
 
 
+_MIB = 1024 * 1024
+
+
+def _recommended_cache_budgets() -> tuple[int, int]:
+    """Choose conservative decoded-tensor/projection caches from live host RAM."""
+    try:
+        from sifo.runtime.adaptive import read_linux_ram
+        _, available = read_linux_ram()
+    except Exception:
+        available = 0
+    if available <= 0:
+        return 8 * _MIB, 64 * _MIB
+    tensor_cache = min(32 * _MIB, max(1 * _MIB, available // 96))
+    projection_cache = min(320 * _MIB, max(1 * _MIB, available // 10))
+    return tensor_cache, projection_cache
+
+
 class NativeRuntimeError(RuntimeError):
     """The SQLite checkpoint cannot be used by the native OLMo 3 runtime."""
 
@@ -210,21 +227,48 @@ class SQLiteTensorStager:
 class SQLiteNativeOLMo3Model:
     """Validated OLMo 3 checkpoint facade for native CPU/Vulkan graph operators."""
 
-    def __init__(self, checkpoint: Any, *, tensor_cache_bytes: int = 128 * 1024 * 1024):
+    def __init__(
+        self,
+        checkpoint: Any,
+        *,
+        tensor_cache_bytes: int | None = None,
+        projection_cache_bytes: int | None = None,
+        projection_tile_bytes: int = 8 * _MIB,
+    ):
+        if projection_tile_bytes < 1:
+            raise ValueError("projection_tile_bytes must be positive")
+        recommended_tensor_cache, recommended_projection_cache = _recommended_cache_budgets()
+        if tensor_cache_bytes is None:
+            tensor_cache_bytes = recommended_tensor_cache
+        if projection_cache_bytes is None:
+            projection_cache_bytes = recommended_projection_cache
+        if tensor_cache_bytes < 0 or projection_cache_bytes < 0:
+            raise ValueError("tensor and projection cache budgets cannot be negative")
+
         self.checkpoint = checkpoint
         self.profile = OLMo3Profile.from_config(checkpoint.config)
         self.stager = SQLiteTensorStager(
             checkpoint, max_bytes=tensor_cache_bytes, output_dtype="float32"
         )
-        # One tile is kept below 8 MiB when decoded as float32. This is a
-        # per-projection scratch bound, independent of model size.
-        self.projection_tile_bytes = 8 * 1024 * 1024
+        self.projection_tile_bytes = int(projection_tile_bytes)
+        self.projection_cache_limit = int(projection_cache_bytes)
+        self._projection_cache: OrderedDict[tuple[str, int, int], np.ndarray] = OrderedDict()
+        self._projection_cache_bytes = 0
+        self.projection_cache_hits = 0
+        self.projection_cache_misses = 0
+        self.projection_cache_evictions = 0
         tensor_rows = {
             item["tensor_name"]: item
             for item in checkpoint.store.list_tensors(checkpoint.model_id)
             if not item["tensor_name"].startswith("__asset__/")
         }
         self.tensor_names = set(tensor_rows)
+        # Cache tensor shapes from the validated inventory: avoid a SQLite
+        # metadata query on every projection call during autoregressive decode.
+        self._tensor_shapes = {
+            name: tuple(int(value) for value in item["shape"])
+            for name, item in tensor_rows.items()
+        }
         attention_bias = bool(checkpoint.config.get("attention_bias", False))
         tie_word_embeddings = bool(checkpoint.config.get("tie_word_embeddings", False))
         vocab_size = int(
@@ -299,6 +343,52 @@ class SQLiteNativeOLMo3Model:
             )
         return result
 
+    def _projection_tile(
+        self, tensor_name: str, start: int, stop: int, *, max_read_bytes: int
+    ) -> np.ndarray:
+        """Return a decoded projection tile from the bounded warm-weight LRU."""
+        cache = getattr(self, "_projection_cache", None)
+        if cache is None:
+            cache = OrderedDict()
+            self._projection_cache = cache
+            self._projection_cache_bytes = 0
+            self.projection_cache_hits = 0
+            self.projection_cache_misses = 0
+            self.projection_cache_evictions = 0
+        key = (tensor_name, start, stop)
+        tile = cache.pop(key, None)
+        if tile is not None:
+            cache[key] = tile
+            self.projection_cache_hits += 1
+            return tile
+
+        self.projection_cache_misses += 1
+        tile = self.checkpoint.tensor_array_range(
+            tensor_name, start, stop, output_dtype="float32",
+            max_bytes=max_read_bytes,
+        )
+        limit = int(getattr(self, "projection_cache_limit", 0))
+        size = int(tile.nbytes)
+        if limit > 0 and size <= limit:
+            while cache and self._projection_cache_bytes + size > limit:
+                _, evicted = cache.popitem(last=False)
+                self._projection_cache_bytes -= int(evicted.nbytes)
+                self.projection_cache_evictions += 1
+            cache[key] = tile
+            self._projection_cache_bytes += size
+        return tile
+
+    def cache_stats(self) -> dict[str, int]:
+        """Expose bounded cache usage so real-device benchmarks can audit RAM."""
+        return {
+            "tensor_cache_bytes": int(self.stager.cached_bytes),
+            "projection_cache_bytes": int(getattr(self, "_projection_cache_bytes", 0)),
+            "projection_cache_limit_bytes": int(getattr(self, "projection_cache_limit", 0)),
+            "projection_cache_hits": int(getattr(self, "projection_cache_hits", 0)),
+            "projection_cache_misses": int(getattr(self, "projection_cache_misses", 0)),
+            "projection_cache_evictions": int(getattr(self, "projection_cache_evictions", 0)),
+        }
+
     def linear(
         self,
         tensor_name: str,
@@ -306,9 +396,11 @@ class SQLiteNativeOLMo3Model:
         *,
         backend: Any | None = None,
     ) -> np.ndarray:
-        """Compute inputs @ W.T by streaming bounded rows of W from SQLite."""
-        info = self.checkpoint.store.tensor_info(self.checkpoint.model_id, tensor_name)
-        shape = tuple(int(value) for value in info["shape"])
+        """Compute inputs @ W.T from bounded, reusable SQLite projection tiles."""
+        shape = getattr(self, "_tensor_shapes", {}).get(tensor_name)
+        if shape is None:
+            info = self.checkpoint.store.tensor_info(self.checkpoint.model_id, tensor_name)
+            shape = tuple(int(value) for value in info["shape"])
         if len(shape) != 2:
             raise NativeRuntimeError(f"projection weight must be a matrix: {tensor_name}")
         output_rows, input_columns = shape
@@ -328,9 +420,8 @@ class SQLiteNativeOLMo3Model:
         max_read_bytes = tile_rows * bytes_per_row
         for start in range(0, output_rows, tile_rows):
             stop = min(output_rows, start + tile_rows)
-            tile = self.checkpoint.tensor_array_range(
-                tensor_name, start, stop, output_dtype="float32",
-                max_bytes=max_read_bytes,
+            tile = self._projection_tile(
+                tensor_name, start, stop, max_read_bytes=max_read_bytes,
             )
             if tile.shape != (stop - start, input_columns):
                 raise NativeRuntimeError(
@@ -382,3 +473,7 @@ class SQLiteNativeOLMo3Model:
 
     def close(self) -> None:
         self.stager.clear()
+        cache = getattr(self, "_projection_cache", None)
+        if cache is not None:
+            cache.clear()
+        self._projection_cache_bytes = 0

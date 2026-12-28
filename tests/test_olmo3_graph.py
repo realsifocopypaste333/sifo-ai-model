@@ -75,6 +75,25 @@ def test_grouped_causal_attention_expands_kv_heads_and_respects_window():
     assert np.isfinite(result).all()
 
 
+def test_grouped_attention_matches_explicit_kv_repeat_without_materializing_groups():
+    rng = np.random.default_rng(27)
+    query = rng.normal(size=(8, 16)).astype(np.float32)
+    keys = rng.normal(size=(2, 19, 16)).astype(np.float32)
+    values = rng.normal(size=(2, 19, 16)).astype(np.float32)
+
+    actual = grouped_causal_attention(
+        query, keys, values, num_query_heads=8,
+    )
+    expanded_keys = np.repeat(keys, 4, axis=0)
+    expanded_values = np.repeat(values, 4, axis=0)
+    scores = np.einsum("hd,htd->ht", query, expanded_keys) / np.sqrt(16.0)
+    scores -= np.max(scores, axis=-1, keepdims=True)
+    probs = np.exp(scores)
+    probs /= np.sum(probs, axis=-1, keepdims=True)
+    expected = np.einsum("ht,htd->hd", probs, expanded_values)
+    np.testing.assert_allclose(actual, expected, rtol=1e-6, atol=1e-6)
+
+
 def test_kv_cache_uses_ring_window_for_swa_and_full_context_for_global_layers():
     profile = OLMo3Profile.from_config(_config())
     cache = OLMo3KVCache(profile, context_tokens=8)
@@ -88,6 +107,28 @@ def test_kv_cache_uses_ring_window_for_swa_and_full_context_for_global_layers():
     assert full.shape == (1, 5, 2)
     np.testing.assert_array_equal(swa[0, :, 0], [2, 3, 4])
     np.testing.assert_array_equal(full[0, :, 0], [0, 1, 2, 3, 4])
+
+
+def test_kv_cache_returns_zero_copy_slices_until_ring_wraps():
+    profile = OLMo3Profile.from_config(_config())
+    cache = OLMo3KVCache(profile, context_tokens=8)
+    for position in range(2):
+        key = np.full((1, 2), position, dtype=np.float32)
+        cache.append(0, position, key, key)
+    keys, values = cache.view(0)
+    assert np.shares_memory(keys, cache._layers[0].keys)
+    assert np.shares_memory(values, cache._layers[0].values)
+
+
+def test_kv_cache_preserves_chronological_order_after_multiple_wraps():
+    profile = OLMo3Profile.from_config(_config())
+    cache = OLMo3KVCache(profile, context_tokens=8)
+    for position in range(8):
+        key = np.full((1, 2), position, dtype=np.float32)
+        cache.append(0, position, key, key)
+    keys, values = cache.view(0)
+    np.testing.assert_array_equal(keys[0, :, 0], [5, 6, 7])
+    np.testing.assert_array_equal(values[0, :, 0], [5, 6, 7])
 
 
 class _FakeCheckpoint:

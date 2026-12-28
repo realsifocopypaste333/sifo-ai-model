@@ -155,18 +155,23 @@ def grouped_causal_attention(
             raise OLMo3OperatorError("sliding window must be positive")
         keys = keys[:, -sliding_window:, :]
         values = values[:, -sliding_window:, :]
+    # Keep K/V grouped by KV head. Broadcasting the query-head group avoids
+    # materializing np.repeat(K/V), which can multiply attention working memory.
     repeats = num_query_heads // kv_heads
-    if repeats > 1:
-        keys = np.repeat(keys, repeats, axis=0)
-        values = np.repeat(values, repeats, axis=0)
-    scores = np.einsum("hd,htd->ht", query.astype(np.float32), keys.astype(np.float32))
+    grouped_query = np.asarray(query, dtype=np.float32).reshape(
+        kv_heads, repeats, head_dim
+    )
+    keys32 = np.asarray(keys, dtype=np.float32)
+    values32 = np.asarray(values, dtype=np.float32)
+    scores = np.einsum("hgd,htd->hgt", grouped_query, keys32, optimize=True)
     scores *= 1.0 / math.sqrt(head_dim)
     scores -= np.max(scores, axis=-1, keepdims=True)
     probabilities = np.exp(scores)
     probabilities /= np.maximum(
         np.sum(probabilities, axis=-1, keepdims=True), np.finfo(np.float32).tiny
     )
-    return np.einsum("ht,htd->hd", probabilities, values.astype(np.float32))
+    attended = np.einsum("hgt,htd->hgd", probabilities, values32, optimize=True)
+    return attended.reshape(num_query_heads, head_dim)
 
 
 @dataclass
@@ -221,11 +226,20 @@ class OLMo3KVCache:
         cache = self._layers.get(layer_index)
         if cache is None or cache.length == 0:
             raise OLMo3OperatorError("KV cache is empty for this layer")
-        kind = self.profile.layer_types[layer_index]
         capacity = cache.keys.shape[1]
-        start = max(0, cache.length - capacity)
-        positions = np.arange(start, cache.length, dtype=np.int64) % capacity
-        return cache.keys[:, positions, :], cache.values[:, positions, :]
+        length = min(cache.length, capacity)
+        # Before the ring wraps, a simple slice is a zero-copy view. After
+        # wrapping, concatenate the two chronological spans without building
+        # an integer index array and invoking advanced-index copies.
+        if cache.length <= capacity:
+            return cache.keys[:, :length, :], cache.values[:, :length, :]
+        start = cache.length % capacity
+        if start == 0:
+            return cache.keys, cache.values
+        return (
+            np.concatenate((cache.keys[:, start:, :], cache.keys[:, :start, :]), axis=1),
+            np.concatenate((cache.values[:, start:, :], cache.values[:, :start, :]), axis=1),
+        )
 
 
 class OLMo3CPUReferenceGraph:

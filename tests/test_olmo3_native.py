@@ -276,3 +276,79 @@ def test_native_projection_uses_full_eight_mib_tile_budget():
     # 8 MiB / (2048 FP32 columns) = 1024 rows, so this fixture fits
     # in one full tile instead of dozens of 64-row reads.
     assert calls == [(0, 1000, 8 * 1024 * 1024)]
+
+
+
+def test_projection_tiles_are_reused_across_decode_steps_and_reported():
+    matrix = np.arange(24, dtype=np.float32).reshape(6, 4)
+
+    class Store:
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape": list(matrix.shape), "dtype": "BF16"}
+
+    class Checkpoint:
+        model_id = "fixture"
+        store = Store()
+
+        def __init__(self):
+            self.calls = []
+
+        def tensor_array_range(self, tensor_name, start, stop, *, output_dtype, max_bytes):
+            self.calls.append((start, stop))
+            return matrix[start:stop].astype(output_dtype, copy=True)
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint = Checkpoint()
+    model.projection_tile_bytes = 2 * 4 * 4
+    model.projection_cache_limit = 1024
+    model._projection_cache = __import__("collections").OrderedDict()
+    model._projection_cache_bytes = 0
+    model.projection_cache_hits = 0
+    model.projection_cache_misses = 0
+    model.projection_cache_evictions = 0
+    inputs = np.ones((1, 4), dtype=np.float32)
+
+    first = model.linear("layer.weight", inputs)
+    first_read_count = len(model.checkpoint.calls)
+    second = model.linear("layer.weight", inputs)
+
+    np.testing.assert_allclose(first, second)
+    assert first_read_count == 3
+    assert len(model.checkpoint.calls) == first_read_count
+    assert model.cache_stats()["projection_cache_hits"] == 3
+    assert model.cache_stats()["projection_cache_bytes"] == matrix.nbytes
+
+
+def test_projection_cache_has_a_hard_byte_limit_and_evicts_lru_tiles():
+    matrix = np.arange(24, dtype=np.float32).reshape(6, 4)
+
+    class Store:
+        def tensor_info(self, model_id, tensor_name):
+            return {"shape": list(matrix.shape), "dtype": "BF16"}
+
+    class Checkpoint:
+        model_id = "fixture"
+        store = Store()
+
+        def __init__(self):
+            self.calls = []
+
+        def tensor_array_range(self, tensor_name, start, stop, *, output_dtype, max_bytes):
+            self.calls.append((start, stop))
+            return matrix[start:stop].astype(output_dtype, copy=True)
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint = Checkpoint()
+    model.projection_tile_bytes = 2 * 4 * 4
+    model.projection_cache_limit = 2 * 4 * 4
+    model._projection_cache = __import__("collections").OrderedDict()
+    model._projection_cache_bytes = 0
+    model.projection_cache_hits = 0
+    model.projection_cache_misses = 0
+    model.projection_cache_evictions = 0
+    inputs = np.ones((1, 4), dtype=np.float32)
+
+    model.linear("layer.weight", inputs)
+    stats = model.cache_stats()
+    assert stats["projection_cache_bytes"] <= stats["projection_cache_limit_bytes"]
+    assert stats["projection_cache_evictions"] == 2
