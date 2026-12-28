@@ -391,6 +391,12 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             vocabulary = model_data.get("vocab") if isinstance(model_data, dict) else None
             if not vocabulary:
                 raise ValueError("tokenizer vocabulary is empty")
+            probe_ids = runtime_tokenizer.encode("SIFO native tokenizer self-test").ids
+            if not isinstance(probe_ids, list) or not probe_ids:
+                raise ValueError("tokenizer encode self-test returned no token IDs")
+            probe_text = runtime_tokenizer.decode(probe_ids)
+            if not isinstance(probe_text, str) or not probe_text:
+                raise ValueError("tokenizer decode self-test returned no text")
         except ImportError as exc:
             raise CheckpointError("full checkpoint verification requires tokenizers") from exc
         except Exception as exc:
@@ -410,6 +416,7 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
             "verified_bytes": total_bytes,
             "layer_tensor_counts": layer_counts,
             "tokenizer_vocab_size": len(vocabulary),
+            "tokenizer_self_test_tokens": len(probe_ids),
             "verified_asset_count": len(asset_manifest),
             "source_file_count": int(manifest.get("source_file_count", 0)),
             "source_bytes": int(manifest.get("source_bytes", 0)),
