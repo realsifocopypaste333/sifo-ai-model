@@ -94,7 +94,7 @@ jobs:
           assert "lines = output.split('\\n')" in utils
           assert "s_string.split()" in utils
           import re
-          assert re.search(r"\\bstring\\.split\\s*\\(", utils) is None
+          assert re.search(r"\bstring\.split\s*\(", utils) is None
           compile(utils, str(root / "sys/scons/scons_utils.py"), "exec")
           print("Python 3.11 port and SCons compatibility checks passed")
           PY
