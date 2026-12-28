@@ -49,3 +49,20 @@ The local read-only endpoint **GET /api/answer-orchestration** returns aggregate
 Answer orchestration is a response planner, not an action executor. It cannot grant model access to arbitrary shell commands, Git writes, SQL writes, or unrestricted files. It does not train model weights or automatically save conversations as training data. The model is still responsible for factual accuracy, source handling, and appropriate uncertainty; route confidence is a heuristic estimate, not a calibrated probability.
 
 See [the implementation guide](../docs/ANSWER-ORCHESTRATION.md) for the full catalogue, combination model, SQLite tables, privacy notes, integration, and future evaluation requirements.
+
+
+## Evidence-first coordination
+
+The coordinator checks local Knowledge Memory before considering public web research. Current or explicitly sourced questions and research-oriented questions with weak local coverage can trigger a bounded search. Programming and troubleshooting data remain local by default; credential-like queries are not sent to public search.
+
+When web evidence is required, Native Chat uses one bounded query (Wikipedia and the web index in parallel for people and places), keeps at most six results, and may read up to two original public pages when snippets are insufficient. Page reads are URL-validated, limited to 1 MB and a five-second timeout. Search snippets are explicitly distinguished from bounded page extracts; neither is treated as guaranteed truth.
+
+The evidence-coverage calculation is a lexical routing heuristic, not a calibrated confidence score or factual verification. When evidence is missing or conflicting, SIFO should qualify the answer rather than invent citations or details.
+
+## Feedback and reviewed learning
+
+Users can rate a completed answer as Helpful or Needs improvement. SQLite stores the route ID, outcome and fixed tag, not an extra free-text comment. Aggregate feedback may flag a question family for human review after a minimum sample threshold. It does not automatically change strategies or train the model.
+
+Improvement uses the existing reviewed QA pipeline: inspect failures, curate corrected examples, approve them, export deterministic training/evaluation data, and evaluate any adapter on held-out examples. New search material is not promoted to trusted Knowledge Memory without explicit consent and review.
+
+The coordinator's read-only status endpoint also reports web searches, bounded page reads, feedback and families flagged for review.
