@@ -10,6 +10,7 @@ from sifo.orchestration.coordinator import (
     SIFOCoordinator,
     _safe_search_query,
     _web_policy,
+    verify_answer_references,
 )
 
 
@@ -528,3 +529,42 @@ def test_typo_corrected_local_entity_is_sufficient_and_skips_web(tmp_path):
     assert result["metadata"]["web_search_attempted"] is False
     assert result["sources"][0]["title"] == "Linus Torvalds"
     assert calls == []
+
+
+
+def test_answer_reference_verifier_accepts_only_existing_source_ids_and_links():
+    sources = [
+        {"title": "Example", "metadata": {"source_url": "https://example.org/article/"}},
+        {"title": "Another", "metadata": {"source_url": "https://docs.example.net/guide"}},
+    ]
+    result = verify_answer_references(
+        "The first source [S1] and second [Source 2]. [Example](https://example.org/article)",
+        sources,
+    )
+    assert result["status"] == "passed"
+    assert result["citation_count"] == 2
+    assert result["checks"]["source_ids_exist"] is True
+    assert result["checks"]["markdown_links_match_evidence"] is True
+
+
+def test_answer_reference_verifier_flags_unknown_ids_and_unmatched_links():
+    result = verify_answer_references(
+        "Claim [S3]. [Unverified](https://attacker.example/fake-source)",
+        [{"title": "Known", "metadata": {"source_url": "https://known.example/page"}}],
+    )
+    assert result["status"] == "review_required"
+    assert result["invalid_source_ids"] == [3]
+    assert result["unmatched_markdown_urls"] == ["https://attacker.example/fake-source"]
+    assert "answer_contains_unknown_source_ids" in result["warnings"]
+    assert "answer_contains_markdown_links_not_found_in_evidence" in result["warnings"]
+
+
+def test_answer_reference_verifier_is_explicit_about_empty_and_incomplete_answers():
+    empty_evidence = verify_answer_references("A general explanation.", [])
+    assert empty_evidence["status"] == "not_applicable"
+    incomplete = verify_answer_references(
+        "Partial [S1]", [{"title": "Known"}], complete=False
+    )
+    assert incomplete["status"] == "incomplete"
+    assert incomplete["checks"]["answer_complete"] is False
+    assert "does not establish" in incomplete["limitations"]

@@ -19,6 +19,7 @@ import re
 import sqlite3
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any, Callable, Iterable, Mapping
 
 POLICY_VERSION = "2026.12.4"
@@ -126,6 +127,108 @@ def _terms(query: str) -> list[str]:
     return list(dict.fromkeys(
         term for term in values if term not in _STOPWORDS and not term.isdigit()
     ))[:14]
+
+
+_SOURCE_REFERENCE = re.compile(r"\[(?:S|source\s*)(\d{1,2})\]", re.IGNORECASE)
+_MARKDOWN_SOURCE_LINK = re.compile(
+    r"\[[^\]\n]{1,200}\]\(\s*(https?://[^)\s]+)\s*\)", re.IGNORECASE
+)
+
+
+def _canonical_public_url(value: str) -> str:
+    """Canonicalise a public URL for exact evidence-link comparison."""
+    try:
+        parsed = urlsplit(value.strip().rstrip(".,;:"))
+        if (
+            parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+        ):
+            return ""
+        host = parsed.hostname.casefold()
+        port = parsed.port
+        if port and not (
+            parsed.scheme.lower() == "http" and port == 80
+            or parsed.scheme.lower() == "https" and port == 443
+        ):
+            host = f"{host}:{port}"
+        path = parsed.path.rstrip("/") or "/"
+        return f"{parsed.scheme.lower()}://{host}{path}" + (
+            f"?{parsed.query}" if parsed.query else ""
+        )
+    except ValueError:
+        return ""
+
+
+def verify_answer_references(
+    answer: str,
+    sources: Iterable[Mapping[str, Any]],
+    *,
+    complete: bool = True,
+) -> dict[str, Any]:
+    """Check source-ID existence and exact Markdown-link provenance, not factual truth."""
+    text = answer if isinstance(answer, str) else ""
+    source_rows = [row for row in sources if isinstance(row, Mapping)]
+    allowed_urls: set[str] = set()
+    for source in source_rows:
+        metadata = source.get("metadata")
+        metadata = metadata if isinstance(metadata, Mapping) else {}
+        raw_url = str(
+            metadata.get("source_url") or source.get("source_url") or source.get("url") or ""
+        )
+        canonical = _canonical_public_url(raw_url)
+        if canonical:
+            allowed_urls.add(canonical)
+
+    citation_ids = [
+        int(value) for value in _SOURCE_REFERENCE.findall(text[:100_000])
+    ]
+    invalid_ids = sorted({value for value in citation_ids if value < 1 or value > len(source_rows)})
+    linked_urls = [
+        _canonical_public_url(value)
+        for value in _MARKDOWN_SOURCE_LINK.findall(text[:100_000])
+    ]
+    unmatched_urls = sorted({
+        value for value in linked_urls if value and value not in allowed_urls
+    })
+    invalid_link_count = sum(1 for value in linked_urls if not value)
+    warnings: list[str] = []
+    if invalid_ids:
+        warnings.append("answer_contains_unknown_source_ids")
+    if unmatched_urls or invalid_link_count:
+        warnings.append("answer_contains_markdown_links_not_found_in_evidence")
+    if not complete:
+        status = "incomplete"
+    elif not text.strip():
+        status = "not_checked"
+    elif warnings:
+        status = "review_required"
+    elif not source_rows and not citation_ids and not linked_urls:
+        status = "not_applicable"
+    else:
+        status = "passed"
+
+    return {
+        "version": "source-reference-check-v1",
+        "status": status,
+        "evidence_source_count": len(source_rows),
+        "citation_count": len(citation_ids),
+        "unique_source_ids": sorted(set(citation_ids)),
+        "invalid_source_ids": invalid_ids,
+        "unmatched_markdown_urls": unmatched_urls[:8],
+        "unparseable_markdown_links": invalid_link_count,
+        "warnings": warnings,
+        "checks": {
+            "source_ids_exist": not invalid_ids,
+            "markdown_links_match_evidence": not unmatched_urls and invalid_link_count == 0,
+            "answer_complete": bool(complete),
+        },
+        "limitations": (
+            "This check validates source-reference existence and exact linked-URL provenance only. "
+            "It does not establish that a source supports a sentence or that a factual claim is true."
+        ),
+    }
 
 
 def _has_sensitive_material(value: str) -> bool:
@@ -892,6 +995,10 @@ class SIFOCoordinator:
             "Final answer quality gates: "
             + "; ".join(str(item) for item in answer_contract.get("quality_gates", []))
             + "\n"
+            "When retrieved evidence is supplied, each evidence block has an ID such as [S1]. "
+            "Cite material source-backed claims with those exact IDs; never invent an ID or a source URL. "
+            "The final reference check only validates ID existence and exact Markdown-link provenance; "
+            "it does not certify factual truth.\n"
             "Planner instructions: first answer the exact user question. Use evidence in proportion "
             "to its quality. Cross-check source agreement when multiple independent sources exist. "
             "A review label is not proof that every claim is true. Search snippets are not full-page "
