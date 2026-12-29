@@ -238,7 +238,7 @@ Native Chat runs a deterministic WikiPro structure audit on completed article ca
 
 The audit is family-aware: translation, writing, creative work, and short calculations are not forced into an encyclopedic article layout. A cancelled stream is marked incomplete; detected structural problems are reported as review_required with machine-readable warning codes.
 
-This is a diagnostic quality gate, not a semantic proof or an automatic rewrite. It does not add a second model call, so it avoids making every response slower. The model-facing contract remains responsible for composing the answer correctly; the audit makes observable formatting failures easier to test and improve.
+This is a structural quality gate, not proof of factual truth, citation support, or semantic completeness. A failed article candidate triggers one full rewrite attempt; if that still fails, an evidence-limited fallback preserves the mandatory structure and explicitly records missing evidence. Ordinary non-article responses do not receive this WikiPro retry. The audit therefore adds work only to article responses that need repair; factual correctness and source verification remain separate quality requirements.
 
 
 ### WikiPro contents navigation for long reference articles
