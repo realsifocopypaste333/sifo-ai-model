@@ -17,9 +17,13 @@ from typing import Any, Iterable, Mapping
 
 SCHEMA_VERSION = 3
 _MAX_ROUTE_EVENTS = 10_000
-CATALOGUE_VERSION = "2026.12.7"
+CATALOGUE_VERSION = "2026.12.8"
 _MAX_QUESTION_CHARS = 5_000
 _MAX_HISTORY_ITEMS = 12
+_WIKIPRO_ARTICLE_INTENTS = frozenset({
+    "person", "place", "cause", "troubleshooting", "how_to",
+    "comparison", "recommendation", "definition", "summary", "analysis", "factual",
+})
 
 # Each family defines what a good answer should accomplish. The response
 # blueprint is guidance for the model, not a rigid string substitution.
@@ -697,7 +701,7 @@ class AnswerOrchestrator:
             query_hash, "reasoning-lens:" + intent, reasoning_options
         )
         workflow_blueprint = list(_WORKFLOW_BLUEPRINTS.get(intent, _WORKFLOW_BLUEPRINTS["factual"]))
-        format_profile = "wikipro" if intent == "person" and variation.get("depth") != "brief" else "compact"
+        format_profile = "wikipro" if intent in _WIKIPRO_ARTICLE_INTENTS else "compact"
         scenario_payload = json.dumps(
             {"catalogue": CATALOGUE_VERSION, "intent": intent,
              "format_profile": format_profile, "variation": variation,
@@ -855,49 +859,53 @@ class AnswerOrchestrator:
         )
 
         profile_guidance = ""
-        if intent == "person":
-            if variation.get("depth") == "brief":
+        if intent in _WIKIPRO_ARTICLE_INTENTS:
+            if intent == "person":
                 profile_guidance = (
-                    "Biographical format: give a concise factual profile with the person's identity, "
-                    "most important work, and significance. Keep it brief because the user requested brevity."
+                    "WIKIPRO BIOGRAPHY FORMAT — ABSOLUTE AND MANDATORY FOR EVERY PERSON ARTICLE. "
+                    "There is no brief/compact exception: a request for a short answer may shorten the prose, "
+                    "but it must never remove a required WikiPro component.\n"
+                    "1. Begin with exactly one level-one Markdown H1 containing the verified canonical name.\n"
+                    "2. Write a 2–3 sentence lead identifying the person, field/occupation, and strongest "
+                    "supported reason for notability.\n"
+                    "3. Immediately after the lead, include a two-column Markdown facts table. Use "
+                    "'Field | Details' in English or 'Aspek | Informasi' in Indonesian. Include only facts "
+                    "supported by the available references; omit unknown values, never guess.\n"
+                    "4. Immediately after the facts table, include a right-aligned HTML nav wrapper written "
+                    "exactly as <nav align=\"right\"> ... </nav>. Inside it, place a two-column Markdown "
+                    "table of contents with working links to every H2 section, including Sources and limitations.\n"
+                    "5. Include ALL four substantive H2 sections, in this exact order (localise naturally): "
+                    "Background and early life; Career; Major work and contributions; Influence and legacy. "
+                    "Do not omit or merge a section. When evidence is missing, state that limitation in that "
+                    "section instead of inventing details.\n"
+                    "6. End with a fifth H2 section titled Sources and limitations (or Sumber dan batasan), "
+                    "listing only source URLs/IDs supplied in context and clearly stating evidence gaps.\n"
+                    "7. Aim for 250–450 words when evidence supports it. Use precise attribution, distinguish "
+                    "related people and organisations, and never invent dates, affiliations, awards, works, "
+                    "citations, or source access. Resolve spelling variants only when evidence establishes "
+                    "the identity. A benign public biography must be answered directly, not replaced by a refusal.\n"
+                    "This WikiPro Markdown schema is mandatory regardless of the selected depth variation."
                 )
             else:
                 profile_guidance = (
-                    "WIKIPRO BIOGRAPHY FORMAT — DETERMINISTIC DEFAULT unless the user explicitly requests "
-                    "a different format:\n"
-                    "1. Start with exactly one level-one Markdown title containing the canonical name.\n"
-                    "2. Follow with a 2–3 sentence lead: identity, field/occupation, and the strongest supported "
-                    "reason the person is notable.\n"
-                    "3. Immediately after the lead, include a compact two-column Markdown facts table. Use "
-                    "'Field | Details' in English or 'Aspek | Informasi' in Indonesian. Include only supported "
-                    "rows such as Full name/Nama lengkap, Former or professional name/Nama profesional, "
-                    "Born/Lahir, Nationality/Kebangsaan, Occupation/Profesi, Known for/Dikenal karena, and "
-                    "Years active/Tahun aktif. Omit unknown fields; never use guesses, placeholders, or invented "
-                    "dates. A facts table is required for every non-brief WikiPro biography.\n"
-                    "4. Use this fixed section order, localised naturally to the user's language: Background "
-                    "and early life; Career; Major work and contributions; Influence and legacy. Keep each "
-                    "section focused and omit only a section for which the available evidence is genuinely "
-                    "insufficient.\n"
-                    "5. Aim for 250–450 words when evidence supports that depth. Prefer complete, precise prose; "
-                    "do not pad or repeat the facts table verbatim.\n"
-                    "6. Attribute projects, organisations, software, publications, awards, and ideas precisely. "
-                    "Distinguish related but non-identical movements and avoid overstating sole authorship.\n"
-                    "7. Separate established facts from disputed or time-sensitive claims. Cite only source IDs "
-                    "or URLs actually supplied in context; never fabricate references or publication dates.\n"
-                    "8. Resolve spelling variants only when the retrieved evidence links the query to one "
-                    "canonical identity. State the canonical name first and mention a former professional name "
-                    "only as an identity link.\n"
-                    "9. A benign public biography supported by retrieved references must be answered directly; "
-                    "never replace it with an apology-only or generic refusal.\n"
-                    "Write as an independent reference article, not casual chat. After the lead and facts table, "
-                    "insert a compact two-column Markdown table of contents aligned to the upper-right using a "
-                    "right-floated HTML nav wrapper with a clear border, subtle background, small type, and real "
-                    "Markdown heading anchors; keep the article text flowing to its left on wide layouts. On narrow "
-                    "layouts the contents block must become full-width and appear before the first section. Use "
-                    "three to six concise entries linking to the actual H2 sections, never invent anchors. Then use "
-                    "the fixed H2 order below. Write as an independent reference article, not casual chat. This "
-                    "format controls presentation, not factual certainty: omit unsupported facts and disclose source limitations."
+                    "WIKIPRO ARTICLE FORMAT — ABSOLUTE AND MANDATORY FOR EVERY SUBSTANTIVE KNOWLEDGE ARTICLE. "
+                    "There is no brief/compact exception: brevity may shorten section prose but must never remove "
+                    "the WikiPro structure.\n"
+                    "1. Begin with exactly one level-one Markdown H1 describing the article subject.\n"
+                    "2. Add a 2–3 sentence lead that directly answers the question and defines the scope.\n"
+                    "3. Immediately follow with a compact two-column Markdown overview/facts table. Use only "
+                    "supported facts; omit unknown values rather than guessing.\n"
+                    "4. Immediately after the table, add exactly <nav align=\"right\"> ... </nav> containing "
+                    "a two-column Markdown table of contents. Link every H2 section to its real heading anchor.\n"
+                    "5. Include at least three substantive H2 sections selected from the family-specific format "
+                    "in this prompt, in a logical order. Never replace them with an unstructured paragraph.\n"
+                    "6. Finish with an H2 Sources and limitations (or Sumber dan batasan) section. Cite only "
+                    "source IDs/URLs actually supplied in context. State unavailable or disputed evidence plainly.\n"
+                    "Never downgrade to plain chat or compact format because the request is brief. The article "
+                    "shell, overview table, complete table of contents, substantive sections, and final sources "
+                    "section are mandatory for every WikiPro article."
                 )
+
 
         return (
             "[SIFO ANSWER ORCHESTRATION — GIT-VERSIONED STRATEGY / SQLITE ROUTE]\n"
@@ -910,7 +918,7 @@ class AnswerOrchestrator:
             "Adaptive answer workflow (planned stages; do not claim unperformed actions):\n"
             f"{workflow_steps}\n"
             "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT:\n"
-            "1. Precedence: follow the user's explicit format, language, audience, and length request first; "
+            "1. Precedence: preserve the user's language, audience, and subject constraints; for WikiPro article intents the mandatory WikiPro article shell takes precedence over compact/brief formatting choices; "
             "then preserve safety and factual integrity; then apply the family format below; use variation "
             "choices only when compatible.\n"
             "2. For substantial reference or explanatory answers, use one descriptive level-one Markdown title, "
