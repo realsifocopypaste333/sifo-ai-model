@@ -61,7 +61,7 @@ These are idealized parameter-only estimates. Real storage adds quantization sca
 
 The proposed estimate of 125 MB per INT4 layer / 50 MB active chunk is not a safe estimate. Parameter distribution is not uniform: embeddings/output matrices and MLP projections can be much larger than normalization tensors. Calculate actual tensor bytes from the selected checkpoint manifest and measure peak staging memory.
 
-The 2 GB RAM + 2 GB VRAM/UMA requirement is a minimum benchmark target, not a guarantee that the full 1B model will run smoothly. Use blockwise quantization, batch size 1, a conservative context window, bounded KV cache, and explicit CPU/GPU staging caps. Shared UMA must not be counted as separate RAM and VRAM.
+The 2 GB RAM + 2 GB VRAM/UMA combination is one historical low-resource benchmark configuration, not a minimum VRAM requirement or a guarantee that the full 1B model will run smoothly. Use blockwise quantization, batch size 1, a conservative context window, bounded KV cache, and explicit CPU/GPU staging caps. Shared UMA must not be counted as separate RAM and VRAM.
 
 ## 4. SQLite data layout
 
@@ -129,7 +129,7 @@ SQLite is storage, not a compute engine. The inference implementation must use a
 - final normalization and tied/untied output projection as specified by the pinned config
 - sampling and KV-cache updates
 
-Load parameters for one layer, execute it, and release its weight staging before moving on. Retain only activations required by the forward pass and KV cache. The first reference backend can be CPU PyTorch; a Vulkan path is separate work and must prove operator support and memory behavior.
+Load parameters for one layer, execute it, and release its weight staging before moving on. Retain only activations required by the forward pass and KV cache. The CPU graph is a correctness reference only; a Vulkan path is separate work and must prove operator support and memory behavior.
 
 Do not claim that the pseudocode tensor names in a generic example are the official checkpoint names. The pinned source/config and checkpoint index are authoritative.
 
@@ -155,7 +155,7 @@ Not yet implemented:
 - tokenizer storage/loading
 - byte-bounded LRU and adaptive prefetch
 - OLMo forward/generation engine consuming SQLite-loaded weights
-- measured 2 GB RAM + 2 GB VRAM/UMA benchmark
+- measured low-resource RAM/VRAM benchmark configurations (including 2 GB-class devices; not a minimum requirement)
 
 Do not claim these pending parts are complete until code and tests exist.
 
