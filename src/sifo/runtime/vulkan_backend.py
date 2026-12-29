@@ -26,7 +26,7 @@ import numpy as np
 
 _MIB = 1024 * 1024
 _GIB = 1024 * _MIB
-_MAX_DEVICE_BUDGET_BYTES = 2 * _GIB
+_MAX_UMA_DEVICE_BUDGET_BYTES = 2 * _GIB
 _DEVICE_HEADROOM_FRACTION = 0.30
 _DEVICE_RUNTIME_RESERVE_BYTES = 128 * _MIB
 
@@ -210,8 +210,9 @@ class VulkanComputeBackend:
 
     wgpu exposes device limits, not a portable live VRAM-budget API. On Linux,
     the backend requires a safely matched live free-memory counter (DRM sysfs
-    or nvidia-smi; UMA uses MemAvailable), reserves driver headroom, and caps
-    all SIFO-owned weight/scratch buffers at 2 GiB in aggregate. Unknown memory
+    or nvidia-smi; UMA uses MemAvailable). Discrete GPUs use up to 70% of the
+    measured free VRAM without an arbitrary 2 GiB ceiling; integrated GPUs keep
+    a conservative shared-memory budget capped at 2 GiB. Unknown memory
     capacity fails closed so the caller can use the CPU path.
     """
 
@@ -290,12 +291,22 @@ class VulkanComputeBackend:
             self.device_memory_total_bytes, self.device_memory_available_bytes, memory_source = memory_profile
             if self.device_memory_available_bytes <= 0:
                 raise VulkanBackendError("Vulkan adapter reports no currently available device memory")
-            # The budget is based on current free memory, not advertised total
-            # VRAM. Keep 30% free for the desktop/driver and cap SIFO at 2 GiB.
-            self.device_memory_budget_bytes = min(
-                _MAX_DEVICE_BUDGET_BYTES,
-                int(self.device_memory_available_bytes * (1.0 - _DEVICE_HEADROOM_FRACTION)),
+            # Base admission on measured free memory, never nominal VRAM capacity.
+            # Dedicated GPUs keep 30% free for the desktop/driver and no longer
+            # hit an arbitrary 2 GiB SIFO ceiling. UMA shares host RAM, so retain
+            # the more conservative 50%-of-free / 2 GiB maximum policy.
+            normalized_adapter_type = (
+                adapter_type.lower().replace(" ", "").replace("_", "").replace("-", "")
             )
+            if normalized_adapter_type == "integratedgpu":
+                self.device_memory_budget_bytes = min(
+                    _MAX_UMA_DEVICE_BUDGET_BYTES,
+                    int(self.device_memory_available_bytes * 0.50),
+                )
+            else:
+                self.device_memory_budget_bytes = int(
+                    self.device_memory_available_bytes * (1.0 - _DEVICE_HEADROOM_FRACTION)
+                )
             self.device_memory_reserve_bytes = min(
                 _DEVICE_RUNTIME_RESERVE_BYTES,
                 max(16 * _MIB, int(self.device_memory_budget_bytes * 0.15)),

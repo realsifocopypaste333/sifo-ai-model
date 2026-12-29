@@ -2832,3 +2832,39 @@ def test_native_generate_applies_wikipro_before_publishing_a_streamed_article():
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+@pytest.mark.parametrize(
+    ("intent", "query"),
+    [
+        ("person", "Who is Ada Lovelace?"),
+        ("person", "Siapa Ada Lovelace?"),
+        ("place", "Where is Mount Fuji?"),
+        ("cause", "Why does Vulkan use command buffers?"),
+        ("troubleshooting", "Fix a Vulkan device-lost error"),
+        ("how_to", "How do I verify a Vulkan driver?"),
+        ("comparison", "Compare Vulkan and OpenGL"),
+        ("recommendation", "Which Vulkan validation option should I use?"),
+        ("definition", "What is Vulkan compute?"),
+        ("summary", "Summarize Vulkan's compute pipeline"),
+        ("analysis", "Analyze Vulkan memory management"),
+        ("factual", "What is the Vulkan API?"),
+        ("writing", "Write a short article about WikiPro"),
+    ],
+)
+def test_wikipro_evidence_limited_fallback_passes_the_full_structure_audit(intent, query):
+    from sifo.runtime.ollama_native_bridge import (
+        _verify_answer_format,
+        _wikipro_article_fallback,
+    )
+
+    article = _wikipro_article_fallback("", query, intent)
+    audit = _verify_answer_format(
+        article,
+        {"intent": intent, "format_profile": "wikipro"},
+    )
+    assert audit["status"] == "passed", audit["warnings"]
+    assert audit["checks"]["canonical_title_present_when_required"] is True
+    assert audit["checks"]["wikipro_facts_table_present_when_required"] is True
+    assert audit["checks"]["wikipro_table_of_contents_links_resolve"] is True

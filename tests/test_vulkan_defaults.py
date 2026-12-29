@@ -955,7 +955,7 @@ def test_vulkan_backend_releases_device_when_pipeline_initialization_fails(monke
     assert state["destroyed"] is True
 
 
-def test_vulkan_device_budget_is_capped_at_2gib_and_keeps_headroom(monkeypatch):
+def test_vulkan_discrete_gpu_budget_scales_past_2gib_and_keeps_headroom(monkeypatch):
     import sys
     import types
     from sifo.runtime.vulkan_backend import VulkanComputeBackend
@@ -992,8 +992,10 @@ def test_vulkan_device_budget_is_capped_at_2gib_and_keeps_headroom(monkeypatch):
         weight_cache_bytes=4 * 1024 * 1024 * 1024,
     )
     try:
-        assert backend.device_memory_budget_bytes == 2 * 1024 * 1024 * 1024
+        assert backend.device_memory_budget_bytes == int(8 * 1024 * 1024 * 1024 * 0.70)
+        assert backend.device_memory_budget_bytes > 2 * 1024 * 1024 * 1024
         assert backend.device_allocation_limit_bytes < backend.device_memory_budget_bytes
+        assert backend.weight_cache_limit_bytes == 4 * 1024 * 1024 * 1024
         assert backend.weight_cache_limit_bytes <= int(
             backend.device_allocation_limit_bytes * 0.80
         )
@@ -1177,3 +1179,48 @@ def test_explicit_vulkan_mode_disables_runtime_cpu_fallback_but_auto_keeps_it_op
     assert "graph.auto_fallback_to_cpu = args.backend == \"auto\"" in cli
     assert 'or args.backend != "auto"' in cli
     assert 'if mode == "vulkan" or require_vulkan:' in cli
+
+
+
+def test_vulkan_integrated_gpu_keeps_a_conservative_shared_memory_budget(monkeypatch):
+    import sys
+    import types
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Device:
+        limits = {
+            "max_buffer_size": 4 * 1024 * 1024 * 1024,
+            "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        queue = object()
+
+        def destroy(self):
+            pass
+
+    class Adapter:
+        info = {"adapter_type": "IntegratedGpu", "vendor": "0x8086"}
+        is_software = False
+
+        def request_device_sync(self):
+            return Device()
+
+    fake_wgpu = types.SimpleNamespace(
+        gpu=types.SimpleNamespace(request_adapter_sync=lambda **kwargs: Adapter())
+    )
+    monkeypatch.setitem(sys.modules, "wgpu", fake_wgpu)
+    monkeypatch.setattr(
+        VulkanComputeBackend, "_create_pipeline",
+        lambda self: (None, None, None, None),
+    )
+
+    backend = VulkanComputeBackend(
+        available_device_memory_bytes=8 * 1024 * 1024 * 1024,
+        weight_cache_bytes=4 * 1024 * 1024 * 1024,
+    )
+    try:
+        assert backend.device_memory_budget_bytes == 2 * 1024 * 1024 * 1024
+        assert backend.device_memory_reserve_bytes > 0
+        assert backend.weight_cache_limit_bytes < backend.device_allocation_limit_bytes
+    finally:
+        backend.close()

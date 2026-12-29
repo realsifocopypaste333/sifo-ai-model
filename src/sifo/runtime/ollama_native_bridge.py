@@ -40,7 +40,7 @@ RESPONSE QUALITY AND FORMAT
 - Write polished, well-spaced Markdown. Separate paragraphs with a blank line.
 - Use a clear title and useful section headings for substantial explanations; do not add headings to a one-sentence answer.
 - Use bullets for short enumerations, numbered steps for procedures, and tables only when they improve comparison.
-- For a substantial public-person biography or substantial reference article, use the deterministic SIFO WikiPro format selected by the answer router: canonical/descriptive title, concise lead, supported facts table, compact right-aligned two-column table of contents linking to real section anchors, ordered sections, and cited sources. Keep short answers, translations, copy-ready drafts, code-only responses, and explicit user formats exempt. Fill table cells only with supported facts; omit unknown fields.
+- Every substantive knowledge article must use the deterministic SIFO WikiPro format selected by the answer router. This includes biographies, encyclopedic and reference entries, history, technical explainers, guides, comparisons, analysis, places, causes, and article-style factual answers. WikiPro remains mandatory when the user asks for a brief or short article: shorten prose, never remove the required structure or sections. Keep genuinely non-article interactions such as greetings, standalone calculations, translations, copy-ready drafts, code-only responses, and creative artifacts in their requested form. Fill facts-table cells only with supported evidence; omit unknown fields and state evidence gaps.
 - For a person, organization, technology, or historical topic, identify the subject directly first, then explain the relevant background and contributions in a coherent, factual structure.
 - Benign public-figure biography questions are answerable. Do not apologise or refuse solely because the requested name is an earlier professional name or contains a minor spelling error; resolve the canonical identity from reliable retrieved evidence.
 - Use the person's current publicly used name and pronouns when reliable sources establish them. Mention a former professional/stage name only to connect the identity or explain historical credits.
@@ -117,7 +117,7 @@ def _compact_orchestration_guidance(
                 "WIKIPRO BIOGRAPHY FORMAT — REQUIRED EVEN FOR BRIEF REQUESTS: Identify the person and canonical name first; use one canonical H1; "
                 "a 2–3 sentence identifying lead; a two-column facts table; a right-aligned two-column TOC "
                 "linking every H2; all four H2 sections in order Background and early life, Career, "
-                "Major work and contributions, Influence and legacy; and a final H2 Sources and information limitations. "
+                "Major work and contributions, Influence and legacy; and a final H2 Sources and information limitations. Explicitly state sources and information limitations in that final section. "
                 "Answer a benign public biography directly, not with a refusal. Keep every section and state evidence "
                 "gaps; never switch to compact/plain chat. Aim for 250–450 words when supported; brevity may shorten "
                 "prose but never remove required sections."
@@ -127,7 +127,7 @@ def _compact_orchestration_guidance(
                 "WIKIPRO ARTICLE FORMAT — MANDATORY, INCLUDING BRIEF REQUESTS: one H1 subject title; "
                 "a 2–3 sentence direct lead; a two-column overview/facts table; <nav align=\"right\"> "
                 "containing a two-column Markdown TOC linking every H2; at least three substantive H2 "
-                "sections following the selected question-family contract; and a final H2 Sources and information limitations. "
+                "sections following the selected question-family contract; and a final H2 Sources and information limitations. Explicitly state sources and information limitations there. "
                 "Keep the complete structure even for short requests. Do not guess missing "
                 "facts or omit a section; state evidence gaps. Never switch to compact/plain chat."
             )
@@ -2179,6 +2179,11 @@ def _wikipro_article_fallback(
             "", str(query or "").strip(),
         ).rstrip(" ?.!") or "Article"
     title = re.sub(r"[#*_|<>]", "", title).strip()[:180] or "Article"
+    indonesian = bool(re.search(
+        r"\b(siapa|apa|jelaskan|ceritakan|biografi|riwayat|bagaimana|mengapa|kenapa|"
+        r"latar belakang|bandingkan|perbandingan|analisis|ringkas|rangkuman|panduan|langkah)\b",
+        str(query or ""), re.IGNORECASE
+    ))
 
     lines = raw.splitlines()
     table_lines: list[str] = []
@@ -2211,17 +2216,24 @@ def _wikipro_article_fallback(
         lead = " ".join(sentences[:2])
         remaining = sentences[2:]
     elif sentences:
-        lead = sentences[0] + " The available evidence is described separately below, and unsupported details are not inferred."
+        lead = sentences[0] + (
+            " Bukti yang tersedia dijelaskan terpisah di bawah ini; rincian tanpa dukungan tidak diasumsikan."
+            if indonesian else
+            " The available evidence is described separately below, and unsupported details are not inferred."
+        )
         remaining = []
     else:
         lead = (
+            f"Artikel ini membahas {title}. Konteks yang tersedia belum cukup untuk menetapkan rincian faktual tambahan, "
+            "sehingga keterbatasan bukti dinyatakan secara eksplisit."
+            if indonesian else
             f"This article addresses {title}. The available context does not establish enough reliable detail "
             "to make additional factual claims, so evidence gaps are stated explicitly."
         )
         remaining = []
 
     if intent == "person":
-        if re.search(r"\b(siapa|biografi|riwayat|jelaskan)\b", str(query), re.I):
+        if indonesian:
             headings = [
                 "Latar belakang dan kehidupan awal", "Karier",
                 "Karya utama dan kontribusi", "Pengaruh dan warisan",
@@ -2250,15 +2262,37 @@ def _wikipro_article_fallback(
             "analysis": ["Main findings", "Evidence and assumptions", "Implications and alternatives", "Sources and limitations"],
             "factual": ["Background and context", "Key details", "Significance", "Sources and limitations"],
         }
-        headings = headings_by_intent.get(
-            intent, ["Overview", "Key details", "Context and implications", "Sources and limitations"]
-        )
-        table_headers = ("Field", "Details")
-        toc_headers = ("Contents", "Sections")
-
+        if indonesian:
+            headings_by_intent = {
+                "place": ["Geografi dan lingkungan", "Sejarah dan konteks", "Signifikansi dan akses", "Sumber dan batasan"],
+                "cause": ["Penyebab utama", "Cara mekanisme bekerja", "Faktor yang berkontribusi", "Sumber dan batasan"],
+                "troubleshooting": ["Gejala terkonfirmasi", "Kemungkinan penyebab", "Pemeriksaan dan perbaikan aman", "Sumber dan batasan"],
+                "how_to": ["Prasyarat", "Langkah dan prosedur", "Hasil dan verifikasi", "Sumber dan batasan"],
+                "comparison": ["Opsi dan kriteria", "Perbedaan utama", "Trade-off dan implikasi", "Sumber dan batasan"],
+                "recommendation": ["Kriteria keputusan", "Opsi dan bukti", "Trade-off dan risiko", "Sumber dan batasan"],
+                "definition": ["Definisi dan ruang lingkup", "Cara kerja", "Contoh dan perbedaan", "Sumber dan batasan"],
+                "summary": ["Gambaran umum", "Poin utama", "Konteks dan kualifikasi", "Sumber dan batasan"],
+                "analysis": ["Temuan utama", "Bukti dan asumsi", "Implikasi dan alternatif", "Sumber dan batasan"],
+                "factual": ["Latar belakang dan konteks", "Detail utama", "Signifikansi", "Sumber dan batasan"],
+            }
+            headings = headings_by_intent.get(
+                intent, ["Gambaran umum", "Detail utama", "Konteks dan implikasi", "Sumber dan batasan"]
+            )
+            table_headers = ("Aspek", "Informasi")
+            toc_headers = ("Daftar isi", "Bagian")
+        else:
+            headings = headings_by_intent.get(
+                intent, ["Overview", "Key details", "Context and implications", "Sources and limitations"]
+            )
+            table_headers = ("Field", "Details")
+            toc_headers = ("Contents", "Sections")
     if not table_lines:
         has_sources = any(isinstance(source, Mapping) for source in sources)
-        evidence = "Retrieved reference material is available" if has_sources else "No retrieved reference material is available"
+        evidence = (
+            "Referensi yang ditemukan tersedia" if has_sources else "Tidak ada referensi yang ditemukan"
+        ) if indonesian else (
+            "Retrieved reference material is available" if has_sources else "No retrieved reference material is available"
+        )
         table_lines = [
             f"| {table_headers[0]} | {table_headers[1]} |",
             "|---|---|",
@@ -2296,6 +2330,9 @@ def _wikipro_article_fallback(
             detail = detail[:1_500].rsplit(" ", 1)[0].rstrip(" ,;:") + "."
         if not detail:
             detail = (
+                f"Konteks yang tersedia belum menetapkan rincian tepercaya untuk bagian {heading.casefold()}. "
+                "Kekosongan bukti ini dinyatakan tanpa mengisinya dengan klaim yang tidak didukung."
+                if indonesian else
                 f"The available context does not establish further reliable details for {heading.casefold()}. "
                 "This evidence gap is stated rather than filled with an unsupported claim."
             )
@@ -2320,18 +2357,31 @@ def _wikipro_article_fallback(
         "\n".join(source_items)
         if source_items else
         (
-            "Search snippets were retrieved but no full source page was validated; they are not presented "
-            "as verified citations. Additional factual detail is therefore left unclaimed."
+            (
+                "Cuplikan pencarian ditemukan, tetapi tidak ada halaman sumber lengkap yang tervalidasi; "
+                "cuplikan tersebut tidak disajikan sebagai sitasi terverifikasi. Rincian faktual tambahan tidak diklaim."
+                if indonesian else
+                "Search snippets were retrieved but no full source page was validated; they are not presented "
+                "as verified citations. Additional factual detail is therefore left unclaimed."
+            )
             if any(
                 isinstance(source, Mapping)
                 for source in sources
             )
-            else "No source URL was supplied with the current response. Additional factual detail is therefore left unclaimed."
+            else (
+                "Belum ada URL sumber yang diberikan untuk jawaban ini. Rincian faktual tambahan tidak diklaim."
+                if indonesian else
+                "No source URL was supplied with the current response. Additional factual detail is therefore left unclaimed."
+            )
         )
     )
     body_sections.append(
         f"## {headings[-1]}\n\n{source_text}\n\n"
-        "The article distinguishes information present in the available context from facts that could not be established."
+        (
+            "Artikel ini membedakan informasi yang tersedia dalam konteks dari fakta yang belum dapat dipastikan."
+            if indonesian else
+            "The article distinguishes information present in the available context from facts that could not be established."
+        )
     )
     return (
         f"# {title}\n\n{lead}\n\n"
@@ -4156,6 +4206,7 @@ def create_native_ollama_server(
                 web_sources: list[dict[str, Any]] = []
                 evidence_sources: list[dict[str, Any]] = []
                 answer_fragments: list[str] = []
+                answer_format_verification: dict[str, Any] | None = None
                 wikipro_token_buffer: list[str] = []
                 wikipro_retry_enabled = False
                 biography_recovery = {
@@ -4479,28 +4530,6 @@ def create_native_ollama_server(
                     )
                     heartbeat_thread.start()
 
-                def reset_streamed_answer() -> None:
-                    """Replace a streamed draft before biography recovery emits the corrected answer."""
-                    if not streaming or not streamed_output[0] or stream_disconnected.is_set():
-                        return
-                    reset_item = {
-                        "model": public["name"],
-                        "created_at": public["modified_at"],
-                        "done": False,
-                        "sifo": {"reset_response": True},
-                    }
-                    if self.path == "/api/generate":
-                        reset_item["response"] = ""
-                    else:
-                        reset_item["message"] = {"role": "assistant", "content": ""}
-                    try:
-                        self._write_chunk(_json_bytes(reset_item) + b"\n")
-                        answer_fragments.clear()
-                        streamed_output[0] = False
-                    except OSError:
-                        stream_disconnected.set()
-                        cancel_event.set()
-
                 if getattr(executor, "supports_sifo_control", False):
                     options["_sifo_cancel_event"] = cancel_event
                     options["_sifo_progress_callback"] = progress
@@ -4544,14 +4573,6 @@ def create_native_ollama_server(
                             first_answer, intent=article_intent
                         ):
                             biography_recovery["attempted"] = True
-                            _set_state(
-                                request_id,
-                                phase="generating",
-                                detail=(
-                                    "Validating WikiPro structure; the draft is still private. "
-                                    "Repairing any missing required sections before display."
-                                ),
-                            )
                             retry_messages = [dict(message) for message in normalised]
                             if article_intent == "person":
                                 retry_contract = (
@@ -4615,8 +4636,21 @@ def create_native_ollama_server(
                                         article_intent,
                                         evidence_sources,
                                     )
-                                reset_streamed_answer()
+                                fallback_audit = _verify_answer_format(
+                                    fallback_answer,
+                                    {"intent": article_intent, "format_profile": "wikipro"},
+                                )
+                                if fallback_audit.get("status") != "passed":
+                                    fallback_answer = _wikipro_article_fallback(
+                                        "", latest_user_query, article_intent, evidence_sources
+                                    )
+                                    fallback_audit = _verify_answer_format(
+                                        fallback_answer,
+                                        {"intent": article_intent, "format_profile": "wikipro"},
+                                    )
                                 result = fallback_answer
+                                biography_recovery["succeeded"] = fallback_audit.get("status") == "passed"
+                                biography_recovery["final_format_status"] = fallback_audit.get("status")
                                 biography_recovery["extractive_fallback_used"] = bool(
                                     article_intent == "person" and evidence_sources
                                 )
@@ -4625,12 +4659,6 @@ def create_native_ollama_server(
                                 biography_recovery["succeeded"] = True
                         else:
                             result = first_answer
-                        if wikipro_retry_enabled and not cancel_event.is_set():
-                            _set_state(
-                                request_id,
-                                phase="validating",
-                                detail="WikiPro structure passed; publishing the complete verified article.",
-                            )
                     if coordinator_metadata is not None and wikipro_retry_enabled:
                         coordinator_metadata["biography_recovery"] = biography_recovery
                     chunks = (result,) if isinstance(result, str) else result
@@ -4653,9 +4681,6 @@ def create_native_ollama_server(
                                         item = {"model": public["name"], "created_at": public["modified_at"],
                                                 "message": {"role": "assistant", "content": chunk}, "done": False}
                                     self._write_chunk(_json_bytes(item) + b"\n")
-                            _set_state(request_id, phase="cancelled" if cancel_event.is_set() else "complete",
-                                       detail="Generation stopped" if cancel_event.is_set() else "Response complete",
-                                       cancelled=cancel_event.is_set())
                             answer_verification = _answer_reference_check(
                                 "".join(answer_fragments),
                                 complete=not cancel_event.is_set() and not stream_disconnected.is_set(),
@@ -4778,14 +4803,29 @@ def create_native_ollama_server(
                     raise
                 finally:
                     failed = bool(request_error[0])
+                    format_review_required = bool(
+                        wikipro_retry_enabled
+                        and isinstance(answer_format_verification, Mapping)
+                        and not cancel_event.is_set()
+                        and answer_format_verification.get("status") != "passed"
+                    )
+                    final_phase = (
+                        "cancelled" if cancel_event.is_set()
+                        else "error" if failed
+                        else "review_required" if format_review_required
+                        else "complete"
+                    )
+                    final_detail = (
+                        "Generation stopped" if cancel_event.is_set()
+                        else f"Inference failed: {request_error[0][:300]}" if failed
+                        else "WikiPro structure needs review" if format_review_required
+                        else "Ready"
+                    )
                     _set_state(
                         request_id,
                         active=False,
-                        phase="cancelled" if cancel_event.is_set() else ("error" if failed else "complete"),
-                        detail=(
-                            "Generation stopped" if cancel_event.is_set()
-                            else (f"Inference failed: {request_error[0][:300]}" if failed else "Ready")
-                        ),
+                        phase=final_phase,
+                        detail=final_detail,
                         error=request_error[0][:500] if failed else None,
                         cancelled=cancel_event.is_set(),
                     )

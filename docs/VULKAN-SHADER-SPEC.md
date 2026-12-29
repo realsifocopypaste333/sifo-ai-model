@@ -1,6 +1,20 @@
 # Vulkan shader specification
 
-Specification only: no production GLSL kernels or SPIR-V binaries are implemented yet.
+## Current implementation scope
+
+The current SIFO runtime uses **wgpu + WGSL** to compile and execute real Vulkan
+compute pipelines for dense matrix multiplication and batch-one matrix-vector
+projection. BF16 and per-output-channel INT8 weight paths, persistent device
+weight caching, reusable scratch buffers, bounds-checked dispatch, and CPU
+reference comparisons are implemented and exercised by the Vulkan smoke test.
+
+This is **not yet a full GPU-resident OLMo transformer**. Each dense projection
+currently reads its result back to the host; RMSNorm, Q/K normalization, RoPE,
+attention, KV-cache updates, MLP elementwise operations, residuals, embeddings,
+and sampling remain on CPU. The rest of this document defines the additional
+operator and acceptance gates; it must not be read as a claim that those stages
+are already implemented. The current runtime compiles WGSL through wgpu rather
+than shipping a separately maintained GLSL/SPIR-V shader bundle.
 
 Every kernel must declare bindings, scalar parameters, tensor layout/dtype, alignment, push constants, workgroup dimensions and required device features. Runtime dimensions and bounds checks are mandatory. Check dispatch dimensions against queried device limits.
 
@@ -19,9 +33,11 @@ runtime chooses the CPU reference path rather than guessing from nominal VRAM.
 
 The current SIFO device-memory policy is:
 
-- Reserve 30% of currently free device memory for the desktop, driver and other
-  processes.
-- Cap SIFO's device-memory budget at 2 GiB, regardless of how much VRAM is installed.
+- On a dedicated/discrete GPU, reserve 30% of measured currently free VRAM for
+  the desktop, driver and other processes. Do not impose a separate fixed 2 GiB
+  SIFO cap; the live free-memory snapshot is the admission ceiling.
+- On an integrated GPU/UMA adapter, retain a stricter shared-memory limit:
+  at most 50% of currently available system memory and no more than 2 GiB.
 - Keep a further runtime reserve (up to 128 MiB) for pipeline/driver resources.
 - Limit the persistent weight cache to at most 80% of the remaining allocation
   budget; cached weights and all reusable scratch buffers share one aggregate
@@ -31,11 +47,13 @@ The current SIFO device-memory policy is:
 - Convert device allocation failures to a Vulkan backend error. Retry on CPU only
   before response text has been emitted; never duplicate already-streamed output.
 
-For a 2 GiB card, SIFO therefore does **not** attempt to occupy all 2 GiB. It
-budgets only 70% of currently free VRAM, then reserves part of that again for
-runtime resources. A free-memory counter is a startup snapshot, not a guarantee
-against another process allocating VRAM later; allocation failures still trigger
-the CPU recovery path.
+For a discrete GPU with 8 GiB currently free, SIFO budgets up to 70% of that
+free snapshot, then reserves runtime memory; the persistent weight cache is
+limited to 80% of the remaining aggregate allocation budget. On UMA, the
+separate 2 GiB / 50%-of-free guard prevents the GPU path from claiming a large
+fraction of shared system RAM. A free-memory counter is a startup snapshot,
+not a guarantee against another process allocating memory later; allocation
+failures still trigger the CPU recovery path.
 
 These rules currently cover Vulkan projection weights and Vulkan scratch buffers.
 They do not mean the full transformer is GPU-resident: attention, KV cache,

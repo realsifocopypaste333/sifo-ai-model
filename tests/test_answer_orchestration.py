@@ -390,3 +390,27 @@ def test_explicit_article_requests_always_select_wikipro_even_when_router_uses_w
     else:
         assert "WIKIPRO ARTICLE FORMAT" in result["guidance"]
         assert "two-column Markdown overview/facts table" in result["guidance"]
+
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Tell me about the history of Vulkan compute",
+        "Describe the Vulkan memory model in detail",
+        "Explain how a Vulkan compute pipeline works",
+    ],
+)
+def test_factual_reference_article_requests_always_select_wikipro(tmp_path, question):
+    router = AnswerOrchestrator(tmp_path / "factual-articles.sqlite3")
+    result = router.route(question)
+    assert result["format_profile"] == "wikipro"
+    assert "WIKIPRO ARTICLE FORMAT" in result["guidance"]
+
+
+def test_brief_explicit_article_request_keeps_complete_wikipro_contract(tmp_path):
+    router = AnswerOrchestrator(tmp_path / "brief-article.sqlite3")
+    result = router.route("Write a brief article about Vulkan compute")
+    assert result["format_profile"] == "wikipro"
+    assert "There is no brief/compact exception" in result["guidance"]
+    assert "Sources and limitations" in result["guidance"]
