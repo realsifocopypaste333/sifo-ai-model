@@ -202,6 +202,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .status-metrics{display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
 .status-metric{font-size:calc(9px * var(--ui-font-scale,1));color:var(--subtle)}
 .status-metric b{color:var(--text);font-variant-numeric:tabular-nums;font-size:calc(10px * var(--ui-font-scale,1));margin-left:3px}
+.status-metric-char{padding:5px 9px;border:1px solid color-mix(in srgb,var(--accent) 38%,var(--line));border-radius:10px;background:color-mix(in srgb,var(--accent) 10%,var(--panel));color:var(--accent);font-weight:850;letter-spacing:.02em}.status-metric-char b{color:var(--accent);font-size:calc(12px * var(--ui-font-scale,1));font-weight:950}
 .status-bars{display:flex;gap:3px;align-items:center;height:13px;margin-left:auto}
 .status-bars i{display:block;width:3px;height:5px;border-radius:5px;background:var(--accent);animation:equalize .8s ease-in-out infinite alternate}
 .status-bars i:nth-child(2){animation-delay:.12s}.status-bars i:nth-child(3){animation-delay:.24s}.status-bars i:nth-child(4){animation-delay:.36s}.status-bars i:nth-child(5){animation-delay:.48s}
@@ -398,7 +399,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      <span class="status-metric">Elapsed<b id="metricElapsed">0.0 s</b></span>
      <span class="status-metric">Prompt<b id="metricPrompt">0 / 0</b></span>
      <span class="status-metric">Generated tokens<b id="metricGenerated">0</b></span>
-     <span class="status-metric" title="Visible grapheme clusters, including spaces and punctuation">Generated characters<b id="metricGeneratedChars">0</b></span>
+     <span class="status-metric status-metric-char" title="Visible grapheme clusters, including spaces and punctuation">✦ Characters<b id="metricGeneratedChars">0</b></span>
      <span class="status-metric">Model<b id="metricModel">OLMo 3 1B</b></span>
     </div>
     <div class="status-track"><span class="indeterminate" id="statusProgress"></span></div>
