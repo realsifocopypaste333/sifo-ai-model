@@ -1125,3 +1125,51 @@ def test_require_vulkan_diagnostic_mode_fails_closed_instead_of_falling_back(mon
         _select_olmo3_backend(
             types.SimpleNamespace(), "vulkan", log=lambda _: None
         )
+
+
+def test_require_vulkan_rejects_explicit_cpu_backend(monkeypatch):
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    monkeypatch.setenv("SIFO_REQUIRE_VULKAN", "1")
+    with pytest.raises(RuntimeError, match="conflicts with --backend cpu"):
+        _select_olmo3_backend(object(), "cpu", log=lambda _: None)
+
+
+def test_require_vulkan_rejects_a_correct_but_too_slow_gpu(monkeypatch):
+    import sys
+    import types
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    class Backend:
+        adapter_info = {"adapter_type": "DiscreteGpu"}
+        capability_info = {"backend": "Vulkan"}
+        weight_cache_limit_bytes = 1024 * 1024
+        closed = False
+
+        def benchmark_batch_one(self, **kwargs):
+            return {
+                "selected": False,
+                "gpu_seconds": 0.20,
+                "cpu_seconds": 0.10,
+                "reason": "Vulkan is more than 5% slower than NumPy",
+            }
+
+        def close(self):
+            self.closed = True
+
+    backend = Backend()
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    module.VulkanComputeBackend = lambda: backend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+    monkeypatch.setenv("SIFO_REQUIRE_VULKAN", "1")
+    model = types.SimpleNamespace(
+        projection_weight_format="int8",
+        device_projection_cache_bytes_int8=512 * 1024,
+        profile=types.SimpleNamespace(hidden_size=2048),
+    )
+
+    with pytest.raises(RuntimeError, match="did not qualify"):
+        _select_olmo3_backend(model, "auto", log=lambda _: None)
+    assert backend.closed is True
