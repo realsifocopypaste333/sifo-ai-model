@@ -51,7 +51,7 @@ def test_person_questions_default_to_a_balanced_encyclopedic_profile(tmp_path):
     assert "Influence and legacy" in result["guidance"]
     assert "250–450 words" in result["guidance"]
     assert "two-column Markdown table of contents" in result["guidance"]
-    assert "right-floated HTML nav wrapper" in result["guidance"]
+    assert "right-aligned HTML nav wrapper" in result["guidance"]
 
 
 def test_explicitly_brief_person_request_stays_brief(tmp_path):
@@ -296,7 +296,7 @@ def test_every_question_family_gets_a_professional_format_contract(
     assert "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT" in result["guidance"]
     assert "FAMILY-SPECIFIC PROFESSIONAL FORMAT" in result["guidance"]
     assert format_marker in result["guidance"]
-    assert "Precedence: follow the user's explicit format" in result["guidance"]
+    assert "Precedence: preserve the user's language" in result["guidance"]
     assert "Never print internal route IDs" in result["guidance"]
 
 
