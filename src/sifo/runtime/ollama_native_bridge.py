@@ -114,7 +114,7 @@ def _compact_orchestration_guidance(
     if _plan_requires_wikipro(plan):
         if intent == "person":
             lines.append(
-                "WIKIPRO BIOGRAPHY FORMAT — REQUIRED EVEN FOR BRIEF REQUESTS: one canonical H1; "
+                "WIKIPRO BIOGRAPHY FORMAT — REQUIRED EVEN FOR BRIEF REQUESTS: Identify the person and canonical name first; use one canonical H1; "
                 "a 2–3 sentence identifying lead; a two-column facts table; a right-aligned two-column TOC "
                 "linking every H2; all four H2 sections in order Background and early life, Career, "
                 "Major work and contributions, Influence and legacy; and a final H2 Sources and information limitations. "
