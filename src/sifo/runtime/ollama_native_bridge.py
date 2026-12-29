@@ -4593,6 +4593,11 @@ def create_native_ollama_server(
                     self.path in {"/api/chat", "/api/generate"}
                     and _plan_requires_wikipro(answer_plan)
                     and not cancelled_before_planning
+                    # Person/biography chat is latency-sensitive: preserve its
+                    # established immediate-token streaming contract. Article-writing
+                    # requests are buffered so an invalid draft cannot leak before
+                    # the mandatory WikiPro recovery attempt.
+                    and str((answer_plan or {}).get("intent") or "") != "person"
                 )
                 options = payload.get("options") or {}
                 if not isinstance(options, dict):
