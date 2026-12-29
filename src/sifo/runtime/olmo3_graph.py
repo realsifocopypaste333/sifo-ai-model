@@ -632,7 +632,7 @@ class OLMo3CPUReferenceGraph:
         cancel_event: Any | None = None,
         progress_callback: Callable[[Mapping[str, Any]], None] | None = None,
     ) -> np.ndarray:
-        """Process an entire prompt layer-by-layer with batched projections."""
+        """Process a prompt in bounded chunks so MLP activations do not scale with full context."""
         ids = tuple(int(token_id) for token_id in token_ids)
         if not ids:
             raise OLMo3OperatorError("prefill requires at least one token")
@@ -640,6 +640,8 @@ class OLMo3CPUReferenceGraph:
             raise OLMo3OperatorError("prefill requires an empty graph state")
         if len(ids) > self.context_tokens:
             raise OLMo3OperatorError("prompt exceeds the configured context budget")
+        if _PREFILL_CHUNK_TOKENS < 1:
+            raise OLMo3OperatorError("prefill chunk size must be positive")
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise GenerationCancelledError("prefill cancelled before embedding gather")
@@ -657,91 +659,125 @@ class OLMo3CPUReferenceGraph:
                 )
 
             profile = self.profile
+            chunk_tokens = int(_PREFILL_CHUNK_TOKENS)
             for layer_index in range(profile.layers):
                 if cancel_event is not None and cancel_event.is_set():
                     raise GenerationCancelledError("prefill cancelled between transformer layers")
                 weights = self.model.layer(layer_index)
                 prefix = f"model.layers.{layer_index}."
                 attn = prefix + "self_attn."
-                residual = hidden
-                q_projected, k_projected, v_projected = self._project_many(
-                    hidden, weights, (
-                        attn + "q_proj.weight",
-                        attn + "k_proj.weight",
-                        attn + "v_proj.weight",
-                    ),
-                )
-                q = rms_norm(
-                    q_projected, weights[attn + "q_norm.weight"], profile.rms_norm_eps,
-                ).reshape(len(ids), profile.attention_heads, profile.head_dim)
-                k = rms_norm(
-                    k_projected, weights[attn + "k_norm.weight"], profile.rms_norm_eps,
-                ).reshape(len(ids), profile.kv_heads, profile.head_dim)
-                v = v_projected.reshape(
-                    len(ids), profile.kv_heads, profile.head_dim
-                )
                 kind = profile.layer_types[layer_index]
                 inv_freq, attention_factor = self._rope[kind]
-                q, k = apply_rope_sequence(
-                    q, k, inv_freq, attention_factor, start_position=0
-                )
-                # The decode path stores K/V in the configured cache dtype.
-                # Use the same rounded values for prefill attention and cache.
-                cached_keys = k.astype(self.kv_dtype, copy=False)
-                cached_values = v.astype(self.kv_dtype, copy=False)
-                context = grouped_causal_attention_sequence(
-                    q, cached_keys, cached_values,
-                    num_query_heads=profile.attention_heads,
-                    sliding_window=(
-                        profile.sliding_window if kind == "sliding_attention" else None
-                    ),
-                    cancel_event=cancel_event,
-                ).reshape(len(ids), profile.hidden_size)
-                self.kv.append_many(
-                    layer_index, 0, cached_keys, cached_values
-                )
 
-                attention_output = self._project(
-                    context, weights, attn + "o_proj.weight"
+                # Keep only the layer's K/V sequence (FP16) across chunks. The
+                # large Q/O and especially gate/up activations are materialized
+                # only for one chunk at a time, keeping peak host memory bounded.
+                keys_full = np.empty(
+                    (len(ids), profile.kv_heads, profile.head_dim),
+                    dtype=self.kv_dtype,
                 )
-                attention_output = rms_norm(
-                    attention_output,
-                    weights[prefix + "post_attention_layernorm.weight"],
-                    profile.rms_norm_eps,
-                )
-                hidden = residual + attention_output
+                values_full = np.empty_like(keys_full)
+                for start in range(0, len(ids), chunk_tokens):
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise GenerationCancelledError("prefill cancelled during K/V projection")
+                    stop = min(len(ids), start + chunk_tokens)
+                    chunk_hidden = hidden[start:stop]
+                    k_projected, v_projected = self._project_many(
+                        chunk_hidden, weights, (
+                            attn + "k_proj.weight",
+                            attn + "v_proj.weight",
+                        ),
+                    )
+                    k = rms_norm(
+                        k_projected,
+                        weights[attn + "k_norm.weight"],
+                        profile.rms_norm_eps,
+                    ).reshape(stop - start, profile.kv_heads, profile.head_dim)
+                    v = v_projected.reshape(
+                        stop - start, profile.kv_heads, profile.head_dim
+                    )
+                    _, k = apply_rope_sequence(
+                        k, k, inv_freq, attention_factor, start_position=start
+                    )
+                    keys_full[start:stop] = k.astype(self.kv_dtype, copy=False)
+                    values_full[start:stop] = v.astype(self.kv_dtype, copy=False)
 
-                residual = hidden
-                gate_projected, up = self._project_many(
-                    hidden, weights, (
-                        prefix + "mlp.gate_proj.weight",
-                        prefix + "mlp.up_proj.weight",
-                    ),
-                )
-                gate = silu(gate_projected)
-                mlp_output = self._project(
-                    gate * up, weights, prefix + "mlp.down_proj.weight"
-                )
-                mlp_output = rms_norm(
-                    mlp_output,
-                    weights[prefix + "post_feedforward_layernorm.weight"],
-                    profile.rms_norm_eps,
-                )
-                hidden = residual + mlp_output
+                next_hidden = np.empty_like(hidden)
+                for start in range(0, len(ids), chunk_tokens):
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise GenerationCancelledError("prefill cancelled during transformer chunk")
+                    stop = min(len(ids), start + chunk_tokens)
+                    chunk_hidden = hidden[start:stop]
+                    q_projected = self._project(
+                        chunk_hidden, weights, attn + "q_proj.weight"
+                    )
+                    q = rms_norm(
+                        q_projected,
+                        weights[attn + "q_norm.weight"],
+                        profile.rms_norm_eps,
+                    ).reshape(
+                        stop - start, profile.attention_heads, profile.head_dim
+                    )
+                    q, _ = apply_rope_sequence(
+                        q, q, inv_freq, attention_factor, start_position=start
+                    )
+                    context = grouped_causal_attention_sequence(
+                        q,
+                        keys_full,
+                        values_full,
+                        num_query_heads=profile.attention_heads,
+                        sliding_window=(
+                            profile.sliding_window if kind == "sliding_attention" else None
+                        ),
+                        cancel_event=cancel_event,
+                        query_start_position=start,
+                        key_start_position=0,
+                    ).reshape(stop - start, profile.hidden_size)
 
-                # Report completed layers, so cancellation requested by the
-                # callback is observed at a real layer boundary, not halfway
-                # through the current layer's attention operation.
-                if progress_callback is not None:
-                    progress_callback({
-                        "phase": "prefill",
-                        "detail": f"Completed transformer layer {layer_index + 1}/{profile.layers}",
-                        "prompt_tokens": len(ids),
-                        "processed_prompt_tokens": 0,
-                        "generated_tokens": 0,
-                        "layer_index": layer_index,
-                        "layers_total": profile.layers,
-                    })
+                    attention_output = self._project(
+                        context, weights, attn + "o_proj.weight"
+                    )
+                    attention_output = rms_norm(
+                        attention_output,
+                        weights[prefix + "post_attention_layernorm.weight"],
+                        profile.rms_norm_eps,
+                    )
+                    residual = chunk_hidden + attention_output
+
+                    gate_projected, up = self._project_many(
+                        residual, weights, (
+                            prefix + "mlp.gate_proj.weight",
+                            prefix + "mlp.up_proj.weight",
+                        ),
+                    )
+                    mlp_output = self._project(
+                        silu(gate_projected) * up,
+                        weights,
+                        prefix + "mlp.down_proj.weight",
+                    )
+                    mlp_output = rms_norm(
+                        mlp_output,
+                        weights[prefix + "post_feedforward_layernorm.weight"],
+                        profile.rms_norm_eps,
+                    )
+                    next_hidden[start:stop] = residual + mlp_output
+
+                    if progress_callback is not None:
+                        progress_callback({
+                            "phase": "prefill",
+                            "detail": (
+                                f"Layer {layer_index + 1}/{profile.layers}: "
+                                f"processed prompt chunk through token {stop}/{len(ids)}"
+                            ),
+                            "prompt_tokens": len(ids),
+                            "processed_prompt_tokens": stop,
+                            "generated_tokens": 0,
+                            "layer_index": layer_index,
+                            "layers_total": profile.layers,
+                        })
+                self.kv.append_many(layer_index, 0, keys_full, values_full)
+                hidden = next_hidden
+                del keys_full, values_full
                 if cancel_event is not None and cancel_event.is_set():
                     raise GenerationCancelledError(
                         "prefill cancelled between transformer layers"
@@ -773,9 +809,9 @@ class OLMo3CPUReferenceGraph:
             prefix = f"model.layers.{layer_index}."
             attn = prefix + "self_attn."
             residual = hidden
-            q_projected, k_projected, v_projected = self._project_many(
+            q_projected = self._project(hidden, weights, attn + "q_proj.weight")
+            k_projected, v_projected = self._project_many(
                 hidden, weights, (
-                    attn + "q_proj.weight",
                     attn + "k_proj.weight",
                     attn + "v_proj.weight",
                 ),
