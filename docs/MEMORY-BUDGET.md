@@ -1,5 +1,7 @@
 # Adaptive memory budget
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 This is the design and implementation boundary for constrained inference.
 
 - Host capacity comes from Linux MemAvailable, with a configurable safety margin.
@@ -8,7 +10,7 @@ This is the design and implementation boundary for constrained inference.
 - The backend supplies verified layer, activation, and workspace estimates.
 - KV cache estimate for standard K/V storage: 2 * layers * context * batch * KV heads * head dimension * bytes per element. Confirm the exact OLMo cache layout and dtype first.
 - Vulkan allocation still validates alignment, memoryTypeBits, allocation requirements and dispatch limits. Passing admission is not a guarantee that the driver allocates successfully.
-- CPU fallback is allowed only when host RAM independently fits the active CPU layer, activations, KV cache, and runtime reserve.
+- CPU model-inference fallback is allowed only when no compatible physical Vulkan GPU exists and host RAM independently fits the active CPU layer, activations, KV cache, and runtime reserve. On Vulkan-capable systems, insufficient VRAM is a Vulkan admission error; it must not trigger CPU inference.
 
 Benchmark separately: 4 GB RAM + 2 GB discrete VRAM (primary), 2 GB RAM + 2 GB discrete VRAM (stretch), and UMA. Record RSS, page-cache effects, device heap budget/usage, SQLite I/O, context, prefill/decode latency and tokens/second.
 
