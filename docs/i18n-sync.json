@@ -250,7 +250,7 @@
     {
       "source": "workflows/README.md",
       "translation": "workflows/README.id.md",
-      "source_blob_sha": "bc65fd3e28da996d92e58b161ca819ec15cbd850"
+      "source_blob_sha": "6362afa213b1a0df25141b08c5494e3dcc689659"
     },
     {
       "source": "docs/MOLMO3-4B-PORTING.md",
@@ -315,7 +315,7 @@
     {
       "source": "docs/ANSWER-ORCHESTRATION.md",
       "translation": "docs/id/ANSWER-ORCHESTRATION.md",
-      "source_blob_sha": "b3aa1fe2a723c7c1305a253aa9faa2842d57dbd9"
+      "source_blob_sha": "c0aae556c297ff91c27f66253c57dc2253a135e0"
     },
     {
       "source": "wiki/22-Answer-Orchestration.md",
