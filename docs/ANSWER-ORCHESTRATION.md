@@ -204,3 +204,8 @@ The signal is diagnostic, not an automatic policy update. Candidate changes must
 ### Efficiency and observability
 
 Workflow stages are small, selected at request time, and never expanded into a stored Cartesian product. SQLite continues to persist bounded route and coordinator metadata rather than raw prompt text. The stats endpoint now reports the number of workflow blueprints and total workflow stages in addition to route, evidence, latency, and feedback metrics. Coordinator latency remains a pre-inference measurement; it does not include model generation time.
+
+
+Each route now persists its virtual `scenario_id` and the exact family workflow stages in `answer_route_events`, alongside the selected variation JSON and catalogue version. The scenario ID is a short SHA-256-derived identity over the versioned catalogue, intent, selected variation axes and family workflow. It does not contain the user's question. This makes a route reproducible and lets feedback be grouped by both intent and variation without storing billions of complete plans.
+
+The coordinator also attaches an answer-quality contract immediately before native inference. It records the request mode, routing-confidence caveat, evidence requirement, publication-date status, domain diversity, corroboration guidance and final answer checks. The plan step is labelled `instruction_attached`: this is a model-facing quality contract, not a deterministic verifier that can independently prove the generated answer is correct. The contract explicitly requires the model not to claim checks or tool actions that did not occur.
