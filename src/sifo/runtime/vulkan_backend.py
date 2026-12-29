@@ -1771,8 +1771,14 @@ var<workgroup> probabilities: array<f32, 256>;
 var<workgroup> output_accumulator: array<f32, 256>;
 var<workgroup> state: array<f32, 5>;
 
-fn load_half(data: ptr<storage, array<u32>, read>, index: u32) -> f32 {
-    let pair = unpack2x16float((*data)[index >> 1u]);
+fn load_half(index: u32, is_value: bool) -> f32 {
+    var packed = 0u;
+    if (is_value) {
+        packed = v[index >> 1u];
+    } else {
+        packed = k[index >> 1u];
+    }
+    let pair = unpack2x16float(packed);
     return select(pair.x, pair.y, (index & 1u) != 0u);
 }
 
@@ -1813,7 +1819,7 @@ fn main(
                 let key_base = (kv_head * p.k_tokens + key_index) * p.dim;
                 var dot = 0.0;
                 for (var d = 0u; d < p.dim; d = d + 1u) {
-                    dot = dot + q[query_base + d] * load_half(&k, key_base + d);
+                    dot = dot + q[query_base + d] * load_half(key_base + d, false);
                 }
                 score = dot * scale;
             }
@@ -1873,7 +1879,7 @@ fn main(
             for (var token = 0u; token < tile_count; token = token + 1u) {
                 let key_base = (kv_head * p.k_tokens + tile_start + token) * p.dim;
                 tile_value = tile_value
-                    + probabilities[token] * load_half(&v, key_base + lane);
+                    + probabilities[token] * load_half(key_base + lane, true);
             }
             output_accumulator[lane] =
                 output_accumulator[lane] * old_scale + tile_value;
