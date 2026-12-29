@@ -455,10 +455,10 @@ def main() -> None:
             print(f"Rencana cache bobot host/SQLite: {json.dumps(cache_plan, sort_keys=True)}", flush=True)
             if not cache_plan["projection_cache_admitted"]:
                 print(
-                    "PERINGATAN PERFORMA: seluruh bobot proyeksi BF16 belum muat dalam "
-                    "anggaran cache RAM. Jalur ini harus membaca dan mendekompresi bobot "
-                    "dari SQLite selama decode; kecepatan interaktif tidak dapat dijamin. "
-                    "Periksa MemAvailable dan kapasitas RAM.",
+                    "INFO CACHE HOST: seluruh bobot BF16 tidak dipertahankan di RAM. "
+                    "Jika Vulkan INT8 terpilih dan cache GPU admitted, decode menggunakan "
+                    "bobot resident di VRAM dan tidak perlu membaca ulang projection tiles. "
+                    "Verifikasi indikator cache GPU setelah startup.",
                     flush=True,
                 )
             if args.backend != "cpu":
@@ -468,9 +468,16 @@ def main() -> None:
                     print(f"Vulkan adapter: {backend.adapter_info}", flush=True)
                     print(f"Vulkan capabilities: {backend.capability_info}", flush=True)
                     if args.backend == "auto":
+                        benchmark_format = model.projection_weight_format
+                        benchmark_cache_bytes = (
+                            model.device_projection_bytes_int8
+                            if benchmark_format == "int8"
+                            else model.device_projection_bytes_bf16
+                        )
                         benchmark = backend.benchmark_batch_one(
                             hidden_size=model.profile.hidden_size,
-                            model_projection_bytes=model.device_projection_bytes_bf16,
+                            model_projection_bytes=benchmark_cache_bytes,
+                            weight_format=benchmark_format,
                         )
                         print(
                             "Hasil benchmark backend auto: "
