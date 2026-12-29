@@ -1,5 +1,7 @@
 # Membangun SIFO dari Nol: Panduan Rekayasa Praktis
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 Panduan ini menjelaskan cara mereproduksi baseline rekayasa SIFO dari checkout bersih, hubungan antarsubsistem, serta cara memperluas implementasi tanpa mencampuradukkan kode yang sudah tersedia dengan sasaran desain masa depan.
 
 > **Cakupan dan status:** SIFO adalah pratinjau rekayasa eksperimental. Jalur referensi native saat ini adalah OLMo 3 1B Stage 4 Instruct. Panduan ini merujuk pada branch sifo-native-ai-002. Panduan ini tidak menyatakan bahwa semua keluarga model, inferensi full-GPU, atau pemahaman gambar/audio/video mentah sudah tersedia.
@@ -54,8 +56,8 @@ SQLite menyimpan data terstruktur; SQLite tidak melakukan matematika jaringan sa
 | Model referensi | OLMo 3 1B Stage 4 Instruct | Dukungan universal untuk model sembarang |
 | Penyimpanan | Katalog tensor SQLite, payload ber-chunk, aset, hash | Konversi otomatis semua model upstream |
 | Impor | Importer Safetensors OLMo 3 dengan revisi tetap | Importer umum untuk setiap arsitektur |
-| Inferensi | Jalur generasi CPU native OLMo 3 | Eksekusi seluruh graf di GPU |
-| Vulkan | Akselerasi perkalian matriks padat | Attention, normalisasi, RoPE, KV-cache seluruhnya di GPU |
+| Inferensi | Graf CPU sebagai referensi; inferensi produksi wajib Vulkan pada GPU kompatibel | Graf GPU-resident penuh dan penghapusan transfer |
+| Vulkan | Backend komputasi wajib untuk operator model yang didukung pada GPU kompatibel | Residensi perangkat penuh, KV cache GPU, tanpa readback rutin antaroperator |
 | Orkestrasi | Catatan SQLite, perencanaan deterministik, tindakan tervalidasi, persetujuan tulis | Planner model sepenuhnya native di semua alur |
 | Chat | UI browser dan layanan HTTP lokal | Hosting internet multi-pengguna produksi |
 | Lampiran | Penyimpanan asli, ekstraksi dokumen, unggah/pratinjau media | Pemahaman gambar mentah, OCR, transkripsi, pemahaman video |
@@ -266,7 +268,7 @@ Graf referensi CPU berada di olmo3_graph.py dan menerapkan kontrak checkpoint, t
 
 Tensor di SQLite bukan mesin inferensi; tes matriks bukan transformer lengkap; tes hidden state bukan bukti generasi teks. Penerimaan end-to-end harus menghasilkan token dari checkpoint hasil impor.
 
-Contoh generasi CPU:
+Graf CPU hanya untuk referensi kebenaran dan fallback perangkat keras jika GPU fisik kompatibel Vulkan tidak tersedia. Pada mesin yang memiliki GPU Vulkan, inferensi produksi wajib menggunakan Vulkan.
 
 ~~~bash
 sifo model-generate-olmo3 \
@@ -275,18 +277,18 @@ sifo model-generate-olmo3 \
   --prompt "Explain what SQLite is in simple terms." \
   --max-tokens 128 \
   --context-tokens 2048 \
-  --backend cpu
+  --backend vulkan
 ~~~
 
 Catat perintah serta lingkungan saat melaporkan hasil. Parameter dapat mencakup jumlah token baru, temperature, top-k, top-p, seed, konteks, ukuran cache tensor, dan backend.
 
 ## 10. Batas backend CPU dan Vulkan
 
-Backend Vulkan berada di src/sifo/runtime/vulkan_backend.py, menggunakan wgpu dengan backend Vulkan, melakukan unggah buffer GPU, dispatch komputasi, dan readback untuk perkalian matriks padat.
+Backend Vulkan berada di src/sifo/runtime/vulkan_backend.py dan merupakan backend inferensi wajib ketika GPU fisik kompatibel tersedia. Operator yang didukung harus dijalankan melalui Vulkan; operator yang belum tersedia harus gagal secara eksplisit, bukan dialihkan ke CPU.
 
 Saat ini hanya perkalian matriks padat yang dipercepat. Attention/softmax, RoPE, normalisasi, pencatatan KV-cache, serta bagian graf lain tetap di host. Seluruh graf OLMo 3 belum dijalankan di GPU.
 
-Mode auto dapat fallback ke CPU jika Vulkan tidak tersedia. Mode Vulkan paksa harus gagal jelas bila adapter tidak dapat diinisialisasi. Jangan membuat jalur CPU bergantung pada perangkat Vulkan atau mengubah driver sistem sebagai efek samping. Tes hardware yang dilewati harus dilaporkan sebagai dilewati.
+Mode auto wajib memilih Vulkan jika GPU fisik kompatibel tersedia; CPU hanya fallback jika GPU tersebut tidak ada. Jika GPU terdeteksi tetapi inisialisasi, alokasi, atau operator Vulkan gagal, proses harus berhenti dengan error yang jelas. Jangan menggunakan inferensi CPU sebagai jalur default pada mesin yang memiliki GPU Vulkan kompatibel atau mengubah driver sistem sebagai efek samping. Tes hardware yang dilewati harus dilaporkan sebagai dilewati.
 
 ## 11. Menyajikan model melalui layanan SIFO
 
@@ -298,7 +300,7 @@ sifo ollama-native-serve \
   --model-id olmo3-1b-stage4-instruct \
   --host 127.0.0.1 \
   --port 11435 \
-  --backend cpu
+  --backend vulkan
 ~~~
 
 Buka http://127.0.0.1:11435/ pada mesin yang sama. Browser chat dan subset HTTP kompatibel Ollama disajikan oleh proses SIFO. Protokol kompatibilitas bukan mesin inferensi; SIFO menggunakan eksekutor native sendiri dan tidak memulai atau mengubah daemon Ollama standar. Tidak semua endpoint/fitur Ollama didukung. Pertahankan bind localhost kecuali akses jarak jauh aman telah dirancang dan ditinjau.
@@ -481,7 +483,7 @@ Jangan membuat graf OLMo 3 menerima konfigurasi transformer sembarang. Keluarga 
 7. Graf referensi CPU dengan semantik attention, normalisasi, positional encoding, residual, cache, dan output yang tepat.
 8. Tes pemetaan tensor dan tiap operator.
 9. Perbandingan keluaran/logits dengan referensi tepercaya.
-10. Backend akselerasi setelah parity CPU lulus.
+10. Backend Vulkan wajib setelah parity referensi CPU lulus.
 11. Generasi/evaluasi tugas end-to-end.
 12. Label hanya pada tingkat kompatibilitas yang terbukti.
 
