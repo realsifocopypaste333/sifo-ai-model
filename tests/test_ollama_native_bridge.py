@@ -2088,7 +2088,7 @@ def test_native_chat_coordinator_searches_web_for_missing_person_evidence_and_ac
         assert result["sifo"]["coordinator"]["decision"] == "web_fallback"
         assert result["sifo"]["coordinator"]["web_search_attempted"] is True
         assert result["sifo"]["coordinator"]["web_source_count"] >= 1
-        assert result["sifo"]["answer_verification"]["status"] == "passed"
+        assert result["sifo"]["answer_verification"]["status"] == "no_references"
         assert result["sifo"]["coordinator"]["plan_steps"][-1]["step"] == "native_inference"
         assert len(result["sifo"]["web_sources"]) >= 1
         assert {call[0] for call in calls} == {"web", "wikipedia"}

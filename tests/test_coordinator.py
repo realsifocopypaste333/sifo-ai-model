@@ -562,6 +562,9 @@ def test_answer_reference_verifier_flags_unknown_ids_and_unmatched_links():
 def test_answer_reference_verifier_is_explicit_about_empty_and_incomplete_answers():
     empty_evidence = verify_answer_references("A general explanation.", [])
     assert empty_evidence["status"] == "not_applicable"
+    no_references = verify_answer_references("A sourced question answered without citations.", [{"title": "Known"}])
+    assert no_references["status"] == "no_references"
+    assert no_references["checks"]["has_references"] is False
     incomplete = verify_answer_references(
         "Partial [S1]", [{"title": "Known"}], complete=False
     )

@@ -198,14 +198,17 @@ def verify_answer_references(
         warnings.append("answer_contains_unknown_source_ids")
     if unmatched_urls or invalid_link_count:
         warnings.append("answer_contains_markdown_links_not_found_in_evidence")
+    has_references = bool(citation_ids or linked_urls)
     if not complete:
         status = "incomplete"
     elif not text.strip():
         status = "not_checked"
     elif warnings:
         status = "review_required"
-    elif not source_rows and not citation_ids and not linked_urls:
+    elif not source_rows and not has_references:
         status = "not_applicable"
+    elif not has_references:
+        status = "no_references"
     else:
         status = "passed"
 
@@ -214,6 +217,8 @@ def verify_answer_references(
         "status": status,
         "evidence_source_count": len(source_rows),
         "citation_count": len(citation_ids),
+        "markdown_link_count": len(linked_urls),
+        "has_references": has_references,
         "unique_source_ids": sorted(set(citation_ids)),
         "invalid_source_ids": invalid_ids,
         "unmatched_markdown_urls": unmatched_urls[:8],
@@ -222,6 +227,7 @@ def verify_answer_references(
         "checks": {
             "source_ids_exist": not invalid_ids,
             "markdown_links_match_evidence": not unmatched_urls and invalid_link_count == 0,
+            "has_references": has_references,
             "answer_complete": bool(complete),
         },
         "limitations": (

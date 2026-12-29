@@ -1368,7 +1368,9 @@ function safeExternalUrl(value){
     const check=x.answerVerification;
     const note=document.createElement("div");note.className="answer-strategy-note";
     if(check.status==="passed"){
-     note.textContent="Citation integrity check · source IDs and linked URLs match retrieved evidence; factual truth is not certified.";
+     note.textContent="Citation integrity check · cited source IDs and linked URLs match retrieved evidence; factual truth is not certified.";
+    }else if(check.status==="no_references"){
+     note.textContent="No citations included · retrieved references were not checked against claims; factual truth is not certified.";
     }else if(check.status==="review_required"){
      const issues=[];
      if(Array.isArray(check.invalid_source_ids)&&check.invalid_source_ids.length)issues.push("unknown IDs "+check.invalid_source_ids.join(", "));
