@@ -310,7 +310,8 @@ def test_native_bridge_calls_injected_executor_and_returns_ollama_chat_shape():
         thread.join(timeout=2)
 
 
-def test_native_bridge_forwards_conversation_id_to_native_executor():
+def test_native_bridge_forwards_conversation_id_to_native_executor(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
     calls = []
 
     def executor(model, messages, options):
