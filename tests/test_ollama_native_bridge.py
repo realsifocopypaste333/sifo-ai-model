@@ -331,7 +331,7 @@ def test_native_bridge_forwards_conversation_id_to_native_executor():
         status, _, _ = _request(base, {
             "model": "sifo/fixture",
             "conversation_id": "browser-chat-session-123",
-            "messages": [{"role": "user", "content": "hello"}],
+            "messages": [{"role": "user", "content": "Explain how SQLite stores a transaction."}],
             "memory_enabled": False,
             "auto_web_search": False,
             "stream": False,
@@ -341,9 +341,9 @@ def test_native_bridge_forwards_conversation_id_to_native_executor():
             "model": "sifo/fixture",
             "conversation_id": "browser-chat-session-123",
             "messages": [
-                {"role": "user", "content": "hello"},
+                {"role": "user", "content": "Explain how SQLite stores a transaction."},
                 {"role": "assistant", "content": "answer"},
-                {"role": "user", "content": "follow up"},
+                {"role": "user", "content": "How does its write-ahead log help?"},
             ],
             "memory_enabled": False,
             "auto_web_search": False,

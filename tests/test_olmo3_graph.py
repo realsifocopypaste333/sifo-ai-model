@@ -116,8 +116,8 @@ def test_kv_cache_allocates_capacity_on_demand_and_bounds_rollback_after_ring_wr
     profile = OLMo3Profile.from_config(_config())
     cache = OLMo3KVCache(profile, context_tokens=8)
     first = np.ones((1, 2), dtype=np.float32)
-    cache.append(0, 0, first, first)
-    cache.append(3, 0, first, first)
+    for layer_index in range(profile.layers):
+        cache.append(layer_index, 0, first, first)
     assert cache._layers[3].keys.shape[1] == 1
     assert cache.nbytes < 8 * 1 * 2 * 2 * np.dtype(np.float16).itemsize
 
