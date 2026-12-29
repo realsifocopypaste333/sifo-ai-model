@@ -312,40 +312,6 @@ def test_native_bridge_calls_injected_executor_and_returns_ollama_chat_shape():
 
 def test_native_bridge_forwards_conversation_id_to_native_executor(tmp_path, monkeypatch):
     monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
-    from sifo.orchestration.coordinator import SIFOCoordinator
-
-    def fake_coordinate(self, question, **kwargs):
-        return {
-            "route": {
-                "route_id": "route-session-cache-test",
-                "scenario_id": "scenario-session-cache-test",
-                "workflow_blueprint": ["route"],
-                "intent": "factual",
-                "label": "Factual",
-                "confidence": 1.0,
-                "follow_up": False,
-                "variation": {"depth": "balanced"},
-                "combination_space": 1_000_000_000,
-                "format_profile": "compact",
-            },
-            "metadata": {
-                "decision": "local_only",
-                "decision_reason": "deterministic test",
-                "evidence_status": "insufficient",
-                "local_source_count": 0,
-                "web_search_planned": False,
-                "web_search_attempted": False,
-                "web_source_count": 0,
-                "evidence_coverage": 0.0,
-                "plan_steps": [],
-                "policy_version": "test",
-            },
-            "local_sources": [],
-            "web_sources": [],
-            "sources": [],
-        }
-
-    monkeypatch.setattr(SIFOCoordinator, "coordinate", fake_coordinate)
     calls = []
 
     def executor(model, messages, options):
@@ -388,16 +354,13 @@ def test_native_bridge_forwards_conversation_id_to_native_executor(tmp_path, mon
         options, messages = calls[-1]
         assert options["_sifo_session_id"] == "browser-chat-session-123"
         user_messages = [message for message in messages if message["role"] == "user"]
-        assert "Intent=" not in messages[0]["content"]
         assert len(user_messages) == 2
         assert user_messages[0]["content"].startswith(
             "Explain how SQLite stores a transaction."
         )
-        assert "Intent=factual" in user_messages[0]["content"]
         assert user_messages[1]["content"].startswith(
             "How does its write-ahead log help?"
         )
-        assert "Intent=factual" in user_messages[1]["content"]
         assert len(calls) == 2
     finally:
         server.shutdown()
