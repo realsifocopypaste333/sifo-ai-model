@@ -238,7 +238,7 @@ Native Chat menjalankan audit struktur WikiPro deterministik pada kandidat artik
 
 Audit memahami jenis keluarga jawaban: terjemahan, penulisan, karya kreatif, dan perhitungan singkat tidak dipaksa memakai bentuk artikel ensiklopedis. Stream yang dibatalkan diberi status incomplete; masalah struktur yang terdeteksi dilaporkan sebagai review_required dengan kode peringatan yang dapat dibaca mesin.
 
-Ini adalah quality gate diagnostik, bukan bukti semantik atau penulisan ulang otomatis. Audit tidak menambahkan panggilan model kedua, sehingga tidak memperlambat setiap jawaban. Kontrak yang diberikan kepada model tetap bertanggung jawab menyusun jawaban dengan benar; audit membuat kegagalan format lebih mudah diamati, diuji, dan diperbaiki.
+Ini adalah quality gate struktural, bukan bukti kebenaran faktual, dukungan kutipan, atau kelengkapan semantik. Kandidat artikel yang gagal akan mendapat satu kesempatan penulisan ulang penuh; bila masih gagal, fallback yang dibatasi bukti akan mempertahankan struktur wajib dan menyatakan bukti yang belum tersedia. Jawaban biasa non-artikel tidak melewati retry WikiPro ini. Karena itu pekerjaan tambahan hanya dilakukan pada artikel yang perlu diperbaiki; kebenaran faktual dan verifikasi sumber tetap merupakan persyaratan terpisah.
 
 
 ### Daftar isi WikiPro pada artikel panjang
