@@ -702,9 +702,9 @@ class AnswerOrchestrator:
         )
         workflow_blueprint = list(_WORKFLOW_BLUEPRINTS.get(intent, _WORKFLOW_BLUEPRINTS["factual"]))
         factual_article_request = bool(re.search(
-            r"\\b(?:explain|describe|history|overview|tell me about|what is|what are|why does|why is|"
+            r"\b(?:explain|describe|history|overview|tell me about|what is|what are|why does|why is|"
             r"how does|how do|who is|who was|where is|jelaskan|sejarah|apa itu|mengapa|bagaimana|"
-            r"siapa|uraikan|ceritakan|gambaran umum)\\b",
+            r"siapa|uraikan|ceritakan|gambaran umum)\b",
             query,
             flags=re.IGNORECASE,
         ))
