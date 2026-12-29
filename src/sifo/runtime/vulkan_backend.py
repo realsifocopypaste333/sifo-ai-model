@@ -29,10 +29,6 @@ class VulkanBackendError(RuntimeError):
     """Vulkan adapter/device/dispatch failure."""
 
 
-class VulkanCacheMissError(VulkanBackendError):
-    """An optional resident-weight fast path lost its cache entry before dispatch."""
-
-
 def _env_mib(name: str, default: int, *, allow_zero: bool = False) -> int:
     raw = os.environ.get(name)
     if raw is None or raw == "":
