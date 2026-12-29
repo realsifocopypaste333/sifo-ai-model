@@ -1,12 +1,14 @@
 # Peta Jalan Produk dan Rekayasa SIFO Native SQLite-Git
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 > **Status:** arsitektur target yang menjadi acuan arah proyek. Peta jalan ini menjelaskan kemampuan yang direncanakan, bukan klaim bahwa semuanya sudah diterapkan.
 > **Prinsip wajib:** SQLite-Git adalah sistem orkestrasi dan kendali eksekusi yang aktif, bukan sekadar format file model. SIFO memiliki inferensi native. Ollama standar dan llama.cpp bukan backend inferensi SIFO.
 
 ## 1. Visi produk
 
 Membangun SIFO sebagai platform AI local-first yang terus dapat diperluas:
-- **Mesin AI native universal:** impor model pralatih kompatibel dari banyak keluarga arsitektur ke SIFO Model IR dan eksekusi model yang didukung melalui tensor SQLite dengan runtime CPU/Vulkan SIFO. OLMo 3 Stage 4 adalah adapter referensi pertama, bukan satu-satunya model platform.
+- **Mesin AI native universal:** impor model pralatih kompatibel dari banyak keluarga arsitektur ke SIFO Model IR dan eksekusi model yang didukung melalui tensor SQLite dengan runtime Vulkan SIFO yang wajib saat GPU fisik kompatibel Vulkan tersedia; inferensi CPU hanya fallback kompatibilitas perangkat keras jika GPU tersebut tidak ada. OLMo 3 Stage 4 adalah adapter referensi pertama, bukan satu-satunya model platform.
 - **Tanpa model default wajib:** pengguna memilih di antara model SIFO yang terpasang. Setiap model memiliki asal-usul, lisensi, adapter, dan status kompatibilitas eksplisit. SIFO tidak boleh fallback diam-diam ke runtime/API inferensi eksternal.
 - **Orkestrator SQLite-Git aktif:** merencanakan, menjadwalkan, mendistribusikan, mengamati, membuat checkpoint, mengevaluasi, dan memulihkan pekerjaan.
 - **Ekosistem skill/plugin komposabel:** menambahkan skill Python, C, C++, Rust, Shell, Git, pengujian, debugging, data, dokumentasi, dan skill masa depan tanpa menulis ulang inti.
@@ -21,7 +23,7 @@ Sistem harus menjadi lebih mampu dengan menggabungkan tool/skill di sekitar mode
 
 1. Checkpoint referensi pertama: ArchSpace-Collection/OLMo3-1B-stage4-instruct, arsitektur Olmo3ForCausalLM, revisi sumber immutable. Platform harus dapat diperluas ke arsitektur lain.
 2. Simpan tensor checkpoint sumber lossless di SQLite. Representasi terkuantisasi adalah turunan terpisah dengan identitas dan checksum sendiri.
-3. Implementasi inferensi untuk model SIFO adalah runtime referensi CPU native SIFO dan runtime Vulkan SIFO.
+3. Runtime Vulkan SIFO adalah backend inferensi produksi yang wajib pada perangkat keras kompatibel Vulkan. Graf CPU dipertahankan untuk tes referensi/parity dan fallback hanya pada mesin tanpa GPU fisik kompatibel Vulkan.
 4. Format paket .sifomodel dan bridge Ollama kompatibel merupakan kebutuhan utama. Bridge SIFO menampilkan model terimpor melalui HTTP kompatibel Ollama; daemon Ollama standar tidak membaca .sifomodel secara native dan bukan backend inferensi.
 5. Klien Ollama dapat menggunakan SIFO dengan mengganti endpoint server, misalnya OLLAMA_HOST. Dari sisi klien tampak seperti server Ollama, tetapi internalnya adalah SIFO, bukan backend/proxy Ollama.
 6. Jangan memasang, menghentikan, memulai ulang, mengubah, atau mengonfigurasi ulang layanan Ollama, stack Vulkan, atau model yang sudah ada milik pengguna. SIFO menggunakan port yang dapat dikonfigurasi secara terpisah.
