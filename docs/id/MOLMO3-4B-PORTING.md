@@ -1,8 +1,10 @@
 # Port Native Molmo3-4B — SIFO
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 ## Tujuan
 
-Mengintegrasikan `allenai/Molmo3-4B` ke siklus hidup model berbasis SQLite dan runtime CPU/Vulkan milik SIFO. Ini adalah adapter multimodal baru, bukan sekadar mengganti nama decoder OLMo 3.
+Mengintegrasikan `allenai/Molmo3-4B` ke siklus hidup model berbasis SQLite dan runtime SIFO yang mewajibkan Vulkan (fallback inferensi CPU hanya tanpa GPU Vulkan kompatibel). Ini adalah adapter multimodal baru, bukan sekadar mengganti nama decoder OLMo 3.
 
 ## Checkpoint upstream yang dipatok
 
@@ -36,7 +38,7 @@ SIFO menetapkan RAM 4 GiB / VRAM 2 GiB sebagai target eksperimental yang sangat 
 
 1. Pertahankan checkpoint sumber dan impor secara bertahap ke SQLite; jangan memuat seluruh checkpoint ke RAM.
 2. Buat turunan weight-only INT4 groupwise yang reproducible sebagai artefak terpisah. Tensor sumber tetap immutable; catat parameter quantization, hash tensor sumber, metadata kalibrasi dan versi konversi.
-3. Jalankan CPU-first dengan working set Vulkan terbatas. Upload Vulkan harus bertile dan mematuhi batas buffer perangkat; jangan menganggap seluruh model muat di VRAM.
+3. Jalankan melalui Vulkan setiap kali GPU fisik kompatibel tersedia. Stream tensor dari SQLite melalui staging RAM terbatas dan buffer Vulkan bertile; jangan memindahkan komputasi model ke CPU karena seluruh model tidak muat di VRAM. Inferensi CPU hanya jika GPU fisik kompatibel Vulkan tidak tersedia.
 4. Batasi SQLite page cache, tensor LRU, buffer aktivasi, jumlah crop gambar, panjang konteks dan KV cache.
 5. Mulai dari generasi teks, lalu QA satu gambar resolusi rendah, kemudian multi-crop dan video.
 6. Ukur peak RSS, peak VRAM, throughput, latensi token pertama dan parity numerik/keluaran pada perangkat 4 GiB / 2 GiB yang sebenarnya.
@@ -54,7 +56,7 @@ Backend Vulkan SIFO saat ini mempercepat perkalian matriks padat; backend terseb
 - Pooling dan operasi connector multimodal.
 - Head pointing dan segmentation beserta postprocessing.
 
-Setiap operator memerlukan tes referensi CPU dan tes parity Vulkan. Vulkan adalah akselerator opsional; fallback CPU harus tetap benar.
+Setiap operator memerlukan tes referensi CPU dan tes parity Vulkan. Vulkan wajib untuk inferensi produksi setiap kali hardware fisik kompatibel tersedia. CPU hanya oracle kebenaran dan fallback ketika GPU Vulkan kompatibel tidak ada.
 
 ## Tahapan dan kriteria penerimaan
 
@@ -84,7 +86,7 @@ Setiap operator memerlukan tes referensi CPU dan tes parity Vulkan. Vulkan adala
 ### Fase 4 — Akselerasi Vulkan
 - Tambahkan INT4 GEMM/dequantization bertile serta kernel attention/norm yang diperlukan.
 - Validasi parity logits dan generasi CPU/Vulkan.
-- Pilih CPU atau Vulkan berdasarkan memori perangkat dan batas perangkat yang terukur.
+- Pilih Vulkan setiap kali GPU fisik kompatibel tersedia; gunakan CPU hanya jika GPU tersebut tidak ada. Tekanan memori harus mengecilkan tile/cache atau menghasilkan error eksplisit, bukan fallback CPU.
 
 ### Fase 5 — Visi dan grounding
 - Implementasikan preprocessing SigLIP 2, encoder, connector, input multi-image/video, pointing, segmentation, depth dan keluaran 3D.
