@@ -254,6 +254,7 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
         assert status == 200
         assert len(calls) == 2
         assert "I'm sorry" not in streamed
+        assert not any(item.get("sifo", {}).get("reset_response") is True for item in frames)
         assert streamed.startswith("# Jake Zyrus")
         assert frames[-1]["done"] is True
         assert frames[-1]["sifo"]["coordinator"]["evidence_status"] == "web_page_extracts_available"
@@ -2630,13 +2631,14 @@ def test_wikipro_format_audit_requires_a_right_side_table_of_contents_and_valid_
         "variation": {"depth": "balanced"},
     }
     body = (
-        "This article contains enough descriptive content to activate the extended WikiPro "
-        "layout audit. It explains the subject with clear prose, accurate terminology, and "
-        "carefully attributed facts. The contents navigation is expected to be compact and "
-        "useful, and every entry must point to a real heading. The layout should remain "
-        "readable on a wide screen and collapse to a full-width block on narrow screens. "
-        "The final section records sources and limitations while each earlier section keeps "
-        "the requested topic structure intact."
+        "This article contains enough descriptive context to activate the extended WikiPro layout audit, "
+        "with clear prose, accurate terminology, carefully attributed facts, and distinct background, "
+        "career, contribution, and legacy sections; its purpose is to test that each item in the right-side "
+        "contents navigation resolves to a real heading and that the table layout remains compact, responsive, "
+        "and readable on wide and narrow screens. "
+        "The final section records supplied sources and limitations, while earlier sections preserve the "
+        "requested topic structure, explain the evidence scope, and distinguish documented information from "
+        "interpretation rather than treating the format check as proof of factual accuracy."
     )
     valid = (
         "# Example Person\n\n"
@@ -2718,3 +2720,18 @@ def test_wikipro_retry_requires_contents_links_for_substantial_biography():
     )
     assert not _person_answer_needs_retry(answer_with_toc, require_wikipro=True)
 
+def test_wikipro_audit_applies_to_explicit_article_drafts_with_writing_intent():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    result = _verify_answer_format(
+        "A draft article without the required WikiPro shell.",
+        {
+            "intent": "writing",
+            "format_profile": "wikipro",
+            "variation": {"depth": "brief"},
+        },
+    )
+    assert result["format_profile"] == "wikipro"
+    assert result["status"] == "review_required"
+    assert "missing_wikipro_facts_table" in result["warnings"]
+    assert "missing_wikipro_table_of_contents" in result["warnings"]
