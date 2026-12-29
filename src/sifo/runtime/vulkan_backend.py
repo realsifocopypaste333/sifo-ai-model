@@ -27,7 +27,6 @@ import numpy as np
 _MIB = 1024 * 1024
 _GIB = 1024 * _MIB
 _MAX_UMA_DEVICE_BUDGET_BYTES = 2 * _GIB
-_DEVICE_HEADROOM_FRACTION = 0.30
 _DEVICE_RUNTIME_RESERVE_BYTES = 128 * _MIB
 
 
@@ -209,11 +208,12 @@ class VulkanComputeBackend:
     """Synchronous matmul backend with reusable GPU weights and bounded VRAM use.
 
     wgpu exposes device limits, not a portable live VRAM-budget API. On Linux,
-    the backend requires a safely matched live free-memory counter (DRM sysfs
-    or nvidia-smi; UMA uses MemAvailable). Discrete GPUs use up to 70% of the
-    measured free VRAM without an arbitrary 2 GiB ceiling; integrated GPUs keep
-    a conservative shared-memory budget capped at 2 GiB. Unknown memory
-    capacity fails closed so the caller can use the CPU path.
+    the backend matches the selected adapter to DRM or nvidia-smi memory data.
+    Dedicated GPUs use physical VRAM capacity minus a small runtime reserve so
+    the complete supported model-weight set can stay resident. UMA uses a
+    conservative fraction of currently free shared RAM, capped at 2 GiB.
+    Actual Vulkan allocations remain authoritative and may fail when other
+    processes already occupy the physical VRAM.
     """
 
     def __init__(
@@ -279,7 +279,11 @@ class VulkanComputeBackend:
                     "as a GPU accelerator. Set SIFO_VULKAN_ALLOW_SOFTWARE=1 only for debugging."
                 )
             memory_profile = (
-                (0, int(available_device_memory_bytes), "explicit-test-or-embedding-budget")
+                (
+                    int(available_device_memory_bytes),
+                    int(available_device_memory_bytes),
+                    "explicit-test-or-embedding-budget",
+                )
                 if available_device_memory_bytes is not None
                 else _probe_linux_vulkan_memory(self.adapter_info)
             )
@@ -291,10 +295,11 @@ class VulkanComputeBackend:
             self.device_memory_total_bytes, self.device_memory_available_bytes, memory_source = memory_profile
             if self.device_memory_available_bytes <= 0:
                 raise VulkanBackendError("Vulkan adapter reports no currently available device memory")
-            # Base admission on measured free memory, never nominal VRAM capacity.
-            # Dedicated GPUs keep 30% free for the desktop/driver and no longer
-            # hit an arbitrary 2 GiB SIFO ceiling. UMA shares host RAM, so retain
-            # the more conservative 50%-of-free / 2 GiB maximum policy.
+            # Dedicated GPUs prioritize full-model residency: size the cache from
+            # physical VRAM capacity, not a conservative fraction of the desktop's
+            # momentary free-memory snapshot. Keep a small driver/runtime reserve;
+            # the Vulkan allocator remains the final authority and reports OOM.
+            # UMA shares host RAM, so retain a conservative 50%-of-free / 2 GiB cap.
             normalized_adapter_type = (
                 adapter_type.lower().replace(" ", "").replace("_", "").replace("-", "")
             )
@@ -303,14 +308,16 @@ class VulkanComputeBackend:
                     _MAX_UMA_DEVICE_BUDGET_BYTES,
                     int(self.device_memory_available_bytes * 0.50),
                 )
-            else:
-                self.device_memory_budget_bytes = int(
-                    self.device_memory_available_bytes * (1.0 - _DEVICE_HEADROOM_FRACTION)
+                self.device_memory_reserve_bytes = min(
+                    _DEVICE_RUNTIME_RESERVE_BYTES,
+                    max(16 * _MIB, int(self.device_memory_budget_bytes * 0.15)),
                 )
-            self.device_memory_reserve_bytes = min(
-                _DEVICE_RUNTIME_RESERVE_BYTES,
-                max(16 * _MIB, int(self.device_memory_budget_bytes * 0.15)),
-            )
+            else:
+                self.device_memory_budget_bytes = int(self.device_memory_total_bytes)
+                self.device_memory_reserve_bytes = min(
+                    _DEVICE_RUNTIME_RESERVE_BYTES,
+                    max(32 * _MIB, int(self.device_memory_budget_bytes * 0.05)),
+                )
             self.device_allocation_limit_bytes = (
                 self.device_memory_budget_bytes - self.device_memory_reserve_bytes
             )
@@ -319,7 +326,7 @@ class VulkanComputeBackend:
                     "Vulkan free-memory budget is too small after the safety reserve; using CPU"
                 )
             default_cache_mib = int(
-                (self.device_allocation_limit_bytes * 0.80) // _MIB
+                (self.device_allocation_limit_bytes * 0.90) // _MIB
             )
             requested_cache_bytes = (
                 int(weight_cache_bytes)
@@ -332,10 +339,11 @@ class VulkanComputeBackend:
             )
             if requested_cache_bytes < 0:
                 raise VulkanBackendError("weight_cache_bytes cannot be negative")
-            # Scratch buffers and transient weights share the same hard device
-            # allocation ceiling. Never let the persistent weight LRU consume it.
+            # Keep 10% of the guarded allocation ceiling for scratch, activations,
+            # and transient staging while making the remaining VRAM available to
+            # persistent model weights by default.
             self.weight_cache_limit_bytes = min(
-                requested_cache_bytes, int(self.device_allocation_limit_bytes * 0.80)
+                requested_cache_bytes, int(self.device_allocation_limit_bytes * 0.90)
             )
             self.memory_budget_source = memory_source
             self._weight_cache: OrderedDict[tuple[Any, ...], tuple[Any, int]] = OrderedDict()
