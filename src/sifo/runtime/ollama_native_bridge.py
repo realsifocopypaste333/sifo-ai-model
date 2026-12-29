@@ -2381,13 +2381,20 @@ def _wikipedia_biography_fallback(
         ]
         source_heading = "## Sources and limitations"
         qualifier = qualification
-    return (
-        f"# {title}\n\n{lead}\n\n"
-        + "\n".join(table_rows)
-        + "\n\n" + "\n\n".join(sections)
-        + f"\n\n{source_heading}\n- [{title}]({url})\n\n_{qualifier}_"
+    fallback_prose = " ".join(
+        part for part in [lead, *career_parts, *recognition_parts, *facts] if part
     )
-
+    fallback_prose += " " + qualifier
+    return _wikipro_article_fallback(
+        f"# {title}\n\n{fallback_prose}\n\n" + "\n".join(table_rows),
+        query or title,
+        "person",
+        [{
+            "title": title,
+            "content": body,
+            "metadata": {"source_url": url},
+        }],
+    )
 
 NativeExecutor = Callable[[str, list[dict[str, str]], Mapping[str, Any]], str | Iterable[str]]
 
@@ -4496,14 +4503,18 @@ def create_native_ollama_server(
                                     _wikipedia_biography_fallback(evidence_sources, latest_user_query)
                                     if article_intent == "person" else ""
                                 )
-                                if fallback_answer:
-                                    reset_streamed_answer()
-                                    result = fallback_answer
-                                    biography_recovery["extractive_fallback_used"] = True
-                                else:
-                                    result = retry_answer or first_answer
-                                    if not result:
-                                        reset_streamed_answer()
+                                if not fallback_answer:
+                                    fallback_answer = _wikipro_article_fallback(
+                                        retry_answer or first_answer,
+                                        latest_user_query,
+                                        article_intent,
+                                        evidence_sources,
+                                    )
+                                reset_streamed_answer()
+                                result = fallback_answer
+                                biography_recovery["extractive_fallback_used"] = bool(
+                                    article_intent == "person" and evidence_sources
+                                )
                             else:
                                 result = retry_answer
                                 biography_recovery["succeeded"] = True
