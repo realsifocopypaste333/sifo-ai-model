@@ -190,7 +190,7 @@ try:
         ) if key in limits
     })
     print(f"SIFO GPU weight-cache default: {default_cache_mib} MiB (override SIFO_VULKAN_WEIGHT_CACHE_MIB)")
-    print("SIFO max storage binding: 32 MiB default (override SIFO_VULKAN_MAX_BINDING_MIB)")
+    print("SIFO max storage binding: 128 MiB default, capped by hardware limits (override SIFO_VULKAN_MAX_BINDING_MIB)")
     print("Adapter class:", "software/CPU" if software else "hardware/unknown")
     device.destroy()
     if software:
