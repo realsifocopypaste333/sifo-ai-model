@@ -3586,11 +3586,18 @@ def create_native_ollama_server(
                             passage = str(source.get("content") or "")[:1_500]
                             source_url = str(metadata.get("source_url") or "").replace("\n", " ")[:2_048]
                             published_at = str(metadata.get("published_at") or "").replace("\n", " ")[:100]
+                            source_date = str(metadata.get("source_date") or "").replace("\n", " ")[:100]
+                            date_type = str(metadata.get("date_type") or "")[:50]
                             evidence_level = str(metadata.get("evidence_level") or "saved-reference")[:80]
+                            date_label = (
+                                f"; published={published_at}" if published_at else
+                                f"; last_revised={source_date}" if source_date and date_type == "last_revision" else
+                                ""
+                            )
                             header = (
                                 f"\n[Source: {source_type} / {title[:350]}; trust={trust}; "
                                 f"evidence={evidence_level}"
-                                + (f"; published={published_at}" if published_at else "")
+                                + date_label
                                 + (f"; url={source_url}" if source_url else "")
                                 + "]\n"
                             )
@@ -3765,6 +3772,8 @@ def create_native_ollama_server(
                                                   "domain": str((item.get("metadata") or {}).get("domain") or ""),
                                                   "source": str((item.get("metadata") or {}).get("source") or ""),
                                                   "date": str((item.get("metadata") or {}).get("published_at") or ""),
+                                                  "source_date": str((item.get("metadata") or {}).get("source_date") or ""),
+                                                  "date_type": str((item.get("metadata") or {}).get("date_type") or ""),
                                               }
                                               for item in web_sources
                                           ],
