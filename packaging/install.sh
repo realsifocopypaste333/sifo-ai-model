@@ -168,48 +168,50 @@ ok "SIFO package and all direct web/media search dependencies installed/refreshe
 say "2b/7 · Probe Vulkan GPU and device limits"
 VULKAN_AVAILABLE=0
 if WGPU_BACKEND_TYPE=Vulkan "$SIFO_HOME/venv/bin/python" - <<'PY'
+import json
 import sys
 
 try:
-    import wgpu
-    adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
-    if adapter is None:
-        raise RuntimeError("wgpu returned no Vulkan adapter")
-    info = dict(adapter.info)
-    adapter_type = str(info.get("adapter_type", "unknown"))
-    adapter_key = adapter_type.lower().replace(" ", "").replace("_", "").replace("-", "")
-    software = bool(getattr(adapter, "is_software", False)) or adapter_key in {"cpu", "software"}
-    device = adapter.request_device_sync()
-    limits = dict(getattr(device, "limits", {}) or {})
-    print("Vulkan adapter:", info)
-    print("Vulkan device limits:", {
-        key: limits.get(key) for key in (
-            "max_buffer_size", "max_storage_buffer_binding_size",
-            "max_compute_workgroups_per_dimension",
-        ) if key in limits
-    })
-    print("SIFO runtime policy: dedicated GPUs use physical VRAM capacity minus a small driver reserve; reserve 10% of the remaining budget for scratch buffers. UMA keeps a conservative shared-memory budget capped at 2 GiB.")
-    print("SIFO max storage binding: 128 MiB default, capped by hardware limits (override SIFO_VULKAN_MAX_BINDING_MIB)")
-    print("Adapter class:", "software/CPU" if software else "hardware/unknown")
-    device.destroy()
-    if software:
-        raise RuntimeError("only a software/CPU Vulkan adapter was selected")
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    backend = VulkanComputeBackend()
+    try:
+        print("Vulkan adapter:", backend.adapter_info)
+        print("Vulkan runtime memory/capability profile:")
+        print(json.dumps(backend.capability_info, indent=2, sort_keys=True))
+        print(
+            "SIFO storage binding: 128 MiB default, capped by hardware limits "
+            "and the measured free-VRAM working budget "
+            "(override SIFO_VULKAN_MAX_BINDING_MIB to lower it)."
+        )
+        print(
+            "SIFO weight policy: resident cache uses at most 75% of safe free "
+            "VRAM; remaining capacity is reserved for GPU scratch/staging. "
+            "Forced Vulkan streams bounded weight tiles when the full model "
+            "does not fit."
+        )
+        print(
+            "Dedicated GPU eligibility: at least 2048 MiB physical VRAM "
+            "(override SIFO_VULKAN_MIN_VRAM_MIB only for diagnostics)."
+        )
+    finally:
+        backend.close()
 except Exception as exc:
     print("VULKAN PROBE FAILED:", exc, file=sys.stderr)
     raise SystemExit(3)
 PY
 then
   VULKAN_AVAILABLE=1
-  ok "A hardware Vulkan compute adapter is available; runtime will reserve the complete model weight set in VRAM."
-  ok "Default inference policy: Vulkan REQUIRED; all projection and vocabulary weights must be resident in VRAM."
+  ok "Vulkan hardware, minimum VRAM, live free-memory budget, and compute pipeline initialized."
+  ok "Default inference policy: Vulkan REQUIRED; resident weights when they fit, otherwise bounded GPU tile streaming."
 else
   VULKAN_AVAILABLE=0
-  printf '  %sVulkan GPU not ready or safe memory could not be verified. SIFO will automatically use CPU.%s\n' "$Y" "$N"
+  printf '  %sVulkan GPU not ready or safe memory could not be verified. Auto mode may use CPU; forced Vulkan will fail closed.%s\n' "$Y" "$N"
   printf '  Debian/Ubuntu AMD/Intel: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
   printf '  NVIDIA: install the matching vendor driver for this kernel, then reboot.\n'
   printf '  Check with: vulkaninfo --summary\n'
-  if [[ "$SIFO_BACKEND" == "vulkan" || "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
-    die "Vulkan is required, but a hardware Vulkan adapter could not be initialized. Install/fix the GPU driver and rerun install.sh."
+  if [[ "$SIFO_BACKEND" == "vulkan" || "\${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
+    die "Vulkan is required, but GPU initialization, the 2 GiB dedicated-VRAM gate, or live memory admission failed. Install/fix the GPU driver or free VRAM, then rerun install.sh."
   fi
   ok "Vulkan is unavailable; auto mode may use the CPU reference backend."
 fi
