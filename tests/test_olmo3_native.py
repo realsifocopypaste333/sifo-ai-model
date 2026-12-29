@@ -821,7 +821,7 @@ def test_native_linear_many_reuses_cached_fused_int8_tiles_during_decode():
     model.projection_tile_dtype = "bfloat16"
     model.projection_weight_format = "int8"
     model.projection_source_itemsize = 2
-    model.projection_tile_bytes = 4
+    model.projection_tile_bytes = 8
     model.checkpoint = type("Checkpoint", (), {"model_id": "fixture"})()
 
     def fail_if_host_projection_read(*_args, **_kwargs):
