@@ -80,8 +80,71 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             cached_int8, (left_vector * 2.0) @ dequantized,
             rtol=2e-4, atol=2e-4,
         )
+        # All remaining OLMo decoder math must also run through Vulkan WGSL.
+        sample = rng.standard_normal((3, 8), dtype=np.float32)
+        norm_weight = rng.standard_normal(8, dtype=np.float32)
+        norm_actual = backend.rms_norm(sample, norm_weight, 1e-5)
+        norm_expected = (
+            sample * (1.0 / np.sqrt(np.mean(sample * sample, axis=-1, keepdims=True) + 1e-5))
+        ) * norm_weight
+        np.testing.assert_allclose(norm_actual, norm_expected, rtol=2e-5, atol=2e-5)
+
+        silu_actual = backend.silu(sample)
+        silu_expected = sample / (1.0 + np.exp(-np.clip(sample, -80.0, 80.0)))
+        np.testing.assert_allclose(silu_actual, silu_expected, rtol=2e-5, atol=2e-5)
+
+        added = backend.add(sample, sample * 2.0)
+        np.testing.assert_allclose(added, sample * 3.0, rtol=1e-6, atol=1e-6)
+        multiplied = backend.multiply(sample, sample)
+        np.testing.assert_allclose(multiplied, sample * sample, rtol=1e-6, atol=1e-6)
+        biased = backend.add_bias(sample, np.arange(8, dtype=np.float32))
+        np.testing.assert_allclose(
+            biased, sample + np.arange(8, dtype=np.float32), rtol=1e-6, atol=1e-6
+        )
+
+        from sifo.runtime.olmo3_graph import (
+            apply_rope_sequence as cpu_rope,
+            grouped_causal_attention_sequence as cpu_attention,
+        )
+
+        rope_q = rng.standard_normal((3, 4, 8), dtype=np.float32)
+        rope_k = rng.standard_normal((3, 2, 8), dtype=np.float32)
+        inv_freq = np.array([1.0, 0.3, 0.07, 0.01], dtype=np.float32)
+        rope_actual = backend.apply_rope(
+            rope_q, rope_k, inv_freq, start_position=5, attention_factor=1.2
+        )
+        rope_expected = cpu_rope(
+            rope_q, rope_k, inv_freq, 1.2, start_position=5
+        )
+        np.testing.assert_allclose(rope_actual[0], rope_expected[0], rtol=2e-5, atol=2e-5)
+        np.testing.assert_allclose(rope_actual[1], rope_expected[1], rtol=2e-5, atol=2e-5)
+
+        attention_q = rng.standard_normal((2, 4, 8), dtype=np.float32)
+        attention_k = rng.standard_normal((4, 2, 8), dtype=np.float16)
+        attention_v = rng.standard_normal((4, 2, 8), dtype=np.float16)
+        attention_actual = backend.grouped_attention(
+            attention_q,
+            np.transpose(attention_k, (1, 0, 2)),
+            np.transpose(attention_v, (1, 0, 2)),
+            num_query_heads=4,
+            query_start_position=2,
+            key_start_position=0,
+            sliding_window=3,
+        )
+        attention_expected = cpu_attention(
+            attention_q, attention_k, attention_v,
+            num_query_heads=4,
+            query_start_position=2,
+            key_start_position=0,
+            sliding_window=3,
+        )
+        np.testing.assert_allclose(
+            attention_actual, attention_expected, rtol=5e-3, atol=5e-3
+        )
+
         stats = backend.cache_stats()
-        assert stats["dispatches"] >= 4
+        assert stats["dispatches"] >= 11
+        assert stats["operator_dispatches"] >= 7
         assert stats["readback_bytes"] > 0
         assert stats["weight_cache_hits"] >= 1
         assert backend.capability_info["backend"] == "Vulkan"
