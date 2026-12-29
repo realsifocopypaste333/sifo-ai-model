@@ -748,7 +748,8 @@ class VulkanComputeBackend:
         # device memory for the actual model session.
         with self._lock:
             # A narrow storage-binding limit may split this temporary matrix
-            # into multiple cached column tiles. Remove every tile by prefix.
+            # into multiple cached column tiles. Remove every tile and bind
+            # group that still references those disposable startup buffers.
             for full_key in tuple(self._weight_cache):
                 if full_key[:len(cache_key)] != cache_key:
                     continue
@@ -758,6 +759,8 @@ class VulkanComputeBackend:
                     cached[0].destroy()
                 except Exception:
                     pass
+            self._bind_group_cache.clear()
+            self._model_cache_policy.pop((cache_key[0], weight_format), None)
 
         return {
             "selected": bool(selected),
@@ -766,7 +769,7 @@ class VulkanComputeBackend:
             "gpu_tokens_per_second_estimate": 1.0 / max(gpu_seconds, 1e-12),
             "cpu_tokens_per_second_estimate": 1.0 / max(cpu_seconds, 1e-12),
             "reason": (
-                "Vulkan passed correctness and is within 15% of or faster than NumPy"
+                "Vulkan passed correctness and is within 5% of or faster than NumPy"
                 if selected
                 else "NumPy CPU matvec is more than 15% faster on this device"
             ),
