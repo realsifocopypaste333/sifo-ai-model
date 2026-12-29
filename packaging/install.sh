@@ -179,7 +179,6 @@ try:
     adapter_type = str(info.get("adapter_type", "unknown"))
     adapter_key = adapter_type.lower().replace(" ", "").replace("_", "").replace("-", "")
     software = bool(getattr(adapter, "is_software", False)) or adapter_key in {"cpu", "software"}
-    default_cache_mib = 0 if software else 384 if adapter_key == "integratedgpu" else 1280
     device = adapter.request_device_sync()
     limits = dict(getattr(device, "limits", {}) or {})
     print("Vulkan adapter:", info)
@@ -189,7 +188,7 @@ try:
             "max_compute_workgroups_per_dimension",
         ) if key in limits
     })
-    print(f"SIFO GPU weight-cache default: {default_cache_mib} MiB (override SIFO_VULKAN_WEIGHT_CACHE_MIB)")
+    print("SIFO runtime policy: query current free VRAM, reserve driver headroom, cap SIFO at 2 GiB, then admit the full working set or use CPU.")
     print("SIFO max storage binding: 128 MiB default, capped by hardware limits (override SIFO_VULKAN_MAX_BINDING_MIB)")
     print("Adapter class:", "software/CPU" if software else "hardware/unknown")
     device.destroy()
@@ -201,19 +200,18 @@ except Exception as exc:
 PY
 then
   VULKAN_AVAILABLE=1
-  ok "A hardware Vulkan compute adapter is available."
-  if [[ "$SIFO_BACKEND" == "auto" ]]; then
-    ok "Default inference policy: Vulkan GPU-first; CPU fallback only if hardware Vulkan cannot initialize."
-  fi
+  ok "A hardware Vulkan compute adapter is available; runtime will verify free VRAM before allocation."
+  ok "Default inference policy: Vulkan preferred; CPU fallback when the GPU memory/capability budget is insufficient."
 else
   VULKAN_AVAILABLE=0
   printf '  %sVulkan GPU not ready. SIFO will automatically use CPU in GPU-first auto mode.%s\n' "$Y" "$N"
   printf '  Debian/Ubuntu AMD/Intel: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
   printf '  NVIDIA: install the matching vendor driver for this kernel, then reboot.\n'
   printf '  Check with: vulkaninfo --summary\n'
-  if [[ "$SIFO_BACKEND" == "vulkan" || "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
-    die "A hardware Vulkan adapter is required by the selected backend, but it could not be initialized."
+  if [[ "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
+    die "SIFO_REQUIRE_VULKAN=1 but a hardware Vulkan adapter could not be initialized."
   fi
+  ok "Installation will continue; SIFO will use CPU unless a safe Vulkan adapter is available at runtime."
 fi
 
 say "3/7 · Download and assemble the SIFO SQLite release (resumable)"
