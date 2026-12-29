@@ -1885,17 +1885,17 @@ def _verify_answer_format(
     )
     toc_lines = [
         line for line in lines
-        if re.search(r"\]\(#[^)]+\)", line) and "|" in line
+        if re.search(r"\\]\\(#[^)]+\\)", line) and "|" in line
     ]
-    toc_targets = re.findall(r"\]\(#([^)]+)\)", "\n".join(toc_lines))
+    toc_targets = re.findall(r"\\]\\(#([^)]+)\\)", "\\n".join(toc_lines))
     toc_required = wikipro_required and len(words) >= 80
     missing_toc = toc_required and len(toc_targets) < 3
     broken_toc_links = False
     if toc_required and not missing_toc:
         slugs = set()
         for heading in h2_headings:
-            slug = re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE)
-            slug = re.sub(r"\s+", "-", slug.strip())
+            slug = re.sub(r"[^\\w -]", "", heading.casefold(), flags=re.UNICODE)
+            slug = re.sub(r"\\s+", "-", slug.strip())
             slugs.add(slug)
         broken_toc_links = any(target not in slugs for target in toc_targets)
 
