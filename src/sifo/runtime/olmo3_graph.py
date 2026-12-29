@@ -1040,7 +1040,8 @@ class OLMo3CPUReferenceGraph:
             tensor_name = getattr(
                 self.model, "output_vocab_tensor_name", "output-vocabulary"
             )
-            cache_key = (model_id + ":vocab", tensor_name, start, end)
+            # Share one full-model cache admission policy with transformer layers.
+            cache_key = (model_id, tensor_name, start, end)
             weight_shape = (int(hidden32.shape[-1]), end - start)
             int8_mode = (
                 self.backend is not None
@@ -1080,8 +1081,8 @@ class OLMo3CPUReferenceGraph:
                             output_rows.T,
                             cache_key=cache_key,
                             cache_model_bytes=int(getattr(
-                                self.model, "output_vocab_projection_bytes_bf16",
-                                output_rows.size * 2,
+                                self.model, "device_projection_cache_bytes_bf16",
+                                getattr(self.model, "output_vocab_projection_bytes_bf16", output_rows.size * 2),
                             )),
                         )
                     else:
