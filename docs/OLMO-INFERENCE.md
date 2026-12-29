@@ -62,3 +62,8 @@ INT8 cache mode is an approximate-weight execution path, not bit-identical BF16 
 
 
 For low-RAM hosts, the decoded host projection LRU is capped at 128 MiB by default rather than using nearly all currently available memory. Set `SIFO_HOST_PROJECTION_CACHE_MIB` to raise that cap for CPU-only systems with more RAM, or set it to `0` to keep decoded BF16 tiles file-backed. The disposable, checksum-verified projection mmap remains rebuildable from SQLite.
+
+
+### Bounded-memory prompt prefill
+
+Prompt prefill is processed in 128-token chunks. K/V for the current layer is prepared in bounded chunks, then query, attention output, and gate/up MLP activations are computed chunk-by-chunk. The final layer K/V is committed to the normal bounded/full-attention or SWA ring cache only after that layer has completed. Absolute query/key positions preserve causal masking across chunk boundaries, and sliding-window attention skips key tiles older than the active window. This reduces peak activation memory; it does not reduce the configured prompt-token budget or discard prompt text. Chunked prefill is covered by parity tests against sequential token forward and full-sequence sliding attention.
