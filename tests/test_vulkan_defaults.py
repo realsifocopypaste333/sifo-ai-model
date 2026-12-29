@@ -364,9 +364,9 @@ def test_vulkan_cache_budget_distinguishes_discrete_integrated_and_software_adap
     software = SimpleNamespace(info={"adapter_type": "CPU"}, is_software=True)
     unknown = SimpleNamespace(info={"adapter_type": "Other"}, is_software=False)
 
-    assert _adapter_memory_profile(discrete) == ("DiscreteGpu", False, 384)
-    assert _adapter_memory_profile(integrated) == ("Integrated-GPU", False, 128)
-    assert _adapter_memory_profile(integrated_underscore) == ("Integrated_GPU", False, 128)
+    assert _adapter_memory_profile(discrete) == ("DiscreteGpu", False, 1280)
+    assert _adapter_memory_profile(integrated) == ("Integrated-GPU", False, 384)
+    assert _adapter_memory_profile(integrated_underscore) == ("Integrated_GPU", False, 384)
     assert _adapter_memory_profile(software) == ("CPU", True, 0)
     assert _adapter_memory_profile(unknown) == ("Other", False, 128)
 
