@@ -35,25 +35,16 @@ Query device features/extensions and support capability-based paths. Compile GLS
 The native OLMo 3 launcher defaults to forced Vulkan. A real hardware Vulkan
 adapter is required; software/CPU Vulkan adapters are rejected by default.
 
-### Minimum GPU memory
+### GPU memory admission (no fixed VRAM minimum)
 
-- Dedicated/discrete GPUs must report at least **2,048 MiB of physical VRAM**
-  (\`SIFO_VULKAN_MIN_VRAM_MIB\`, default \`2048\`). This is a device eligibility
-  threshold, not a promise that all 2 GiB can be allocated to one process.
-- The 2 GiB threshold is checked against physical/total VRAM. It is not inferred
-  from system RAM, a device name, or a guessed GPU specification.
-- Integrated/UMA GPUs are handled separately because they share host memory;
-  their budget uses measured \`MemAvailable\` with a 50% limit and a 2 GiB ceiling.
-- A dedicated GPU with at least 2 GiB total VRAM remains eligible when the model
-  does not fit entirely in currently free VRAM. In forced Vulkan mode, that case
-  uses bounded GPU weight tiles rather than switching to CPU.
+- There is no fixed 2 GiB or other minimum dedicated-VRAM requirement. A physical GPU is eligible when it exposes a working Vulkan compute adapter and the active Vulkan working set can be safely allocated.
+- Admission is based on live device-memory information when available, bounded Vulkan buffers, runtime reserves, and actual allocation results. The full model does not need to fit in VRAM; model tensors may be streamed from SQLite through bounded host-RAM staging into reusable Vulkan buffers.
+- Integrated/UMA GPUs share host memory. Their budget is derived from measured available system memory with a conservative shared-memory cap; the cap is not a minimum requirement.
 
 ### Live allocation budget
 
 On supported Linux NVIDIA/AMD hardware, the runtime matches the selected Vulkan
-adapter to \`nvidia-smi\` or DRM memory counters. It records both total and
-currently-free memory. **Total VRAM is used only for the 2 GiB eligibility
-check; all allocation budgets are derived from the currently-free snapshot.**
+adapter to \`nvidia-smi\` or DRM memory counters. It records total and currently-free memory when the driver exposes reliable counters. Allocation budgets are derived from the live free-memory snapshot; when no reliable counter is available, the runtime uses a conservative bounded host-RAM staging budget and relies on actual Vulkan allocations as the final authority.
 Unknown or ambiguous adapters fail closed instead of borrowing another GPU's
 memory numbers.
 
@@ -78,7 +69,7 @@ releases the affected model's cached weights and retries that matrix using the
 reusable streaming buffer. This retry keeps matrix computation on Vulkan; it
 changes only the weight-residency strategy. It does not overcommit VRAM.
 
-### Forced Vulkan versus auto mode
+### Mandatory Vulkan selection and CPU-only hardware fallback
 
 - In explicitly forced \`vulkan\` mode (the default), the runtime does not reject
   a model merely because its complete projection + vocabulary weight set exceeds
@@ -120,9 +111,9 @@ The GPU-resident implementation is accepted only when all stages below are imple
 4. **KV cache.** Implement GPU-side append/read of ring-window and full-context KV blocks, correct absolute positions, safe wraparound, bounded memory, and explicit reset on cancellation/error. Avoid per-token CPU copies.
 5. **MLP, residual and embedding.** Implement exact SiLU-gated MLP, residual adds, final norm, token embedding lookup, output-head projection and device-side logits preparation. Sampling may begin on GPU only after deterministic parity and random-state semantics are defined.
 6. **Command scheduling and transfers.** Batch multiple operators in command encoders, reuse bind groups/pipelines and staging buffers, avoid queue-wide waits in the token loop, and use asynchronous readback only at actual host-consumption boundaries. Never make a readback asynchronous while the next CPU operator still depends on its contents.
-7. **Capability and memory policy.** Probe physical-device limits/features, validate workgroup/storage limits, and reserve memory headroom. Prefer Vulkan when the complete supported working set fits; automatically choose CPU when memory or required capabilities are insufficient before output is emitted, and report the reason. A diagnostic `SIFO_REQUIRE_VULKAN=1` setting may opt into fail-closed startup for hardware qualification. Expose selected adapter, feature set, cache residency, dispatch count, bytes uploaded/read back, synchronization waits, evictions and fallback counters.
+7. **Capability and memory policy.** Probe physical-device limits/features, validate workgroup/storage limits, and reserve memory headroom. Select Vulkan whenever a compatible physical Vulkan GPU exists. If memory or required capabilities are insufficient, fail before output and report the reason; do not switch model arithmetic to CPU. CPU model inference is allowed only when no compatible physical Vulkan GPU exists. Expose selected adapter, feature set, cache residency, dispatch count, bytes uploaded/read back, synchronization waits, evictions and fallback counters.
 8. **Correctness and performance acceptance.** Compare every operator and full logits against the CPU reference on fixed fixtures and real OLMo 3 checkpoints; include tolerances by dtype and edge cases (long context, SWA wrap, full attention, batch-one decode, prefill chunking, cancellation, OOM and restart). Benchmark warm/cold prefill tokens/s, decode tokens/s, p50/p95 token latency, peak device memory, upload/readback bytes per generated token and CPU utilization. Record GPU model, driver, Vulkan API, compiler/runtime versions, power mode, clock and test command. Do not accept performance based on matmul microbenchmarks alone.
 
 ### Definition of Vulkan max
 
-A Vulkan-max release must show the decoder graph's supported operators running on the physical Vulkan device, no CPU fallback in a forced-Vulkan run, and no routine host readback between decoder operators. It must pass CPU-reference parity and demonstrate a reproducible end-to-end decode/prefill improvement on named hardware. Unsupported hardware must select CPU and report the precise capability or memory reason before generation; it must not silently degrade. Until these conditions are met, describe the runtime as **Vulkan-accelerated dense projections**, not a full Vulkan transformer.
+A Vulkan-max release must show the decoder graph's supported operators running on the physical Vulkan device, no CPU model-inference fallback on Vulkan-capable hardware, and no routine host readback between decoder operators. It must pass CPU-reference parity and demonstrate a reproducible end-to-end decode/prefill improvement on named hardware. A machine without a compatible physical Vulkan GPU may select CPU and must report that hardware limitation before generation. A machine with a Vulkan GPU must never silently degrade to CPU. Until these conditions are met, describe the runtime as **Vulkan-accelerated dense projections**, not a full Vulkan transformer.
