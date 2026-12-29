@@ -2076,6 +2076,173 @@ def _person_answer_needs_retry(
     words = re.findall(r"[\w'-]+", text, flags=re.UNICODE)
     return len(words) < (12 if brief else 35)
 
+def _wikipro_article_fallback(
+    answer: str,
+    query: str,
+    intent: str,
+    sources: Iterable[Mapping[str, Any]] = (),
+) -> str:
+    """Render a safe, evidence-limited WikiPro article when model repair still misses the schema."""
+    raw = re.sub(r"<nav\b[^>]*>.*?</nav>", "", str(answer or ""), flags=re.I | re.S)
+    title_match = re.search(r"(?m)^#\s+(.+?)\s*$", raw)
+    title = title_match.group(1).strip() if title_match else ""
+    if not title:
+        title = re.sub(
+            r"(?i)^(?:who is|who was|what is|where is|why does|tell me about|siapa(?: itu)?|apa itu|di mana|mengapa)\s+",
+            "", str(query or "").strip(),
+        ).rstrip(" ?.!") or "Article"
+    title = re.sub(r"[#*_|<>]", "", title).strip()[:180] or "Article"
+
+    lines = raw.splitlines()
+    table_lines: list[str] = []
+    for index in range(len(lines) - 1):
+        if "|" not in lines[index] or not re.match(
+            r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$", lines[index + 1]
+        ):
+            continue
+        candidate = [lines[index].strip(), lines[index + 1].strip()]
+        cursor = index + 2
+        while cursor < len(lines) and "|" in lines[cursor] and lines[cursor].strip():
+            candidate.append(lines[cursor].strip())
+            cursor += 1
+        if all(len(row.strip("|").split("|")) == 2 for row in candidate):
+            table_lines = candidate
+        break
+
+    prose_lines = [
+        line.strip() for line in lines
+        if line.strip()
+        and not re.match(r"^#{1,6}\s+", line.strip())
+        and "|" not in line
+        and not line.strip().startswith(chr(96) * 3)
+    ]
+    prose = re.sub(r"\s+", " ", " ".join(prose_lines)).strip()
+    prose = re.sub(r"(?i)^(?:i['’]?m sorry|i am sorry|sorry[,! ]+|i cannot help[^.]*[.]?)\s*", "", prose)
+    prose = re.sub(r"\[([^]]+)\]\((https?://[^)]+)\)", r"\1", prose)
+    sentences = [part.strip() for part in re.split(r"(?<=[.!?])\s+", prose) if part.strip()]
+    if len(sentences) >= 2:
+        lead = " ".join(sentences[:2])
+        remaining = sentences[2:]
+    elif sentences:
+        lead = sentences[0] + " The available evidence is described separately below, and unsupported details are not inferred."
+        remaining = []
+    else:
+        lead = (
+            f"This article addresses {title}. The available context does not establish enough reliable detail "
+            "to make additional factual claims, so evidence gaps are stated explicitly."
+        )
+        remaining = []
+
+    if intent == "person":
+        if re.search(r"\b(siapa|biografi|riwayat|jelaskan)\b", str(query), re.I):
+            headings = [
+                "Latar belakang dan kehidupan awal", "Karier",
+                "Karya utama dan kontribusi", "Pengaruh dan warisan",
+                "Sumber dan batasan",
+            ]
+            table_headers = ("Aspek", "Informasi")
+            toc_headers = ("Daftar isi", "Bagian")
+        else:
+            headings = [
+                "Background and early life", "Career",
+                "Major work and contributions", "Influence and legacy",
+                "Sources and limitations",
+            ]
+            table_headers = ("Field", "Details")
+            toc_headers = ("Contents", "Sections")
+    else:
+        headings_by_intent = {
+            "place": ["Geography and setting", "History and context", "Significance and access", "Sources and limitations"],
+            "cause": ["Primary causes", "How the mechanism works", "Contributing factors", "Sources and limitations"],
+            "troubleshooting": ["Confirmed symptoms", "Likely causes", "Safe checks and fixes", "Sources and limitations"],
+            "how_to": ["Prerequisites", "Steps and procedure", "Expected result and verification", "Sources and limitations"],
+            "comparison": ["Options and criteria", "Key differences", "Trade-offs and implications", "Sources and limitations"],
+            "recommendation": ["Decision criteria", "Options and evidence", "Trade-offs and risks", "Sources and limitations"],
+            "definition": ["Definition and scope", "How it works", "Examples and distinctions", "Sources and limitations"],
+            "summary": ["Overview", "Key points", "Context and qualifications", "Sources and limitations"],
+            "analysis": ["Main findings", "Evidence and assumptions", "Implications and alternatives", "Sources and limitations"],
+            "factual": ["Background and context", "Key details", "Significance", "Sources and limitations"],
+        }
+        headings = headings_by_intent.get(
+            intent, ["Overview", "Key details", "Context and implications", "Sources and limitations"]
+        )
+        table_headers = ("Field", "Details")
+        toc_headers = ("Contents", "Sections")
+
+    if not table_lines:
+        has_sources = any(isinstance(source, Mapping) for source in sources)
+        evidence = "Retrieved reference material is available" if has_sources else "No retrieved reference material is available"
+        table_lines = [
+            f"| {table_headers[0]} | {table_headers[1]} |",
+            "|---|---|",
+            f"| Subject | {title.replace('|', '—')} |",
+            f"| Evidence status | {evidence} |",
+        ]
+
+    toc_rows = []
+    for index in range(0, len(headings), 2):
+        left = headings[index]
+        left_slug = re.sub(r"[^\w -]", "", left.casefold()).strip().replace(" ", "-")
+        if index + 1 < len(headings):
+            right = headings[index + 1]
+            right_slug = re.sub(r"[^\w -]", "", right.casefold()).strip().replace(" ", "-")
+            right_cell = f"[{right}](#{right_slug})"
+        else:
+            right_cell = "—"
+        toc_rows.append(f"| [{left}](#{left_slug}) | {right_cell} |")
+    nav = (
+        '<nav align="right">\n'
+        + f"| {toc_headers[0]} | {toc_headers[1]} |\n|---|---|\n"
+        + "\n".join(toc_rows)
+        + "\n</nav>"
+    )
+
+    section_headings = headings[:-1]
+    chunk_size = max(1, (len(remaining) + len(section_headings) - 1) // len(section_headings))
+    body_sections = []
+    cursor = 0
+    for heading in section_headings:
+        chunk = remaining[cursor:cursor + chunk_size]
+        cursor += chunk_size
+        detail = " ".join(chunk).strip()
+        if len(detail) > 1_500:
+            detail = detail[:1_500].rsplit(" ", 1)[0].rstrip(" ,;:") + "."
+        if not detail:
+            detail = (
+                f"The available context does not establish further reliable details for {heading.casefold()}. "
+                "This evidence gap is stated rather than filled with an unsupported claim."
+            )
+        body_sections.append(f"## {heading}\n\n{detail}")
+
+    source_items = []
+    for source in sources:
+        if not isinstance(source, Mapping):
+            continue
+        metadata = source.get("metadata")
+        metadata = metadata if isinstance(metadata, Mapping) else {}
+        url = str(metadata.get("source_url") or "").strip()
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+            continue
+        label = re.sub(r"[\[\]|]", "", str(source.get("title") or parsed.hostname)).strip()[:180]
+        source_items.append(f"- [{label}]({url})")
+    source_text = (
+        "\n".join(source_items)
+        if source_items else
+        "No source URL was supplied with the current response. Additional factual detail is therefore left unclaimed."
+    )
+    body_sections.append(
+        f"## {headings[-1]}\n\n{source_text}\n\n"
+        "The article distinguishes information present in the available context from facts that could not be established."
+    )
+    return (
+        f"# {title}\n\n{lead}\n\n"
+        + "\n".join(table_lines)
+        + "\n\n" + nav
+        + "\n\n" + "\n\n".join(body_sections)
+    )
+
+
 def _biography_result_text(value: Any, buffered: Iterable[str]) -> str:
     """Collect one answer from either a string result, callback fragments, or text chunks."""
     if isinstance(value, str):
