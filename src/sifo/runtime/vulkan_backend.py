@@ -49,6 +49,26 @@ def _round_capacity(size: int) -> int:
     return 1 << (required - 1).bit_length()
 
 
+def _quantize_bf16_per_output_channel(values: np.ndarray) -> np.ndarray:
+    """Pack a [K,N] BF16 matrix as signed INT8 plus one FP32 scale per output."""
+    source = np.asarray(values)
+    if source.ndim != 2 or source.dtype != np.uint16:
+        raise ValueError("INT8 Vulkan quantization expects a two-dimensional BF16 matrix")
+    weights = (source.astype(np.uint32, copy=False) << 16).view(np.float32)
+    if not np.isfinite(weights).all():
+        raise ValueError("INT8 Vulkan weights must contain only finite values")
+    maxima = np.max(np.abs(weights), axis=0)
+    scales = np.where(maxima > 0.0, maxima / 127.0, 1.0).astype(np.float32)
+    quantized = np.clip(np.rint(weights / scales[None, :]), -127, 127).astype(np.int8)
+    raw = np.ascontiguousarray(quantized).view(np.uint8).reshape(-1)
+    padding = (-raw.size) % 4
+    if padding:
+        raw = np.pad(raw, (0, padding), mode="constant")
+    packed_weights = raw.view(np.uint32)
+    packed_scales = np.ascontiguousarray(scales, dtype=np.float32).view(np.uint32)
+    return np.concatenate((packed_weights, packed_scales))
+
+
 def _adapter_memory_profile(adapter: Any) -> tuple[str, bool, int]:
     """Return normalized type, software flag, and conservative default cache MiB."""
     info = dict(adapter.info)
@@ -64,8 +84,8 @@ def _adapter_memory_profile(adapter: Any) -> tuple[str, bool, int]:
     )
     default_cache_mib = (
         0 if software
-        else 384 if normalized == "discretegpu"
-        else 128
+        else 1280 if normalized == "discretegpu"
+        else 384
     )
     return adapter_type, software, default_cache_mib
 
@@ -254,6 +274,16 @@ class VulkanComputeBackend:
     ) -> tuple[Any, np.ndarray | None, int]:
         """Return a packed device buffer, upload data on misses, and byte size."""
         values = np.asarray(values)
+        cache_key = None if key is None else (*key, tuple(values.shape), weight_format)
+        # Check the resident GPU cache before source conversion/quantization.
+        if cache_key is not None:
+            cached = self._weight_cache.pop(cache_key, None)
+            if cached is not None:
+                self._weight_cache[cache_key] = cached
+                self._stats["weight_cache_hits"] += 1
+                return cached[0], None, int(cached[1])
+            self._stats["weight_cache_misses"] += 1
+
         if weight_format == "float32":
             packed = np.ascontiguousarray(values, dtype=np.float32).view(np.uint32)
         elif weight_format == "bfloat16":
@@ -265,31 +295,18 @@ class VulkanComputeBackend:
                 padded[:-1] = flat
                 flat = padded
             if sys.byteorder == "little":
-                # BF16 is little-endian in the SQLite checkpoint. On little-
-                # endian hosts, a view packs adjacent words with zero copies.
                 packed = flat.view(np.uint32)
             else:
                 pairs = flat.reshape(-1, 2)
                 packed = np.empty(pairs.shape[0], dtype=np.uint32)
                 packed[:] = pairs[:, 0]
-                np.bitwise_or(
-                    packed,
-                    pairs[:, 1].astype(np.uint32) << 16,
-                    out=packed,
-                )
+                np.bitwise_or(packed, pairs[:, 1].astype(np.uint32) << 16, out=packed)
+        elif weight_format == "int8":
+            packed = _quantize_bf16_per_output_channel(values)
         else:
             raise ValueError(f"unsupported Vulkan weight format: {weight_format}")
 
         size = int(packed.nbytes)
-        cache_key = None if key is None else (*key, tuple(values.shape), weight_format)
-        if cache_key is not None:
-            cached = self._weight_cache.pop(cache_key, None)
-            if cached is not None:
-                self._weight_cache[cache_key] = cached
-                self._stats["weight_cache_hits"] += 1
-                return cached[0], None, size
-            self._stats["weight_cache_misses"] += 1
-
         self._stats["weight_uploads"] += 1
         if cache_key is not None and self.weight_cache_limit_bytes > 0 and size <= self.weight_cache_limit_bytes:
             while self._weight_cache and self._weight_cache_bytes + size > self.weight_cache_limit_bytes:
@@ -348,6 +365,22 @@ class VulkanComputeBackend:
         return self._matmul_weighted(
             left, right, cache_key=cache_key,
             cache_model_bytes=cache_model_bytes, weight_format="bfloat16",
+        )
+
+    def matmul_int8_weighted(
+        self,
+        left: np.ndarray,
+        right: np.ndarray,
+        *,
+        cache_key: tuple[Any, ...],
+        cache_model_bytes: int | None = None,
+    ) -> np.ndarray:
+        """Compute FP32 A @ BF16 B using cached per-output-channel INT8 weights."""
+        if np.asarray(right).dtype != np.uint16:
+            raise ValueError("INT8 Vulkan quantization requires BF16 source words")
+        return self._matmul_weighted(
+            left, right, cache_key=cache_key,
+            cache_model_bytes=cache_model_bytes, weight_format="int8",
         )
 
     def _matmul_weighted(
@@ -420,13 +453,17 @@ class VulkanComputeBackend:
             row_tile = max(1, min(m, self.safe_binding_bytes // input_row_bytes,
                                  self._max_workgroups * 16))
             output = np.empty((m, n), dtype=np.float32)
-            weight_item_bytes = 4 if weight_format == "float32" else 2
+            weight_item_bytes = (
+                4 if weight_format == "float32" else 1 if weight_format == "int8" else 2
+            )
             for row_start in range(0, m, row_tile):
                 row_end = min(m, row_start + row_tile)
                 a_tile = np.ascontiguousarray(a[row_start:row_end])
                 row_count = row_end - row_start
                 if weight_format == "float32":
                     max_by_weight = self.safe_binding_bytes // input_row_bytes
+                elif weight_format == "int8":
+                    max_by_weight = max(1, self.safe_binding_bytes // (k + 4))
                 else:
                     max_by_weight = max(1, (self.safe_binding_bytes // 4) * 2 // k)
                 max_by_output = self.safe_binding_bytes // (row_count * 4)
@@ -440,7 +477,12 @@ class VulkanComputeBackend:
                         tile_key, weight_view, weight_format=weight_format,
                     )
                     logical_bytes = k * (col_end - col_start) * weight_item_bytes
-                    expected_bytes = logical_bytes if weight_format == "float32" else ((logical_bytes + 3) // 4) * 4
+                    if weight_format == "float32":
+                        expected_bytes = logical_bytes
+                    elif weight_format == "int8":
+                        expected_bytes = ((logical_bytes + 3) // 4) * 4 + (col_end - col_start) * 4
+                    else:
+                        expected_bytes = ((logical_bytes + 3) // 4) * 4
                     if tile_bytes != expected_bytes:
                         raise VulkanBackendError("invalid packed weight-buffer size")
                     product = self._dispatch_tile(
@@ -498,7 +540,12 @@ class VulkanComputeBackend:
         weight_format: str = "float32",
     ) -> np.ndarray:
         m, k = a.shape
-        expected_bytes = k * n * 4 if weight_format == "float32" else ((k * n + 1) // 2) * 4
+        if weight_format == "float32":
+            expected_bytes = k * n * 4
+        elif weight_format == "int8":
+            expected_bytes = ((k * n + 3) // 4) * 4 + n * 4
+        else:
+            expected_bytes = ((k * n + 1) // 2) * 4
         if n < 1 or b_bytes != expected_bytes:
             raise VulkanBackendError("invalid Vulkan weight-buffer dimensions")
         output_bytes = m * n * 4
@@ -519,7 +566,8 @@ class VulkanComputeBackend:
             self.queue.write_buffer(a_buffer, 0, a)
             if weight_data is not None:
                 self.queue.write_buffer(b_buffer, 0, weight_data)
-            params = np.asarray([m, n, k, 0 if weight_format == "float32" else 1], dtype=np.uint32)
+            format_id = {"float32": 0, "bfloat16": 1, "int8": 2}[weight_format]
+            params = np.asarray([m, n, k, format_id], dtype=np.uint32)
             self.queue.write_buffer(params_buffer, 0, params)
             bind_group = self._get_bind_group(
                 a_buffer, b_buffer, c_buffer, params_buffer,
@@ -698,6 +746,15 @@ fn weight_value(index: u32) -> f32 {
         let packed = b[index >> 1u];
         let bits = select(packed & 0xffffu, packed >> 16u, (index & 1u) == 1u);
         return bitcast<f32>(bits << 16u);
+    }
+    if (p.weight_format == 2u) {
+        let packed = b[index >> 2u];
+        let shift = (index & 3u) * 8u;
+        let byte_value = (packed >> shift) & 0xffu;
+        let signed_value = bitcast<i32>(byte_value << 24u) >> 24;
+        let scale_offset = (p.k * p.n + 3u) >> 2u;
+        let scale = bitcast<f32>(b[scale_offset + (index % p.n)]);
+        return f32(signed_value) * scale;
     }
     return bitcast<f32>(b[index]);
 }
