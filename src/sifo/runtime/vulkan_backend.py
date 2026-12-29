@@ -84,8 +84,8 @@ def _adapter_memory_profile(adapter: Any) -> tuple[str, bool, int]:
     )
     default_cache_mib = (
         0 if software
-        else 1280 if normalized == "discretegpu"
-        else 384
+        else 384 if normalized == "integratedgpu"
+        else 1280
     )
     return adapter_type, software, default_cache_mib
 
