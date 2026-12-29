@@ -354,7 +354,6 @@ class SQLiteNativeOLMo3Model:
         projection_elements = sum(
             int(np.prod(shape, dtype=np.int64)) for shape in projection_shapes
         )
-        projection_output_channels = sum(int(shape[0]) for shape in projection_shapes)
         self.device_projection_bytes = projection_elements * 4
         self.device_projection_bytes_bf16 = projection_elements * 2
         # Symmetric per-output-channel INT8 storage: one signed byte per weight
@@ -712,7 +711,8 @@ class SQLiteNativeOLMo3Model:
             )
         flattened = values.reshape(-1, input_columns)
         if (
-            backend is not None
+            flattened.shape[0] == 1
+            and backend is not None
             and getattr(self, "projection_weight_format", "bfloat16") == "int8"
             and callable(getattr(backend, "matmul_int8_weighted", None))
         ):
