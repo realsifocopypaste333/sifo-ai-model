@@ -9,6 +9,7 @@ on:
       - sifo-native-ai-003
       - sifo-native-ai-004
       - sifo-ai-native-004
+      - sifo-wikipro-vulkan-max
   pull_request:
     branches:
       - master
@@ -17,6 +18,7 @@ on:
       - sifo-native-ai-003
       - sifo-native-ai-004
       - sifo-ai-native-004
+      - sifo-wikipro-vulkan-max
 
 # New commits supersede older checks on the same branch; do not waste runners
 # validating stale trees while the newest commit waits in the queue.
