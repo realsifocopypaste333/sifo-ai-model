@@ -7,6 +7,7 @@ arrays during token execution.
 from __future__ import annotations
 
 from collections import OrderedDict
+import os
 from dataclasses import dataclass
 from typing import Any, Iterable
 
@@ -346,23 +347,41 @@ class SQLiteNativeOLMo3Model:
             raise NativeRuntimeError(
                 "native OLMo 3 checkpoint requires BF16 weights: " + "; ".join(non_bf16[:8])
             )
-        # The Vulkan cache is useful across decode steps only when the complete
-        # set of dense layer projections can remain resident. Weights are
-        # currently expanded from BF16 to FP32 for the shader, so budget 4
-        # bytes per matrix element. Embeddings/logit tables stay CPU-side.
-        projection_elements = sum(
-            int(np.prod(shape, dtype=np.int64))
-            for name, shape in expected_shapes.items()
+        projection_shapes = [
+            shape for name, shape in expected_shapes.items()
             if name.startswith("model.layers.") and len(shape) == 2
+        ]
+        projection_elements = sum(
+            int(np.prod(shape, dtype=np.int64)) for shape in projection_shapes
         )
+        projection_output_channels = sum(int(shape[0]) for shape in projection_shapes)
         self.device_projection_bytes = projection_elements * 4
         self.device_projection_bytes_bf16 = projection_elements * 2
+        # Symmetric per-output-channel INT8 storage: one signed byte per weight
+        # plus one FP32 scale per output channel. Include each tensor's padding.
+        self.device_projection_bytes_int8 = sum(
+            ((int(np.prod(shape, dtype=np.int64)) + 3) // 4) * 4
+            + int(shape[0]) * 4
+            for shape in projection_shapes
+        )
+        self.projection_weight_format = os.environ.get(
+            "SIFO_VULKAN_WEIGHT_FORMAT", "int8"
+        ).strip().lower()
+        if self.projection_weight_format not in {"int8", "bfloat16"}:
+            raise NativeRuntimeError(
+                "SIFO_VULKAN_WEIGHT_FORMAT must be 'int8' or 'bfloat16'"
+            )
         self.output_vocab_tensor_name = (
             "model.embed_tokens.weight"
             if tie_word_embeddings else "lm_head.weight"
         )
+        output_vocab_shape = expected_shapes[self.output_vocab_tensor_name]
         self.output_vocab_projection_bytes_bf16 = (
-            int(np.prod(expected_shapes[self.output_vocab_tensor_name], dtype=np.int64)) * 2
+            int(np.prod(output_vocab_shape, dtype=np.int64)) * 2
+        )
+        self.output_vocab_projection_bytes_int8 = (
+            ((int(np.prod(output_vocab_shape, dtype=np.int64)) + 3) // 4) * 4
+            + int(output_vocab_shape[0]) * 4
         )
         self.projection_cache_source_bytes = (
             self.device_projection_bytes_bf16
@@ -538,6 +557,9 @@ class SQLiteNativeOLMo3Model:
             "projection_cache_bypasses": int(getattr(self, "projection_cache_bypasses", 0)),
             "device_projection_bytes": int(getattr(self, "device_projection_bytes", 0)),
             "device_projection_bytes_bf16": int(getattr(self, "device_projection_bytes_bf16", 0)),
+            "device_projection_bytes_int8": int(getattr(self, "device_projection_bytes_int8", 0)),
+            "projection_weight_format": str(getattr(self, "projection_weight_format", "bfloat16")),
+            "output_vocab_projection_bytes_int8": int(getattr(self, "output_vocab_projection_bytes_int8", 0)),
             "projection_cache_source_bytes": int(getattr(self, "projection_cache_source_bytes", 0)),
             "projection_tile_itemsize": int(getattr(self, "projection_source_itemsize", 4)),
             "output_vocab_projection_bytes_bf16": int(
@@ -578,6 +600,21 @@ class SQLiteNativeOLMo3Model:
         max_read_bytes = tile_rows * bytes_per_row
         for start in range(0, output_rows, tile_rows):
             stop = min(output_rows, start + tile_rows)
+            cache_key = (self.checkpoint.model_id, tensor_name, start, stop)
+            int8_backend = (
+                getattr(backend, "matmul_int8_cached", None)
+                if backend is not None and getattr(self, "projection_weight_format", "bfloat16") == "int8"
+                else None
+            )
+            has_cached = getattr(backend, "has_cached_int8_weight", None) if int8_backend else None
+            if callable(has_cached) and has_cached(
+                cache_key, (input_columns, stop - start), left_rows=flattened.shape[0]
+            ):
+                product = int8_backend(
+                    flattened, (input_columns, stop - start), cache_key=cache_key
+                )
+                output[:, start:stop] = product
+                continue
             tile = self._projection_tile(
                 tensor_name, start, stop, max_read_bytes=max_read_bytes,
             )
@@ -586,15 +623,28 @@ class SQLiteNativeOLMo3Model:
                     f"SQLite returned an invalid projection tile for {tensor_name}: {tile.shape}"
                 )
             is_bfloat16 = tile.dtype == np.uint16
+            cache_key = (self.checkpoint.model_id, tensor_name, start, stop)
+            int8_matmul = (
+                getattr(backend, "matmul_int8_weighted", None)
+                if is_bfloat16 and backend is not None
+                and getattr(self, "projection_weight_format", "bfloat16") == "int8"
+                else None
+            )
             bf16_matmul = (
                 getattr(backend, "matmul_bf16_weighted", None)
                 if is_bfloat16 and backend is not None else None
             )
-            if callable(bf16_matmul):
+            if callable(int8_matmul):
+                product = int8_matmul(
+                    flattened, tile.T, cache_key=cache_key,
+                    cache_model_bytes=int(getattr(
+                        self, "device_projection_bytes_int8",
+                        self.device_projection_bytes_bf16,
+                    )),
+                )
+            elif callable(bf16_matmul):
                 product = bf16_matmul(
-                    flattened,
-                    tile.T,
-                    cache_key=(self.checkpoint.model_id, tensor_name, start, stop),
+                    flattened, tile.T, cache_key=cache_key,
                     cache_model_bytes=int(getattr(
                         self, "device_projection_bytes_bf16",
                         self.device_projection_bytes,
@@ -661,6 +711,14 @@ class SQLiteNativeOLMo3Model:
                 f"fused projection input shape {values.shape} does not match {input_columns}"
             )
         flattened = values.reshape(-1, input_columns)
+        if (
+            backend is not None
+            and getattr(self, "projection_weight_format", "bfloat16") == "int8"
+            and callable(getattr(backend, "matmul_int8_weighted", None))
+        ):
+            # Keep each projection on its own stable GPU cache key. This avoids
+            # rebuilding a fused host-side weight matrix on every decode step.
+            return tuple(self.linear(name, values, backend=backend) for name in names)
         source_dtype = getattr(self, "projection_tile_dtype", "float32")
         itemsize = int(getattr(
             self, "projection_source_itemsize",
