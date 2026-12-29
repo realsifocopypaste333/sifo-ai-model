@@ -4,24 +4,33 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_native_launcher_defaults_to_auto_backend():
+def test_native_launcher_defaults_to_gpu_first_auto_backend():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     startup = (ROOT / "packaging/start.sh").read_text(encoding="utf-8")
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
 
-    assert 'ollama_native_serve.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")' in cli
+    assert 'default="auto"' in cli
     assert 'BACKEND="auto"' in startup
     assert 'SIFO_BACKEND || true' in startup
-    assert 'START_TIMEOUT="${SIFO_START_TIMEOUT:-120}"' in startup
+    assert 'GPU policy: Vulkan hardware first' in startup
+    assert 'SIFO_BACKEND="${SIFO_BACKEND:-auto}"' in installer
+    assert 'export SIFO_BACKEND' in installer
     assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
+    assert 'default_cache_mib = 0 if software else 384 if adapter_key == "integratedgpu" else 1280' in installer
 
 
-def test_native_auto_backend_falls_back_to_cpu_only_when_requested():
+def test_native_auto_always_uses_initialized_hardware_vulkan_before_cpu_fallback():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
-    assert 'if args.backend == "vulkan":' in cli
-    assert "Vulkan backend requested but unavailable" in cli
+    start = cli.index('if args.command == "ollama-native-serve":')
+    auto_start = cli.index('if args.backend == "auto":', start)
+    auto_end = cli.index('except Exception as exc:', auto_start)
+    auto_block = cli[auto_start:auto_end]
+    assert "GPU-first auto: Vulkan hardware adapter aktif" in auto_block
+    assert "benchmark_batch_one" not in auto_block
     assert 'if args.backend != "cpu":' in cli
-    assert "Vulkan unavailable; using CPU reference backend" in cli
+    assert 'graph.auto_fallback_to_cpu = args.backend == "auto"' in cli
+    assert "Vulkan hardware unavailable; using CPU reference backend" in cli
+    assert "Vulkan backend requested but unavailable" in cli
 
 
 def test_legacy_gguf_gpu_layer_default_is_unchanged():

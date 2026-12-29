@@ -4,6 +4,12 @@ REPO="realsifocopypaste333/sifo-ai-model"
 SIFO_HOME="$HOME/.local/share/sifo"
 BIN_DIR="$HOME/.local/bin"
 DB="$SIFO_HOME/models/olmo3-native.sqlite3"
+SIFO_BACKEND="${SIFO_BACKEND:-auto}"
+case "$SIFO_BACKEND" in
+  auto|cpu|vulkan) ;;
+  *) printf "Unsupported SIFO_BACKEND: %s (use auto, cpu or vulkan).\\n" "$SIFO_BACKEND" >&2; exit 2 ;;
+esac
+export SIFO_BACKEND
 RELEASE_JSON="$SIFO_HOME/downloads/release.json"
 DOWNLOAD_ROOT="$SIFO_HOME/downloads"
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
@@ -160,6 +166,7 @@ ok "SIFO package and all direct web/media search dependencies installed/refreshe
 # wgpu installs the user-space compute binding, not the system Vulkan loader or
 # GPU driver. Probe the actual adapter without modifying OS drivers or settings.
 say "2b/7 · Probe Vulkan GPU and device limits"
+VULKAN_AVAILABLE=0
 if WGPU_BACKEND_TYPE=Vulkan "$SIFO_HOME/venv/bin/python" - <<'PY'
 import sys
 
@@ -172,7 +179,7 @@ try:
     adapter_type = str(info.get("adapter_type", "unknown"))
     adapter_key = adapter_type.lower().replace(" ", "").replace("_", "").replace("-", "")
     software = bool(getattr(adapter, "is_software", False)) or adapter_key in {"cpu", "software"}
-    default_cache_mib = 0 if software else 384 if adapter_key == "discretegpu" else 128
+    default_cache_mib = 0 if software else 384 if adapter_key == "integratedgpu" else 1280
     device = adapter.request_device_sync()
     limits = dict(getattr(device, "limits", {}) or {})
     print("Vulkan adapter:", info)
@@ -193,9 +200,14 @@ except Exception as exc:
     raise SystemExit(3)
 PY
 then
-  ok "A Vulkan compute adapter is available."
+  VULKAN_AVAILABLE=1
+  ok "A hardware Vulkan compute adapter is available."
+  if [[ "$SIFO_BACKEND" == "auto" ]]; then
+    ok "Default inference policy: Vulkan GPU-first; CPU fallback only if hardware Vulkan cannot initialize."
+  fi
 else
-  printf '  %sVulkan GPU not ready. SIFO can still install and run with CPU fallback.%s\n' "$Y" "$N"
+  VULKAN_AVAILABLE=0
+  printf '  %sVulkan GPU not ready. SIFO will automatically use CPU in GPU-first auto mode.%s\n' "$Y" "$N"
   printf '  Debian/Ubuntu AMD/Intel: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
   printf '  NVIDIA: install the matching vendor driver for this kernel, then reboot.\n'
   printf '  Check with: vulkaninfo --summary\n'

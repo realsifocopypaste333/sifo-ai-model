@@ -293,7 +293,10 @@ def main() -> None:
         help=f"native context capacity (default 32768; checkpoint maximum {OLMO3_MAX_CONTEXT_TOKENS})",
     )
     generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=192)
-    generate_olmo3.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
+    generate_olmo3.add_argument(
+        "--backend", choices=("auto", "cpu", "vulkan"), default="auto",
+        help="auto: prefer hardware Vulkan and fall back to CPU only if unavailable; cpu: force CPU; vulkan: require Vulkan",
+    )
 
     ollama_native_serve = sub.add_parser(
         "ollama-native-serve",
@@ -310,7 +313,10 @@ def main() -> None:
         help=f"native server context capacity (default 32768; checkpoint maximum {OLMO3_MAX_CONTEXT_TOKENS})",
     )
     ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=192)
-    ollama_native_serve.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
+    ollama_native_serve.add_argument(
+        "--backend", choices=("auto", "cpu", "vulkan"), default="auto",
+        help="auto: prefer hardware Vulkan and fall back to CPU only if unavailable; cpu: force CPU; vulkan: require Vulkan",
+    )
 
     package_export = sub.add_parser(
         "model-export-sifo", help="export a registered SQLite model as a portable .sifomodel package"
@@ -474,32 +480,12 @@ def main() -> None:
                     print(f"Vulkan adapter: {backend.adapter_info}", flush=True)
                     print(f"Vulkan capabilities: {backend.capability_info}", flush=True)
                     if args.backend == "auto":
-                        benchmark_format = model.projection_weight_format
-                        benchmark_cache_bytes = (
-                            model.device_projection_cache_bytes_int8
-                            if benchmark_format == "int8"
-                            else model.device_projection_bytes_bf16
-                        )
-                        benchmark = backend.benchmark_batch_one(
-                            hidden_size=model.profile.hidden_size,
-                            model_projection_bytes=benchmark_cache_bytes,
-                            weight_format=benchmark_format,
-                        )
                         print(
-                            "Hasil benchmark backend auto: "
-                            + json.dumps(benchmark, sort_keys=True),
+                            "GPU-first auto: Vulkan hardware adapter aktif; "
+                            "CPU hanya menjadi fallback jika Vulkan tidak tersedia "
+                            "atau gagal diinisialisasi.",
                             flush=True,
                         )
-                        if not benchmark["selected"]:
-                            backend.close()
-                            backend = None
-                            print(
-                                "Vulkan tidak dipilih: CPU NumPy lebih cepat pada "
-                                "perangkat ini. Menggunakan backend CPU.",
-                                flush=True,
-                            )
-                        else:
-                            print("Backend auto memilih Vulkan.", flush=True)
                 except Exception as exc:
                     if backend is not None:
                         backend.close()
@@ -507,7 +493,7 @@ def main() -> None:
                     if args.backend == "vulkan":
                         raise SystemExit(f"Vulkan backend requested but unavailable: {exc}") from exc
                     print(
-                        f"Vulkan tidak lolos inisialisasi/benchmark; "
+                        f"Vulkan hardware tidak tersedia/tidak dapat diinisialisasi; "
                         f"menggunakan backend CPU: {exc}",
                         flush=True,
                     )
@@ -597,7 +583,7 @@ def main() -> None:
                 except Exception as exc:
                     if args.backend == "vulkan":
                         raise SystemExit(f"Vulkan backend requested but unavailable: {exc}") from exc
-                    print(f"Vulkan unavailable; using CPU reference backend: {exc}", flush=True)
+                    print(f"Vulkan hardware unavailable; using CPU reference backend: {exc}", flush=True)
             else:
                 print("Using CPU reference backend.", flush=True)
             graph = OLMo3CPUReferenceGraph(
