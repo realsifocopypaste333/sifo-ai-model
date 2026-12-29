@@ -2221,7 +2221,7 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         assert "Identify the person and canonical name first" in system
         assert "Composition choices:" in system
         assert "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT" in system
-        assert "ENCYCLOPEDIC BIOGRAPHICAL FORMAT" in system
+        assert "WIKIPRO BIOGRAPHY FORMAT" in system
         assert "250–450 words" in system
         assert result["sifo"]["answer_format_verification"]["version"] == "markdown-format-audit-v1"
         assert result["sifo"]["answer_format_verification"]["status"] == "passed"
@@ -2428,6 +2428,8 @@ def test_post_generation_format_audit_accepts_a_structured_biography():
         "the GNU Project and founding the Free Software Foundation. His work shaped the "
         "free-software movement and influenced the development of widely used software "
         "licensing practices.\n\n"
+        "| Field | Details |\n|---|---|\n"
+        "| Occupation | Programmer and free-software activist |\n\n"
         "## Background and career\n\n"
         "This section describes his education, early computing work, and the historical "
         "context in which he began the GNU Project. Claims should be tied to the evidence "
