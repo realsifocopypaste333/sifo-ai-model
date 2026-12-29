@@ -79,3 +79,8 @@ The coordinator labels Wikipedia revision timestamps as last-revised dates rathe
 Substantial public-person biographies use a stable WikiPro layout by default: canonical title, a concise identifying lead, a compact facts table, then ordered sections for background, career, major work or contributions, and influence or legacy. The table includes only facts supported by retrieved references; missing dates, affiliations, awards, and other unknown fields are omitted rather than guessed. Brief answers and explicit user-requested formats take precedence.
 
 A post-generation format audit checks the title, Markdown table, section structure, and code fences. When a sourced biography misses the required WikiPro structure or is only an apology/incomplete response, the bridge performs one controlled retry. If that still fails, a conservative extractive fallback is available only when a relevant Wikipedia extract was actually retrieved. This makes the layout repeatable without pretending the format audit proves factual accuracy.
+
+
+## WikiPro table of contents for substantial reference articles
+
+Substantial WikiPro articles place a compact two-column table of contents near the upper-right after the lead and facts table. Each entry links to a real section heading, with three to six useful entries. At narrow widths, the block becomes full-width above the first section. Short answers, translations, copy-ready drafts, code-only responses, and explicit user formats remain exempt. The structural audit checks headings and anchors only; it does not prove factual accuracy.
