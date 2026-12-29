@@ -18,9 +18,16 @@ on:
       - sifo-native-ai-004
       - sifo-ai-native-004
 
+# New commits supersede older checks on the same branch; do not waste runners
+# validating stale trees while the newest commit waits in the queue.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -83,6 +90,7 @@ jobs:
 
   olmo3-reference-parity:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - name: Check out source
         uses: actions/checkout@v4
