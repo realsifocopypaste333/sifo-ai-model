@@ -566,3 +566,8 @@ def test_web_chat_includes_many_named_color_themes():
     assert '<optgroup label="Pastel & nature">' in WEB_CHAT_HTML
     assert 'prefs.theme=$("theme").value' in WEB_CHAT_HTML
     assert 'savePrefs()' in WEB_CHAT_HTML
+
+
+def test_chat_stream_can_reset_a_buffered_draft_before_biography_retry():
+    assert "item.sifo&&item.sifo.reset_response===true" in WEB_CHAT_HTML
+    assert 'answer="";if(typeof onText==="function")onText(answer)' in WEB_CHAT_HTML
