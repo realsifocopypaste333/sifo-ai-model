@@ -4597,7 +4597,10 @@ def create_native_ollama_server(
                     # established immediate-token streaming contract. Article-writing
                     # requests are buffered so an invalid draft cannot leak before
                     # the mandatory WikiPro recovery attempt.
-                    and str((answer_plan or {}).get("intent") or "") != "person"
+                    and (
+                        payload.get("stream", True) is False
+                        or str((answer_plan or {}).get("intent") or "") != "person"
+                    )
                 )
                 options = payload.get("options") or {}
                 if not isinstance(options, dict):
