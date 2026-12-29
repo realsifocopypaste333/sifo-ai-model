@@ -1110,6 +1110,7 @@ class OLMo3CPUReferenceGraph:
         rng: np.random.Generator,
         repeat_token_ids: list[int] | None = None,
         repeat_penalty: float = 1.0,
+        backend: Any | None = None,
     ) -> int:
         raw_values = np.asarray(logits)
         values = np.asarray(raw_values, dtype=np.float32)
@@ -1118,6 +1119,22 @@ class OLMo3CPUReferenceGraph:
             raise OLMo3OperatorError("sampling requires a non-empty one-dimensional logits array")
         if temperature < 0 or top_k < 0 or not 0 < top_p <= 1 or repeat_penalty <= 0:
             raise ValueError("temperature/top_k/top_p/repeat_penalty sampling parameters are invalid")
+        if backend is not None:
+            operation = getattr(backend, "sample_logits", None)
+            if not callable(operation):
+                raise OLMo3OperatorError(
+                    "selected Vulkan backend does not implement GPU token sampling"
+                )
+            random_value = 0.5 if temperature == 0 else float(rng.random())
+            return operation(
+                values,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+                repeat_token_ids=repeat_token_ids,
+                repeat_penalty=repeat_penalty,
+                random_value=random_value,
+            )
 
         repeated = {
             token_id for token_id in (repeat_token_ids or ())
@@ -1287,6 +1304,7 @@ class OLMo3CPUReferenceGraph:
                 token_id = self._sample(
                     logits, temperature=temperature, top_k=top_k, top_p=top_p, rng=rng,
                     repeat_token_ids=repeated, repeat_penalty=repeat_penalty,
+                    backend=self.backend,
                 )
                 generated.append(token_id)
                 report("generating", "Generating response tokens",
