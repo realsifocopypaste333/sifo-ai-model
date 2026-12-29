@@ -1,5 +1,7 @@
 # Status Runtime Inferensi
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 ## Target utama: OLMo 3 1B Stage 4 Instruct SFT
 
 Checkpoint utama adalah ArchSpace-Collection/OLMo3-1B-stage4-instruct. Arsitekturnya Olmo3ForCausalLM, bukan arsitektur legacy hf_olmo / OLMoForCausalLM yang dipakai engine inferensi SIFO awal.
@@ -22,9 +24,9 @@ Jangan berikan checkpoint OLMo 3 kepada OLMoEngine. CLI mencegah ID model OLMo 3
 
 ## Adapter Vulkan yang ada
 
-VulkanComputeBackend menggunakan wgpu-native dan kernel perkalian matriks WGSL bertile. Backend melakukan unggah buffer Vulkan nyata, dispatch, dan readback untuk perkalian matriks. Backend ini tidak menerapkan graf OLMo 3 lengkap. Attention mask, sliding-window attention, RoPE/YaRN, KV cache, normalisasi, orkestrasi MLP, sampling, dan tokenisasi tidak otomatis dipercepat GPU oleh backend ini.
+VulkanComputeBackend adalah backend inferensi produksi wajib ketika GPU fisik kompatibel Vulkan tersedia. Semua operator model yang telah didukung wajib dijalankan melalui Vulkan; operator yang belum tersedia merupakan error penghambat, bukan fallback CPU. Graf CPU hanya untuk referensi kebenaran dan fallback perangkat keras jika GPU Vulkan kompatibel tidak ada. Attention mask, sliding-window attention, RoPE/YaRN, KV cache, normalisasi, orkestrasi MLP, sampling, dan tokenisasi tidak otomatis dipercepat GPU oleh backend ini.
 
-Target backend adalah Vulkan. Eksekusi yang secara eksplisit mewajibkan Vulkan harus gagal jelas jika adapter, perangkat, atau operator tidak tersedia; tidak boleh diam-diam fallback ke CPU.
+Vulkan wajib digunakan setiap kali GPU fisik kompatibel tersedia. Adapter, perangkat, alokasi memori, atau operator wajib yang gagal harus menghasilkan error eksplisit; inferensi CPU hanya boleh digunakan jika GPU fisik kompatibel Vulkan tidak tersedia.
 
 ## Urutan penerimaan OLMo 3
 
@@ -58,7 +60,7 @@ Jalur Vulkan native mendukung cache bobot proyeksi INT8 per-output-channel yang 
 
 Saat prefill prompt, runtime tetap memakai proyeksi fused secara batch. Saat decode satu token, runtime menggunakan kembali tile INT8 fused yang sudah berada di GPU dan menghindari pembacaan ulang proyeksi dari SQLite atau cache file-backed. Ukuran tile default vocabulary projection dinaikkan dari 2.048 menjadi 8.192 baris untuk mengurangi dispatch dan readback pada setiap token. Mode backend otomatis dapat mengulang request dengan CPU hanya bila error Vulkan terjadi sebelum teks jawaban dikirim. Mode eksplisit `--backend vulkan` tetap fail-closed.
 
-Mode cache INT8 adalah jalur bobot aproksimasi, bukan inferensi BF16 yang identik bit demi bit. Jalur ini memakai skala simetris per output-channel dan akumulasi FP32. Bandingkan kualitas jawaban dengan referensi CPU BF16 pada prompt yang representatif sebelum menganggapnya akurat untuk produksi. Setel `SIFO_VULKAN_WEIGHT_FORMAT=bfloat16` untuk memilih jalur GPU BF16 bila memori mencukupi. Kuantisasi tidak mengubah checkpoint sumber ataupun bobot model yang tersimpan.
+Mode cache INT8 adalah jalur bobot aproksimasi, bukan inferensi BF16 yang identik bit demi bit. Jalur ini memakai skala simetris per output-channel dan akumulasi FP32. Bandingkan kualitas jawaban dengan referensi kebenaran CPU BF16 pada prompt yang representatif sebelum menganggapnya akurat untuk produksi. Setel `SIFO_VULKAN_WEIGHT_FORMAT=bfloat16` untuk memilih jalur GPU BF16 bila memori mencukupi. Kuantisasi tidak mengubah checkpoint sumber ataupun bobot model yang tersimpan.
 
 
 Untuk perangkat dengan RAM kecil, LRU proyeksi hasil decode di host dibatasi default 128 MiB, bukan memakai hampir seluruh memori yang sedang tersedia. Setel `SIFO_HOST_PROJECTION_CACHE_MIB` untuk menaikkan batas pada sistem CPU-only dengan RAM lebih besar, atau gunakan `0` agar tile BF16 tetap file-backed. Cache projection mmap yang dapat dibangun ulang tetap diverifikasi checksum dan sumber otoritatifnya tetap SQLite.
