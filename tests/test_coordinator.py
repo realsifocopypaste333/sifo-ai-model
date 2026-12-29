@@ -56,7 +56,9 @@ def test_local_references_prevent_unnecessary_web_search(tmp_path):
     assert [step["step"] for step in result["metadata"]["plan_steps"]] == [
         "question_routing", "local_memory_retrieval", "evidence_assessment",
         "web_search", "bounded_page_extraction", "evidence_assembly", "native_inference",
+        "answer_quality_gate",
     ]
+    assert result["metadata"]["plan_steps"][-1]["status"] == "instruction_attached"
     assert result["sources"][0]["title"] == "Linus Torvalds"
     assert calls == []
     assert manager.stats()["runs_recorded"] == 1

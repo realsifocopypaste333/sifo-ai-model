@@ -733,7 +733,7 @@ class SIFOCoordinator:
             {"step": "native_inference", "status": "ready"},
             {
                 "step": "answer_quality_gate",
-                "status": "ready",
+                "status": "instruction_attached",
                 "checks": answer_contract["quality_gates"],
                 "temporal_status": answer_contract["temporal_status"],
                 "corroboration_status": answer_contract["corroboration_status"],
