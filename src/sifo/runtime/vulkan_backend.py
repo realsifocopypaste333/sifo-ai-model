@@ -573,6 +573,11 @@ class VulkanComputeBackend:
         with self._lock:
             if self._closed:
                 raise VulkanBackendError("Vulkan backend is closed")
+            if int(workgroups) < 1 or int(workgroups) > self._max_workgroups:
+                raise VulkanBackendError(
+                    f"Vulkan {name} dispatch requests {workgroups} workgroups; "
+                    f"device limit is {self._max_workgroups}"
+                )
             self._ensure_operator_pipelines()
             try:
                 layout, pipeline = self._operator_pipelines[name]
@@ -869,8 +874,11 @@ class VulkanComputeBackend:
             )
         if q.nbytes > self.safe_binding_bytes:
             raise VulkanBackendError("Vulkan attention query exceeds the safe storage-binding budget")
-        if q.size > self._max_workgroups * 256:
-            raise VulkanBackendError("Vulkan attention output exceeds the dispatch workgroup limit")
+        attention_workgroups = int(q.shape[0] * q.shape[1])
+        if attention_workgroups > self._max_workgroups:
+            raise VulkanBackendError(
+                "Vulkan attention query-head workgroups exceed the device dispatch limit"
+            )
         params = np.array([
             q.shape[0], key_tokens, num_query_heads, kv_heads, dim,
             query_start_position, key_start_position,
@@ -881,7 +889,7 @@ class VulkanComputeBackend:
             (q.reshape(-1), k_packed.view(np.float32), v_packed.view(np.float32)),
             params,
             (q.shape,),
-            (q.size + 255) // 256,
+            attention_workgroups,
         )[0]
 
     def _device_buffer_bytes(self) -> int:
@@ -1744,50 +1752,128 @@ struct Params {
 @group(0) @binding(3) var<storage, read_write> out: array<f32>;
 @group(0) @binding(4) var<uniform> p: Params;
 
+var<workgroup> score_values: array<f32, 256>;
+var<workgroup> reduce_values: array<f32, 256>;
+var<workgroup> probabilities: array<f32, 256>;
+var<workgroup> output_accumulator: array<f32, 256>;
+var<workgroup> state: array<f32, 5>;
+
 fn load_half(data: ptr<storage, array<u32>, read>, index: u32) -> f32 {
     let pair = unpack2x16float((*data)[index >> 1u]);
     return select(pair.x, pair.y, (index & 1u) != 0u);
 }
 
 @compute @workgroup_size(256)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let index = gid.x;
-    let total = p.q_tokens * p.q_heads * p.dim;
-    if (index >= total) { return; }
-    let d = index % p.dim;
-    let query_head = (index / p.dim) % p.q_heads;
-    let query_token = index / (p.q_heads * p.dim);
-    let query_position = p.query_start + query_token;
+fn main(
+    @builtin(workgroup_id) group: vec3<u32>,
+    @builtin(local_invocation_id) local: vec3<u32>
+) {
+    let row = group.x;
+    let lane = local.x;
+    let total_rows = p.q_tokens * p.q_heads;
+    if (row >= total_rows) { return; }
+
+    let query_token = row / p.q_heads;
+    let query_head = row % p.q_heads;
     let kv_head = query_head / (p.q_heads / p.kv_heads);
-    let q_base = (query_token * p.q_heads + query_head) * p.dim;
+    let query_position = p.query_start + query_token;
+    let query_base = row * p.dim;
     let scale = inverseSqrt(f32(p.dim));
-    var running_max = -3.402823e+38;
-    var running_sum = 0.0;
-    var running_value = 0.0;
-    for (var token = 0u; token < p.k_tokens; token = token + 1u) {
-        let key_position = p.key_start + token;
-        let causal = key_position <= query_position;
-        let in_window = p.window == 0u || key_position + p.window > query_position;
-        if (causal && in_window) {
-            let kv_base = (kv_head * p.k_tokens + token) * p.dim;
-            var score = 0.0;
-            for (var j = 0u; j < p.dim; j = j + 1u) {
-                score = score + q[q_base + j] * load_half(&k, kv_base + j);
-            }
-            score = score * scale;
-            let next_max = max(running_max, score);
-            let old_scale = select(0.0, exp(running_max - next_max), running_sum > 0.0);
-            let new_scale = exp(score - next_max);
-            running_value = running_value * old_scale
-                + load_half(&v, kv_base + d) * new_scale;
-            running_sum = running_sum * old_scale + new_scale;
-            running_max = next_max;
-        }
+
+    if (lane == 0u) {
+        state[0] = -3.402823e+38;
+        state[1] = 0.0;
     }
-    out[index] = running_value / max(running_sum, 1.0e-30);
+    output_accumulator[lane] = 0.0;
+    workgroupBarrier();
+
+    for (var tile_start = 0u; tile_start < p.k_tokens; tile_start = tile_start + 256u) {
+        let key_index = tile_start + lane;
+        let tile_count = min(256u, p.k_tokens - tile_start);
+        var allowed = false;
+        var score = -3.402823e+38;
+        if (key_index < p.k_tokens) {
+            let key_position = p.key_start + key_index;
+            allowed = key_position <= query_position
+                && (p.window == 0u || key_position + p.window > query_position);
+            if (allowed) {
+                let key_base = (kv_head * p.k_tokens + key_index) * p.dim;
+                var dot = 0.0;
+                for (var d = 0u; d < p.dim; d = d + 1u) {
+                    dot = dot + q[query_base + d] * load_half(&k, key_base + d);
+                }
+                score = dot * scale;
+            }
+        }
+        score_values[lane] = score;
+        reduce_values[lane] = score;
+        workgroupBarrier();
+
+        var stride = 128u;
+        loop {
+            if (stride == 0u) { break; }
+            if (lane < stride) {
+                reduce_values[lane] = max(
+                    reduce_values[lane], reduce_values[lane + stride]
+                );
+            }
+            workgroupBarrier();
+            stride = stride >> 1u;
+        }
+
+        if (lane == 0u) {
+            let current_max = state[0];
+            let next_max = max(current_max, reduce_values[0]);
+            let old_scale = select(
+                0.0, exp(current_max - next_max), state[1] > 0.0
+            );
+            state[2] = next_max;
+            state[3] = old_scale;
+        }
+        workgroupBarrier();
+
+        let next_max = state[2];
+        let old_scale = state[3];
+        let tile_weight = select(0.0, exp(score_values[lane] - next_max), allowed);
+        probabilities[lane] = tile_weight;
+        reduce_values[lane] = tile_weight;
+        workgroupBarrier();
+
+        stride = 128u;
+        loop {
+            if (stride == 0u) { break; }
+            if (lane < stride) {
+                reduce_values[lane] = reduce_values[lane] + reduce_values[lane + stride];
+            }
+            workgroupBarrier();
+            stride = stride >> 1u;
+        }
+
+        if (lane == 0u) {
+            state[1] = state[1] * old_scale + reduce_values[0];
+            state[0] = next_max;
+        }
+        workgroupBarrier();
+
+        if (lane < p.dim) {
+            var tile_value = 0.0;
+            for (var token = 0u; token < tile_count; token = token + 1u) {
+                let key_base = (kv_head * p.k_tokens + tile_start + token) * p.dim;
+                tile_value = tile_value
+                    + probabilities[token] * load_half(&v, key_base + lane);
+            }
+            output_accumulator[lane] =
+                output_accumulator[lane] * old_scale + tile_value;
+        }
+        workgroupBarrier();
+    }
+
+    if (lane < p.dim) {
+        out[query_base + lane] =
+            output_accumulator[lane] / max(state[1], 1.0e-30);
+    }
 }
 """
-
 
 _SAMPLE_WGSL = r"""
 struct Params {
