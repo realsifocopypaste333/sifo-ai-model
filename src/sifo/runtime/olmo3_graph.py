@@ -809,40 +809,67 @@ class OLMo3CPUReferenceGraph:
         output = np.empty(vocab_size, dtype=np.float32)
         for start in range(0, vocab_size, vocab_tile):
             end = min(vocab_size, start + vocab_tile)
-            output_rows = self.model.output_rows(start, end)
             hidden32 = hidden.astype(np.float32)
-            if output_rows.dtype == np.uint16:
-                bf16_matmul = (
-                    getattr(self.backend, "matmul_bf16_weighted", None)
-                    if self.backend is not None else None
+            model_id = str(self.model.checkpoint.model_id)
+            tensor_name = getattr(
+                self.model, "output_vocab_tensor_name", "output-vocabulary"
+            )
+            cache_key = (model_id + ":vocab", tensor_name, start, end)
+            weight_shape = (int(hidden32.shape[-1]), end - start)
+            int8_mode = (
+                self.backend is not None
+                and getattr(self.model, "projection_weight_format", "bfloat16") == "int8"
+                and callable(getattr(self.backend, "matmul_int8_weighted", None))
+            )
+            cached_int8 = getattr(self.backend, "has_cached_int8_weight", None) if int8_mode else None
+            cached_matmul = getattr(self.backend, "matmul_int8_cached", None) if int8_mode else None
+            if (
+                callable(cached_int8) and callable(cached_matmul)
+                and cached_int8(cache_key, weight_shape, left_rows=hidden32.shape[0])
+            ):
+                tile_logits = cached_matmul(
+                    hidden32, weight_shape, cache_key=cache_key
                 )
-                if callable(bf16_matmul):
-                    model_id = str(self.model.checkpoint.model_id)
-                    tensor_name = getattr(
-                        self.model, "output_vocab_tensor_name", "output-vocabulary"
-                    )
-                    tile_logits = bf16_matmul(
+            else:
+                output_rows = self.model.output_rows(start, end)
+                if output_rows.dtype == np.uint16 and int8_mode:
+                    tile_logits = self.backend.matmul_int8_weighted(
                         hidden32,
                         output_rows.T,
-                        cache_key=(model_id + ":vocab", tensor_name, start, end),
+                        cache_key=cache_key,
                         cache_model_bytes=int(getattr(
-                            self.model, "output_vocab_projection_bytes_bf16",
-                            output_rows.size * 2,
+                            self.model, "output_vocab_projection_bytes_int8",
+                            output_rows.size + (end - start) * 4,
                         )),
                     )
-                else:
-                    output32 = (
-                        output_rows.astype(np.uint32, copy=False) << 16
-                    ).view(np.float32)
-                    tile_logits = (
-                        np.matmul(hidden32, output32.T)
-                        if self.backend is None
-                        else self.backend.matmul(hidden32, output32.T)
+                elif output_rows.dtype == np.uint16:
+                    bf16_matmul = (
+                        getattr(self.backend, "matmul_bf16_weighted", None)
+                        if self.backend is not None else None
                     )
-            elif self.backend is None:
-                tile_logits = np.matmul(hidden32, output_rows.T)
-            else:
-                tile_logits = self.backend.matmul(hidden32, output_rows.T)
+                    if callable(bf16_matmul):
+                        tile_logits = bf16_matmul(
+                            hidden32,
+                            output_rows.T,
+                            cache_key=cache_key,
+                            cache_model_bytes=int(getattr(
+                                self.model, "output_vocab_projection_bytes_bf16",
+                                output_rows.size * 2,
+                            )),
+                        )
+                    else:
+                        output32 = (
+                            output_rows.astype(np.uint32, copy=False) << 16
+                        ).view(np.float32)
+                        tile_logits = (
+                            np.matmul(hidden32, output32.T)
+                            if self.backend is None
+                            else self.backend.matmul(hidden32, output32.T)
+                        )
+                elif self.backend is None:
+                    tile_logits = np.matmul(hidden32, output_rows.T)
+                else:
+                    tile_logits = self.backend.matmul(hidden32, output_rows.T)
             output[start:end] = tile_logits.reshape(-1)
         return output
 
