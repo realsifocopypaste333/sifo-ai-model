@@ -423,7 +423,7 @@ def test_graph_logits_keeps_bf16_vocabulary_tiles_on_capable_backend():
     np.testing.assert_allclose(logits,expected.reshape(-1),rtol=1e-6,atol=1e-6)
     assert len(seen)==3
     assert all(dtype==np.uint16 for dtype,_,_ in seen)
-    assert all(key[0]=="fixture:vocab" for _,key,_ in seen)
+    assert all(key[0]=="fixture" for _,key,_ in seen)
 
 
 
