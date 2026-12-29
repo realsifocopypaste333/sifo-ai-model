@@ -216,3 +216,18 @@ The coordinator also attaches an answer-quality contract immediately before nati
 The coordinator distinguishes publication dates from source revision timestamps. In particular, a Wikipedia API revision timestamp is retained as a last-revised date and is **not** counted as an article publication date for current-information checks. Distinct domains are reported as domain diversity only; they do not prove editorial or ownership independence, so the answer contract asks the model to inspect common ownership, syndicated wording and original sourcing before claiming corroboration.
 
 The human-review dashboard can flag both a question family and a specific variation axis/value after the same minimum feedback threshold. For example, repeated needs-work ratings can nominate a particular depth, tone or structure choice for evaluation. This remains a human-review signal; the system does not automatically suppress, rewrite, or retrain on that variation.
+
+### Full professional format contract delivered to Native OLMo
+
+The selected route's complete planner guidance is now attached to the model context, rather than being reduced to a short summary containing only a few variation choices. This closes the gap between the blueprint stored in SQLite and the instructions actually used by inference.
+
+The contract has two layers:
+
+- A universal editorial contract controls title and lead hierarchy for substantial reference answers, readable paragraphs, section headings, use of lists and tables, citation provenance, language, requested depth, and a final consistency check.
+- A family-specific format contract defines the appropriate shape for all sixteen families: biography, place profile, causal explanation, programming, troubleshooting, how-to, comparison, recommendation, definition, summary, analysis, mathematics, translation, writing, creative work, and general factual answers.
+
+The user's explicit format and length instructions take precedence. Short answers remain short; translations and copy-ready drafts are not wrapped in unnecessary commentary; code uses fenced blocks; tables are used only when they improve comparison. The biographical family retains its dedicated encyclopedic profile structure.
+
+To protect context, the bridge forwards at most **10,000 characters** of planner guidance, then adds the compact evidence-status and follow-up rules. This is a bounded instruction payload, not a reduction of the model's output-token limit or conversation context.
+
+This remains model-guided formatting, not a deterministic Markdown renderer. Tests verify that each family receives its format contract and that the full selected contract reaches Native Chat; they cannot guarantee that a generative model will follow every stylistic instruction on every response. Factual correctness and source verification remain separate quality requirements.
