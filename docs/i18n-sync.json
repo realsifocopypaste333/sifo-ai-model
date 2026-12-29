@@ -225,7 +225,7 @@
     {
       "source": "docs/VULKAN-SQLITE-RUNTIME.md",
       "translation": "docs/id/VULKAN-SQLITE-RUNTIME.md",
-      "source_blob_sha": "d87035f039a2a2779b821fb9bd246d76a8cd07f4"
+      "source_blob_sha": "9dc477ade7a28d706fb2a658fd5d6ac2faf85c53"
     },
     {
       "source": "docs/models/OLMO3-1B-OLLAMA.md",
@@ -315,7 +315,7 @@
     {
       "source": "docs/ANSWER-ORCHESTRATION.md",
       "translation": "docs/id/ANSWER-ORCHESTRATION.md",
-      "source_blob_sha": "4ec9e9e68ee3126a51f38e510495956e39c50e1e"
+      "source_blob_sha": "1b6d3e5e5178b9c657d4deb80e82644aeb706789"
     },
     {
       "source": "wiki/22-Answer-Orchestration.md",
