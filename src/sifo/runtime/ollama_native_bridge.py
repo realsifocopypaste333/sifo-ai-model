@@ -2043,6 +2043,18 @@ def _verify_answer_format(
     }
 
 
+def _wikipro_article_needs_retry(answer: str, *, intent: str = "factual") -> bool:
+    """Return True unless the complete mandatory WikiPro Markdown article schema is present."""
+    text = str(answer or "").strip()
+    if len(re.findall(r"[\w'-]+", text, flags=re.UNICODE)) < 80:
+        return True
+    audit = _verify_answer_format(
+        text,
+        {"intent": intent, "format_profile": "wikipro", "variation": {"depth": "balanced"}},
+    )
+    return audit.get("status") != "passed"
+
+
 def _person_answer_needs_retry(
     answer: str, *, brief: bool = False, require_wikipro: bool = False
 ) -> bool:
@@ -2051,7 +2063,6 @@ def _person_answer_needs_retry(
     text = re.sub(r"\s+", " ", raw_text)
     if not text:
         return True
-    words = re.findall(r"[\w'-]+", text, flags=re.UNICODE)
     apology = re.match(
         r"^(?:i['’]?m sorry|i am sorry|sorry\b|i apologise|i apologize|"
         r"i cannot help|i can['’]?t help|i am unable|i['’]?m unable)\b",
@@ -2060,28 +2071,10 @@ def _person_answer_needs_retry(
     )
     if apology:
         return True
-    if len(words) < (12 if brief else 35):
-        return True
     if require_wikipro:
-        lines = raw_text.splitlines()
-        first_line = next((line.strip() for line in lines if line.strip()), "")
-        has_title = bool(re.match(r"^#\s+\S", first_line))
-        h2_count = sum(1 for line in lines if re.match(r"^##\s+\S", line.strip()))
-        toc_matches = re.findall(r"\[([^]]+)\]\(#([^)]+)\)", raw_text)
-        toc_present = len(toc_matches) >= 3
-        if toc_present:
-            headings = {
-                re.sub(r"\s+", "-", re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE).strip())
-                for heading in re.findall(r"(?m)^##\s+(.+?)\s*#*\s*$", raw_text)
-            }
-            toc_present = all(target in headings for _, target in toc_matches)
-        if (
-            not has_title or not _has_markdown_table(lines) or h2_count < 3
-            or (len(words) >= 80 and not toc_present)
-        ):
-            return True
-    return False
-
+        return _wikipro_article_needs_retry(raw_text, intent="person")
+    words = re.findall(r"[\w'-]+", text, flags=re.UNICODE)
+    return len(words) < (12 if brief else 35)
 
 def _biography_result_text(value: Any, buffered: Iterable[str]) -> str:
     """Collect one answer from either a string result, callback fragments, or text chunks."""
