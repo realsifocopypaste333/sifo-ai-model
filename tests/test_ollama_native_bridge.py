@@ -196,7 +196,8 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
         answer = (
             "# Jake Zyrus\n\nJake Zyrus, formerly known professionally as Charice Pempengco, "
             "is a Filipino singer and television personality known internationally through music "
-            "and television appearances.\n\n"
+            "and television appearances. The retrieved page also records television roles and a "
+            "judging appearance.\n\n"
             "| Field | Details |\n|---|---|\n"
             "| Former professional name | Charice Pempengco |\n"
             "| Occupation | Filipino singer and television personality |\n\n"
@@ -2702,11 +2703,20 @@ def test_wikipro_audit_is_mandatory_for_every_article_intent_even_when_brief():
 def test_wikipro_retry_requires_contents_links_for_substantial_biography():
     answer = (
         "# Example Person\n\n"
-        + "A substantive biography with enough evidence and explanation to be reviewed. " * 12
-        + "\n| Field | Details |\n|---|---|\n| Work | Example |\n\n"
-        + "## Background\nFacts.\n\n## Career\nFacts.\n\n"
-        + "## Contributions\nFacts.\n\n## Legacy\nFacts.\n\n"
-        + "## Sources and limitations\nSource evidence is limited."
+        + "Example Person is a researcher whose documented work is described in the supplied references. "
+        + "This article separates verified career information from broader influence claims and records "
+        + "where the available source material remains incomplete.\n\n"
+        + "| Field | Details |\n|---|---|\n| Work | Example |\n\n"
+        + "## Background\nThe available sources do not establish reliable details about early life or education, "
+        + "so no dates, family details, or qualifications are inferred.\n\n"
+        + "## Career\nThe documented career record is limited to the work described in the supplied reference; "
+        + "additional roles and dates are not assumed.\n\n"
+        + "## Contributions\nThe cited material identifies the work associated with this subject, but does not "
+        + "provide enough detail to attribute further projects or awards.\n\n"
+        + "## Legacy\nThe long-term influence cannot be assessed from the available source alone, and broader "
+        + "impact claims remain qualified rather than presented as established facts.\n\n"
+        + "## Sources and limitations\nOnly supplied source material is considered; independent corroboration "
+        + "and a complete chronology remain unavailable."
     )
     assert _person_answer_needs_retry(answer, require_wikipro=True)
     answer_with_toc = answer.replace(
