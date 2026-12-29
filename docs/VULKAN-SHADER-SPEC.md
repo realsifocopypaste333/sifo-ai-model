@@ -42,8 +42,16 @@ The current SIFO device-memory policy is:
 - Limit the persistent weight cache to at most 80% of the remaining allocation
   budget; cached weights and all reusable scratch buffers share one aggregate
   allocation ceiling.
-- Reject a model if its complete projection plus vocabulary weight working set
-  does not fit. Do not stream/re-upload a partial weight LRU on every decode token.
+- In `auto` mode, reject a model for Vulkan selection if its complete
+  projection plus vocabulary working set does not fit; the CPU reference path
+  avoids predictable per-token upload thrashing.
+- In explicitly forced `vulkan` mode, do not fall back to CPU solely because
+  the persistent weight cache is smaller than the model. Stream bounded
+  projection tiles through reusable Vulkan scratch buffers and keep the
+  allocation budget enforced. This guarantees a Vulkan dispatch attempt, not
+  that the whole model fits in VRAM or that streaming is fast. Real device
+  allocation failures remain fatal in forced mode; never overcommit memory
+  or hide an out-of-memory error.
 - Convert device allocation failures to a Vulkan backend error. Retry on CPU only
   before response text has been emitted; never duplicate already-streamed output.
 
@@ -56,10 +64,12 @@ not a guarantee against another process allocating memory later; allocation
 failures still trigger the CPU recovery path.
 
 These rules currently cover Vulkan projection weights and Vulkan scratch buffers.
-They do not mean the full transformer is GPU-resident: attention, KV cache,
-normalization, RoPE, activations, residuals, embeddings and sampling remain on
-CPU in the current graph. Those operators must be ported and parity-tested before
-claiming that all heavy model work runs on the GPU.
+Forced streaming still reads bounded projection tiles from SQLite/host memory
+and uploads them to Vulkan as needed; it can be substantially slower than a
+fully resident weight set. It does not make the full transformer GPU-resident:
+attention, KV cache, normalization, RoPE, activations, residuals, embeddings
+and sampling remain on CPU in the current graph. Those operators must be
+ported and parity-tested before claiming full Vulkan inference.
 
 ## End-to-end OLMo 3 GPU-resident execution gate
 
