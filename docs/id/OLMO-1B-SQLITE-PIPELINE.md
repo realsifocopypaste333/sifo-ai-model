@@ -24,7 +24,7 @@ Untuk model nominal satu miliar parameter, estimasi payload bobot mentah:
 
 Angka tersebut hanya bobot parameter dan tidak mencakup metadata kuantisasi, alignment, embedding, overhead SQLite, aktivasi, atau KV cache. Distribusi parameter tidak merata; embedding/output dan proyeksi MLP dapat jauh lebih besar dari tensor normalisasi. Hitung byte nyata dari manifes checkpoint dan ukur staging peak.
 
-Target RAM 2 GB + VRAM/UMA 2 GB adalah benchmark untuk diukur, bukan jaminan model 1B berjalan lancar. UMA adalah memori fisik bersama, bukan dua pool yang dapat dijumlahkan.
+Konfigurasi RAM 2 GB + VRAM/UMA 2 GB adalah salah satu konfigurasi benchmark perangkat rendah yang pernah diuji, bukan persyaratan minimum VRAM atau jaminan model 1B berjalan lancar. UMA adalah memori fisik bersama, bukan dua pool yang dapat dijumlahkan.
 
 ## 4. Tata letak SQLite
 
