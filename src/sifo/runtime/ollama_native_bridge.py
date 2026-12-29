@@ -4540,10 +4540,15 @@ def create_native_ollama_server(
                         # Routing must never prevent a standard generate request from running.
                         answer_plan = None
 
+                # A streamed response cannot be safely rewritten after tokens reach
+                # the client. Keep the one-shot format-recovery retry for non-streaming
+                # requests; streaming requests emit tokens immediately and report the
+                # final format audit in the terminal frame.
                 wikipro_retry_enabled = bool(
                     self.path in {"/api/chat", "/api/generate"}
                     and _plan_requires_wikipro(answer_plan)
                     and not cancelled_before_planning
+                    and payload.get("stream", True) is False
                 )
                 options = payload.get("options") or {}
                 if not isinstance(options, dict):

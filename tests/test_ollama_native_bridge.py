@@ -191,7 +191,9 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
     def executor(model, messages, options):
         calls.append(messages[0]["content"])
         if len(calls) == 1:
-            options["_sifo_token_callback"]("I'm sorry")
+            callback = options.get("_sifo_token_callback")
+            if callable(callback):
+                callback("I'm sorry")
             return "I'm sorry"
         assert "MANDATORY WIKIPRO FORMAT RECOVERY" in messages[0]["content"]
         answer = (
@@ -220,7 +222,9 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
             "## Sources and limitations\n"
             "The supplied Wikipedia extract is limited to the statements summarised above."
         )
-        options["_sifo_token_callback"](answer)
+        callback = options.get("_sifo_token_callback")
+        if callable(callback):
+            callback(answer)
         return answer
 
     executor.supports_sifo_control = True
@@ -241,29 +245,22 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
                 "messages": [{"role": "user", "content": "Who is Charice Papengco?"}],
                 "memory_enabled": False,
                 "auto_web_search": True,
-                "stream": True,
+                "stream": False,
                 "options": {"num_predict": 768},
             },
         )
-        frames = [json.loads(line) for line in raw.decode().splitlines() if line]
-        streamed = ""
-        for item in frames:
-            if item.get("sifo", {}).get("reset_response") is True:
-                streamed = ""
-            message = item.get("message")
-            if isinstance(message, dict):
-                streamed += str(message.get("content") or "")
+        result = json.loads(raw.decode())
+        streamed = result["message"]["content"]
         assert status == 200
         assert len(calls) == 2
         assert "I'm sorry" not in streamed
-        assert not any(item.get("sifo", {}).get("reset_response") is True for item in frames)
         assert streamed.startswith("# Jake Zyrus")
-        assert frames[-1]["done"] is True
-        assert frames[-1]["sifo"]["coordinator"]["evidence_status"] == "web_page_extracts_available"
-        assert frames[-1]["sifo"]["coordinator"]["biography_recovery"]["attempted"] is True
-        assert frames[-1]["sifo"]["coordinator"]["biography_recovery"]["succeeded"] is True
-        assert frames[-1]["sifo"]["answer_format_verification"]["format_profile"] == "wikipro"
-        assert frames[-1]["sifo"]["answer_format_verification"]["checks"]["wikipro_facts_table_present_when_required"] is True
+        assert result["done"] is True
+        assert result["sifo"]["coordinator"]["evidence_status"] == "web_page_extracts_available"
+        assert result["sifo"]["coordinator"]["biography_recovery"]["attempted"] is True
+        assert result["sifo"]["coordinator"]["biography_recovery"]["succeeded"] is True
+        assert result["sifo"]["answer_format_verification"]["format_profile"] == "wikipro"
+        assert result["sifo"]["answer_format_verification"]["checks"]["wikipro_facts_table_present_when_required"] is True
     finally:
         server.shutdown()
         server.server_close()
