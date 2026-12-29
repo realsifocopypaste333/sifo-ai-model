@@ -996,19 +996,19 @@ def test_vulkan_discrete_gpu_budget_scales_past_2gib_and_keeps_headroom(monkeypa
         weight_cache_bytes=4 * 1024 * 1024 * 1024,
     )
     try:
-        assert backend.device_memory_budget_bytes == int(8 * 1024 * 1024 * 1024 * 0.70)
+        assert backend.device_memory_budget_bytes == 8 * 1024 * 1024 * 1024
         assert backend.device_memory_budget_bytes > 2 * 1024 * 1024 * 1024
         assert backend.device_allocation_limit_bytes < backend.device_memory_budget_bytes
         assert backend.weight_cache_limit_bytes == 4 * 1024 * 1024 * 1024
         assert backend.weight_cache_limit_bytes <= int(
-            backend.device_allocation_limit_bytes * 0.80
+            backend.device_allocation_limit_bytes * 0.90
         )
         assert backend.device_memory_reserve_bytes > 0
     finally:
         backend.close()
 
 
-def test_vulkan_2gib_available_gpu_uses_only_a_headroom_adjusted_fraction(monkeypatch):
+def test_vulkan_2gib_dedicated_gpu_can_reserve_the_complete_1222mib_model(monkeypatch):
     import sys
     import types
     from sifo.runtime.vulkan_backend import VulkanComputeBackend
@@ -1042,9 +1042,12 @@ def test_vulkan_2gib_available_gpu_uses_only_a_headroom_adjusted_fraction(monkey
     available = 2 * 1024 * 1024 * 1024
     backend = VulkanComputeBackend(available_device_memory_bytes=available)
     try:
-        assert backend.device_memory_budget_bytes == int(available * 0.70)
-        assert backend.device_memory_budget_bytes < available
-        assert backend.weight_cache_limit_bytes < backend.device_allocation_limit_bytes
+        assert backend.device_memory_budget_bytes == available
+        assert backend.device_allocation_limit_bytes < available
+        assert backend.weight_cache_limit_bytes > 1222 * 1024 * 1024
+        assert backend.weight_cache_limit_bytes <= int(
+            backend.device_allocation_limit_bytes * 0.90
+        )
     finally:
         backend.close()
 
