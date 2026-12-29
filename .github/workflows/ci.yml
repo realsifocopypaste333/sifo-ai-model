@@ -67,6 +67,9 @@ jobs:
           tests/test_ollama_native_bridge.py
           tests/test_web_search.py
           tests/test_webchat_ui.py
+          src/sifo/formatting/wikipro.py
+          src/sifo/formatting/__init__.py
+          tests/test_wikipro_templates.py
       - name: Lint and test SQLite-Git answer orchestration and coordinator
         run: |
           python -m ruff check --select E4,E7,E9,F src/sifo/orchestration/answering.py src/sifo/orchestration/coordinator.py src/sifo/orchestration/__init__.py tests/test_answer_orchestration.py tests/test_coordinator.py
