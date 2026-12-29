@@ -51,8 +51,8 @@ See [Why SIFO Is Different](14-Why-SIFO-Is-Different.md) for a detailed explanat
 | Local AI chat | Browser interface served by SIFO's local HTTP process. |
 | Generation controls | Browser settings for temperature, top-p and maximum new tokens (1–1,024). |
 | SQLite model store | Model tensors, assets, metadata and integrity records are stored in SQLite for the selected reference model. |
-| Native CPU generation | Vulkan-required OLMo 3 production inference on compatible GPUs; CPU graph retained for reference and no-compatible-GPU fallback. |
-| Vulkan compute | Vulkan compute is mandatory on compatible GPUs; remaining operator/GPU-residency gaps are blocking errors, not CPU fallback paths. |
+| Native model inference | Vulkan is mandatory on compatible physical GPUs; CPU model inference is allowed only when no compatible physical Vulkan GPU exists. |
+| Vulkan compute | Model operators must execute through Vulkan on compatible GPUs. Unsupported operators, allocation failures and dispatch errors stop inference; they never trigger CPU model-inference fallback. Full device residency remains in progress. |
 | SQLite-Git orchestration | Persistent run/task/audit records and validated Git/SQLite actions. |
 | Direct web and news search | Search is handled by external providers separately from the model prompt. |
 | Wikipedia lookup | English and Indonesian MediaWiki search API alongside web search. |
@@ -67,7 +67,7 @@ External search requires internet access. Provider availability, rate limits, re
 
 ## What SIFO does not promise yet
 
-- Full GPU inference across every OLMo 3 operator.
+- A fully device-resident transformer/KV-cache or completed end-to-end Vulkan graph; these remain explicit engineering acceptance gates.
 - A verified minimum RAM/VRAM requirement or universal performance guarantee.
 - Production-grade multi-user hosting or public-internet deployment.
 - Full Ollama API compatibility.
