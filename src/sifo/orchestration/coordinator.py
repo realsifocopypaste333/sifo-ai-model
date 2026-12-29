@@ -10,6 +10,7 @@ coordinator never promises zero hallucinations and never grants tool authority.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -159,7 +160,17 @@ def _evidence_metrics(
     for source in source_rows:
         title, content, domain = _source_text(source)
         haystack = (title + " " + content).casefold()
-        matched.update(term for term in terms if term in haystack)
+        source_terms = set(re.findall(r"[\w'-]{4,}", haystack, flags=re.UNICODE))
+        for term in terms:
+            folded = term.casefold()
+            if folded in haystack:
+                matched.add(term)
+            elif len(folded) >= 5 and source_terms:
+                # Match conservative title-token corrections from Knowledge Memory,
+                # so a corrected local entity does not trigger unnecessary web search.
+                cutoff = 0.78 if len(folded) <= 6 else 0.84
+                if difflib.get_close_matches(folded, source_terms, n=1, cutoff=cutoff):
+                    matched.add(term)
         if domain:
             domains.add(domain)
         if source.get("trust") in {"reviewed", "verified"}:
