@@ -857,6 +857,10 @@ class VulkanComputeBackend:
         if sliding_window is not None and sliding_window < 1:
             raise ValueError("Vulkan GQA sliding window must be positive")
         dim = int(q.shape[-1])
+        if dim > 256:
+            raise VulkanBackendError(
+                f"Vulkan attention head dimension {dim} exceeds the current 256-lane kernel limit"
+            )
         kv_heads, key_tokens = int(k.shape[0]), int(k.shape[1])
         # Store KV cache pages as packed IEEE-754 binary16 to halve host-to-device
         # traffic and fit long contexts under conservative storage-binding limits.
