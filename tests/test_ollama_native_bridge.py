@@ -8,6 +8,7 @@ import urllib.request
 from types import SimpleNamespace
 
 from sifo.runtime.ollama_native_bridge import (
+    _compact_orchestration_guidance,
     _has_markdown_table,
     _person_answer_needs_retry,
     _verify_answer_format,
@@ -2521,3 +2522,40 @@ def test_post_generation_format_audit_marks_cancelled_output_incomplete():
     )
 
     assert result["status"] == "incomplete"
+
+
+
+def test_compact_orchestration_guidance_preserves_wikipro_at_low_token_cost():
+    guidance = _compact_orchestration_guidance(
+        {
+            "intent": "person",
+            "format_profile": "wikipro",
+            "follow_up": False,
+            "variation": {"depth": "balanced"},
+            "guidance": "A much longer legacy planner contract that should not be copied.",
+        },
+        {"evidence_status": "web_page_extracts_available"},
+    )
+    assert "WIKIPRO" in guidance
+    assert "two-column facts table" in guidance
+    assert "Background and early life, Career, Major work and contributions, Influence and legacy" in guidance
+    assert "sources and information limitations" in guidance
+    assert "legacy planner contract" not in guidance
+    assert len(guidance) < 1_300
+
+
+def test_compact_orchestration_guidance_respects_brief_and_evidence_limits():
+    guidance = _compact_orchestration_guidance(
+        {
+            "intent": "person",
+            "format_profile": "compact",
+            "follow_up": True,
+            "variation": {"depth": "brief"},
+        },
+        {"evidence_status": "insufficient"},
+    )
+    assert "keep it brief when requested" in guidance
+    assert "Resolve references from conversation history" in guidance
+    assert "No relevant evidence was retrieved" in guidance
+    assert "two-column facts table" not in guidance
+    assert len(guidance) < 900
