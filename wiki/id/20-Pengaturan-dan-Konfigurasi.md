@@ -141,7 +141,7 @@ Variabel ini terpisah dari panel Settings browser. Helper layanan terpasang memb
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | Alamat bind HTTP |
 | SIFO_PORT | 11435 | Port HTTP |
-| SIFO_BACKEND | auto | Backend: auto (Vulkan jika GPU kompatibel ada; CPU hanya tanpa GPU), cpu (hanya tanpa GPU), atau vulkan |
+| SIFO_BACKEND | vulkan | Backend: auto (Vulkan jika GPU kompatibel ada; CPU hanya tanpa GPU), cpu (hanya tanpa GPU), atau vulkan |
 | SIFO_START_TIMEOUT | 120 | Integer positif, detik untuk menunggu kesiapan HTTP |
 | SIFO_REQUIRE_VULKAN | 0 | Hanya preflight installer; isi 1 agar kegagalan pemeriksaan Vulkan perangkat keras menjadi fatal |
 
@@ -152,7 +152,7 @@ SIFO_PORT=11436 sifo-start
 SIFO_REQUIRE_VULKAN=1 ./install.sh
 ~~~
 
-Arti backend: **auto** wajib memilih Vulkan jika GPU fisik kompatibel tersedia; CPU hanya diizinkan jika GPU tersebut tidak ada. Kegagalan GPU yang terdeteksi bersifat fatal dan tidak boleh fallback. **cpu** hanya mode kompatibilitas hardware dan harus ditolak jika GPU Vulkan kompatibel tersedia. **vulkan** mewajibkan Vulkan dan gagal jika adapter atau operator wajib tidak tersedia.
+Arti backend: **vulkan** adalah default wajib dan gagal jika adapter kompatibel atau operator wajib tidak tersedia. **cpu** adalah mode kompatibilitas hardware untuk mesin tanpa GPU fisik kompatibel Vulkan; jangan pilih mode ini jika GPU tersebut tersedia. `auto` adalah selector legacy dan tidak boleh digunakan untuk menghindari error memori/operator Vulkan.
 
 Secara default layanan bind ke 127.0.0.1. Jangan set SIFO_HOST ke 0.0.0.0 atau antarmuka eksternal lain kecuali autentikasi, firewall, TLS, atau reverse proxy terlindungi telah disiapkan. SIFO terutama dirancang untuk penggunaan lokal.
 
