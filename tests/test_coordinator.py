@@ -118,6 +118,24 @@ def test_short_conversational_question_does_not_trigger_public_search(tmp_path):
     assert calls == []
 
 
+def test_assistant_identity_and_private_location_questions_stay_local(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+    for question, expected in [
+        ("Who are you?", "assistant_identity_or_private_location_stays_local"),
+        ("What can you do?", "assistant_identity_or_private_location_stays_local"),
+        ("Where am I?", "assistant_identity_or_private_location_stays_local"),
+    ]:
+        result = manager.coordinate(
+            question,
+            memory_search=lambda query, **kwargs: [],
+            web_search=lambda query, kind, intent: calls.append(query) or [],
+        )
+        assert result["metadata"]["web_search_planned"] is False
+        assert result["metadata"]["decision_reason"] == expected
+    assert calls == []
+
+
 def test_personal_knowledge_question_stays_local_even_without_exact_match(tmp_path):
     _router, manager = _stack(tmp_path)
     calls = []
