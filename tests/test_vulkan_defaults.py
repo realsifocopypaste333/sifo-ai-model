@@ -1105,3 +1105,23 @@ def test_vulkan_scratch_growth_does_not_evict_admitted_full_model_weights():
     assert "model-weight" in backend._weight_cache
     assert backend._weight_cache_bytes == 70
     assert cached.destroyed is False
+
+
+def test_require_vulkan_diagnostic_mode_fails_closed_instead_of_falling_back(monkeypatch):
+    import sys
+    import types
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    class BrokenBackend:
+        def __init__(self):
+            raise RuntimeError("no safe VRAM budget")
+    module.VulkanComputeBackend = BrokenBackend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+    monkeypatch.setenv("SIFO_REQUIRE_VULKAN", "1")
+
+    with pytest.raises(RuntimeError, match="Vulkan is required"):
+        _select_olmo3_backend(
+            types.SimpleNamespace(), "vulkan", log=lambda _: None
+        )
