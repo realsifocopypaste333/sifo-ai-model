@@ -58,14 +58,14 @@ def test_wikipro_retry_requires_title_facts_table_and_ordered_sections():
     assert _person_answer_needs_retry(plain_biography, require_wikipro=True)
 
     formatted_biography = (
-        "# Jake Zyrus\\n\\n"
+        "# Jake Zyrus\n\n"
         "Jake Zyrus is a Filipino singer and television personality known internationally "
-        "through music and television appearances.\\n\\n"
-        "| Field | Details |\\n|---|---|\\n| Occupation | Singer and television personality |\\n\\n"
-        "## Background and early life\\nRelevant supported background.\\n\\n"
-        "## Career\\nRelevant supported career.\\n\\n"
-        "## Major work and contributions\\nRelevant supported work.\\n\\n"
-        "## Influence and legacy\\nRelevant supported influence."
+        "through music and television appearances.\n\n"
+        "| Field | Details |\n|---|---|\n| Occupation | Singer and television personality |\n\n"
+        "## Background and early life\nRelevant supported background.\n\n"
+        "## Career\nRelevant supported career.\n\n"
+        "## Major work and contributions\nRelevant supported work.\n\n"
+        "## Influence and legacy\nRelevant supported influence."
     )
     assert _has_markdown_table(formatted_biography.splitlines())
     assert not _person_answer_needs_retry(formatted_biography, require_wikipro=True)
@@ -73,12 +73,12 @@ def test_wikipro_retry_requires_title_facts_table_and_ordered_sections():
 
 def test_wikipro_format_audit_reports_table_and_section_gaps():
     answer = (
-        "# Example Person\\n\\n"
+        "# Example Person\n\n"
         "A sufficiently substantial biography with enough words to trigger the WikiPro "
-        "format audit and verify the profile layout requirements for a reference article.\\n\\n"
-        "## Background\\nMore background.\\n\\n"
-        "## Career\\nCareer details.\\n\\n"
-        "## Legacy\\nInfluence details."
+        "format audit and verify the profile layout requirements for a reference article.\n\n"
+        "## Background\nMore background.\n\n"
+        "## Career\nCareer details.\n\n"
+        "## Legacy\nInfluence details."
     )
     result = _verify_answer_format(answer, {
         "intent": "person",
@@ -2177,7 +2177,7 @@ def test_native_chat_uses_reviewed_wikipedia_knowledge_for_typoed_name(tmp_path,
         result = json.loads(raw)
         assert status == 200
         assert result["sifo"]["memory_sources_used"] == 1
-        system = "\\n".join(
+        system = "\n".join(
             item["content"] for item in received[0] if item["role"] == "system"
         )
         assert "well-spaced Markdown" in system
@@ -2214,7 +2214,7 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         assert len(result["sifo"]["answer_orchestration"]["scenario_id"]) == 20
         assert len(result["sifo"]["answer_orchestration"]["workflow_blueprint"]) >= 5
         assert result["sifo"]["answer_orchestration"]["label"] == "Person / biography"
-        system = "\\n".join(
+        system = "\n".join(
             message["content"] for message in received[0] if message["role"] == "system"
         )
         assert "[SIFO ANSWER ORCHESTRATION" in system
@@ -2305,7 +2305,7 @@ def test_native_chat_coordinator_searches_web_for_missing_person_evidence_and_ac
         assert len(result["sifo"]["web_sources"]) >= 1
         assert {call[0] for call in calls} == {"web", "wikipedia"}
 
-        system = "\\n".join(
+        system = "\n".join(
             message["content"] for message in received[0] if message["role"] == "system"
         )
         assert "[SIFO COORDINATOR EVIDENCE" in system

@@ -4163,12 +4163,14 @@ def create_native_ollama_server(
                             and variation.get("depth") == "brief"
                         )
                         require_wikipro = bool(
-            isinstance(answer_plan, Mapping)
-            and answer_plan.get("format_profile") == "wikipro"
-        )
-        if _person_answer_needs_retry(
-            first_answer, brief=brief_biography, require_wikipro=require_wikipro
-        ):
+                            isinstance(answer_plan, Mapping)
+                            and answer_plan.get("format_profile") == "wikipro"
+                        )
+                        if _person_answer_needs_retry(
+                            first_answer,
+                            brief=brief_biography,
+                            require_wikipro=require_wikipro,
+                        ):
                             biography_recovery["attempted"] = True
                             _set_state(
                                 request_id,
