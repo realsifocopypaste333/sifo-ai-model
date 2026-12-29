@@ -497,6 +497,7 @@ class VulkanComputeBackend:
             "binary": (_BINARY_WGSL, 4, "main"),
             "rope": (_ROPE_WGSL, 6, "main"),
             "attention": (_ATTENTION_WGSL, 5, "main"),
+            "sample": (_SAMPLE_WGSL, 4, "main"),
         }
         compiled = {}
         try:
@@ -509,6 +510,7 @@ class VulkanComputeBackend:
                     "binary": {2},
                     "rope": {3, 4},
                     "attention": {3},
+                    "sample": {2},
                 }[name]
                 for index in range(binding_count):
                     is_uniform = index == binding_count - 1
@@ -769,6 +771,59 @@ class VulkanComputeBackend:
         if single_token:
             return q_result[0], k_result[0]
         return q_result, k_result
+
+    def sample_logits(
+        self, logits: np.ndarray, *, temperature: float, top_k: int, top_p: float,
+        repeat_token_ids: list[int] | tuple[int, ...] | None,
+        repeat_penalty: float, random_value: float,
+    ) -> int:
+        """Apply repetition penalty, Top-K, Top-P and categorical sampling on Vulkan."""
+        values = np.ascontiguousarray(logits, dtype=np.float32).reshape(-1)
+        if values.size < 1:
+            raise ValueError("Vulkan sampling requires non-empty logits")
+        if (
+            temperature < 0 or top_k < 0 or not 0 < top_p <= 1
+            or repeat_penalty <= 0 or not 0.0 <= random_value < 1.0
+        ):
+            raise ValueError("Vulkan sampling parameters are invalid")
+        selected_repeats = np.asarray(
+            sorted({int(token) for token in (repeat_token_ids or ())
+                    if 0 <= int(token) < values.size}),
+            dtype=np.uint32,
+        )
+        if selected_repeats.size == 0:
+            selected_repeats = np.zeros(1, dtype=np.uint32)
+        # The shader uses a fixed, bounded workgroup candidate array. Refuse an
+        # unsupported unbounded Top-K request rather than moving the sampler to CPU.
+        effective_k = min(top_k or int(values.size), int(values.size))
+        if temperature > 0 and effective_k > 1024:
+            raise VulkanBackendError(
+                "Vulkan sampler supports Top-K up to 1024 candidates; "
+                "set top_k to 1024 or less (CPU sampling is disabled in forced Vulkan mode)"
+            )
+        params = np.array([
+            values.size,
+            int(selected_repeats.size if repeat_token_ids else 0),
+            effective_k,
+            np.asarray([temperature], dtype=np.float32).view(np.uint32)[0],
+            np.asarray([top_p], dtype=np.float32).view(np.uint32)[0],
+            np.asarray([repeat_penalty], dtype=np.float32).view(np.uint32)[0],
+            np.asarray([random_value], dtype=np.float32).view(np.uint32)[0],
+            0,
+        ], dtype=np.uint32)
+        result = self._dispatch_operator(
+            "sample",
+            (values, selected_repeats.view(np.float32)),
+            params,
+            ((1,),),
+            1,
+        )[0]
+        token_id = int(result[0])
+        if not 0 <= token_id < values.size:
+            raise VulkanBackendError(
+                f"Vulkan sampler returned invalid token id {token_id} for vocabulary {values.size}"
+            )
+        return token_id
 
     def grouped_attention(
         self, query: np.ndarray, keys: np.ndarray, values: np.ndarray, *,
@@ -1722,6 +1777,117 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
     out[index] = running_value / max(running_sum, 1.0e-30);
+}
+""";
+
+
+_SAMPLE_WGSL = r"""
+struct Params {
+    count: u32, repeat_count: u32, top_k: u32, temperature_bits: u32,
+    top_p_bits: u32, penalty_bits: u32, random_bits: u32, pad: u32
+};
+@group(0) @binding(0) var<storage, read> logits: array<f32>;
+@group(0) @binding(1) var<storage, read> repeated_ids: array<u32>;
+@group(0) @binding(2) var<storage, read_write> out: array<f32>;
+@group(0) @binding(3) var<uniform> p: Params;
+var<workgroup> top_values: array<f32, 1024>;
+var<workgroup> top_ids: array<u32, 1024>;
+
+@compute @workgroup_size(1)
+fn main() {
+    let temperature = bitcast<f32>(p.temperature_bits);
+    let top_p = bitcast<f32>(p.top_p_bits);
+    let penalty = bitcast<f32>(p.penalty_bits);
+    let random_value = bitcast<f32>(p.random_bits);
+    var best_value = -3.402823e+38;
+    var best_id = 0u;
+    if (temperature == 0.0) {
+        for (var i = 0u; i < p.count; i = i + 1u) {
+            var value = logits[i];
+            if (p.repeat_count > 0u && penalty != 1.0) {
+                for (var r = 0u; r < p.repeat_count; r = r + 1u) {
+                    if (repeated_ids[r] == i) {
+                        value = select(value / penalty, value * penalty, value < 0.0);
+                        break;
+                    }
+                }
+            }
+            if (value > best_value) {
+                best_value = value;
+                best_id = i;
+            }
+        }
+        out[0] = f32(best_id);
+        return;
+    }
+    let k = min(p.top_k, p.count);
+    var top_count = 0u;
+    for (var i = 0u; i < p.count; i = i + 1u) {
+        var value = logits[i];
+        if (p.repeat_count > 0u && penalty != 1.0) {
+            for (var r = 0u; r < p.repeat_count; r = r + 1u) {
+                if (repeated_ids[r] == i) {
+                    value = select(value / penalty, value * penalty, value < 0.0);
+                    break;
+                }
+            }
+        }
+        value = value / temperature;
+        var insert_pos = top_count;
+        for (var j = 0u; j < top_count; j = j + 1u) {
+            if (value > top_values[j]) {
+                insert_pos = j;
+                break;
+            }
+        }
+        if (top_count == k && insert_pos >= k) {
+            continue;
+        }
+        if (top_count < k) {
+            top_count = top_count + 1u;
+        }
+        var shift = top_count - 1u;
+        loop {
+            if (shift <= insert_pos) { break; }
+            top_values[shift] = top_values[shift - 1u];
+            top_ids[shift] = top_ids[shift - 1u];
+            shift = shift - 1u;
+        }
+        top_values[insert_pos] = value;
+        top_ids[insert_pos] = i;
+    }
+    let maximum = top_values[0];
+    var exp_total = 0.0;
+    for (var j = 0u; j < top_count; j = j + 1u) {
+        exp_total = exp_total + exp(top_values[j] - maximum);
+    }
+    var keep_count = top_count;
+    if (top_p < 1.0) {
+        var cumulative = 0.0;
+        for (var j = 0u; j < top_count; j = j + 1u) {
+            let probability = exp(top_values[j] - maximum) / exp_total;
+            if (cumulative >= top_p) {
+                keep_count = max(1u, j);
+                break;
+            }
+            cumulative = cumulative + probability;
+        }
+    }
+    var kept_total = 0.0;
+    for (var j = 0u; j < keep_count; j = j + 1u) {
+        kept_total = kept_total + exp(top_values[j] - maximum);
+    }
+    let threshold = random_value * kept_total;
+    var accumulated = 0.0;
+    var selected = top_count - 1u;
+    for (var j = 0u; j < keep_count; j = j + 1u) {
+        accumulated = accumulated + exp(top_values[j] - maximum);
+        if (threshold < accumulated) {
+            selected = j;
+            break;
+        }
+    }
+    out[0] = f32(top_ids[selected]);
 }
 """;
 
