@@ -474,6 +474,9 @@ def test_settings_show_answer_orchestration_catalogue_stats():
     assert 'fetch("/api/answer-orchestration"' in WEB_CHAT_HTML
     assert "refreshAnswerOrchestrationStats()" in WEB_CHAT_HTML
     assert "theoretical combinations" in WEB_CHAT_HTML
+    assert "info.workflow_blueprints" in WEB_CHAT_HTML
+    assert "info.workflow_stages" in WEB_CHAT_HTML
+    assert "info.scenarios_recorded" in WEB_CHAT_HTML
     assert "coordinator.average_latency_ms" in WEB_CHAT_HTML
     assert "coordinator.p95_latency_ms" in WEB_CHAT_HTML
     assert "Question families flagged for human review" in WEB_CHAT_HTML
@@ -500,6 +503,8 @@ def test_answer_coordinator_sources_feedback_and_decision_are_rendered():
     assert "x.coordinator.plan_steps" in WEB_CHAT_HTML
     assert "Coordinator · " in WEB_CHAT_HTML
     assert 'strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label)' in WEB_CHAT_HTML
+    assert 'x.answerOrchestration.scenario_id' in WEB_CHAT_HTML
+    assert 'x.coordinator.scenario_id' in WEB_CHAT_HTML
     assert "x.webSources" in WEB_CHAT_HTML
     assert 'fetch("/api/answer-orchestration/feedback"' in WEB_CHAT_HTML
     assert "body:JSON.stringify({route_id:x.answerOrchestration.route_id,outcome,tag})" in WEB_CHAT_HTML
