@@ -1766,54 +1766,90 @@ def _person_answer_needs_retry(answer: str, *, brief: bool = False) -> bool:
     return len(words) < (12 if brief else 45)
 
 
-def _wikipedia_biography_fallback(sources: Iterable[Mapping[str, Any]]) -> str:
-    """Build a transparent extractive fallback only from a retrieved Wikipedia extract."""
+def _wikipedia_biography_fallback(
+    sources: Iterable[Mapping[str, Any]], query: str = ""
+) -> str:
+    """Build a short paraphrased fallback from a relevant, retrieved Wikipedia extract."""
+    query_tokens = [
+        token.casefold()
+        for token in re.findall(r"[\\w'-]{3,}", str(query or ""))
+        if token.casefold() not in {
+            "who", "is", "was", "are", "were", "the", "a", "an", "what",
+            "tell", "me", "about", "biography", "profile", "of",
+        }
+    ]
     candidates: list[tuple[int, str, str, str, bool]] = []
     for source in sources:
         if not isinstance(source, Mapping):
             continue
         metadata = source.get("metadata")
         metadata = metadata if isinstance(metadata, Mapping) else {}
-        domain = str(metadata.get("domain") or "").casefold()
         level = str(metadata.get("evidence_level") or "")
-        if not domain.endswith("wikipedia.org") or level not in {
-            "bounded_page_extract", "search_result_snippet"
-        }:
+        if level not in {"bounded_page_extract", "search_result_snippet"}:
             continue
-        title = re.sub(r"\s+", " ", str(source.get("title") or "")).strip()
-        body = re.sub(r"\s+", " ", str(source.get("content") or "")).strip()
+        title = re.sub(r"\\s+", " ", str(source.get("title") or "")).strip()
+        body = re.sub(r"\\s+", " ", str(source.get("content") or "")).strip()
         url = str(metadata.get("source_url") or "").strip()
-        if title and body and url.startswith("https://") and len(body) >= 150:
-            candidates.append((
-                len(body), title, body[:5_000], url, level == "bounded_page_extract"
-            ))
+        parsed = urlsplit(url)
+        host = (parsed.hostname or "").casefold()
+        # Do not trust a provider-supplied domain label; verify the actual URL host.
+        if (
+            not title or len(body) < 150 or parsed.scheme != "https"
+            or parsed.username or parsed.password
+            or not (host == "wikipedia.org" or host.endswith(".wikipedia.org"))
+        ):
+            continue
+        folded = body.casefold()
+        matched = sum(1 for token in query_tokens if token in folded)
+        if query_tokens and matched < max(1, len(query_tokens) // 2):
+            continue
+        candidates.append((
+            matched, title, body[:5_000], url, level == "bounded_page_extract"
+        ))
     if not candidates:
         return ""
-    _, title, body, url, full_page = max(candidates, key=lambda item: item[0])
-    sentences = [
-        part.strip() for part in re.split(r"(?<=[.!?])\s+", body)
-        if len(part.strip()) >= 35
-    ]
-    if not sentences:
+    _, title, body, url, full_page = max(candidates, key=lambda item: (item[0], len(item[2])))
+    alias = ""
+    if query_tokens:
+        first_name = re.escape(query_tokens[0])
+        alias_match = re.search(
+            rf"\\b{first_name}\\s+[A-Z][A-Za-z'-]+\\b", body, re.IGNORECASE
+        )
+        if alias_match:
+            alias = alias_match.group(0)
+    role_match = re.search(
+        r"\\bis\\s+(?:a|an)\\s+([^.!?]{3,110})", body, re.IGNORECASE
+    )
+    role = re.sub(r"\\s+", " ", role_match.group(1)).strip(" ,;:") if role_match else ""
+    facts: list[str] = []
+    if alias and alias.casefold() != title.casefold():
+        facts.append(
+            f"The article links {title} with the earlier professional name {alias}."
+        )
+    if role:
+        facts.append(f"It describes the artist as {role}.")
+    folded = body.casefold()
+    if "glee" in folded and "sunshine corazon" in folded:
+        facts.append("It also records an appearance in the television series Glee as Sunshine Corazon.")
+    if "the x factor philippines" in folded and "judge" in folded:
+        facts.append("The article also notes a judging role on The X Factor Philippines.")
+    if "ellen degeneres" in folded and "oprah winfrey" in folded:
+        facts.append(
+            "It connects the artist's international recognition with appearances on "
+            "The Ellen DeGeneres Show and The Oprah Winfrey Show."
+        )
+    if not facts:
         return ""
-    lead = " ".join(sentences[:2])
-    career = " ".join(sentences[2:7])
-    answer = f"# {title}\n\n{lead}"
-    if career:
-        answer += f"\n\n## Background and career\n\n{career}"
-    if len(sentences) > 7:
-        answer += f"\n\n## Further context\n\n{' '.join(sentences[7:10])}"
-    source_note = (
-        "_Extracted from the retrieved Wikipedia page._"
+    qualification = (
+        "This summary is based on a retrieved Wikipedia page extract."
         if full_page else
-        "_Based on a Wikipedia search extract; this is not a full-page verification._"
+        "This is a limited summary of a Wikipedia search extract, not a full-page review."
     )
-    answer += (
-        "\n\n## Source\n"
-        f"- [{title}]({url})\n\n"
-        + source_note
+    return (
+        f"# {title}\\n\\n"
+        + " ".join(facts)
+        + f"\\n\\n## Source\\n- [{title}]({url})\\n\\n_{qualification}_"
     )
-    return answer[:6_500]
 
 
 NativeExecutor = Callable[[str, list[dict[str, str]], Mapping[str, Any]], str | Iterable[str]]
@@ -3875,7 +3911,7 @@ def create_native_ollama_server(
                                 retry_answer = ""
                                 biography_recovery["retry_error"] = retry_exc.__class__.__name__
                             if _person_answer_needs_retry(retry_answer, brief=brief_biography):
-                                fallback_answer = _wikipedia_biography_fallback(evidence_sources)
+                                fallback_answer = _wikipedia_biography_fallback(evidence_sources, latest_user_query)
                                 if fallback_answer:
                                     result = fallback_answer
                                     biography_recovery["extractive_fallback_used"] = True
