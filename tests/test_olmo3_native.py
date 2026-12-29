@@ -774,3 +774,39 @@ def test_native_embedding_rows_uses_checkpoint_batch_gather():
     rows=model.embedding_rows([1,5,1])
     assert rows.shape==(3,4)
     assert model.checkpoint.calls[0][1]==(1,5,1)
+
+
+def test_native_linear_uses_resident_int8_projection_without_host_tile_read():
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model._tensor_shapes = {"model.layers.0.test.weight": (2, 3)}
+    model.projection_tile_bytes = 1024
+    model.projection_source_itemsize = 2
+    model.projection_weight_format = "int8"
+    model.device_projection_bytes_int8 = 123
+    model.checkpoint = type("Checkpoint", (), {"model_id": "fixture"})()
+
+    def fail_if_host_tile_read(*_args, **_kwargs):
+        raise AssertionError("resident INT8 projection should bypass host tile reads")
+
+    model._projection_tile = fail_if_host_tile_read
+
+    class Backend:
+        def has_cached_int8_weight(self, cache_key, weight_shape, *, left_rows=1):
+            assert cache_key == (
+                "fixture", "model.layers.0.test.weight", 0, 2
+            )
+            assert weight_shape == (3, 2)
+            assert left_rows == 1
+            return True
+
+        def matmul_int8_cached(self, inputs, weight_shape, *, cache_key):
+            assert weight_shape == (3, 2)
+            assert cache_key[0] == "fixture"
+            return np.array([[3.0, 4.0]], dtype=np.float32)
+
+    result = model.linear(
+        "model.layers.0.test.weight",
+        np.array([[1.0, 2.0, 3.0]], dtype=np.float32),
+        backend=Backend(),
+    )
+    np.testing.assert_array_equal(result, np.array([[3.0, 4.0]], dtype=np.float32))
