@@ -69,3 +69,6 @@ Endpoint status koordinator yang hanya-baca juga melaporkan pencarian web, halam
 
 
 Kebijakan web mempertahankan sapaan, pesan percakapan singkat, pertanyaan identitas asisten, pertanyaan lokasi pribadi, permintaan yang menyerupai kredensial, dan pertanyaan memori personal agar tetap lokal. Batasan ini mengurangi lalu lintas jaringan yang tidak perlu serta menghindari pengiriman konteks pribadi ke pencarian publik.
+
+
+Koordinator memberi label timestamp revisi Wikipedia sebagai tanggal terakhir diperbarui, bukan tanggal publikasi. Jumlah keragaman domain tidak membuktikan bahwa sumber independen secara editorial. Antrean review di Settings dapat merekomendasikan keluarga pertanyaan maupun pilihan variasi tertentu untuk evaluasi manusia; sistem tidak pernah mengubah katalog atau melatih model secara otomatis.
