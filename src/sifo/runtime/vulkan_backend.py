@@ -145,6 +145,10 @@ class VulkanComputeBackend:
             self._max_workgroups = int(
                 self.device_limits.get("max_compute_workgroups_per_dimension", 65535)
             )
+            if self._max_workgroups < 1:
+                raise VulkanBackendError(
+                    "Vulkan device reports an invalid compute workgroup dispatch limit"
+                )
             # Shared-memory GPUs and software adapters must not reserve the
             # same large cache as a discrete GPU with separate VRAM.
             adapter_type, software_adapter, default_cache_mib = _adapter_memory_profile(
@@ -783,7 +787,7 @@ class VulkanComputeBackend:
             "reason": (
                 "Vulkan passed correctness and is within 5% of or faster than NumPy"
                 if selected
-                else "NumPy CPU matvec is more than 15% faster on this device"
+                else "Vulkan is more than 5% slower than NumPy on this device"
             ),
         }
 
