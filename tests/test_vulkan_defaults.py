@@ -4,19 +4,22 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_native_launcher_defaults_to_gpu_first_auto_backend():
+def test_native_launcher_requires_hardware_vulkan_by_default():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     startup = (ROOT / "packaging/start.sh").read_text(encoding="utf-8")
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
 
-    assert 'default="auto"' in cli
-    assert 'BACKEND="auto"' in startup
+    assert 'default=os.environ.get("SIFO_BACKEND", "vulkan")' in cli
+    assert 'BACKEND="vulkan"' in startup
     assert 'SIFO_BACKEND || true' in startup
-    assert 'GPU policy: Vulkan hardware first' in startup
-    assert 'SIFO_BACKEND="${SIFO_BACKEND:-auto}"' in installer
+    assert 'GPU policy: Vulkan REQUIRED' in startup
+    assert 'SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"' in installer
+    assert 'if [[ "$SIFO_BACKEND" == "vulkan"' in installer
     assert 'export SIFO_BACKEND' in installer
     assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
     assert 'default_cache_mib = 0 if software else 384 if adapter_key == "integratedgpu" else 1280' in installer
+    assert 'model_cache_bypasses' in cli
+    assert 'Vulkan selected but the startup smoke test produced no GPU dispatch' in cli
 
 
 def test_native_auto_selects_backend_from_a_correctness_checked_benchmark(monkeypatch):
@@ -82,11 +85,82 @@ def test_forced_vulkan_skips_auto_benchmark(monkeypatch):
     module = types.ModuleType("sifo.runtime.vulkan_backend")
     module.VulkanComputeBackend = lambda: backend
     monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+    backend.weight_cache_limit_bytes = 1024 * 1024
+    model = types.SimpleNamespace(
+        projection_weight_format="int8",
+        device_projection_cache_bytes_int8=512 * 1024,
+    )
     selected, report = _select_olmo3_backend(
-        types.SimpleNamespace(), "vulkan", log=lambda _: None
+        model, "vulkan", log=lambda _: None
     )
     assert selected is backend
-    assert report["reason"] == "vulkan_forced"
+    assert report["reason"] == "vulkan_forced_full_resident_weights"
+
+
+def test_forced_vulkan_rejects_a_weight_cache_that_cannot_hold_the_full_model(monkeypatch):
+    import sys
+    import types
+
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    class FakeBackend:
+        adapter_info = {"adapter_type": "DiscreteGpu"}
+        capability_info = {"backend": "Vulkan"}
+        weight_cache_limit_bytes = 100
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+        def benchmark_batch_one(self, **kwargs):
+            raise AssertionError("forced Vulkan must fail before running the benchmark")
+
+    backend = FakeBackend()
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    module.VulkanComputeBackend = lambda: backend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+
+    model = types.SimpleNamespace(
+        projection_weight_format="int8",
+        device_projection_cache_bytes_int8=101,
+    )
+    with pytest.raises(RuntimeError, match="complete model"):
+        _select_olmo3_backend(model, "vulkan", log=lambda _: None)
+    assert backend.closed is True
+
+
+def test_auto_uses_cpu_instead_of_streaming_weights_when_gpu_cache_is_too_small(monkeypatch):
+    import sys
+    import types
+
+    from sifo.cli import _select_olmo3_backend
+
+    class FakeBackend:
+        adapter_info = {"adapter_type": "DiscreteGpu"}
+        capability_info = {"backend": "Vulkan"}
+        weight_cache_limit_bytes = 100
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+        def benchmark_batch_one(self, **kwargs):
+            raise AssertionError("auto must not benchmark a guaranteed cache-thrashing GPU path")
+
+    backend = FakeBackend()
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    module.VulkanComputeBackend = lambda: backend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+
+    model = types.SimpleNamespace(
+        projection_weight_format="int8",
+        device_projection_cache_bytes_int8=101,
+    )
+    selected, report = _select_olmo3_backend(model, "auto", log=lambda _: None)
+    assert selected is None
+    assert report["reason"] == "gpu_weight_working_set_exceeds_cache"
+    assert backend.closed is True
 
 
 def test_legacy_gguf_gpu_layer_default_is_unchanged():
