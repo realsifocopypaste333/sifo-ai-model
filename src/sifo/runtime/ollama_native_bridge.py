@@ -4239,6 +4239,20 @@ def create_native_ollama_server(
                         normalised.insert(0, {
                             "role": "system", "content": _SIFO_CHAT_SYSTEM_GUIDANCE,
                         })
+                    latest_user_message_index = max(
+                        (
+                            index for index, message in enumerate(normalised)
+                            if message.get("role") == "user"
+                        ),
+                        default=-1,
+                    )
+
+                    def _append_turn_context(context: str) -> None:
+                        # Keep the system prompt stable between turns. Dynamic
+                        # routing/evidence belongs to the current user turn so
+                        # exact-prefix KV reuse can retain earlier conversation.
+                        if latest_user_message_index >= 0:
+                            normalised[latest_user_message_index]["content"] += context
 
                     def _coordinator_web_search(search_query: str, search_kind: str, intent: str):
                         if search_kind == "news":
@@ -4335,7 +4349,7 @@ def create_native_ollama_server(
                             memory_sources = coordination_result["local_sources"]
                             web_sources = coordination_result["web_sources"]
                             evidence_sources = coordination_result["sources"]
-                            normalised[0]["content"] += (
+                            _append_turn_context(
                                 "\n\n" + _compact_orchestration_guidance(
                                     answer_plan, coordinator_metadata
                                 )
@@ -4347,7 +4361,7 @@ def create_native_ollama_server(
                                 answer_plan = _get_answer_orchestrator().route(
                                     latest_user_query, history=normalised
                                 )
-                                normalised[0]["content"] += (
+                                _append_turn_context(
                                     "\n\n" + _compact_orchestration_guidance(
                                         answer_plan, coordinator_metadata
                                     )
@@ -4420,7 +4434,7 @@ def create_native_ollama_server(
                             if remaining <= 0:
                                 break
                         chunks.append("\n[END SIFO COORDINATOR EVIDENCE]")
-                        normalised[0]["content"] += "\n\n" + "".join(chunks)
+                        _append_turn_context("\n\n" + "".join(chunks))
 
                 elif self.path == "/api/generate" and not cancelled_before_planning:
                     # The Ollama generate endpoint must enforce the same article contract

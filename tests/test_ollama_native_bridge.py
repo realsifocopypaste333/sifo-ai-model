@@ -312,7 +312,7 @@ def test_native_bridge_forwards_conversation_id_to_native_executor():
     calls = []
 
     def executor(model, messages, options):
-        calls.append(dict(options))
+        calls.append((dict(options), [dict(message) for message in messages]))
         return "answer"
 
     executor.supports_sifo_control = True
@@ -334,7 +334,10 @@ def test_native_bridge_forwards_conversation_id_to_native_executor():
             "stream": False,
         })
         assert status == 200
-        assert calls[0]["_sifo_session_id"] == "browser-chat-session-123"
+        options, messages = calls[0]
+        assert options["_sifo_session_id"] == "browser-chat-session-123"
+        assert "Intent=" not in messages[0]["content"]
+        assert "Intent=" in messages[-1]["content"]
     finally:
         server.shutdown()
         server.server_close()
