@@ -93,6 +93,16 @@ def test_all_knowledge_article_families_use_mandatory_wikipro(tmp_path, question
     assert "There is no brief/compact exception" in result["guidance"]
 
 
+
+def test_casual_greeting_is_not_misclassified_as_a_knowledge_article(tmp_path):
+    router = AnswerOrchestrator(tmp_path / "casual-chat.sqlite3")
+    result = router.route("hello")
+    assert result["intent"] == "factual"
+    assert result["format_profile"] == "compact"
+    assert "WIKIPRO ARTICLE FORMAT" not in result["guidance"]
+
+
+
 def test_person_articles_keep_full_wikipro_shell_even_for_explicit_brief_requests(tmp_path):
     router = AnswerOrchestrator(tmp_path / "wikipro-brief.sqlite3")
     result = router.route("Who is Richard Stallman? Keep it brief.")
