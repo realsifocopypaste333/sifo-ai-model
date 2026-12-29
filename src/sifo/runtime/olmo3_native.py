@@ -820,7 +820,7 @@ class SQLiteNativeOLMo3Model:
             ),
             0,
         ))
-        model_id = self.checkpoint.model_id
+        model_id = str(getattr(self.checkpoint, "model_id", "native-model"))
 
         for start in range(0, max_output_rows, tile_rows):
             parts: list[tuple[int, int, np.ndarray]] = []
