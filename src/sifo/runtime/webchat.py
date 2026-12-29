@@ -179,6 +179,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .answer-feedback-reason{max-width:120px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);padding:5px 7px;font-size:inherit}
 .answer-review-item{margin-top:5px;padding-left:9px;border-left:2px solid var(--line);overflow-wrap:anywhere}
 #answerOrchestrationReview strong{display:block;color:var(--text);font-size:calc(10px * var(--ui-font-scale,1))}
+#answerOrchestrationReview .answer-review-subtitle{margin-top:8px;color:var(--muted)}
 .memory-source-note{font-size:calc(10px * var(--ui-font-scale,1));line-height:1.5;color:var(--muted);margin:7px 0 0;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);overflow-wrap:anywhere}.knowledge-save{display:inline-flex;align-items:center;gap:5px;margin:7px 6px 0 0;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);padding:6px 9px;font-size:calc(10px * var(--ui-font-scale,1));font-weight:700;cursor:pointer}.knowledge-save:hover{border-color:var(--accent)}.knowledge-save:disabled{opacity:.55;cursor:wait}
 .mobile-overlay{display:none}
 .ai-status{width:min(var(--content-width),calc(100% - 36px));margin:14px auto 0;padding:14px 16px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:16px;background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 62%);box-shadow:0 12px 36px #00000012;display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:13px;animation:status-in .24s ease-out}
@@ -1492,6 +1493,7 @@ function safeExternalUrl(value){
     const coordinator=info.coordinator||{};
     const feedbackStats=coordinator.feedback||{};
     const reviewQueue=Array.isArray(coordinator.review_queue)?coordinator.review_queue:[];
+    const variationReviewQueue=Array.isArray(coordinator.variation_review_queue)?coordinator.variation_review_queue:[];
     const tags=coordinator.feedback_by_tag||{};
     const tagSummary=Object.entries(tags).sort((a,b)=>Number(b[1])-Number(a[1]))
      .slice(0,4).map(([tag,count])=>tag+" "+Number(count)).join(" · ");
@@ -1512,7 +1514,9 @@ function safeExternalUrl(value){
     const reviewPanel=$("answerOrchestrationReview");
     reviewPanel.replaceChildren();
     const reviewTitle=document.createElement("strong");
-    reviewTitle.textContent=reviewQueue.length?"Question families flagged for human review":"No question family currently meets the review threshold";
+    reviewTitle.textContent=(reviewQueue.length||variationReviewQueue.length)
+     ?"Question families and variations flagged for human review"
+     :"No question family or variation currently meets the review threshold";
     reviewPanel.append(reviewTitle);
     if(reviewQueue.length){
      reviewQueue.forEach(item=>{
@@ -1521,6 +1525,20 @@ function safeExternalUrl(value){
        ?"not rated":Math.round(Number(item.helpful_rate)*100)+"% helpful";
       line.textContent=String(item.intent||"unknown")+" · "+Number(item.needs_work||0)+
        "/"+Number(item.rated||0)+" needs work · "+rate;
+      reviewPanel.append(line);
+     });
+    }
+    if(variationReviewQueue.length){
+     const variationTitle=document.createElement("strong");
+     variationTitle.textContent="Variation combinations to evaluate";
+     variationTitle.className="answer-review-subtitle";
+     reviewPanel.append(variationTitle);
+     variationReviewQueue.forEach(item=>{
+      const line=document.createElement("div");line.className="answer-review-item";
+      const rate=item.helpful_rate===null||item.helpful_rate===undefined
+       ?"not rated":Math.round(Number(item.helpful_rate)*100)+"% helpful";
+      line.textContent=String(item.axis||"axis")+" = "+String(item.value||"value")+
+       " · "+Number(item.needs_work||0)+"/"+Number(item.rated||0)+" needs work · "+rate;
       reviewPanel.append(line);
      });
     }
