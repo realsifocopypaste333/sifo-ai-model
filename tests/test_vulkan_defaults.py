@@ -858,6 +858,7 @@ def test_int8_cache_tile_keys_respect_matvec_workgroup_dispatch_limit():
 
 
 def test_int8_cached_matmul_returns_cache_miss_without_reading_dummy_weights():
+    import numpy as np
     from threading import RLock
     from sifo.runtime.vulkan_backend import VulkanComputeBackend
 
