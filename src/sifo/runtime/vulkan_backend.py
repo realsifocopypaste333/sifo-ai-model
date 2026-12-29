@@ -414,8 +414,10 @@ class VulkanComputeBackend:
             + sum(size for _, size in self._scratch_buffers.values())
         )
 
-    def _make_device_room(self, required_bytes: int) -> None:
-        """Evict only cached weights; reject allocations that exceed the device cap."""
+    def _make_device_room(
+        self, required_bytes: int, *, allow_weight_eviction: bool = True
+    ) -> None:
+        """Evict eligible cached weights; reject allocations beyond the device cap."""
         required = int(required_bytes)
         if required < 0 or required > self.device_allocation_limit_bytes:
             raise VulkanBackendError(
@@ -424,6 +426,7 @@ class VulkanComputeBackend:
             )
         while (
             self._device_buffer_bytes() + required > self.device_allocation_limit_bytes
+            and allow_weight_eviction
             and self._weight_cache
         ):
             _, (buffer, size) = self._weight_cache.popitem(last=False)
@@ -465,7 +468,12 @@ class VulkanComputeBackend:
                 pass
             # Cached bind groups retain references to the old scratch buffer.
             self._bind_group_cache.clear()
-        self._make_device_room(capacity)
+        full_model_cache_active = any(
+            admitted for _, admitted in self._model_cache_policy.values()
+        )
+        self._make_device_room(
+            capacity, allow_weight_eviction=not full_model_cache_active
+        )
         try:
             buffer = self.device.create_buffer(
                 size=capacity, usage=usage, label=f"sifo-{name}-scratch"
@@ -531,7 +539,12 @@ class VulkanComputeBackend:
                     evicted_buffer.destroy()
                 except Exception:
                     pass
-            self._make_device_room(size)
+            full_model_cache_active = any(
+                admitted for _, admitted in self._model_cache_policy.values()
+            )
+            self._make_device_room(
+                size, allow_weight_eviction=not full_model_cache_active
+            )
             try:
                 buffer = self.device.create_buffer_with_data(
                     data=packed, usage=self.wgpu.BufferUsage.STORAGE,
