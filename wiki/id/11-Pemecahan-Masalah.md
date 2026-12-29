@@ -1,5 +1,7 @@
 # Pemecahan Masalah
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 ## Installer menyatakan ruang disk tidak cukup
 
 Installer mengukur filesystem yang memuat direktori data SIFO, bukan hanya direktori tempat repositori di-clone.
@@ -66,7 +68,7 @@ Gunakan URL lokal yang sesuai dengan port pilihan.
 
 ## Vulkan tidak tersedia
 
-Mode backend bawaan SIFO adalah auto, yang mencoba Vulkan dan dapat beralih ke backend referensi CPU jika Vulkan tidak dapat diinisialisasi.
+Mode auto wajib memilih Vulkan setiap kali GPU fisik kompatibel Vulkan tersedia. Inferensi model CPU hanya diizinkan jika GPU Vulkan kompatibel tidak ada. Jika GPU terdeteksi tetapi inisialisasi, admission memori, atau operator wajib gagal, SIFO harus berhenti dengan error yang jelas, bukan beralih ke CPU.
 
 Pada Debian, diagnostik yang terdokumentasi:
 
@@ -77,19 +79,13 @@ vulkaninfo --summary
 
 Driver yang tepat bergantung pada GPU dan sistem. Jangan memasang paket driver secara acak atau mengganti stack GPU yang berfungsi tanpa memeriksa dokumentasi perangkat dan distribusi.
 
-Untuk memaksa mode CPU:
-
-~~~bash
-SIFO_BACKEND=cpu sifo-start
-~~~
-
 Untuk mewajibkan Vulkan dan gagal jika tidak tersedia:
 
 ~~~bash
 SIFO_BACKEND=vulkan sifo-start
 ~~~
 
-Ingat bahwa akselerasi Vulkan saat ini hanya mencakup perkalian matriks padat; ini bukan inferensi full-GPU.
+Cakupan operator Vulkan dan graf GPU-resident masih diselesaikan. Operator yang belum tersedia harus dianggap penghambat pada hardware Vulkan; operator tersebut tidak boleh diam-diam dijalankan di CPU.
 
 ## Pencarian web atau media langsung menghasilkan kesalahan
 
