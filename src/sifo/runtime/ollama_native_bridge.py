@@ -4381,7 +4381,7 @@ def create_native_ollama_server(
                                 answer_plan, coordinator_metadata
                             )
                             if normalised and normalised[0]["role"] == "system":
-                                normalised[0]["content"] += "\\n\\n" + article_guidance
+                                normalised[0]["content"] += "\n\n" + article_guidance
                             else:
                                 normalised.insert(0, {
                                     "role": "system", "content": article_guidance,
