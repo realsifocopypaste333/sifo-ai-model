@@ -368,7 +368,7 @@ def test_vulkan_cache_budget_distinguishes_discrete_integrated_and_software_adap
     assert _adapter_memory_profile(integrated) == ("Integrated-GPU", False, 384)
     assert _adapter_memory_profile(integrated_underscore) == ("Integrated_GPU", False, 384)
     assert _adapter_memory_profile(software) == ("CPU", True, 0)
-    assert _adapter_memory_profile(unknown) == ("Other", False, 384)
+    assert _adapter_memory_profile(unknown) == ("Other", False, 1280)
 
 
 def test_olmo3_standalone_generation_defaults_to_hardware_auto_fallback():
