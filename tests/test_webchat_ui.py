@@ -39,6 +39,11 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
     assert 'id="metricElapsed"' in WEB_CHAT_HTML
     assert 'id="metricPrompt"' in WEB_CHAT_HTML
     assert 'id="metricGenerated"' in WEB_CHAT_HTML
+    assert 'id="metricGeneratedChars"' in WEB_CHAT_HTML
+    assert "function countVisibleCharacters(value)" in WEB_CHAT_HTML
+    assert "granularity:\"grapheme\"" in WEB_CHAT_HTML
+    assert "updateGeneratedCharacterMetric(partial)" in WEB_CHAT_HTML
+    assert "updateGeneratedCharacterMetric(answer)" in WEB_CHAT_HTML
     assert 'fetch("/api/cancel"' in WEB_CHAT_HTML
     assert 'fetch("/api/status?request_id="' in WEB_CHAT_HTML
     assert "function stopGeneration()" in WEB_CHAT_HTML
