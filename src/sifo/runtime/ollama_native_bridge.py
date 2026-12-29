@@ -1972,7 +1972,7 @@ def _verify_answer_format(
         "has_markdown_table": has_markdown_table,
         "format_profile": "wikipro" if wikipro_required else "standard",
         "table_of_contents_required": bool(toc_required),
-        "table_of_contents_rows": len(toc_lines),
+        "table_of_contents_rows": len(toc_targets),
         "code_fence_count": code_fence_count,
         "warnings": list(dict.fromkeys(warnings)),
         "checks": {
@@ -4245,6 +4245,16 @@ def create_native_ollama_server(
                                 detail="Retrying an incomplete biography using retrieved public references",
                             )
                             retry_messages = [dict(message) for message in normalised]
+                            if require_wikipro:
+                                retry_messages.append({
+                                    "role": "system",
+                                    "content": (
+                                        "WIKIPRO RETRY REQUIREMENT: provide the canonical title, lead, facts table, "
+                                        "and a right-aligned two-column table of contents containing at least three "
+                                        "links to real H2 headings. The links must resolve exactly; short form is not "
+                                        "permitted for this substantive biography."
+                                    ),
+                                })
                             system_index = next(
                                 (index for index, message in enumerate(retry_messages)
                                  if message.get("role") == "system"),
