@@ -3003,3 +3003,21 @@ def test_gnu_linux_questions_receive_canonical_terminology_context():
     assert "GNU/Linux" in guidance
     assert "Linux Foundation are distinct organizations" in guidance
     assert _domain_accuracy_guidance("What is Python?") == ""
+
+
+
+def test_wikipro_auto_retry_is_off_by_default_and_never_used_for_streaming(monkeypatch):
+    from sifo.runtime.ollama_native_bridge import _wikipro_auto_retry_enabled
+
+    plan = {"intent": "definition", "format_profile": "wikipro"}
+    monkeypatch.delenv("SIFO_WIKIPRO_AUTO_RETRY", raising=False)
+    assert not _wikipro_auto_retry_enabled(
+        "/api/chat", {"stream": False}, plan
+    )
+    monkeypatch.setenv("SIFO_WIKIPRO_AUTO_RETRY", "1")
+    assert _wikipro_auto_retry_enabled(
+        "/api/chat", {"stream": False}, plan
+    )
+    assert not _wikipro_auto_retry_enabled(
+        "/api/chat", {"stream": True}, plan
+    )
