@@ -102,10 +102,24 @@ def _compact_orchestration_guidance(
     variation = variation if isinstance(variation, Mapping) else {}
     depth = str(variation.get("depth") or "balanced")[:24]
 
+    stages = plan.get("workflow_blueprint")
+    if isinstance(stages, (list, tuple)):
+        stage_labels = []
+        for stage in stages[:8]:
+            if isinstance(stage, Mapping):
+                label = stage.get("title") or stage.get("name") or stage.get("stage")
+            else:
+                label = stage
+            if label:
+                stage_labels.append(str(label)[:100])
+    else:
+        stage_labels = []
     lines = [
         f"[SIFO ROUTE] Intent={intent}; depth={depth}; evidence={evidence}.",
         "Answer directly in the user's language. Use well-spaced Markdown. Use supplied evidence only; "
         "cite supplied [S#]/URLs; never invent facts or sources. State evidence gaps and uncertainty.",
+        "Answer blueprint: " + (" -> ".join(stage_labels) if stage_labels else "understand the request; establish evidence; compose and verify the answer."),
+        "Composition choices: select the structure and level of detail appropriate to the request; preserve the user's requested format and language.",
     ]
     planner_guidance = plan.get("guidance")
     if isinstance(planner_guidance, str):
