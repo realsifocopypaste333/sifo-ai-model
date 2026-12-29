@@ -1,5 +1,7 @@
 # Legacy: Rencana Pipeline OLMo-1B Out-of-Core SQLite
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 > **Dokumen desain historis.** Pipeline ini membahas AllenAI OLMo-1B / OLMoForCausalLM, bukan model referensi native saat ini, yaitu OLMo 3 1B Stage 4 Instruct. Jangan gunakan angka, pemetaan tensor, atau asumsi arsitektur di sini untuk mengimpor OLMo 3.
 
 ## 1. Model pralatih yang dipilih dalam desain lama
