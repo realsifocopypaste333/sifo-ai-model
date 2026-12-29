@@ -1,8 +1,10 @@
 # SIFO Universal Model Factory and Native Adapter System
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## Product rule
 
-SIFO is a model platform, not a single-model runtime. It must be able to inspect, register, store and route many model families through SIFO-owned adapters and native CPU/Vulkan operators. No model is silently substituted and no external inference server is used as a hidden fallback.
+SIFO is a model platform, not a single-model runtime. It must be able to inspect, register, store and route many model families through SIFO-owned adapters and mandatory Vulkan operators whenever a compatible physical Vulkan GPU exists; CPU graph execution is a hardware fallback only when no such GPU exists. No model is silently substituted and no external inference server is used as a hidden fallback.
 
 "Universal" describes the extensible inspection, contract, registry and planning system. It does **not** mean every architecture shares one graph or that every model already has a native implementation.
 
@@ -10,7 +12,7 @@ SIFO is a model platform, not a single-model runtime. It must be able to inspect
 
 1. **Inspect:** identify the declared architecture, family, task and modalities from model configuration and file metadata.
 2. **Resolve:** select one explicitly registered adapter whose exact contract accepts the model.
-3. **Plan:** select a caller-supplied native CPU or Vulkan runtime that declares the required operators, dtype support, runtime ABI, streaming behavior and safe memory budget.
+3. **Plan:** select the native Vulkan runtime on Vulkan-capable hardware, or the native CPU hardware-fallback runtime only when no compatible Vulkan GPU exists that declares the required operators, dtype support, runtime ABI, streaming behavior and safe memory budget.
 
 A successful inspection is not adapter compatibility. Adapter compatibility is not executable inference. The factory reports these stages separately.
 
@@ -63,7 +65,7 @@ Every concrete SIFO adapter declares an `AdapterCapabilities` contract:
 - supported tensor dtypes and quantization schemes;
 - supported native operators;
 - streaming-weight support;
-- whether a qualified native CPU graph and/or native Vulkan graph exists;
+- whether a qualified native Vulkan graph exists, with a CPU reference/hardware-fallback graph only for machines without compatible Vulkan GPUs;
 - compatible runtime ABI range.
 
 An adapter implements `validate()` and `build_model_ir()`. Model-specific tensor-name, shape, tied-weight, tokenizer and processor checks belong in that adapter's validation/import contract. The generic factory never invents tensor mappings.
@@ -81,13 +83,13 @@ Use `registry.explain(descriptor)` or `UniversalModelFactory.explain(inspection)
 
 `AdapterRegistry.plan_execution()` accepts fresh `RuntimeCapabilities` supplied by the runtime probe. Each target must declare:
 
-- backend (`cpu` or `vulkan`);
+- backend (`vulkan`, or `cpu` only on hardware without a compatible Vulkan GPU);
 - runtime ABI version;
 - available operators and supported dtypes;
 - safe remaining memory budget in bytes;
 - whether it can stream weights.
 
-The planner checks adapter qualification, ABI range, operator coverage, dtype declaration, streaming requirements and estimated working-set size. It considers targets in the order supplied by the caller; this permits a policy such as Vulkan-first with CPU fallback, but only when each candidate independently passes all checks. It cannot query or configure hardware itself. The runtime must provide fresh post-reservation memory figures, not advertised total VRAM/RAM.
+The planner checks adapter qualification, ABI range, operator coverage, dtype declaration, streaming requirements and estimated working-set size. On machines with a compatible physical Vulkan GPU, Vulkan is mandatory and CPU must not be considered as an alternative target. CPU may be selected only when no compatible Vulkan GPU exists; this permits a policy such as Vulkan-first with CPU fallback, but only when each candidate independently passes all checks. It cannot query or configure hardware itself. The runtime must provide fresh post-reservation memory figures, not advertised total VRAM/RAM.
 
 ## Example adapter
 
