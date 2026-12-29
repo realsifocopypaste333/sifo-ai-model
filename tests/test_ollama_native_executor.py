@@ -397,8 +397,10 @@ def test_executor_retries_on_cpu_when_vulkan_fails_before_emitting_text():
     graph = Graph()
     original_backend = graph.backend
     execute = create_olmo3_native_executor(Model(), graph, "fixture")
+    progress = []
     answer = execute("fixture", [{"role": "user", "content": "hello"}], {
         "_sifo_api_mode": "chat", "num_ctx": 128, "num_predict": 8,
+        "_sifo_progress_callback": progress.append,
     })
 
     assert answer == "CPU fallback answer"
