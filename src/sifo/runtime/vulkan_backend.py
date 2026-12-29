@@ -159,10 +159,6 @@ class VulkanComputeBackend:
                     "SIFO_VULKAN_ALLOW_SOFTWARE", "0"
                 ).strip().lower() in {"1", "true", "yes"}
             if software_adapter and not allow_software_adapter:
-                try:
-                    self.device.destroy()
-                except Exception:
-                    pass
                 raise VulkanBackendError(
                     "wgpu selected a software/CPU Vulkan adapter; refusing to use it "
                     "as a GPU accelerator. Set SIFO_VULKAN_ALLOW_SOFTWARE=1 only for debugging."
@@ -200,8 +196,20 @@ class VulkanComputeBackend:
             }
             self._pipeline = self._create_pipeline()
         except VulkanBackendError:
+            device = getattr(self, "device", None)
+            if device is not None:
+                try:
+                    device.destroy()
+                except Exception:
+                    pass
             raise
         except Exception as exc:
+            device = getattr(self, "device", None)
+            if device is not None:
+                try:
+                    device.destroy()
+                except Exception:
+                    pass
             raise VulkanBackendError(f"Vulkan initialization failed: {exc}") from exc
 
         self.capability_info = {
