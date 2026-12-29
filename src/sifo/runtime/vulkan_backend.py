@@ -503,20 +503,24 @@ class VulkanComputeBackend:
             for name, (source, binding_count, entry_point) in kernels.items():
                 module = self.device.create_shader_module(code=source)
                 entries = []
+                output_bindings = {
+                    "rms_norm": {2},
+                    "silu": {1},
+                    "binary": {2},
+                    "rope": {3, 4},
+                    "attention": {3},
+                }[name]
                 for index in range(binding_count):
                     is_uniform = index == binding_count - 1
+                    buffer_type = (
+                        "uniform" if is_uniform else
+                        "storage" if index in output_bindings else
+                        "read-only-storage"
+                    )
                     entries.append({
                         "binding": index,
                         "visibility": wgpu.ShaderStage.COMPUTE,
-                        "buffer": {
-                            "type": "uniform" if is_uniform else (
-                                "storage" if index in {
-                                    (1,) if name == "rms_norm" else
-                                    (0, 1, 2, 3) if name == "rope" else
-                                    (1, 2) if name == "attention" else ()
-                                } else "read-only-storage"
-                            )
-                        },
+                        "buffer": {"type": buffer_type},
                     })
                 layout = self.device.create_bind_group_layout(entries=entries)
                 pipeline_layout = self.device.create_pipeline_layout(
@@ -532,6 +536,22 @@ class VulkanComputeBackend:
                 f"Vulkan OLMo operator shader initialization failed: {exc}"
             ) from exc
         self._operator_pipelines = compiled
+
+    def _demote_all_resident_weights(self) -> None:
+        """Free persistent model weight buffers when operator scratch needs room."""
+        for policy_key, (size, _admitted) in tuple(self._model_cache_policy.items()):
+            self._model_cache_policy[policy_key] = (size, False)
+        for buffer, size in tuple(self._weight_cache.values()):
+            self._weight_cache_bytes -= int(size)
+            self._stats["weight_cache_evictions"] += 1
+            self._stats["device_budget_evictions"] += 1
+            try:
+                buffer.destroy()
+            except Exception:
+                pass
+        self._weight_cache.clear()
+        self._weight_cache_bytes = 0
+        self._bind_group_cache.clear()
 
     def _dispatch_operator(
         self,
@@ -563,7 +583,7 @@ class VulkanComputeBackend:
                             f"safe storage-binding budget is {self.safe_binding_bytes}"
                         )
                     buffer = self._ensure_scratch(
-                        f"op-{name}-input-{index}", array.nbytes, usage
+                        f"op-input-{index}", array.nbytes, usage
                     )
                     self.queue.write_buffer(buffer, 0, array)
                     buffers.append(buffer)
@@ -586,7 +606,7 @@ class VulkanComputeBackend:
                             f"safe storage-binding budget is {self.safe_binding_bytes}"
                         )
                     buffer = self._ensure_scratch(
-                        f"op-{name}-output-{index}", output_bytes, output_usage
+                        f"op-output-{index}", output_bytes, output_usage
                     )
                     buffers.append(buffer)
                     bind_entries.append({
@@ -596,7 +616,7 @@ class VulkanComputeBackend:
                     outputs.append(None)
                 packed_params = np.ascontiguousarray(params, dtype=np.uint32)
                 params_buffer = self._ensure_scratch(
-                    f"op-{name}-params",
+                    "op-params",
                     packed_params.nbytes,
                     self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST,
                 )
@@ -633,7 +653,18 @@ class VulkanComputeBackend:
                 self._stats["dispatches"] += 1
                 self._stats["operator_dispatches"] += 1
                 return tuple(resolved)
-            except VulkanBackendError:
+            except VulkanBackendError as exc:
+                # A full resident projection cache is optional; the GPU operator
+                # working set is not. Free resident weights once and retry the
+                # current operator before reporting an actual device failure.
+                if self._weight_cache and self._is_weight_cache_pressure(exc):
+                    self._demote_all_resident_weights()
+                    try:
+                        return self._dispatch_operator(
+                            name, inputs, params, output_shapes, workgroups
+                        )
+                    except VulkanBackendError:
+                        raise
                 raise
             except Exception as exc:
                 raise VulkanBackendError(
@@ -1093,16 +1124,12 @@ class VulkanComputeBackend:
     @staticmethod
     def _is_weight_cache_pressure(exc: VulkanBackendError) -> bool:
         message = str(exc).casefold()
-        return any(
-            marker in message
-            for marker in (
-                "could not allocate cached ",
-                "actual packed model weights exceed",
-                "exceeds the guarded device-buffer budget",
-                "could not allocate weight scratch buffer",
-                "could not allocate input scratch buffer",
-                "could not allocate output scratch buffer",
-            )
+        if "exceeds the guarded device-buffer budget" in message:
+            return True
+        if "actual packed model weights exceed" in message:
+            return True
+        return "could not allocate " in message and "scratch buffer" in message or (
+            "could not allocate cached " in message
         )
 
     def _demote_resident_model_weights(self, model_key: tuple[Any, ...]) -> None:
