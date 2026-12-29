@@ -1,5 +1,7 @@
 # SIFO Ollama-Compatible Server — Drop-in Client Interface
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## Goal
 
 SIFO must provide a native `.sifomodel` package and behave like an Ollama server to Ollama clients while remaining a completely independent inference engine. See [SIFO Model Format and Ollama Bridge](SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md) for the package contract and the distinction between protocol compatibility and stock Ollama's internal model format.
@@ -69,7 +71,7 @@ SQLite-Git active orchestrator
           v
 SIFO native inference runtime
        /       \
-  CPU reference  Vulkan backend
+  CPU reference  Mandatory Vulkan backend (CPU inference only without compatible Vulkan GPU)
           |
           v
 SQLite tensor chunks + bounded caches
@@ -106,7 +108,7 @@ The protocol adapter must not invoke an Ollama process, llama-server, llama.cpp 
 4. `ollama list` shows the SIFO model with accurate metadata.
 5. `ollama run <sifo-model>` completes a real prompt and returns generated text.
 6. Process tree proves there is no Ollama or llama.cpp inference subprocess.
-7. Trace proves the request passed through the SIFO native CPU or Vulkan runtime and SQLite tensor reader.
+7. Trace proves the request passed through the SIFO Vulkan runtime and SQLite tensor reader whenever a compatible physical Vulkan GPU is available; the CPU hardware-compatibility path is allowed only when no such GPU exists.
 8. Test coexistence with a separate stock Ollama daemon and confirm SIFO installation/uninstallation leaves it untouched.
 9. Document supported CLI commands and a compatibility matrix; do not advertise full compatibility until all listed gates pass.
 
