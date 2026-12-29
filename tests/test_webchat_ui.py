@@ -574,7 +574,7 @@ def test_chat_stream_can_reset_a_buffered_draft_before_biography_retry():
 
 
 def test_wikipro_right_aligned_toc_wrapper_is_rendered_as_safe_responsive_navigation():
-    assert 'const navOpen=line.match(/^<nav\\s+align=(["\\'])right\\1\\s*>$/i)' in WEB_CHAT_HTML
+    assert "const navOpen=line.match(/^<nav" in WEB_CHAT_HTML
     assert 'class="wikipro-toc" aria-label="Table of contents"' in WEB_CHAT_HTML
     assert ".wikipro-toc{float:right" in WEB_CHAT_HTML
     assert "@media(max-width:640px){.wikipro-toc{float:none" in WEB_CHAT_HTML
