@@ -189,6 +189,24 @@ def silu(x: np.ndarray, backend: Any | None = None) -> np.ndarray:
     return x32 / (1.0 + np.exp(-np.clip(x32, -80.0, 80.0)))
 
 
+def _add(left: np.ndarray, right: np.ndarray, backend: Any | None = None) -> np.ndarray:
+    if backend is not None:
+        operation = getattr(backend, "add", None)
+        if not callable(operation):
+            raise OLMo3OperatorError("selected Vulkan backend does not implement tensor addition")
+        return operation(left, right)
+    return np.add(left, right, dtype=np.float32)
+
+
+def _multiply(left: np.ndarray, right: np.ndarray, backend: Any | None = None) -> np.ndarray:
+    if backend is not None:
+        operation = getattr(backend, "multiply", None)
+        if not callable(operation):
+            raise OLMo3OperatorError("selected Vulkan backend does not implement tensor multiplication")
+        return operation(left, right)
+    return np.multiply(left, right, dtype=np.float32)
+
+
 def _linear(x: np.ndarray, weight: np.ndarray, backend: Any | None = None) -> np.ndarray:
     matrix = np.asarray(weight, dtype=np.float32)
     inputs = np.asarray(x, dtype=np.float32)
@@ -702,7 +720,11 @@ class OLMo3CPUReferenceGraph:
                 bias_name = name.removesuffix(".weight") + ".bias"
                 if bias_name not in weights:
                     raise OLMo3OperatorError(f"checkpoint is missing attention bias: {bias_name}")
-                result = result + np.asarray(weights[bias_name], dtype=np.float32)
+                bias = np.asarray(weights[bias_name], dtype=np.float32)
+                result = (
+                    self.backend.add_bias(result, bias)
+                    if self.backend is not None else result + bias
+                )
         return result
 
     def _project_many(
@@ -728,7 +750,11 @@ class OLMo3CPUReferenceGraph:
                             raise OLMo3OperatorError(
                                 f"checkpoint is missing attention bias: {bias_name}"
                             )
-                        result = result + np.asarray(weights[bias_name], dtype=np.float32)
+                        bias = np.asarray(weights[bias_name], dtype=np.float32)
+                        result = (
+                            self.backend.add_bias(result, bias)
+                            if self.backend is not None else result + bias
+                        )
                 adjusted.append(result)
             return tuple(adjusted)
         return tuple(self._project(x, weights, name) for name in names)
@@ -799,13 +825,14 @@ class OLMo3CPUReferenceGraph:
                     k = rms_norm(
                         k_projected,
                         weights[attn + "k_norm.weight"],
-                        profile.rms_norm_eps,
+                        profile.rms_norm_eps, backend=self.backend,
                     ).reshape(stop - start, profile.kv_heads, profile.head_dim)
                     v = v_projected.reshape(
                         stop - start, profile.kv_heads, profile.head_dim
                     )
                     _, k = apply_rope_sequence(
-                        k, k, inv_freq, attention_factor, start_position=start
+                        k, k, inv_freq, attention_factor, start_position=start,
+                        backend=self.backend,
                     )
                     keys_full[start:stop] = k.astype(self.kv_dtype, copy=False)
                     values_full[start:stop] = v.astype(self.kv_dtype, copy=False)
@@ -822,7 +849,7 @@ class OLMo3CPUReferenceGraph:
                     q = rms_norm(
                         q_projected,
                         weights[attn + "q_norm.weight"],
-                        profile.rms_norm_eps,
+                        profile.rms_norm_eps, backend=self.backend,
                     ).reshape(
                         stop - start, profile.attention_heads, profile.head_dim
                     )
@@ -840,6 +867,7 @@ class OLMo3CPUReferenceGraph:
                         cancel_event=cancel_event,
                         query_start_position=start,
                         key_start_position=0,
+                        backend=self.backend,
                     ).reshape(stop - start, profile.hidden_size)
 
                     attention_output = self._project(
@@ -848,9 +876,9 @@ class OLMo3CPUReferenceGraph:
                     attention_output = rms_norm(
                         attention_output,
                         weights[prefix + "post_attention_layernorm.weight"],
-                        profile.rms_norm_eps,
+                        profile.rms_norm_eps, backend=self.backend,
                     )
-                    residual = chunk_hidden + attention_output
+                    residual = _add(chunk_hidden, attention_output, self.backend)
 
                     gate_projected, up = self._project_many(
                         residual, weights, (
@@ -859,16 +887,16 @@ class OLMo3CPUReferenceGraph:
                         ),
                     )
                     mlp_output = self._project(
-                        silu(gate_projected) * up,
+                        _multiply(silu(gate_projected, backend=self.backend), up, self.backend),
                         weights,
                         prefix + "mlp.down_proj.weight",
                     )
                     mlp_output = rms_norm(
                         mlp_output,
                         weights[prefix + "post_feedforward_layernorm.weight"],
-                        profile.rms_norm_eps,
+                        profile.rms_norm_eps, backend=self.backend,
                     )
-                    next_hidden[start:stop] = residual + mlp_output
+                    next_hidden[start:stop] = _add(residual, mlp_output, self.backend)
 
                     if progress_callback is not None:
                         progress_callback({
@@ -899,7 +927,10 @@ class OLMo3CPUReferenceGraph:
                         "prefill cancelled between transformer layers"
                     )
 
-            hidden = rms_norm(hidden, self.model.final_norm(), profile.rms_norm_eps)
+            hidden = rms_norm(
+                hidden, self.model.final_norm(), profile.rms_norm_eps,
+                backend=self.backend,
+            )
             self._position = len(ids)
             return hidden
         except Exception:
@@ -934,26 +965,39 @@ class OLMo3CPUReferenceGraph:
             )
             q = rms_norm(
                 q_projected, weights[attn + "q_norm.weight"], profile.rms_norm_eps,
+                backend=self.backend,
             ).reshape(profile.attention_heads, profile.head_dim)
             k = rms_norm(
                 k_projected, weights[attn + "k_norm.weight"], profile.rms_norm_eps,
+                backend=self.backend,
             ).reshape(profile.kv_heads, profile.head_dim)
             v = v_projected.reshape(profile.kv_heads, profile.head_dim)
             kind = profile.layer_types[layer_index]
             inv_freq, attention_factor = self._rope[kind]
-            q, k = apply_rope(q, k, position, inv_freq, attention_factor)
+            q, k = apply_rope(
+                q, k, position, inv_freq, attention_factor, backend=self.backend
+            )
             self.kv.append(layer_index, position, k, v)
             key_value_parts = self.kv.view_parts(layer_index)
             context = grouped_causal_attention_parts(
                 q, key_value_parts, num_query_heads=profile.attention_heads,
                 sliding_window=profile.sliding_window if kind == "sliding_attention" else None,
+                backend=self.backend,
+                query_position=position,
+                key_start_position=max(
+                    0,
+                    position + 1 - (
+                        min(self.context_tokens, profile.sliding_window)
+                        if kind == "sliding_attention" else self.context_tokens
+                    ),
+                ),
             ).reshape(1, profile.hidden_size)
             attention_output = self._project(context, weights, attn + "o_proj.weight")
             attention_output = rms_norm(
                 attention_output, weights[prefix + "post_attention_layernorm.weight"],
-                profile.rms_norm_eps,
+                profile.rms_norm_eps, backend=self.backend,
             )
-            hidden = residual + attention_output
+            hidden = _add(residual, attention_output, self.backend)
 
             residual = hidden
             gate_projected, up = self._project_many(
@@ -962,14 +1006,20 @@ class OLMo3CPUReferenceGraph:
                     prefix + "mlp.up_proj.weight",
                 ),
             )
-            gate = silu(gate_projected)
-            mlp_output = self._project(gate * up, weights, prefix + "mlp.down_proj.weight")
+            gate = silu(gate_projected, backend=self.backend)
+            mlp_output = self._project(
+                _multiply(gate, up, self.backend),
+                weights, prefix + "mlp.down_proj.weight",
+            )
             mlp_output = rms_norm(
                 mlp_output, weights[prefix + "post_feedforward_layernorm.weight"],
-                profile.rms_norm_eps,
+                profile.rms_norm_eps, backend=self.backend,
             )
-            hidden = residual + mlp_output
-        hidden = rms_norm(hidden, self.model.final_norm(), profile.rms_norm_eps)
+            hidden = _add(residual, mlp_output, self.backend)
+        hidden = rms_norm(
+            hidden, self.model.final_norm(), profile.rms_norm_eps,
+            backend=self.backend,
+        )
         self._position += 1
         return hidden
 
