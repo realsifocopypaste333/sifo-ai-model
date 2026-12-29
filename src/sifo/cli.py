@@ -104,22 +104,30 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
                 + model.output_vocab_projection_bytes_bf16
             )
 
-        # Auto mode avoids a repeated-upload path when the complete model does
-        # not fit. Explicit Vulkan mode never switches to CPU for this reason:
-        # it streams bounded projection tiles through reusable GPU scratch buffers.
+        # SIFO prefers one complete resident weight set for fast batch-1 decode.
+        # Auto mode may choose CPU when that cannot fit; explicit Vulkan mode is
+        # fail-closed and refuses slow tile streaming or a silent CPU fallback.
         cache_limit = getattr(backend, "weight_cache_limit_bytes", None)
         full_resident = (
             cache_limit is not None and working_set_bytes <= int(cache_limit)
         )
         force_vulkan = mode == "vulkan" or require_vulkan
-        if not full_resident and not force_vulkan:
+        if not full_resident:
             required_mib = (working_set_bytes + 1024 * 1024 - 1) // (1024 * 1024)
             available_mib = int(cache_limit or 0) // (1024 * 1024)
             reason = (
-                f"Complete Vulkan weight residency needs {required_mib} MiB, "
-                f"but the persistent cache allows {available_mib} MiB. "
-                "Auto mode selects CPU rather than repeatedly uploading model weights."
+                f"Complete Vulkan model-weight residency needs {required_mib} MiB, "
+                f"but the VRAM weight cache allows {available_mib} MiB."
             )
+            if force_vulkan:
+                backend.close()
+                backend = None
+                raise RuntimeError(
+                    reason
+                    + " Explicit Vulkan mode requires all projection and vocabulary "
+                    "weights resident in VRAM; tile streaming and CPU fallback are disabled."
+                )
+            reason += " Auto mode selects CPU rather than repeatedly uploading model weights."
             backend.close()
             backend = None
             log(reason)
@@ -133,24 +141,14 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
             }
 
         if force_vulkan:
-            if full_resident:
-                log(
-                    "Vulkan forced; complete projection + vocabulary weights fit "
-                    f"the persistent GPU cache ({working_set_bytes / (1024 * 1024):.1f} MiB)."
-                )
-                reason = "vulkan_forced_full_resident_weights"
-                weight_mode = "resident"
-            else:
-                log(
-                    "Vulkan forced; persistent cache is smaller than the model. "
-                    "Using bounded tile-by-tile GPU uploads; no CPU backend fallback."
-                )
-                reason = "vulkan_forced_streamed_weights"
-                weight_mode = "streamed"
+            log(
+                "Vulkan forced; the complete projection + vocabulary weight set "
+                f"will stay resident in VRAM ({working_set_bytes / (1024 * 1024):.1f} MiB)."
+            )
             return backend, {
                 "selected": True,
-                "reason": reason,
-                "weight_mode": weight_mode,
+                "reason": "vulkan_forced_full_resident_weights",
+                "weight_mode": "resident",
                 "required_weight_cache_bytes": working_set_bytes,
                 "configured_weight_cache_bytes": int(cache_limit or 0),
             }
