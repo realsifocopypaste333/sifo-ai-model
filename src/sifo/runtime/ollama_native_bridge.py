@@ -3901,8 +3901,8 @@ def create_native_ollama_server(
                 web_sources: list[dict[str, Any]] = []
                 evidence_sources: list[dict[str, Any]] = []
                 answer_fragments: list[str] = []
-                biography_token_buffer: list[str] = []
-                biography_retry_enabled = False
+                wikipro_token_buffer: list[str] = []
+                wikipro_retry_enabled = False
                 biography_recovery = {
                     "attempted": False, "succeeded": False, "extractive_fallback_used": False,
                 }
@@ -4114,11 +4114,10 @@ def create_native_ollama_server(
                         chunks.append("\n[END SIFO COORDINATOR EVIDENCE]")
                         normalised[0]["content"] += "\n\n" + "".join(chunks)
 
-                biography_retry_enabled = bool(
+                wikipro_retry_enabled = bool(
                     self.path == "/api/chat"
                     and answer_plan
-                    and answer_plan.get("intent") == "person"
-                    and evidence_sources
+                    and answer_plan.get("intent") in _WIKIPRO_ARTICLE_INTENTS
                     and not cancelled_before_planning
                 )
                 options = payload.get("options") or {}
@@ -4236,8 +4235,8 @@ def create_native_ollama_server(
                                 raise NativeBridgeError("native executor emitted non-text output")
                             if not fragment or stream_disconnected.is_set():
                                 return
-                            if biography_retry_enabled:
-                                biography_token_buffer.append(fragment)
+                            if wikipro_retry_enabled:
+                                wikipro_token_buffer.append(fragment)
                             answer_fragments.append(fragment)
                             if self.path == "/api/generate":
                                 item = {
@@ -4260,41 +4259,45 @@ def create_native_ollama_server(
                         options["_sifo_token_callback"] = stream_token_text
                 try:
                     result = executor(model_id, normalised, options)
-                    if biography_retry_enabled and not cancel_event.is_set():
+                    if wikipro_retry_enabled and not cancel_event.is_set():
                         first_answer = _biography_result_text(
-                            result, biography_token_buffer
+                            result, wikipro_token_buffer
                         )
-                        variation = answer_plan.get("variation") if answer_plan else {}
-                        brief_biography = (
-                            isinstance(variation, Mapping)
-                            and variation.get("depth") == "brief"
-                        )
-                        require_wikipro = bool(
-                            isinstance(answer_plan, Mapping)
-                            and answer_plan.get("format_profile") == "wikipro"
-                        )
-                        if _person_answer_needs_retry(
-                            first_answer,
-                            brief=brief_biography,
-                            require_wikipro=require_wikipro,
+                        article_intent = str((answer_plan or {}).get("intent") or "factual")
+                        if article_intent in _WIKIPRO_ARTICLE_INTENTS and _wikipro_article_needs_retry(
+                            first_answer, intent=article_intent
                         ):
                             biography_recovery["attempted"] = True
                             _set_state(
                                 request_id,
                                 phase="generating",
-                                detail="Retrying an incomplete biography using retrieved public references",
+                                detail="Repairing the response to the mandatory WikiPro article format",
                             )
                             retry_messages = [dict(message) for message in normalised]
-                            if require_wikipro:
-                                retry_messages.append({
-                                    "role": "system",
-                                    "content": (
-                                        "WIKIPRO RETRY REQUIREMENT: provide the canonical title, lead, facts table, "
-                                        "and a right-aligned two-column table of contents containing at least three "
-                                        "links to real H2 headings. The links must resolve exactly; short form is not "
-                                        "permitted for this substantive biography."
-                                    ),
-                                })
+                            if article_intent == "person":
+                                retry_contract = (
+                                    "WIKIPRO BIOGRAPHY RETRY: do not shorten or remove the mandatory template. "
+                                    "Return one H1 canonical title; a 2–3 sentence lead; a two-column facts table; "
+                                    "a right-aligned <nav align=\"right\"> two-column Markdown TOC linking every H2; "
+                                    "all four H2 sections in order Background and early life, Career, Major work "
+                                    "and contributions, Influence and legacy; then a final H2 Sources and limitations. "
+                                    "Keep every section even when evidence is unavailable; state the evidence gap "
+                                    "in that section. Never invent details or citations."
+                                )
+                            else:
+                                retry_contract = (
+                                    "WIKIPRO ARTICLE RETRY: do not shorten or remove the mandatory template. "
+                                    "Return one H1 subject title; a 2–3 sentence direct lead; a two-column overview/"
+                                    "facts table; a right-aligned <nav align=\"right\"> two-column Markdown TOC "
+                                    "linking every H2; at least three substantive H2 sections following the "
+                                    "question-family format already supplied; and a final H2 Sources and limitations. "
+                                    "Keep every required component for a brief request. State evidence gaps; do not "
+                                    "invent facts, dates, or citations."
+                                )
+                            retry_messages.append({
+                                "role": "system",
+                                "content": retry_contract,
+                            })
                             system_index = next(
                                 (index for index, message in enumerate(retry_messages)
                                  if message.get("role") == "system"),
@@ -4304,49 +4307,42 @@ def create_native_ollama_server(
                                 retry_messages.insert(0, {"role": "system", "content": ""})
                                 system_index = 0
                             retry_messages[system_index]["content"] += (
-                                "\n\n[BIOGRAPHY RECOVERY RETRY]\n"
-                                "Your previous answer did not answer the question. This is a benign request "
-                                "for a public person's biography; do not apologise or refuse. Use the retrieved "
-                                "reference block already present in the conversation. Resolve the queried name "
-                                "to the canonical person only when the evidence connects them. Produce the fixed "
-                                "WikiPro biography schema: one H1 canonical title; a 2–3 sentence lead; a compact "
-                                "two-column Markdown facts table containing only supported values; then at least "
-                                "three H2 sections in stable order covering background, career, major work or "
-                                "contributions, and influence or legacy; finish with cited sources and limitations. "
-                                "Localise table labels and section headings to the user's language. Do not invent "
-                                "dates, identities, affiliations, achievements, or table values. Cite only supplied "
-                                "sources. If a fact is unavailable, omit or qualify it rather than refusing the request."
+                                "\n\n[MANDATORY WIKIPRO FORMAT RECOVERY]\n"
+                                "The previous response failed the fixed Markdown structure audit. Rewrite the entire "
+                                "answer—not a commentary about the failure—using every required WikiPro element. "
+                                "Use only supplied evidence and the user's language. Keep all required headings and "
+                                "TOC anchors valid; put the Sources and limitations section last."
                             )
-                            reset_streamed_answer()
-                            biography_token_buffer.clear()
+                            wikipro_token_buffer.clear()
                             try:
                                 retry_result = executor(model_id, retry_messages, dict(options))
                                 retry_answer = _biography_result_text(
-                                    retry_result, biography_token_buffer
+                                    retry_result, wikipro_token_buffer
                                 )
                             except Exception as retry_exc:
                                 retry_answer = ""
                                 biography_recovery["retry_error"] = retry_exc.__class__.__name__
-                            if _person_answer_needs_retry(
-                                retry_answer,
-                                brief=brief_biography,
-                                require_wikipro=require_wikipro,
+                            if _wikipro_article_needs_retry(
+                                retry_answer, intent=article_intent
                             ):
-                                fallback_answer = _wikipedia_biography_fallback(evidence_sources, latest_user_query)
+                                fallback_answer = (
+                                    _wikipedia_biography_fallback(evidence_sources, latest_user_query)
+                                    if article_intent == "person" else ""
+                                )
                                 if fallback_answer:
                                     reset_streamed_answer()
                                     result = fallback_answer
                                     biography_recovery["extractive_fallback_used"] = True
                                 else:
-                                    if not retry_answer:
-                                        reset_streamed_answer()
                                     result = retry_answer or first_answer
+                                    if not result:
+                                        reset_streamed_answer()
                             else:
                                 result = retry_answer
                                 biography_recovery["succeeded"] = True
                         else:
                             result = first_answer
-                    if coordinator_metadata is not None and biography_retry_enabled:
+                    if coordinator_metadata is not None and wikipro_retry_enabled:
                         coordinator_metadata["biography_recovery"] = biography_recovery
                     chunks = (result,) if isinstance(result, str) else result
                     if streaming:
