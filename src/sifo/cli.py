@@ -91,10 +91,6 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
         backend = VulkanComputeBackend()
         log(f"Vulkan adapter: {backend.adapter_info}")
         log(f"Vulkan capabilities: {backend.capability_info}")
-        if mode == "vulkan":
-            log("Vulkan forced by user; adaptive CPU/GPU selection is disabled.")
-            return backend, {"selected": True, "reason": "vulkan_forced"}
-
         if model.projection_weight_format == "int8":
             working_set_bytes = int(model.device_projection_cache_bytes_int8)
         else:
@@ -102,6 +98,42 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
                 model.device_projection_bytes_bf16
                 + model.output_vocab_projection_bytes_bf16
             )
+
+        # A partial weight LRU causes SQLite/host reads and VRAM uploads again
+        # during every decode token. Do not label that path "GPU-first": require
+        # the complete projection + vocabulary working set to remain resident.
+        cache_limit = getattr(backend, "weight_cache_limit_bytes", None)
+        if cache_limit is not None and working_set_bytes > int(cache_limit):
+            required_mib = (working_set_bytes + 1024 * 1024 - 1) // (1024 * 1024)
+            available_mib = int(cache_limit) // (1024 * 1024)
+            reason = (
+                f"Vulkan weight cache is too small for the complete model: "
+                f"need {required_mib} MiB, configured {available_mib} MiB. "
+                "Increase SIFO_VULKAN_WEIGHT_CACHE_MIB or use --backend cpu explicitly."
+            )
+            backend.close()
+            backend = None
+            if mode == "vulkan":
+                raise RuntimeError(reason)
+            log(reason + " Auto mode will use the CPU reference backend.")
+            return None, {
+                "selected": False,
+                "reason": "gpu_weight_working_set_exceeds_cache",
+                "required_weight_cache_bytes": working_set_bytes,
+                "configured_weight_cache_bytes": int(cache_limit),
+            }
+
+        if mode == "vulkan":
+            log(
+                "Vulkan forced; full projection + vocabulary working set fits the "
+                f"resident GPU cache ({working_set_bytes / (1024 * 1024):.1f} MiB)."
+            )
+            return backend, {
+                "selected": True,
+                "reason": "vulkan_forced_full_resident_weights",
+                "required_weight_cache_bytes": working_set_bytes,
+                "configured_weight_cache_bytes": int(cache_limit or 0),
+            }
         repeats = int(os.environ.get("SIFO_VULKAN_BENCHMARK_REPEATS", "5"))
         if not 3 <= repeats <= 9:
             raise ValueError("SIFO_VULKAN_BENCHMARK_REPEATS must be between 3 and 9")
@@ -355,8 +387,9 @@ def main() -> None:
     )
     generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=192)
     generate_olmo3.add_argument(
-        "--backend", choices=("auto", "cpu", "vulkan"), default="auto",
-        help="auto: prefer hardware Vulkan and fall back to CPU only if unavailable; cpu: force CPU; vulkan: require Vulkan",
+        "--backend", choices=("auto", "cpu", "vulkan"),
+        default=os.environ.get("SIFO_BACKEND", "vulkan"),
+        help="vulkan: require hardware Vulkan and the complete resident weight cache (default); auto: benchmark and may fall back to CPU; cpu: force CPU",
     )
 
     ollama_native_serve = sub.add_parser(
@@ -375,8 +408,9 @@ def main() -> None:
     )
     ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=192)
     ollama_native_serve.add_argument(
-        "--backend", choices=("auto", "cpu", "vulkan"), default="auto",
-        help="auto: prefer hardware Vulkan and fall back to CPU only if unavailable; cpu: force CPU; vulkan: require Vulkan",
+        "--backend", choices=("auto", "cpu", "vulkan"),
+        default=os.environ.get("SIFO_BACKEND", "vulkan"),
+        help="vulkan: require hardware Vulkan and the complete resident weight cache (default); auto: benchmark and may fall back to CPU; cpu: force CPU",
     )
 
     package_export = sub.add_parser(
@@ -566,6 +600,30 @@ def main() -> None:
                 f"{smoke_test['generated_characters']} karakter dihasilkan.",
                 flush=True,
             )
+            selected_backend = getattr(graph, "backend", None)
+            if selected_backend is not None:
+                gpu_stats = selected_backend.cache_stats()
+                if int(gpu_stats.get("dispatches", 0)) < 1:
+                    raise SystemExit(
+                        "Vulkan selected but the startup smoke test produced no GPU dispatch; "
+                        "refusing to start a misleading GPU-backed service."
+                    )
+                if int(gpu_stats.get("weight_cache_bytes", 0)) < 1:
+                    raise SystemExit(
+                        "Vulkan selected but no model weights remained resident in the GPU cache."
+                    )
+                if int(gpu_stats.get("model_cache_bypasses", 0)) > 0:
+                    raise SystemExit(
+                        "Vulkan bypassed the full-model resident weight cache; refusing startup "
+                        "to avoid repeated host-to-GPU weight uploads."
+                    )
+                print(
+                    "Verifikasi Vulkan nyata lulus: "
+                    f"{gpu_stats['dispatches']} dispatch compute, "
+                    f"{gpu_stats['weight_cache_bytes'] / (1024 * 1024):.1f} MiB bobot resident, "
+                    f"{gpu_stats['weight_cache_hits']} cache hit.",
+                    flush=True,
+                )
             warm_cache_stats = model.cache_stats()
             print(
                 "Cache setelah pemanasan jalur chat: "
@@ -575,7 +633,10 @@ def main() -> None:
             # The native executor may have switched to CPU during the startup
             # smoke test after a Vulkan failure that occurred before any output.
             selected_backend = getattr(graph, "backend", None)
-            runtime_backend = "Vulkan + CPU ops" if selected_backend is not None else "CPU"
+            runtime_backend = (
+                "Vulkan GPU projections + CPU graph operators"
+                if selected_backend is not None else "CPU reference graph"
+            )
             runtime_device = (
                 str(backend.adapter_info)
                 if selected_backend is not None and backend is selected_backend
@@ -595,7 +656,13 @@ def main() -> None:
             print(f"SIFO native Ollama-compatible API listening at http://{args.host}:{args.port}")
             print(f"Use: OLLAMA_HOST=http://{args.host}:{args.port} ollama list")
             print(f"Run: OLLAMA_HOST=http://{args.host}:{args.port} ollama run {args.name}")
-            print(f"Inference uses the SIFO native graph ({runtime_backend}). Vulkan currently accelerates dense matrix multiplication; remaining operators run on CPU. The Ollama daemon is not started or modified.", flush=True)
+            print(
+                "Inference uses the SIFO native graph. Vulkan dispatches dense projections and "
+                "keeps the complete projection weight set resident; RMSNorm, RoPE, attention, "
+                "KV-cache operations and elementwise graph operators still run on CPU. "
+                "The Ollama daemon is not started or modified.",
+                flush=True,
+            )
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
