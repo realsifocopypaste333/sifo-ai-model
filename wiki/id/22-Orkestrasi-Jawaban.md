@@ -66,3 +66,6 @@ Pengguna dapat memberi rating Helpful atau Needs improvement pada jawaban yang s
 Peningkatan memakai QA pipeline yang sudah ada: periksa kegagalan, kurasi contoh yang telah dikoreksi, setujui, ekspor data training/evaluation deterministik, lalu evaluasi adapter menggunakan contoh held-out. Materi pencarian baru tidak dipromosikan ke Knowledge Memory tepercaya tanpa persetujuan dan review eksplisit.
 
 Endpoint status koordinator yang hanya-baca juga melaporkan pencarian web, halaman terbatas yang dibaca, feedback, dan keluarga yang ditandai untuk review.
+
+
+Kebijakan web mempertahankan sapaan, pesan percakapan singkat, pertanyaan identitas asisten, pertanyaan lokasi pribadi, permintaan yang menyerupai kredensial, dan pertanyaan memori personal agar tetap lokal. Batasan ini mengurangi lalu lintas jaringan yang tidak perlu serta menghindari pengiriman konteks pribadi ke pencarian publik.
