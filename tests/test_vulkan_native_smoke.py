@@ -120,8 +120,8 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         np.testing.assert_allclose(rope_actual[1], rope_expected[1], rtol=2e-5, atol=2e-5)
 
         attention_q = rng.standard_normal((2, 4, 8), dtype=np.float32)
-        attention_k = rng.standard_normal((4, 2, 8), dtype=np.float16)
-        attention_v = rng.standard_normal((4, 2, 8), dtype=np.float16)
+        attention_k = rng.standard_normal((4, 2, 8), dtype=np.float32).astype(np.float16)
+        attention_v = rng.standard_normal((4, 2, 8), dtype=np.float32).astype(np.float16)
         attention_actual = backend.grouped_attention(
             attention_q,
             np.transpose(attention_k, (1, 0, 2)),
