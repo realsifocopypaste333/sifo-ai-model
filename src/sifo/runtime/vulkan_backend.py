@@ -29,6 +29,10 @@ class VulkanBackendError(RuntimeError):
     """Vulkan adapter/device/dispatch failure."""
 
 
+class VulkanCacheMissError(VulkanBackendError):
+    """An optional resident-weight fast path lost its cache entry before dispatch."""
+
+
 def _env_mib(name: str, default: int, *, allow_zero: bool = False) -> int:
     raw = os.environ.get(name)
     if raw is None or raw == "":
@@ -401,7 +405,9 @@ class VulkanComputeBackend:
         row_count = min(left_rows, row_tile)
         max_by_weight = max(1, (self.safe_binding_bytes - 3) // (k + 4))
         max_by_output = self.safe_binding_bytes // (row_count * 4)
-        max_by_dispatch = self._max_workgroups * (256 if row_count == 1 else 16)
+        # Both matvec and matmul dispatch one workgroup per 16 output columns.
+        # Bound rows and columns so every dispatched dimension stays within Vulkan limits.
+        max_by_dispatch = self._max_workgroups * 16
         max_cols = max(1, min(n, max_by_weight, max_by_output, max_by_dispatch))
         return tuple(
             (
@@ -436,18 +442,21 @@ class VulkanComputeBackend:
         weight_shape: tuple[int, int],
         *,
         cache_key: tuple[Any, ...],
-    ) -> np.ndarray:
-        """Run using resident INT8 GPU tiles without loading source weights from host memory."""
-        if not self.has_cached_int8_weight(
-            cache_key, weight_shape, left_rows=int(np.asarray(left).shape[0])
-        ):
-            raise VulkanBackendError("requested INT8 projection is not fully resident in the GPU cache")
-        # This zero-stride shape-only view is safe because the cache check above
-        # guarantees _weight_buffer returns before it reads or quantizes values.
-        dummy = np.broadcast_to(np.zeros(1, dtype=np.uint16), weight_shape)
-        return self._matmul(
-            left, dummy, cache_key=cache_key, weight_format="int8"
-        )
+    ) -> np.ndarray | None:
+        """Run resident INT8 tiles atomically; return None if an LRU race evicted one."""
+        with self._lock:
+            if not self.has_cached_int8_weight(
+                cache_key, weight_shape, left_rows=int(np.asarray(left).shape[0])
+            ):
+                return None
+            # Keep the residency check and dispatch under the same re-entrant
+            # lock so another request cannot evict a tile before it is bound.
+            # This shape-only view is safe only while every cache tile is pinned
+            # by the backend lock for the duration of _matmul.
+            dummy = np.broadcast_to(np.zeros(1, dtype=np.uint16), weight_shape)
+            return self._matmul(
+                left, dummy, cache_key=cache_key, weight_format="int8"
+            )
 
     def _matmul_weighted(
         self,
@@ -462,27 +471,32 @@ class VulkanComputeBackend:
             raise ValueError("cache_key must be a non-empty tuple")
         if cache_model_bytes is not None and cache_model_bytes < 0:
             raise ValueError("cache_model_bytes cannot be negative")
-        model_key = (cache_key[0], weight_format)
-        policy = self._model_cache_policy.get(model_key)
-        if policy is None:
-            admitted = (
-                cache_model_bytes is None
-                or (
-                    self.weight_cache_limit_bytes > 0
-                    and cache_model_bytes <= self.weight_cache_limit_bytes
+        # Cache admission is shared by concurrent model requests. Serialize
+        # policy creation with cache use so each model/format has one decision.
+        with self._lock:
+            model_key = (cache_key[0], weight_format)
+            policy = self._model_cache_policy.get(model_key)
+            if policy is None:
+                admitted = (
+                    cache_model_bytes is None
+                    or (
+                        self.weight_cache_limit_bytes > 0
+                        and cache_model_bytes <= self.weight_cache_limit_bytes
+                    )
                 )
+                self._model_cache_policy[model_key] = (cache_model_bytes, admitted)
+                counter = "model_cache_admissions" if admitted else "model_cache_bypasses"
+                self._stats[counter] += 1
+            else:
+                previous_size, admitted = policy
+                if cache_model_bytes is not None and previous_size is not None and cache_model_bytes != previous_size:
+                    raise VulkanBackendError(
+                        f"projection cache size changed for model {model_key[0]!r}"
+                    )
+            selected_key = cache_key if admitted else None
+            return self._matmul(
+                left, right, cache_key=selected_key, weight_format=weight_format
             )
-            self._model_cache_policy[model_key] = (cache_model_bytes, admitted)
-            counter = "model_cache_admissions" if admitted else "model_cache_bypasses"
-            self._stats[counter] += 1
-        else:
-            previous_size, admitted = policy
-            if cache_model_bytes is not None and previous_size is not None and cache_model_bytes != previous_size:
-                raise VulkanBackendError(
-                    f"projection cache size changed for model {model_key[0]!r}"
-                )
-        selected_key = cache_key if admitted else None
-        return self._matmul(left, right, cache_key=selected_key, weight_format=weight_format)
 
     def _matmul(
         self,
@@ -536,7 +550,9 @@ class VulkanComputeBackend:
                 else:
                     max_by_weight = max(1, (self.safe_binding_bytes // 4) * 2 // k)
                 max_by_output = self.safe_binding_bytes // (row_count * 4)
-                max_by_dispatch = self._max_workgroups * (256 if row_count == 1 else 16)
+                # Both matvec and matmul dispatch one workgroup per 16 output columns.
+        # Bound rows and columns so every dispatched dimension stays within Vulkan limits.
+        max_by_dispatch = self._max_workgroups * 16
                 max_cols = max(1, min(n, max_by_weight, max_by_output, max_by_dispatch))
                 for col_start in range(0, n, max_cols):
                     col_end = min(n, col_start + max_cols)
