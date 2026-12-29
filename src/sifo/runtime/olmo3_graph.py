@@ -854,7 +854,8 @@ class OLMo3CPUReferenceGraph:
                         stop - start, profile.attention_heads, profile.head_dim
                     )
                     q, _ = apply_rope_sequence(
-                        q, q, inv_freq, attention_factor, start_position=start
+                        q, q, inv_freq, attention_factor, start_position=start,
+                    backend=self.backend,
                     )
                     context = grouped_causal_attention_sequence(
                         q,
