@@ -59,6 +59,18 @@ def _plan_requires_wikipro(plan: Mapping[str, Any] | None) -> bool:
     return intent in _WIKIPRO_ARTICLE_INTENTS and intent != "factual"
 
 
+def _domain_accuracy_guidance(query: str) -> str:
+    """Return tiny domain facts only when the current question needs them."""
+    if re.search(r"\b(?:gnu|linux)\b", str(query), re.IGNORECASE):
+        return (
+            "[GNU/LINUX] GNU is the operating-system project announced by Richard Stallman in 1983. "
+            "Linux is the kernel created by Linus Torvalds in 1991. A complete system combining GNU "
+            "components with the Linux kernel is commonly called GNU/Linux. The GNU Project and the "
+            "Linux Foundation are distinct organizations."
+        )
+    return ""
+
+
 def _compact_orchestration_guidance(
     answer_plan: Mapping[str, Any] | None,
     coordinator_metadata: Mapping[str, Any] | None,
@@ -4552,14 +4564,9 @@ def create_native_ollama_server(
                         # Routing must never prevent a standard generate request from running.
                         answer_plan = None
 
-                if re.search(r"\\b(?:gnu|linux)\\b", latest_user_query, re.IGNORECASE):
-                if re.search(r"\b(?:gnu|linux)\b", latest_user_query, re.IGNORECASE):
-                        "\\n\\n[GNU/LINUX TERMINOLOGY] GNU is the operating-system project "
-                        "\n\n[GNU/LINUX TERMINOLOGY] GNU is the operating-system project "
-                        "Linus Torvalds in 1991. A complete system combining GNU components with "
-                        "the Linux kernel is commonly called GNU/Linux. The GNU Project and the "
-                        "Linux Foundation are distinct organizations; do not conflate them."
-                    )
+                domain_guidance = _domain_accuracy_guidance(latest_user_query)
+                if domain_guidance:
+                    _append_turn_context("\n\n" + domain_guidance)
 
                 # Retrying doubles inference time and cannot repair text already sent
                 # to a streaming client. Stream every token immediately; retries are
