@@ -1,5 +1,7 @@
 # Inference runtime status
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## Primary target: OLMo 3 1B Stage 4 Instruct SFT
 
 The primary checkpoint is `ArchSpace-Collection/OLMo3-1B-stage4-instruct`. Its architecture is `Olmo3ForCausalLM`, not the legacy `hf_olmo` / `OLMoForCausalLM` architecture used by the original SIFO inference engine.
@@ -22,9 +24,9 @@ Do not pass OLMo 3 checkpoints to `OLMoEngine`. The CLI blocks the selected OLMo
 
 ## Existing Vulkan adapter
 
-The existing `VulkanComputeBackend` uses wgpu-native and a tiled WGSL matrix multiplication kernel. It performs real Vulkan buffer upload/dispatch/readback for matrix multiplication, but it does not implement the complete OLMo 3 graph. Attention masks, sliding-window attention, RoPE/YaRN, KV cache, normalization, MLP orchestration, sampling and tokenization are not thereby GPU-accelerated.
+The `VulkanComputeBackend` is the required production inference backend whenever a compatible physical Vulkan GPU is available. Every implemented model operator must execute on Vulkan; an operator not yet implemented is a blocking error, not a CPU fallback. The CPU graph is retained as a correctness reference and as a hardware fallback only when no compatible Vulkan GPU exists. Attention masks, sliding-window attention, RoPE/YaRN, KV cache, normalization, MLP orchestration, sampling and tokenization are not thereby GPU-accelerated.
 
-The target is Vulkan. A required Vulkan run must fail explicitly if the adapter/device/operator is unavailable; it must not silently fall back to CPU.
+Vulkan is mandatory whenever a compatible physical Vulkan GPU exists. A missing adapter, device, memory allocation or required operator must fail explicitly; CPU model inference is permitted only when no compatible physical Vulkan GPU exists.
 
 ## Required OLMo 3 acceptance sequence
 
@@ -58,10 +60,10 @@ The native Vulkan path supports a runtime-only per-output-channel INT8 projectio
 
 During prompt prefill, the runtime keeps batched fused projections. During one-token decode, it reuses the fused INT8 device tiles directly and avoids rereading projection tiles from SQLite or the file-backed cache. The vocabulary projection default tile is 8,192 rows rather than 2,048 to reduce per-token dispatch/readback overhead. Auto backend mode may retry a request on CPU only when a Vulkan backend error occurs before any text has been emitted. Explicit `--backend vulkan` remains fail-closed.
 
-INT8 cache mode is an approximate-weight execution path, not bit-identical BF16 inference. It uses symmetric per-output-channel scales and FP32 accumulation. Compare answer quality against the BF16 CPU reference on representative prompts before treating it as production-accurate. Set `SIFO_VULKAN_WEIGHT_FORMAT=bfloat16` to select the BF16 GPU path where memory allows. Quantization does not change the source checkpoint or the saved model weights.
+INT8 cache mode is an approximate-weight execution path, not bit-identical BF16 inference. It uses symmetric per-output-channel scales and FP32 accumulation. Compare answer quality against the BF16 CPU correctness reference on representative prompts before treating it as production-accurate. Set `SIFO_VULKAN_WEIGHT_FORMAT=bfloat16` to select the BF16 GPU path where memory allows. Quantization does not change the source checkpoint or the saved model weights.
 
 
-For low-RAM hosts, the decoded host projection LRU is capped at 128 MiB by default rather than using nearly all currently available memory. Set `SIFO_HOST_PROJECTION_CACHE_MIB` to raise that cap for CPU-only systems with more RAM, or set it to `0` to keep decoded BF16 tiles file-backed. The disposable, checksum-verified projection mmap remains rebuildable from SQLite.
+For low-RAM hosts, the decoded host projection LRU is capped at 128 MiB by default rather than using nearly all currently available memory. Set `SIFO_HOST_PROJECTION_CACHE_MIB` to raise that cap for systems without a compatible Vulkan GPU and with more RAM, or set it to `0` to keep decoded BF16 tiles file-backed. The disposable, checksum-verified projection mmap remains rebuildable from SQLite.
 
 
 ### Bounded-memory prompt prefill
