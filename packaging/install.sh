@@ -207,7 +207,7 @@ fi
 say "3/7 · Download and assemble the SIFO SQLite release (resumable)"
 if [[ ! -s "$DB" ]]; then
   python3 - "$RELEASE_JSON" "$DOWNLOAD_ROOT" "$DB" <<'PY'
-import hashlib, json, pathlib, shutil, subprocess, sys, os
+import hashlib, json, pathlib, shutil, subprocess, sys, os, time
 metadata, base, output = map(pathlib.Path, sys.argv[1:])
 release = json.loads(metadata.read_text())
 assets = sorted(
@@ -226,22 +226,56 @@ folder.mkdir(parents=True, exist_ok=True)
 print(f"Release {release['tag_name']} · {len(assets)} parts · resumable download", flush=True)
 for index, asset in enumerate(assets, 1):
     target = folder / asset["name"]
-    subprocess.run(
-        ["wget", "-c", "--tries=10", "--timeout=30", "--show-progress",
-         asset["browser_download_url"]],
-        cwd=folder, check=True,
-    )
-    if target.stat().st_size != int(asset["size"]):
-        raise SystemExit(f"Wrong/incomplete size: {asset['name']}")
+    expected_size = int(asset["size"])
     expected = (asset.get("digest") or "").removeprefix("sha256:")
     if not expected:
         raise SystemExit(f"Release asset has no published SHA-256 digest: {asset['name']}")
-    digest = hashlib.sha256()
-    with target.open("rb") as stream:
-        for block in iter(lambda: stream.read(8*1024*1024), b""):
-            digest.update(block)
-    if digest.hexdigest() != expected:
-        raise SystemExit(f"SHA-256 mismatch: {asset['name']}")
+
+    verified = False
+    last_error = "download did not produce a complete file"
+    for attempt in range(1, 4):
+        result = subprocess.run(
+            ["wget", "-c", "--tries=10", "--timeout=30", "--show-progress",
+             asset["browser_download_url"]],
+            cwd=folder, check=False,
+        )
+        if target.is_file() and target.stat().st_size == expected_size:
+            digest = hashlib.sha256()
+            with target.open("rb") as stream:
+                for block in iter(lambda: stream.read(8*1024*1024), b""):
+                    digest.update(block)
+            actual = digest.hexdigest()
+            if actual == expected:
+                verified = True
+                break
+            last_error = f"SHA-256 mismatch (expected {expected}, got {actual})"
+            # A full-size corrupt part cannot be repaired by wget -c; remove it
+            # before retrying so the next attempt downloads a clean copy.
+            target.unlink(missing_ok=True)
+        else:
+            actual_size = target.stat().st_size if target.exists() else 0
+            last_error = (
+                f"incomplete size ({actual_size:,} of {expected_size:,} bytes; "
+                f"wget exit {result.returncode})"
+            )
+            # Preserve shorter partial files so wget -c can resume them. A file
+            # larger than the release object is not resumable and must be reset.
+            if actual_size > expected_size:
+                target.unlink(missing_ok=True)
+
+        if attempt < 3:
+            print(
+                f"  retry {attempt + 1}/3 for {asset['name']}: {last_error}",
+                flush=True,
+            )
+            time.sleep(attempt * 2)
+
+    if not verified:
+        target.unlink(missing_ok=True)
+        raise SystemExit(
+            f"Could not download a verified copy of {asset['name']} after 3 attempts: "
+            f"{last_error}. The corrupt part was removed; rerun install.sh to retry."
+        )
     print(f"  verified {index}/{len(assets)} · {asset['name']}", flush=True)
 temporary = output.with_suffix(".assembling")
 with temporary.open("wb") as destination:
