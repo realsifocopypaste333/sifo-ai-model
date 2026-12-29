@@ -231,3 +231,11 @@ Instruksi format dan panjang yang ditulis pengguna tetap memiliki prioritas tert
 Untuk melindungi context, bridge meneruskan maksimal **10.000 karakter** panduan planner, lalu menambahkan aturan ringkas tentang status bukti dan pertanyaan lanjutan. Ini adalah batas ukuran instruksi, bukan pengurangan batas token output atau context model.
 
 Format ini tetap diarahkan melalui instruksi model, bukan renderer Markdown deterministik. Pengujian memastikan setiap keluarga memperoleh kontrak formatnya dan kontrak terpilih benar-benar sampai ke Native Chat; pengujian tidak dapat menjamin model generatif selalu mengikuti setiap instruksi gaya pada semua jawaban. Kebenaran faktual dan verifikasi sumber tetap merupakan persyaratan kualitas yang terpisah.
+
+### Audit format Markdown setelah generasi
+
+Native Chat sekarang menjalankan audit struktur deterministik yang ringan pada jawaban selesai dan mengembalikan field sifo.answer_format_verification untuk respons chat streaming maupun non-streaming. Pemeriksaan mencakup jawaban kosong atau tidak lengkap, keseimbangan fenced code, urutan level heading, keberadaan subjudul pada jawaban referensi yang panjang, judul kanonis pada biografi panjang, serta paragraf yang terlalu panjang.
+
+Audit memahami jenis keluarga jawaban: terjemahan, penulisan, karya kreatif, dan perhitungan singkat tidak dipaksa memakai bentuk artikel ensiklopedis. Stream yang dibatalkan diberi status incomplete; masalah struktur yang terdeteksi dilaporkan sebagai review_required dengan kode peringatan yang dapat dibaca mesin.
+
+Ini adalah quality gate diagnostik, bukan bukti semantik atau penulisan ulang otomatis. Audit tidak menambahkan panggilan model kedua, sehingga tidak memperlambat setiap jawaban. Kontrak yang diberikan kepada model tetap bertanggung jawab menyusun jawaban dengan benar; audit membuat kegagalan format lebih mudah diamati, diuji, dan diperbaiki.
