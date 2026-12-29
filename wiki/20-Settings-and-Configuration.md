@@ -1,5 +1,7 @@
 # Settings and Configuration
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 This chapter documents settings available in the current SIFO browser chat and environment variables read by the installed Linux service launcher. It describes shipped behavior and known limits, not planned features.
 
 ## Opening Settings
@@ -139,20 +141,18 @@ These environment variables are separate from browser Settings. Installed helper
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | HTTP bind address |
 | SIFO_PORT | 11435 | HTTP port |
-| SIFO_BACKEND | auto | Runtime backend: auto, cpu, or vulkan |
+| SIFO_BACKEND | auto | Backend: auto (Vulkan when compatible GPU exists; CPU only without one), cpu (no-GPU only), or vulkan |
 | SIFO_START_TIMEOUT | 120 | Positive integer seconds to wait for HTTP readiness |
 | SIFO_REQUIRE_VULKAN | 0 | Installer preflight only; 1 makes a failed hardware Vulkan probe fatal |
 
 Examples:
 
 ~~~bash
-SIFO_BACKEND=cpu sifo-start
 SIFO_PORT=11436 sifo-start
-SIFO_BACKEND=cpu SIFO_PORT=11436 SIFO_START_TIMEOUT=180 sifo-start
 SIFO_REQUIRE_VULKAN=1 ./install.sh
 ~~~
 
-Backend meanings: **auto** tries Vulkan and can fall back to CPU; **cpu** selects CPU; **vulkan** requires Vulkan and fails if it cannot initialize.
+Backend meanings: **auto** must select Vulkan whenever a compatible physical Vulkan GPU exists; CPU is allowed only when no such GPU exists. A detected GPU failure is fatal and must not fall back. **cpu** is hardware-compatibility mode only and must be rejected if a compatible Vulkan GPU exists. **vulkan** requires Vulkan and fails if the adapter or a required operator is unavailable.
 
 The service binds to 127.0.0.1 by default. Do not bind to 0.0.0.0 or another externally reachable interface without deliberately configuring authentication, firewalling, TLS, or a protected reverse proxy. SIFO is primarily designed for local use.
 
