@@ -38,10 +38,10 @@ def _fit_prompt_to_context(
 ) -> tuple[str, list[int], int, int]:
     """Compact old conversation turns, then shorten an oversized latest message.
 
-    System messages and the newest non-system message are always retained.
-    When the latest message alone is too large, only its oldest token prefix is
-    removed. The rendered prompt is re-tokenized after each change so accounting
-    includes the exact model-owned chat template.
+    System messages and the newest prompt-bearing message are always retained.
+    Older turns are removed first; if necessary, the latest message is shortened
+    with a marker while retaining both its beginning and ending. The rendered
+    prompt is re-tokenized so accounting includes the model-owned chat template.
     """
     working = [dict(message) for message in messages]
 
@@ -53,6 +53,18 @@ def _fit_prompt_to_context(
     if len(prompt_ids) <= context_limit:
         return prompt, prompt_ids, 0, 0
 
+    def is_prompt_message(message: Mapping[str, Any]) -> bool:
+        if message.get("role") == "system":
+            return False
+        return mode != "generate" or message.get("role") == "user"
+
+    def latest_prompt_message_index() -> int:
+        return max(
+            (index for index, message in enumerate(working)
+             if is_prompt_message(message)),
+            default=-1,
+        )
+
     if requested_max_new_tokens == 0:
         response_reserve = 0
     elif requested_max_new_tokens < 0:
@@ -63,11 +75,7 @@ def _fit_prompt_to_context(
         )
     prompt_budget = max(1, context_limit - response_reserve)
 
-    latest_index = max(
-        (index for index, message in enumerate(working)
-         if message.get("role") != "system"),
-        default=-1,
-    )
+    latest_index = latest_prompt_message_index()
     if latest_index < 0:
         raise NativeBridgeError(
             f"system prompt and chat template require {len(prompt_ids)} tokens, "
@@ -80,7 +88,7 @@ def _fit_prompt_to_context(
         removable_index = next(
             (
                 index for index, message in enumerate(working)
-                if index != latest_index and message.get("role") != "system"
+                if index != latest_index and is_prompt_message(message)
             ),
             None,
         )
@@ -88,21 +96,14 @@ def _fit_prompt_to_context(
             break
         working.pop(removable_index)
         removed_messages += 1
-        latest_index = max(
-            index for index, item in enumerate(working)
-            if item.get("role") != "system"
-        )
+        latest_index = latest_prompt_message_index()
         prompt, prompt_ids = render_and_encode()
     if len(prompt_ids) <= prompt_budget:
         return prompt, prompt_ids, removed_messages, 0
 
-    # The latest user/assistant message is larger than the remaining prompt
-    # budget. Preserve its newest suffix, which is most likely to contain the
-    # immediate question or continuation, and always account for template text.
-    latest_index = max(
-        index for index, message in enumerate(working)
-        if message.get("role") != "system"
-    )
+    # The latest prompt-bearing message is still too large. Preserve both
+    # its leading instructions and its ending query, and account for template text.
+    latest_index = latest_prompt_message_index()
     latest_message = working[latest_index]
     original_content = latest_message.get("content")
     if not isinstance(original_content, str):
