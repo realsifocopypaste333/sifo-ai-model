@@ -21,6 +21,8 @@ from sifo.orchestration.answering import AnswerOrchestrator
         ("Summarize the main points", "summary"),
         ("Analyze the risks and implications", "analysis"),
         ("Calculate 17 percent of 250", "math"),
+        ("Compute 17 percent of 250", "math"),
+        ("Compute the determinant of a matrix", "math"),
         ("Translate this paragraph into Indonesian", "translation"),
         ("Write a formal email to the team", "writing"),
         ("Brainstorm a science-fiction story", "creative"),
