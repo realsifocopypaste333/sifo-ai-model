@@ -1270,7 +1270,7 @@ def test_require_vulkan_skips_auto_benchmark_and_keeps_forced_gpu(monkeypatch):
 
 def test_explicit_vulkan_mode_disables_runtime_cpu_fallback_but_auto_keeps_it_opt_in():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
-    assert "graph.auto_fallback_to_cpu = args.backend == \"auto\"" in cli
+    assert 'graph.auto_fallback_to_cpu = args.backend == "auto" and os.environ.get("SIFO_REQUIRE_VULKAN"' in cli
     assert 'or args.backend != "auto"' in cli
     assert 'if mode == "vulkan" or require_vulkan:' in cli
     assert "bounded weight tiles through VRAM" in cli
