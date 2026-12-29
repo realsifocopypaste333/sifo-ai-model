@@ -109,6 +109,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .text hr{border:0;border-top:1px solid var(--line);margin:1.4em 0}
 .text a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
 .markdown-table-wrap{max-width:100%;overflow-x:auto;margin:1em 0;border:1px solid var(--line);border-radius:10px}
+.wikipro-toc{float:right;width:min(48%,360px);max-width:100%;margin:0 0 1em 1em;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel2);font-size:.9em}
+.wikipro-toc .markdown-table-wrap{margin:0;border:0;border-radius:0;overflow-x:visible}
+.wikipro-toc table{font-size:.92em}
+@media(max-width:640px){.wikipro-toc{float:none;width:auto;margin:1em 0}.wikipro-toc .markdown-table-wrap{overflow-x:auto}}
 .text table{width:100%;border-collapse:collapse;font-size:.94em}
 .text th,.text td{padding:9px 11px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .text th{background:var(--panel2);font-weight:800}.text tr:last-child td{border-bottom:0}
@@ -541,6 +545,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      flushAll();codeLines=[];continue;
     }
     if(!line.trim()){flushAll();continue}
+    const navOpen=line.match(/^<nav\\s+align=(["'])right\\1\\s*>$/i);
+    if(navOpen){
+     flushAll();
+     let closeIndex=i+1;
+     while(closeIndex<lines.length&&!/^<\\/nav>\\s*$/i.test(lines[closeIndex]))closeIndex++;
+     if(closeIndex<lines.length){
+      const navBody=lines.slice(i+1,closeIndex).join("\\n");
+      output.push('<nav class="wikipro-toc" aria-label="Table of contents">'+md(navBody)+'</nav>');
+      i=closeIndex;continue;
+     }
+    }
     const heading=line.match(/^(#{1,6})\s+(.+)$/);
     if(heading){
      flushAll();const level=heading[1].length;
