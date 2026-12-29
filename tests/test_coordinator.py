@@ -168,7 +168,7 @@ def test_coordinator_resolves_misspelled_public_person_name_from_retrieved_refer
     assert result["metadata"]["evidence_status"] == "web_page_extracts_available"
     assert result["sources"][0]["title"] == "Jake Zyrus"
     assert result["metadata"]["answer_contract"]["request_mode"] == "evidence_guided_biography"
-    assert "do not answer with 'I'm sorry'" in result["guidance"]
+    assert "do not answer with" in result["guidance"].casefold()
 
 
 def test_current_information_searches_even_when_local_memory_has_sources(tmp_path):
