@@ -1883,13 +1883,11 @@ def _verify_answer_format(
         and variation.get("depth") != "brief"
         and plan.get("format_profile", "wikipro") == "wikipro"
     )
-    toc_lines = [
-        line for line in lines
-        if re.search(r"\\]\\(#[^)]+\\)", line) and "|" in line
-    ]
-    toc_targets = re.findall(r"\\]\\(#([^)]+)\\)", "\\n".join(toc_lines))
+    nav_match = re.search(r"<nav\\b[^>]*>(.*?)</nav>", text, flags=re.IGNORECASE | re.DOTALL)
+    nav_content = nav_match.group(1) if nav_match else ""
+    toc_targets = re.findall(r"\\]\\(#([^)]+)\\)", nav_content)
     toc_required = wikipro_required and len(words) >= 80
-    missing_toc = toc_required and len(toc_targets) < 3
+    missing_toc = toc_required and (not nav_match or len(toc_targets) < 3)
     broken_toc_links = False
     if toc_required and not missing_toc:
         slugs = set()
