@@ -55,10 +55,10 @@ def test_local_references_prevent_unnecessary_web_search(tmp_path):
     assert result["metadata"]["evidence_status"] == "local_references_available"
     assert [step["step"] for step in result["metadata"]["plan_steps"]] == [
         "question_routing", "local_memory_retrieval", "evidence_assessment",
-        "web_search", "bounded_page_extraction", "evidence_assembly", "native_inference",
-        "answer_quality_gate",
+        "web_search", "bounded_page_extraction", "evidence_assembly",
+        "answer_quality_gate", "native_inference",
     ]
-    assert result["metadata"]["plan_steps"][-1]["status"] == "instruction_attached"
+    assert result["metadata"]["plan_steps"][-2]["status"] == "instruction_attached"
     assert result["sources"][0]["title"] == "Linus Torvalds"
     assert calls == []
     assert manager.stats()["runs_recorded"] == 1
@@ -461,7 +461,8 @@ def test_answer_contract_exposes_date_and_corroboration_gaps(tmp_path):
     assert contract["routing_confidence_is_factual_probability"] is False
     assert contract["temporal_status"] == "no_publication_dates_in_retrieved_sources"
     assert contract["independent_domain_count"] == 1
-    assert result["metadata"]["plan_steps"][-1]["step"] == "answer_quality_gate"
+    assert result["metadata"]["plan_steps"][-2]["step"] == "answer_quality_gate"
+    assert result["metadata"]["plan_steps"][-1]["step"] == "native_inference"
     assert "no_publication_dates" in result["guidance"]
 
 

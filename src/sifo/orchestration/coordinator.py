@@ -730,7 +730,6 @@ class SIFOCoordinator:
                 "status": "completed",
                 "source_count": len(combined),
             },
-            {"step": "native_inference", "status": "ready"},
             {
                 "step": "answer_quality_gate",
                 "status": "instruction_attached",
@@ -738,6 +737,7 @@ class SIFOCoordinator:
                 "temporal_status": answer_contract["temporal_status"],
                 "corroboration_status": answer_contract["corroboration_status"],
             },
+            {"step": "native_inference", "status": "ready"},
         ]
         query_sha256 = hashlib.sha256(query.casefold().encode("utf-8")).hexdigest()
         latency_ms = int((time.monotonic() - started) * 1000)
