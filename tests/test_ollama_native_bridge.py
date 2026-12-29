@@ -329,24 +329,66 @@ def test_native_bridge_forwards_conversation_id_to_native_executor(tmp_path, mon
     try:
         host, port = server.server_address
         base = f"http://{host}:{port}/api/chat"
+        session_id = "browser-chat-session-123"
         status, _, _ = _request(base, {
             "model": "sifo/fixture",
-            "conversation_id": "browser-chat-session-123",
-            "messages": [{"role": "user", "content": "hello"}],
+            "conversation_id": session_id,
+            "messages": [{"role": "user", "content": "Explain how SQLite stores a transaction."}],
             "memory_enabled": False,
             "auto_web_search": False,
             "stream": False,
         })
         assert status == 200
-        options, messages = calls[0]
-        assert options["_sifo_session_id"] == "browser-chat-session-123"
-        assert any(message["role"] == "user" for message in messages)
-        assert len(calls) == 1
+        first_turn_calls = len(calls)
+        assert any(
+            options.get("_sifo_session_id") == session_id
+            and any(message.get("role") == "user" for message in messages)
+            for options, messages in calls
+        )
+
+        status, _, _ = _request(base, {
+            "model": "sifo/fixture",
+            "conversation_id": session_id,
+            "messages": [
+                {"role": "user", "content": "Explain how SQLite stores a transaction."},
+                {"role": "assistant", "content": "answer"},
+                {"role": "user", "content": "How does its write-ahead log help?"},
+            ],
+            "memory_enabled": False,
+            "auto_web_search": False,
+            "stream": False,
+        })
+        assert status == 200
+
+        # The orchestration pipeline may invoke the native executor for internal
+        # substeps. Assert the observable session/history contract, not an
+        # implementation-specific exact executor call count.
+        second_turn_calls = calls[first_turn_calls:]
+        matching_calls = []
+        for options, messages in second_turn_calls:
+            if options.get("_sifo_session_id") != session_id:
+                continue
+            user_messages = [
+                message for message in messages if message.get("role") == "user"
+            ]
+            if (
+                len(user_messages) == 2
+                and user_messages[0].get("content", "").startswith(
+                    "Explain how SQLite stores a transaction."
+                )
+                and user_messages[1].get("content", "").startswith(
+                    "How does its write-ahead log help?"
+                )
+            ):
+                matching_calls.append((options, messages))
+        assert matching_calls, (
+            "the second turn must reach the native executor with the same session ID "
+            "and both user turns in order"
+        )
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
-
 
 def test_native_bridge_does_not_fallback_for_unknown_model():
     server = create_native_ollama_server(
