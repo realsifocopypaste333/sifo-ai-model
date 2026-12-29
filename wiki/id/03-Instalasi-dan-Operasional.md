@@ -83,7 +83,6 @@ Helper layanan terpasang membaca variabel berikut ketika menjalankan atau memeri
 | SIFO_REQUIRE_VULKAN | 0 | Hanya preflight installer; isi 1 agar kegagalan pemeriksaan Vulkan perangkat keras menjadi fatal |
 
 ~~~bash
-SIFO_BACKEND=cpu sifo-start
 SIFO_PORT=11436 sifo-start
 SIFO_REQUIRE_VULKAN=1 ./install.sh
 ~~~
