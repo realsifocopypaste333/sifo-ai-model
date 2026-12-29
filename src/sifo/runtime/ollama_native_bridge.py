@@ -4239,6 +4239,51 @@ def create_native_ollama_server(
                     cancelled_before_planning = bool(
                         pending_cancel is not None and pending_cancel.is_set()
                     )
+                    cancel_event = pending_cancel or threading.Event()
+                    if payload.get("stream", True):
+                        request_events[request_id] = cancel_event
+
+                # Start NDJSON before orchestration/retrieval, which can involve
+                # SQLite and bounded web requests. Avoid leaving clients idle.
+                streaming = bool(payload.get("stream", True))
+                if streaming:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
+                    self.send_header("Transfer-Encoding", "chunked")
+                    self.send_header("Connection", "close")
+                    self.send_header("Cache-Control", "no-cache, no-transform")
+                    self.send_header("X-Accel-Buffering", "no")
+                    self.end_headers()
+                    self.close_connection = True
+                    self._chunk_write_lock = threading.Lock()
+                    streaming_response = True
+                    stream_stop = threading.Event()
+
+                    def send_heartbeats() -> None:
+                        while not stream_stop.wait(_STREAM_HEARTBEAT_INTERVAL_SECONDS):
+                            with request_lock:
+                                snapshot = dict(request_states.get(request_id) or {})
+                            heartbeat = {
+                                "model": public["name"],
+                                "created_at": public["modified_at"],
+                                "done": False,
+                                "sifo": {
+                                    "heartbeat": True,
+                                    "phase": str(snapshot.get("phase") or "planning"),
+                                    "elapsed_seconds": snapshot.get("elapsed_seconds", 0),
+                                },
+                            }
+                            try:
+                                self._write_chunk(_json_bytes(heartbeat) + b"\\n")
+                            except OSError:
+                                stream_disconnected.set()
+                                cancel_event.set()
+                                return
+
+                    heartbeat_thread = threading.Thread(
+                        target=send_heartbeats, name="sifo-http-heartbeat", daemon=True
+                    )
+                    heartbeat_thread.start()
                 answer_plan: dict[str, Any] | None = None
                 coordination_result: dict[str, Any] | None = None
                 coordinator_metadata: dict[str, Any] | None = None
@@ -4603,47 +4648,6 @@ def create_native_ollama_server(
                     _set_state(request_id, **safe)
 
                 streaming = bool(payload.get("stream", True))
-                if streaming:
-                    # Send headers immediately. Native prefill/decode can take long enough
-                    # that an idle browser connection may otherwise be reset before the
-                    # first response byte is written.
-                    self.send_response(200)
-                    self.send_header("Content-Type", "application/x-ndjson; charset=utf-8")
-                    self.send_header("Transfer-Encoding", "chunked")
-                    self.send_header("Connection", "close")
-                    self.send_header("Cache-Control", "no-cache, no-transform")
-                    self.send_header("X-Accel-Buffering", "no")
-                    self.end_headers()
-                    self.close_connection = True
-                    self._chunk_write_lock = threading.Lock()
-                    streaming_response = True
-                    stream_stop = threading.Event()
-
-                    def send_heartbeats() -> None:
-                        while not stream_stop.wait(_STREAM_HEARTBEAT_INTERVAL_SECONDS):
-                            with request_lock:
-                                snapshot = dict(request_states.get(request_id) or {})
-                            heartbeat = {
-                                "model": public["name"],
-                                "created_at": public["modified_at"],
-                                "done": False,
-                                "sifo": {
-                                    "heartbeat": True,
-                                    "phase": str(snapshot.get("phase") or "processing"),
-                                    "elapsed_seconds": snapshot.get("elapsed_seconds", 0),
-                                },
-                            }
-                            try:
-                                self._write_chunk(_json_bytes(heartbeat) + b"\n")
-                            except OSError:
-                                stream_disconnected.set()
-                                cancel_event.set()
-                                return
-
-                    heartbeat_thread = threading.Thread(
-                        target=send_heartbeats, name="sifo-http-heartbeat", daemon=True
-                    )
-                    heartbeat_thread.start()
 
                 if getattr(executor, "supports_sifo_control", False):
                     options["_sifo_cancel_event"] = cancel_event

@@ -268,12 +268,24 @@ def test_native_bridge_retries_apology_only_person_answer_for_non_streaming(monk
 
 
 
-def test_wikipro_streaming_emits_tokens_without_waiting_for_format_retry(monkeypatch, tmp_path):
+def test_wikipro_streaming_emits_tokens_without_waiting_for_format_retry(monkeypatch):
     import sifo.runtime.ollama_native_bridge as bridge
 
-    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
-    monkeypatch.setattr(bridge, "_plan_requires_wikipro", lambda plan: True)
+    route = {
+        "intent": "person", "format_profile": "wikipro", "route_id": "test",
+        "scenario_id": "test", "workflow_blueprint": {}, "label": "Biography",
+        "confidence": 1.0, "follow_up": False, "variation": {},
+        "combination_space": {},
+    }
+    class Coordinator:
+        def coordinate(self, *args, **kwargs):
+            return {
+                "route": route,
+                "metadata": {"evidence_status": "not_assessed"},
+                "local_sources": [], "web_sources": [], "sources": [],
+            }
 
+    monkeypatch.setattr(bridge, "_get_answer_coordinator", lambda: Coordinator())
     emitted = threading.Event()
     release = threading.Event()
     calls = []
