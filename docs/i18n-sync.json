@@ -5,7 +5,7 @@
     {
       "source": "README.md",
       "translation": "README.id.md",
-      "source_blob_sha": "f62f064de5c40ee3ed24dc4e1f33414a8f21acfc"
+      "source_blob_sha": "2eda8057329c6f449005a50d2689e6e14e3b8cf3"
     },
     {
       "source": "ROADMAP.md",
@@ -280,12 +280,12 @@
     {
       "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
       "translation": "docs/id/BRANCHING-AND-CLEAN-SYNC.md",
-      "source_blob_sha": "aa1aa7c688ab5ffac1fc67eeed2c0db2e6ce7258"
+      "source_blob_sha": "54885fda819c54f52baa6e9d39ab69f615da2611"
     },
     {
       "source": "wiki/19-Branching-and-Clean-Synchronization.md",
       "translation": "wiki/id/19-Branch-dan-Sinkronisasi-Bersih.md",
-      "source_blob_sha": "ce2f90d6329cf6b68f5067c7ad93845361833be0"
+      "source_blob_sha": "a63d84ab66f156ea871eceb50710e107b67d6dc8"
     },
     {
       "source": "wiki/20-Settings-and-Configuration.md",
