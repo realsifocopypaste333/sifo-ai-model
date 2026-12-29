@@ -1,5 +1,7 @@
 # Pengelola Penyimpanan Bertingkat, Kompresi, dan Memori SIFO
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 ## Tujuan
 
 SIFO harus menjaga model lengkap dan status runtime persisten di luar memori kerja yang langka sejauh memungkinkan. SQLite-Git menjadi control plane untuk tata letak penyimpanan, integritas, kebijakan cache, siklus hidup, dan pemulihan. Penyimpanan berbasis disk tidak menghilangkan kebutuhan memori bagi komputasi aktif; runtime harus menganggarkan memori itu secara eksplisit.
@@ -10,7 +12,7 @@ SIFO harus menjaga model lengkap dan status runtime persisten di luar memori ker
 2. **Penyimpanan chunk tensor terkompresi:** representasi model live yang dibagi menjadi chunk independen. Utamakan Zstandard setelah benchmark; tiap chunk memiliki codec/versi, panjang terkompresi/tidak terkompresi, checksum, identitas tensor, offset, dan asal-usul. Baca/dekompresi hanya chunk yang diminta.
 3. **Katalog dan controller SQLite:** metadata otoritatif manifes model, pemetaan tensor-ke-chunk, tier penyimpanan, integritas, frekuensi akses, cache residency, pin count, prefetch, eviction, dan pekerjaan migrasi. Hindari BLOB raksasa dan materialisasi seluruh model.
 4. **Cache host panas:** cache RAM yang benar-benar dibatasi untuk chunk tensor terdekode, staging buffer, dan operasi yang sedang berjalan.
-5. **Cache perangkat panas:** alokasi VRAM Vulkan yang dibatasi untuk bobot, aktivasi, dan buffer kerja yang sedang diperlukan.
+5. **Cache perangkat panas:** alokasi VRAM Vulkan yang dibatasi untuk bobot, aktivasi, dan buffer kerja yang sedang diperlukan; Vulkan wajib untuk inferensi jika GPU kompatibel tersedia.
 
 Git memberi versi pada kode, skema, manifes, kebijakan, konfigurasi codec, dan metadata reproduksibel. Git tidak boleh menyimpan bobot model, database SQLite runtime, sesi privat, atau isi cache.
 
@@ -71,3 +73,8 @@ Migrasi tier dan compaction harus resumable serta transaksional. Model tidak bol
 ## Status
 
 Dokumen ini mendefinisikan desain yang diperlukan. Dokumen ini tidak mengklaim integrasi 7-Zip, pengelolaan cache adaptif, migrasi tier, atau jalur inferensi memori terbatas lengkap sudah diterapkan.
+
+
+## Penempatan komputasi wajib
+
+Penyimpanan bertingkat boleh melakukan paging tensor model dari SQLite melalui staging RAM yang dibatasi, tetapi tidak boleh memindahkan komputasi model ke CPU ketika GPU fisik kompatibel Vulkan tersedia. Tekanan VRAM mengubah ukuran tile/residensi cache atau menyebabkan kegagalan admission yang jelas; tekanan tersebut tidak mengizinkan fallback inferensi CPU diam-diam. Inferensi CPU hanya untuk mesin tanpa GPU fisik kompatibel Vulkan.
