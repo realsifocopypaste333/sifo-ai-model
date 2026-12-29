@@ -746,24 +746,29 @@ class VulkanComputeBackend:
         q = np.ascontiguousarray(query, dtype=np.float32)
         k = np.ascontiguousarray(key, dtype=np.float32)
         freq = np.ascontiguousarray(inv_freq, dtype=np.float32)
-        if q.ndim < 2 or k.ndim < 2 or q.shape[-1] != k.shape[-1]:
-            raise ValueError("Vulkan RoPE requires matching query/key head dimensions")
+        single_token = q.ndim == 2 and k.ndim == 2
+        if single_token:
+            q = q[None, ...]
+            k = k[None, ...]
+        if q.ndim != 3 or k.ndim != 3 or q.shape[0] != k.shape[0] or q.shape[-1] != k.shape[-1]:
+            raise ValueError("Vulkan RoPE requires [tokens,heads,dim] query/key tensors")
         dim = int(q.shape[-1])
         if dim % 2 or freq.ndim != 1 or freq.size * 2 != dim or start_position < 0:
             raise ValueError("Vulkan RoPE frequencies, position, or head dimension are invalid")
-        q_heads = int(q.size // (q.shape[0] * dim))
-        k_heads = int(k.size // (k.shape[0] * dim))
-        if q.shape[0] != k.shape[0]:
-            raise ValueError("Vulkan RoPE query/key token counts must match")
+        q_heads = int(q.shape[1])
+        k_heads = int(k.shape[1])
         params = np.array([
             q.size, k.size, q_heads, k_heads, dim, int(start_position),
             np.asarray([attention_factor], dtype=np.float32).view(np.uint32)[0], 0,
         ], dtype=np.uint32)
         groups = (max(q.size, k.size) + 255) // 256
-        return self._dispatch_operator(
+        q_result, k_result = self._dispatch_operator(
             "rope", (q.reshape(-1), k.reshape(-1), freq), params,
             (q.shape, k.shape), groups,
         )
+        if single_token:
+            return q_result[0], k_result[0]
+        return q_result, k_result
 
     def grouped_attention(
         self, query: np.ndarray, keys: np.ndarray, values: np.ndarray, *,
