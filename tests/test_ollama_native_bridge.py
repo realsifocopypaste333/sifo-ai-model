@@ -155,6 +155,8 @@ def test_native_bridge_lists_only_registered_sifo_models():
 def test_native_bridge_retries_apology_only_person_answer_for_non_streaming(monkeypatch):
     import sifo.runtime.ollama_native_bridge as bridge
 
+    monkeypatch.setenv("SIFO_WIKIPRO_AUTO_RETRY", "1")
+
     monkeypatch.setattr(
         bridge, "_search_wikipedia_api",
         lambda query, language: [{
@@ -2898,57 +2900,17 @@ def test_wikipro_audit_applies_to_explicit_article_drafts_with_writing_intent():
     assert "missing_wikipro_facts_table" in result["warnings"]
     assert "missing_wikipro_table_of_contents" in result["warnings"]
 
-def test_native_generate_applies_wikipro_before_publishing_a_streamed_article():
+def test_native_generate_streams_wikipro_tokens_without_retry_or_buffering():
     calls = []
-
-    valid_article = (
-        "# GNU Project\n\n"
-        "The GNU Project is a free-software initiative that began in the 1980s. "
-        "It aims to provide a complete operating-system environment built from software "
-        "that respects users' freedom.\n\n"
-        "| Field | Details |\n|---|---|\n"
-        "| Category | Free-software project |\n"
-        "| Main goal | A complete free operating system |\n\n"
-        '<nav align="right">\n'
-        "| Contents | Sections |\n|---|---|\n"
-        "| [Overview](#overview) | [Origins](#origins-and-context) |\n"
-        "| [Development](#development-and-components) | [Sources](#sources-and-limitations) |\n"
-        "</nav>\n\n"
-        "## Overview\n"
-        "The project develops a broad collection of system utilities, developer tools, and "
-        "user-facing applications. Its work is associated with the wider free-software movement "
-        "and with the goal of giving users control over the software they run.\n\n"
-        "## Origins and context\n"
-        "The initiative emerged in the early 1980s in response to the growing use of proprietary "
-        "software. Its original objective was to develop a Unix-like system whose components "
-        "could be studied, modified, shared, and redistributed by users.\n\n"
-        "## Development and components\n"
-        "The project maintains compilers, development tools, system utilities, and libraries. "
-        "These components are designed to work together and are distributed under free-software "
-        "licences; individual packages have separate histories and maintainers.\n\n"
-        "## Sources and limitations\n"
-        "No source URLs were supplied with this test request. Dates, current project status, and "
-        "package-maintenance details should be checked against the project's primary documentation."
-    )
+    draft = "GNU is a free-software operating-system project."
 
     def executor(model, messages, options):
         calls.append(messages)
         callback = options.get("_sifo_token_callback")
-        if len(calls) == 1:
-            assert any(
-                "WIKIPRO ARTICLE FORMAT" in message.get("content", "")
-                for message in messages
-                if message.get("role") == "system"
-            )
-            callback("This unstructured draft must stay private.")
-            return "This unstructured draft must stay private."
-        assert any(
-            "MANDATORY WIKIPRO FORMAT RECOVERY" in message.get("content", "")
-            for message in messages
-            if message.get("role") == "system"
-        )
-        callback(valid_article)
-        return valid_article
+        assert callable(callback)
+        callback("GNU is a free-software ")
+        callback("operating-system project.")
+        return draft
 
     executor.supports_sifo_control = True
     server = create_native_ollama_server(
@@ -2963,28 +2925,23 @@ def test_native_generate_applies_wikipro_before_publishing_a_streamed_article():
         status, _, raw = _request(
             f"http://{host}:{port}/api/generate",
             {
-                "request_id": "generate-wikipro-001",
+                "request_id": "generate-wikipro-stream-001",
                 "model": "sifo/fixture",
-                "prompt": "Write an article about the history of the GNU Project.",
+                "prompt": "What is GNU?",
                 "stream": True,
-                "options": {"num_predict": 768},
+                "options": {"num_predict": 128},
             },
         )
         frames = [json.loads(line) for line in raw.decode().splitlines() if line]
         streamed = "".join(str(item.get("response") or "") for item in frames)
         assert status == 200
-        assert len(calls) == 2
-        assert "This unstructured draft must stay private." not in streamed
-        assert streamed.startswith("# GNU Project")
-        assert not any(item.get("sifo", {}).get("reset_response") is True for item in frames)
+        assert len(calls) == 1
+        assert streamed == "GNU is a free-software operating-system project."
         assert frames[-1]["done"] is True
-        assert frames[-1]["sifo"]["answer_format_verification"]["status"] == "passed"
-        assert frames[-1]["sifo"]["answer_format_verification"]["format_profile"] == "wikipro"
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
-
 
 
 @pytest.mark.parametrize(
