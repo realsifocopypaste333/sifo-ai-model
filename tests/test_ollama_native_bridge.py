@@ -350,7 +350,7 @@ def test_native_bridge_forwards_conversation_id_to_native_executor():
             "stream": False,
         })
         assert status == 200
-        options, messages = calls[0]
+        options, messages = calls[-1]
         assert options["_sifo_session_id"] == "browser-chat-session-123"
         user_messages = [message for message in messages if message["role"] == "user"]
         assert "Intent=" not in messages[0]["content"]
