@@ -128,7 +128,7 @@ def _fit_prompt_to_context(
         suffix_count = keep // 2
         prefix = decode_part(content_token_ids[:prefix_count])
         suffix = decode_part(content_token_ids[-suffix_count:]) if suffix_count else ""
-        return prefix + "\\n[… ]\\n" + suffix
+        return prefix + "\n[…]\n" + suffix
 
     low, high = 1, len(content_token_ids)
     best_prompt: str | None = None
