@@ -1,4 +1,6 @@
-# Hybrid Vulkan–SQLite runtime design
+# Vulkan–SQLite runtime design (Vulkan-required on supported GPUs)
+
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
 
 This document integrates the proposed Vulkan paging approach into SIFO's
 SQLite-first OLMo runtime. It is an implementation contract, not a claim that
@@ -237,8 +239,7 @@ without a real integration test on the supported binding and driver.
 
 ### Dependency and build policy
 
-- Keep the Python Vulkan binding an optional extra; SQLite import/storage and
-  CPU correctness tests must work without Vulkan installed.
+- Keep CPU correctness/reference tests runnable without Vulkan installed; production inference on a machine with a compatible physical Vulkan GPU must use Vulkan. CPU model inference is only the hardware fallback when no compatible Vulkan GPU exists.
 - Use GLSL source plus a reproducible external compiler such as
   `glslangValidator` or `glslc` to produce SPIR-V. Record compiler version
   and shader hashes. Do not add `pyshader` as a required runtime dependency
@@ -327,8 +328,7 @@ not a safe implementation and must not replace the existing SQLite chunk store.
   buffers on every layer/token. Destruction immediately after queue submission
   is unsafe without completion synchronization. Implement explicit ownership,
   barriers, fences/timeline semaphores, and cleanup paths.
-- Keep the Vulkan backend optional. CPU import, storage inspection, and
-  correctness tests must work without PyVulkan or a Vulkan-capable device.
+- Keep the Vulkan backend optional. CPU import, storage inspection, and reference/correctness tests must work without PyVulkan or a Vulkan-capable device; this does not authorize CPU model inference on a machine that has a compatible Vulkan GPU.
 
 ### Ollama boundary and runner protocol
 
@@ -436,7 +436,7 @@ The current `packaging/install.sh` and `packaging/start.sh` default to `SIFO_BAC
 
 The installer installs the Python wgpu package, then probes whether a hardware Vulkan adapter can actually be initialized. Software/CPU Vulkan adapters are rejected by default; set `SIFO_VULKAN_ALLOW_SOFTWARE=1` only for debugging. The probe reports adapter and device-limit information. It does not install packages with sudo, replace NVIDIA/AMD/Intel drivers, modify Vulkan ICD files, or change kernel modules. On Debian/Ubuntu, the installer prints the relevant Vulkan loader/Mesa package hint when the probe fails. Set `SIFO_REQUIRE_VULKAN=1` to make a missing hardware adapter a hard installation error.
 
-**GPU scope remains hybrid:** this policy prioritizes Vulkan for the dense projection operators already implemented. Embedding, normalization, RoPE, attention, KV cache, activation/gating, residuals, sampling and tokenization remain CPU operations until separately implemented and validated as GPU kernels. GPU-first selection does not mean full-transformer GPU execution or guaranteed maximum utilization.
+**GPU scope remains hybrid until the complete graph is implemented:** this policy prioritizes Vulkan for the dense projection operators already implemented. Embedding, normalization, RoPE, attention, KV cache, activation/gating, residuals, sampling and tokenization remain CPU operations until separately implemented and validated as GPU kernels. GPU-first selection does not mean full-transformer GPU execution or guaranteed maximum utilization.
 
 ### Acceptance
 
