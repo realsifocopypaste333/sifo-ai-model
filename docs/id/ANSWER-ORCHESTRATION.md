@@ -168,3 +168,8 @@ Feedback route saja tidak melatih ulang bobot model, menulis ulang kebijakan, at
 
 Koordinator bersifat best-effort: jika database atau layanan pencarian gagal, Native Chat kembali ke strategi jawaban dasar dan jalur memori lokal jika tersedia. Tidak ada tindakan koordinator yang memberikan akses shell, Git-write, SQL-write, atau filesystem tanpa batas.
 Batasan ini mengendalikan beban normal dan ukuran prompt; batasan ini tidak menjamin latensi end-to-end tetap karena provider pencarian publik dan jaringan masih dapat lambat. Latensi koordinator yang dicatat mencakup routing, retrieval lokal, dan langkah riset yang dipilih **sebelum generasi model**; metrik ini tidak mencakup waktu inferensi OLMo. Rata-rata dan p95 latensi koordinator tersedia pada endpoint statistik lokal agar perubahan berikutnya dapat dibandingkan dengan baseline.
+
+
+### Perlindungan tambahan untuk query yang harus tetap lokal
+
+Kebijakan web juga mempertahankan pertanyaan identitas asisten dan lokasi pribadi agar diproses secara lokal (misalnya “Who are you?” atau “Where am I?”), serta pertanyaan konteks personal seperti preferensi yang disimpan. Pesan percakapan/faktual yang sangat singkat tidak memulai web search hanya karena classifier jatuh ke keluarga faktual umum. Permintaan informasi terbaru atau sumber yang eksplisit tetap dapat memicu pencarian selama tidak sensitif atau personal. Perlindungan ini mencegah sapaan dan pencarian memori privat menyebabkan lalu lintas jaringan publik yang tidak perlu.
