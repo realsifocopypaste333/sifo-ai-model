@@ -336,3 +336,125 @@ def test_native_executor_rejects_num_ctx_above_actual_server_graph_budget():
         execute("fixture", [{"role": "user", "content": "hello"}], {
             "_sifo_api_mode": "generate", "num_ctx": 2048, "num_predict": 8
         })
+
+
+def test_executor_retries_on_cpu_when_vulkan_fails_before_emitting_text():
+    from sifo.runtime.vulkan_backend import VulkanBackendError
+
+    store = _Store({
+        "chat_template.jinja": (
+            "{% for message in messages %}{{ message['role'] }}:{{ message['content'] }}\\n"
+            "{% endfor %}assistant:"
+        ).encode(),
+    })
+
+    class Checkpoint:
+        def __init__(self):
+            self.store = store
+
+        def encode(self, text):
+            return [ord(character) for character in text]
+
+        def decode(self, token_ids, *, skip_special_tokens=True):
+            return "".join(chr(token_id) for token_id in token_ids)
+
+    class Model:
+        checkpoint = Checkpoint()
+
+    class Backend:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class Graph:
+        context_tokens = 128
+        auto_fallback_to_cpu = True
+
+        def __init__(self):
+            self.backend = Backend()
+            self.calls = 0
+            self.resets = 0
+
+        def reset(self):
+            self.resets += 1
+
+        def generate(self, _prompt, **options):
+            self.calls += 1
+            if self.backend is not None:
+                raise VulkanBackendError("simulated device allocation failure")
+            options["progress_callback"]({
+                "phase": "complete", "prompt_tokens": 5,
+                "processed_prompt_tokens": 5, "generated_tokens": 2,
+            })
+            return "CPU fallback answer"
+
+    graph = Graph()
+    original_backend = graph.backend
+    execute = create_olmo3_native_executor(Model(), graph, "fixture")
+    answer = execute("fixture", [{"role": "user", "content": "hello"}], {
+        "_sifo_api_mode": "chat", "num_ctx": 128, "num_predict": 8,
+    })
+
+    assert answer == "CPU fallback answer"
+    assert graph.calls == 2
+    assert graph.resets == 1
+    assert graph.backend is None
+    assert original_backend.closed
+
+
+def test_executor_does_not_retry_after_streamed_text_has_been_emitted():
+    from sifo.runtime.vulkan_backend import VulkanBackendError
+    from sifo.runtime.ollama_native_executor import NativeBridgeError
+
+    store = _Store({
+        "chat_template.jinja": (
+            "{% for message in messages %}{{ message['role'] }}:{{ message['content'] }}\\n"
+            "{% endfor %}assistant:"
+        ).encode(),
+    })
+
+    class Checkpoint:
+        def __init__(self):
+            self.store = store
+
+        def encode(self, text):
+            return [ord(character) for character in text]
+
+        def decode(self, token_ids, *, skip_special_tokens=True):
+            return "".join(chr(token_id) for token_id in token_ids)
+
+    class Model:
+        checkpoint = Checkpoint()
+
+    class Backend:
+        def close(self):
+            raise AssertionError("partially streamed requests must not close/retry Vulkan")
+
+    class Graph:
+        context_tokens = 128
+        auto_fallback_to_cpu = True
+
+        def __init__(self):
+            self.backend = Backend()
+            self.calls = 0
+
+        def reset(self):
+            raise AssertionError("partially streamed requests must not be reset")
+
+        def generate(self, _prompt, **options):
+            self.calls += 1
+            options["token_callback"]("partial output")
+            raise VulkanBackendError("simulated post-output device failure")
+
+    graph = Graph()
+    execute = create_olmo3_native_executor(Model(), graph, "fixture")
+    fragments = []
+    with pytest.raises(NativeBridgeError, match="native OLMo 3 generation failed"):
+        execute("fixture", [{"role": "user", "content": "hello"}], {
+            "_sifo_api_mode": "chat", "num_ctx": 128, "num_predict": 8,
+            "_sifo_token_callback": fragments.append,
+        })
+    assert fragments == ["partial output"]
+    assert graph.calls == 1
