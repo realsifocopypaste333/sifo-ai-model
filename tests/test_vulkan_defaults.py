@@ -873,3 +873,39 @@ def test_int8_cached_matmul_returns_cache_miss_without_reading_dummy_weights():
         cache_key=("model", "projection"),
     )
     assert result is None
+
+
+
+def test_int8_cache_planner_rejects_padded_tile_larger_than_binding_limit():
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend.safe_binding_bytes = 7
+    backend._max_workgroups = 8
+    backend._model_cache_policy = {("model", "int8"): (128, True)}
+    backend._weight_cache = {}
+
+    assert backend._int8_cache_tile_keys(
+        ("model", "projection"), (1, 32), left_rows=1
+    ) == ()
+
+
+def test_int8_matmul_rejects_minimum_padded_weight_tile_before_device_dispatch():
+    import numpy as np
+    import pytest
+    from threading import RLock
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend._lock = RLock()
+    backend._closed = False
+    backend.safe_binding_bytes = 7
+    backend._max_workgroups = 8
+
+    with pytest.raises(VulkanBackendError, match="one output-column weight tile"):
+        backend._matmul(
+            np.ones((1, 1), dtype=np.float32),
+            np.zeros((1, 1), dtype=np.uint16),
+            cache_key=None,
+            weight_format="int8",
+        )
