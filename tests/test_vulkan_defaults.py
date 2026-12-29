@@ -1077,3 +1077,31 @@ def test_requested_vulkan_falls_back_to_cpu_when_adapter_initialization_fails(mo
     assert selected is None
     assert report["fallback"] == "cpu"
     assert report["reason"] == "vulkan_unavailable_or_unsafe"
+
+
+def test_vulkan_scratch_growth_does_not_evict_admitted_full_model_weights():
+    import pytest
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class Buffer:
+        def __init__(self):
+            self.destroyed = False
+        def destroy(self):
+            self.destroyed = True
+
+    cached = Buffer()
+    scratch = Buffer()
+    backend = object.__new__(VulkanComputeBackend)
+    backend.device_allocation_limit_bytes = 100
+    backend._weight_cache_bytes = 70
+    backend._weight_cache = {"model-weight": (cached, 70)}
+    backend._scratch_buffers = {"input": (scratch, 20)}
+    backend._model_cache_policy = {"model": (70, True)}
+    backend._stats = {"weight_cache_evictions": 0, "device_budget_evictions": 0}
+    backend._bind_group_cache = {}
+
+    with pytest.raises(VulkanBackendError, match="guarded device-buffer budget"):
+        backend._make_device_room(11, allow_weight_eviction=False)
+    assert "model-weight" in backend._weight_cache
+    assert backend._weight_cache_bytes == 70
+    assert cached.destroyed is False
