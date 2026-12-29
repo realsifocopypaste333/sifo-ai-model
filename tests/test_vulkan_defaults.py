@@ -100,7 +100,7 @@ def test_forced_vulkan_skips_auto_benchmark(monkeypatch):
     assert report["reason"] == "vulkan_forced_full_resident_weights"
 
 
-def test_forced_vulkan_refuses_streaming_when_full_model_does_not_fit(monkeypatch):
+def test_forced_vulkan_streams_weights_when_full_model_does_not_fit(monkeypatch):
     import sys
     import types
 
@@ -127,10 +127,14 @@ def test_forced_vulkan_refuses_streaming_when_full_model_does_not_fit(monkeypatc
         projection_weight_format="int8",
         device_projection_cache_bytes_int8=101,
     )
-    import pytest
-    with pytest.raises(RuntimeError, match="tile streaming and CPU fallback are disabled"):
-        _select_olmo3_backend(model, "vulkan", log=lambda _: None)
-    assert backend.closed is True
+    selected, report = _select_olmo3_backend(
+        model, "vulkan", log=lambda _: None
+    )
+    assert selected is backend
+    assert report["selected"] is True
+    assert report["reason"] == "vulkan_forced_streaming_weights"
+    assert report["weight_mode"] == "streamed"
+    assert backend.closed is False
 
 
 def test_auto_uses_cpu_instead_of_streaming_weights_when_gpu_cache_is_too_small(monkeypatch):
@@ -1046,6 +1050,97 @@ def test_vulkan_2gib_dedicated_gpu_can_reserve_the_complete_1222mib_model(monkey
         )
     finally:
         backend.close()
+
+
+def test_vulkan_dedicated_budget_uses_live_free_vram_not_physical_total(monkeypatch):
+    import sys
+    import types
+
+    from sifo.runtime import vulkan_backend as module
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Device:
+        limits = {
+            "max_buffer_size": 4 * 1024 * 1024 * 1024,
+            "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        queue = object()
+        def destroy(self):
+            pass
+
+    class Adapter:
+        info = {"adapter_type": "DiscreteGpu", "vendor": "0x10de"}
+        is_software = False
+        def request_device_sync(self):
+            return Device()
+
+    monkeypatch.setitem(
+        sys.modules, "wgpu",
+        types.SimpleNamespace(gpu=types.SimpleNamespace(
+            request_adapter_sync=lambda **kwargs: Adapter()
+        )),
+    )
+    monkeypatch.setattr(
+        module, "_probe_linux_vulkan_memory",
+        lambda _info: (8 * 1024**3, 1024**3, "test-live-vram"),
+    )
+    monkeypatch.setattr(
+        VulkanComputeBackend, "_create_pipeline",
+        lambda self: (None, None, None, None),
+    )
+
+    backend = VulkanComputeBackend()
+    try:
+        assert backend.device_memory_total_bytes == 8 * 1024**3
+        assert backend.device_memory_available_bytes == 1024**3
+        assert backend.device_memory_budget_bytes == 1024**3
+        assert backend.device_allocation_limit_bytes < 1024**3
+        assert backend.safe_binding_bytes <= backend.device_allocation_limit_bytes // 16
+        assert backend.weight_cache_limit_bytes <= int(
+            backend.device_allocation_limit_bytes * 0.75
+        )
+    finally:
+        backend.close()
+
+
+def test_vulkan_rejects_dedicated_gpu_below_two_gib_minimum(monkeypatch):
+    import sys
+    import types
+    import pytest
+
+    from sifo.runtime import vulkan_backend as module
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class Device:
+        limits = {
+            "max_buffer_size": 2 * 1024**3,
+            "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        queue = object()
+        def destroy(self):
+            pass
+
+    class Adapter:
+        info = {"adapter_type": "DiscreteGpu", "vendor": "0x1002"}
+        is_software = False
+        def request_device_sync(self):
+            return Device()
+
+    monkeypatch.setitem(
+        sys.modules, "wgpu",
+        types.SimpleNamespace(gpu=types.SimpleNamespace(
+            request_adapter_sync=lambda **kwargs: Adapter()
+        )),
+    )
+    monkeypatch.setattr(
+        module, "_probe_linux_vulkan_memory",
+        lambda _info: (1536 * 1024**2, 1024 * 1024**2, "test-live-vram"),
+    )
+
+    with pytest.raises(VulkanBackendError, match="requires at least 2048 MiB physical VRAM"):
+        VulkanComputeBackend()
 
 
 def test_vulkan_allocation_guard_rejects_request_above_aggregate_budget():
