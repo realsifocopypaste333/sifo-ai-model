@@ -173,3 +173,6 @@ These bounds limit ordinary traffic and prompt size; they do not guarantee a fix
 ### Additional local-only query guardrails
 
 The web policy also keeps assistant-identity and private-location questions local (for example, “Who are you?” or “Where am I?”), as well as personal-context questions such as saved preferences. Very short conversational/factual messages do not initiate web search merely because the classifier falls back to the general factual family. Explicit freshness or source requests can still trigger search when they are not sensitive or personal. These guards prevent greetings and private-memory lookups from causing unnecessary public network traffic.
+
+
+The Settings panel presents the human-review queue by question family, showing its rated sample count, needs-work count and helpful rate. It also aggregates fixed feedback tags (accuracy, sources, relevance, clarity, depth, format, language and other), plus average lexical evidence coverage and pre-inference average/p95 coordinator latency. These metrics help operators identify which catalogue families need evaluation; they do not automatically promote or rewrite a strategy.
