@@ -256,9 +256,10 @@ class VulkanComputeBackend:
                 if max_binding_bytes is not None
                 else _env_mib("SIFO_VULKAN_MAX_BINDING_MIB", 128) * _MIB
             )
-            self.safe_binding_bytes = min(
+            self._configured_binding_bytes = min(
                 configured_binding, self._max_buffer_size, self._max_storage_binding
             )
+            self.safe_binding_bytes = self._configured_binding_bytes
             if self.safe_binding_bytes < 4:
                 raise VulkanBackendError("Vulkan storage-buffer limit is too small for FP32")
             self._max_workgroups = int(
@@ -293,16 +294,45 @@ class VulkanComputeBackend:
                     "using CPU is safer than risking a GPU hang or out-of-memory failure"
                 )
             self.device_memory_total_bytes, self.device_memory_available_bytes, memory_source = memory_profile
-            if self.device_memory_available_bytes <= 0:
-                raise VulkanBackendError("Vulkan adapter reports no currently available device memory")
-            # Dedicated GPUs prioritize full-model residency: size the cache from
-            # physical VRAM capacity, not a conservative fraction of the desktop's
-            # momentary free-memory snapshot. Keep a small driver/runtime reserve;
-            # the Vulkan allocator remains the final authority and reports OOM.
-            # UMA shares host RAM, so retain a conservative 50%-of-free / 2 GiB cap.
+            if self.device_memory_total_bytes <= 0:
+                raise VulkanBackendError("Vulkan adapter reports an invalid total device-memory size")
+            if not 0 <= self.device_memory_available_bytes <= self.device_memory_total_bytes:
+                raise VulkanBackendError(
+                    "Vulkan adapter reports an inconsistent memory profile: "
+                    f"{self.device_memory_available_bytes} bytes available of "
+                    f"{self.device_memory_total_bytes} total"
+                )
             normalized_adapter_type = (
                 adapter_type.lower().replace(" ", "").replace("_", "").replace("-", "")
             )
+            minimum_vram_mib = _env_mib(
+                "SIFO_VULKAN_MIN_VRAM_MIB", 2048, allow_zero=True
+            )
+            self.minimum_vram_bytes = minimum_vram_mib * _MIB
+            # The 2 GiB gate refers to dedicated physical VRAM, not the amount
+            # of host RAM visible to an integrated/UMA adapter. Explicit memory
+            # injection is reserved for tests and embedding applications.
+            if (
+                memory_source != "explicit-test-or-embedding-budget"
+                and normalized_adapter_type != "integratedgpu"
+                and self.minimum_vram_bytes > 0
+                and self.device_memory_total_bytes < self.minimum_vram_bytes
+            ):
+                raise VulkanBackendError(
+                    "Vulkan dedicated GPU requires at least "
+                    f"{minimum_vram_mib} MiB physical VRAM; detected "
+                    f"{self.device_memory_total_bytes / _MIB:.0f} MiB. "
+                    "No CPU fallback is attempted in forced Vulkan mode."
+                )
+            if self.device_memory_available_bytes <= 0:
+                raise VulkanBackendError(
+                    "Vulkan adapter has no currently free device memory; "
+                    "close GPU workloads and retry"
+                )
+            # Dedicated-GPU allocations are capped by the LIVE free-VRAM
+            # snapshot, never by nominal/total VRAM. Memory used by the
+            # desktop, driver, and other processes is therefore unavailable
+            # to SIFO. UMA keeps its separate shared-memory policy.
             if normalized_adapter_type == "integratedgpu":
                 self.device_memory_budget_bytes = min(
                     _MAX_UMA_DEVICE_BUDGET_BYTES,
@@ -313,7 +343,7 @@ class VulkanComputeBackend:
                     max(16 * _MIB, int(self.device_memory_budget_bytes * 0.15)),
                 )
             else:
-                self.device_memory_budget_bytes = int(self.device_memory_total_bytes)
+                self.device_memory_budget_bytes = int(self.device_memory_available_bytes)
                 self.device_memory_reserve_bytes = min(
                     _DEVICE_RUNTIME_RESERVE_BYTES,
                     max(32 * _MIB, int(self.device_memory_budget_bytes * 0.05)),
@@ -323,10 +353,28 @@ class VulkanComputeBackend:
             )
             if self.device_allocation_limit_bytes < 32 * _MIB:
                 raise VulkanBackendError(
-                    "Vulkan free-memory budget is too small after the safety reserve; using CPU"
+                    "Vulkan currently free-memory budget is too small for a safe compute "
+                    "working set (less than 32 MiB after reserve); close other GPU workloads"
+                )
+            # Limit each upload/dispatch binding relative to actual free VRAM.
+            # Three large bindings (input, active weight, output) coexist in the
+            # projection kernel, so this prevents a single tile from consuming
+            # the whole budget on low-free-memory GPUs.
+            dynamic_binding_ceiling = max(
+                4 * _MIB, self.device_allocation_limit_bytes // 16
+            )
+            self.safe_binding_bytes = min(
+                self._configured_binding_bytes,
+                dynamic_binding_ceiling,
+                self._max_buffer_size,
+                self._max_storage_binding,
+            )
+            if self.safe_binding_bytes < 4:
+                raise VulkanBackendError(
+                    "Vulkan device storage-buffer limit is too small for FP32"
                 )
             default_cache_mib = int(
-                (self.device_allocation_limit_bytes * 0.90) // _MIB
+                (self.device_allocation_limit_bytes * 0.75) // _MIB
             )
             requested_cache_bytes = (
                 int(weight_cache_bytes)
@@ -339,11 +387,13 @@ class VulkanComputeBackend:
             )
             if requested_cache_bytes < 0:
                 raise VulkanBackendError("weight_cache_bytes cannot be negative")
-            # Keep 10% of the guarded allocation ceiling for scratch, activations,
-            # and transient staging while making the remaining VRAM available to
-            # persistent model weights by default.
+            # Reserve 25% of the safe free-VRAM budget for scratch buffers,
+            # staging, and transient compute allocations. Up to 75% is available
+            # for persistent model weights; larger models use bounded GPU tiles.
+            self.weight_cache_fraction = 0.75
             self.weight_cache_limit_bytes = min(
-                requested_cache_bytes, int(self.device_allocation_limit_bytes * 0.90)
+                requested_cache_bytes,
+                int(self.device_allocation_limit_bytes * self.weight_cache_fraction),
             )
             self.memory_budget_source = memory_source
             self._weight_cache: OrderedDict[tuple[Any, ...], tuple[Any, int]] = OrderedDict()
@@ -366,6 +416,7 @@ class VulkanComputeBackend:
                 "dispatches": 0,
                 "readback_bytes": 0,
                 "device_budget_evictions": 0,
+                "model_cache_runtime_fallbacks": 0,
             }
             self._pipeline = self._create_pipeline()
         except VulkanBackendError:
@@ -397,6 +448,8 @@ class VulkanComputeBackend:
             "device_memory_budget_bytes": self.device_memory_budget_bytes,
             "device_memory_reserve_bytes": self.device_memory_reserve_bytes,
             "device_allocation_limit_bytes": self.device_allocation_limit_bytes,
+            "minimum_vram_bytes": self.minimum_vram_bytes,
+            "weight_cache_fraction": self.weight_cache_fraction,
             "memory_budget_source": self.memory_budget_source,
             "software_adapter": software_adapter,
         }
@@ -461,7 +514,7 @@ class VulkanComputeBackend:
         if self._device_buffer_bytes() + required > self.device_allocation_limit_bytes:
             raise VulkanBackendError(
                 "Vulkan request exceeds the guarded device-buffer budget; "
-                "fall back to CPU rather than allocating beyond the safe limit"
+                "reduce resident weights and use bounded GPU tile streaming"
             )
 
     def _ensure_scratch(self, name: str, size: int, usage: int):
@@ -726,6 +779,43 @@ class VulkanComputeBackend:
                 left, dummy, cache_key=cache_key, weight_format="int8"
             )
 
+    @staticmethod
+    def _is_weight_cache_pressure(exc: VulkanBackendError) -> bool:
+        message = str(exc).casefold()
+        return any(
+            marker in message
+            for marker in (
+                "could not allocate cached ",
+                "actual packed model weights exceed",
+                "exceeds the guarded device-buffer budget",
+                "could not allocate weight scratch buffer",
+                "could not allocate input scratch buffer",
+                "could not allocate output scratch buffer",
+            )
+        )
+
+    def _demote_resident_model_weights(self, model_key: tuple[Any, ...]) -> None:
+        """Release a model's persistent weight cache so the same GPU can stream tiles."""
+        model_name = str(model_key[0])
+        base_name = model_name[:-6] if model_name.endswith(":vocab") else model_name
+        related_names = {base_name, base_name + ":vocab"}
+        for policy_key, (size, _) in tuple(self._model_cache_policy.items()):
+            if str(policy_key[0]) in related_names:
+                self._model_cache_policy[policy_key] = (size, False)
+        for cached_key in tuple(self._weight_cache):
+            if not cached_key or str(cached_key[0]) not in related_names:
+                continue
+            buffer, size = self._weight_cache.pop(cached_key)
+            self._weight_cache_bytes -= int(size)
+            self._stats["weight_cache_evictions"] += 1
+            self._stats["device_budget_evictions"] += 1
+            try:
+                buffer.destroy()
+            except Exception:
+                pass
+        # Bind groups hold references to old device buffers.
+        self._bind_group_cache.clear()
+
     def _matmul_weighted(
         self,
         left: np.ndarray,
@@ -762,9 +852,25 @@ class VulkanComputeBackend:
                         f"projection cache size changed for model {model_key[0]!r}"
                     )
             selected_key = cache_key if admitted else None
-            return self._matmul(
-                left, right, cache_key=selected_key, weight_format=weight_format
-            )
+            try:
+                return self._matmul(
+                    left, right, cache_key=selected_key, weight_format=weight_format
+                )
+            except VulkanBackendError as exc:
+                # The free-memory probe is only a startup snapshot. Another
+                # process can allocate GPU memory later, or the packed working
+                # set can exceed the estimate. If residency caused the failure,
+                # demote model weights and retry through the reusable tile path.
+                # Compute stays on Vulkan; only persistent weight caching ends.
+                if not admitted or not self._is_weight_cache_pressure(exc):
+                    raise
+                self._demote_resident_model_weights(model_key)
+                self._model_cache_policy[model_key] = (cache_model_bytes, False)
+                self._stats["model_cache_bypasses"] += 1
+                self._stats["model_cache_runtime_fallbacks"] += 1
+                return self._matmul(
+                    left, right, cache_key=None, weight_format=weight_format
+                )
 
     def _matmul(
         self,
