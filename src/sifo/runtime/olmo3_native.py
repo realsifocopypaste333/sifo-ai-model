@@ -374,8 +374,11 @@ class SQLiteNativeOLMo3Model:
             + int(shape[0]) * 4
             for shape in projection_shapes
         )
+        # Keep source BF16 weights lossless and let Vulkan shaders decode
+        # them on-device. INT8 is an explicit opt-in because quantizing source
+        # weights before upload would otherwise add CPU-side model processing.
         self.projection_weight_format = os.environ.get(
-            "SIFO_VULKAN_WEIGHT_FORMAT", "int8"
+            "SIFO_VULKAN_WEIGHT_FORMAT", "bfloat16"
         ).strip().lower()
         if self.projection_weight_format not in {"int8", "bfloat16"}:
             raise NativeRuntimeError(
@@ -388,6 +391,10 @@ class SQLiteNativeOLMo3Model:
         output_vocab_shape = expected_shapes[self.output_vocab_tensor_name]
         self.output_vocab_projection_bytes_bf16 = (
             int(np.prod(output_vocab_shape, dtype=np.int64)) * 2
+        )
+        self.device_projection_cache_bytes_bf16 = (
+            self.device_projection_bytes_bf16
+            + self.output_vocab_projection_bytes_bf16
         )
         self.output_vocab_projection_bytes_int8 = (
             ((int(np.prod(output_vocab_shape, dtype=np.int64)) + 3) // 4) * 4
@@ -582,6 +589,9 @@ class SQLiteNativeOLMo3Model:
             "output_vocab_projection_bytes_bf16": int(
                 getattr(self, "output_vocab_projection_bytes_bf16", 0)
             ),
+            "device_projection_cache_bytes_bf16": int(
+                getattr(self, "device_projection_cache_bytes_bf16", 0)
+            ),
             "projection_file_cache": file_cache_stats,
         }
 
@@ -666,7 +676,7 @@ class SQLiteNativeOLMo3Model:
                 product = bf16_matmul(
                     flattened, tile.T, cache_key=cache_key,
                     cache_model_bytes=int(getattr(
-                        self, "device_projection_bytes_bf16",
+                        self, "device_projection_cache_bytes_bf16",
                         self.device_projection_bytes,
                     )),
                 )
