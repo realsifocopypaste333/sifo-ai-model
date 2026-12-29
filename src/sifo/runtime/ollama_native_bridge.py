@@ -1787,7 +1787,7 @@ def _wikipedia_biography_fallback(
     """Build a short paraphrased fallback from a relevant, retrieved Wikipedia extract."""
     query_tokens = [
         token.casefold()
-        for token in re.findall(r"[\\w'-]{3,}", str(query or ""))
+        for token in re.findall(r"[\w'-]{3,}", str(query or ""))
         if token.casefold() not in {
             "who", "is", "was", "are", "were", "the", "a", "an", "what",
             "tell", "me", "about", "biography", "profile", "of",
@@ -1802,8 +1802,8 @@ def _wikipedia_biography_fallback(
         level = str(metadata.get("evidence_level") or "")
         if level not in {"bounded_page_extract", "search_result_snippet"}:
             continue
-        title = re.sub(r"\\s+", " ", str(source.get("title") or "")).strip()
-        body = re.sub(r"\\s+", " ", str(source.get("content") or "")).strip()
+        title = re.sub(r"\s+", " ", str(source.get("title") or "")).strip()
+        body = re.sub(r"\s+", " ", str(source.get("content") or "")).strip()
         url = str(metadata.get("source_url") or "").strip()
         parsed = urlsplit(url)
         host = (parsed.hostname or "").casefold()
@@ -1828,14 +1828,14 @@ def _wikipedia_biography_fallback(
     if query_tokens:
         first_name = re.escape(query_tokens[0])
         alias_match = re.search(
-            rf"\\b{first_name}\\s+[A-Z][A-Za-z'-]+\\b", body, re.IGNORECASE
+            rf"\b{first_name}\s+[A-Z][A-Za-z'-]+\b", body, re.IGNORECASE
         )
         if alias_match:
             alias = alias_match.group(0)
     role_match = re.search(
-        r"\\bis\\s+(?:a|an)\\s+([^.!?]{3,110})", body, re.IGNORECASE
+        r"\bis\s+(?:a|an)\s+([^.!?]{3,110})", body, re.IGNORECASE
     )
-    role = re.sub(r"\\s+", " ", role_match.group(1)).strip(" ,;:") if role_match else ""
+    role = re.sub(r"\s+", " ", role_match.group(1)).strip(" ,;:") if role_match else ""
     facts: list[str] = []
     if alias and alias.casefold() != title.casefold():
         facts.append(
@@ -1861,9 +1861,9 @@ def _wikipedia_biography_fallback(
         "This is a limited summary of a Wikipedia search extract, not a full-page review."
     )
     return (
-        f"# {title}\\n\\n"
+        f"# {title}\n\n"
         + " ".join(facts)
-        + f"\\n\\n## Source\\n- [{title}]({url})\\n\\n_{qualification}_"
+        + f"\n\n## Source\n- [{title}]({url})\n\n_{qualification}_"
     )
 
 
