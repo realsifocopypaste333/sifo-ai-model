@@ -203,10 +203,15 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
         top_k = int(options.get("top_k", 50))
         top_p = float(options.get("top_p", 0.95))
         max_new_tokens = int(options.get("num_predict", 128))
-        context_limit = int(options.get("num_ctx", graph.context_tokens))
-        if context_limit < 1 or context_limit > graph.context_tokens:
+        server_context_limit = int(graph.context_tokens)
+        requested_context = options.get("num_ctx")
+        context_limit = server_context_limit if requested_context is None else int(requested_context)
+        if context_limit < 1:
+            raise NativeBridgeError("requested num_ctx must be a positive integer")
+        if context_limit > server_context_limit:
             raise NativeBridgeError(
-                f"requested num_ctx={context_limit} exceeds SIFO server context budget {graph.context_tokens}"
+                f"requested num_ctx={context_limit} exceeds SIFO server context budget "
+                f"{server_context_limit}; increase the server/model context setting first"
             )
         seed_value = options.get("seed")
         seed = None if seed_value is None or int(seed_value) < 0 else int(seed_value)
