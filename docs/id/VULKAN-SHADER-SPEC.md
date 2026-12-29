@@ -1,5 +1,7 @@
 # Spesifikasi shader Vulkan
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 ## Cakupan implementasi saat ini
 
 Runtime SIFO saat ini menggunakan **wgpu + WGSL di atas Vulkan** untuk perkalian matriks padat, proyeksi vektor-matriks batch-satu, RMSNorm, SiLU, residual dan operasi elementwise lain, RoPE, grouped-query causal attention, serta sampling token. Jalur bobot default mempertahankan kata BF16 sumber tanpa kuantisasi lossy dan mendekodenya di shader proyeksi. Cache bobot persisten, streaming tile GPU berbatas, scratch buffer yang dapat digunakan ulang, pemeriksaan limit perangkat, telemetri dispatch per operator, dan perbandingan dengan referensi CPU telah diimplementasikan.
@@ -61,7 +63,7 @@ matriks tersebut menggunakan buffer streaming yang dapat dipakai ulang. Percobaa
 ulang tetap menjalankan komputasi di Vulkan; hanya strategi residency bobot yang
 berubah. Runtime tidak melakukan overcommit VRAM.
 
-### Mode Vulkan paksa dan mode auto
+### Vulkan wajib dan fallback CPU khusus perangkat tanpa GPU kompatibel
 
 - Dalam mode \`vulkan\` yang dipaksa secara eksplisit (mode default), runtime
   tidak menolak model hanya karena seluruh bobot proyeksi + vocabulary lebih besar
