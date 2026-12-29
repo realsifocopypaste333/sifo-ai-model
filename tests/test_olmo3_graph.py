@@ -755,3 +755,35 @@ def test_graph_logits_uses_resident_int8_vocab_without_loading_host_tiles():
     np.testing.assert_array_equal(logits, np.array([0, 0, 2, 2, 4], dtype=np.float32))
     assert len(seen) == 3
     assert all(item[0] == "check" for item in seen)
+
+
+def test_default_logits_vocabulary_tile_reduces_per_token_dispatch_count():
+    calls = []
+
+    class Checkpoint:
+        model_id = "fixture"
+        config = {"vocab_size": 17000}
+
+    class Model:
+        checkpoint = Checkpoint()
+        projection_weight_format = "bfloat16"
+
+        @property
+        def output_vocab_size(self):
+            return 17000
+
+        def output_rows(self, start, stop):
+            return np.zeros((stop - start, 2), dtype=np.uint16)
+
+    class Backend:
+        def matmul_bf16_weighted(self, left, right, *, cache_key, cache_model_bytes=None):
+            calls.append((right.shape[1], cache_key))
+            return np.zeros((left.shape[0], right.shape[1]), dtype=np.float32)
+
+    graph = object.__new__(OLMo3CPUReferenceGraph)
+    graph.model = Model()
+    graph.backend = Backend()
+    logits = graph.logits(np.ones((1, 2), dtype=np.float32))
+
+    assert logits.shape == (17000,)
+    assert [width for width, _ in calls] == [8192, 8192, 616]
