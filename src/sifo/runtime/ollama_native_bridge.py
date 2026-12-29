@@ -4140,6 +4140,7 @@ def create_native_ollama_server(
                     if payload.get("system"):
                         normalised.append({"role": "system", "content": str(payload["system"])})
                     normalised.append({"role": "user", "content": prompt})
+                    latest_user_query = prompt
                 request_id = payload.get("request_id") or uuid.uuid4().hex
                 if not isinstance(request_id, str) or not request_id or len(request_id) > 128:
                     raise ValueError("request_id must be a non-empty string of at most 128 characters")
@@ -4368,8 +4369,29 @@ def create_native_ollama_server(
                         chunks.append("\n[END SIFO COORDINATOR EVIDENCE]")
                         normalised[0]["content"] += "\n\n" + "".join(chunks)
 
+                elif self.path == "/api/generate" and not cancelled_before_planning:
+                    # The Ollama generate endpoint must enforce the same article contract
+                    # as chat; only WikiPro requests receive additional system guidance.
+                    try:
+                        answer_plan = _get_answer_orchestrator().route(
+                            latest_user_query, history=normalised
+                        )
+                        if _plan_requires_wikipro(answer_plan):
+                            article_guidance = _compact_orchestration_guidance(
+                                answer_plan, coordinator_metadata
+                            )
+                            if normalised and normalised[0]["role"] == "system":
+                                normalised[0]["content"] += "\\n\\n" + article_guidance
+                            else:
+                                normalised.insert(0, {
+                                    "role": "system", "content": article_guidance,
+                                })
+                    except Exception:
+                        # Routing must never prevent a standard generate request from running.
+                        answer_plan = None
+
                 wikipro_retry_enabled = bool(
-                    self.path == "/api/chat"
+                    self.path in {"/api/chat", "/api/generate"}
                     and _plan_requires_wikipro(answer_plan)
                     and not cancelled_before_planning
                 )
