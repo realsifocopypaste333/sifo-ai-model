@@ -204,3 +204,8 @@ Sinyal tersebut bersifat diagnostik, bukan pembaruan kebijakan otomatis. Kandida
 ### Efisiensi dan observabilitas
 
 Tahapan workflow berukuran kecil, dipilih saat request berjalan, dan tidak diperluas menjadi produk Cartesian yang disimpan. SQLite tetap menyimpan metadata route dan coordinator yang terbatas, bukan teks prompt mentah. Endpoint statistik kini juga melaporkan jumlah workflow blueprint dan total tahap workflow, selain metrik route, bukti, latensi, dan feedback. Latensi coordinator tetap merupakan pengukuran sebelum inferensi dan tidak mencakup waktu generasi model.
+
+
+Setiap route kini menyimpan `scenario_id` virtual dan tahapan workflow keluarga yang persis digunakan ke dalam `answer_route_events`, bersama JSON variasi terpilih dan versi katalog. Scenario ID merupakan identitas singkat turunan SHA-256 dari katalog berversi, intent, sumbu variasi terpilih, dan workflow keluarga. ID ini tidak memuat pertanyaan pengguna. Mekanisme ini membuat route dapat direproduksi serta memungkinkan feedback dikelompokkan berdasarkan intent dan variasi tanpa menyimpan miliaran rencana lengkap.
+
+Koordinator juga melampirkan kontrak kualitas jawaban tepat sebelum inferensi native. Kontrak mencatat mode permintaan, catatan bahwa confidence routing bukan kepastian faktual, kebutuhan bukti, status tanggal publikasi, keragaman domain, panduan corroboration, dan pemeriksaan akhir jawaban. Langkah rencana diberi status `instruction_attached`: ini merupakan kontrak kualitas yang diberikan kepada model, bukan verifier deterministik yang secara independen dapat membuktikan jawaban hasil generasi benar. Kontrak secara eksplisit melarang model mengaku melakukan pemeriksaan atau tindakan tool yang sebenarnya tidak dilakukan.
