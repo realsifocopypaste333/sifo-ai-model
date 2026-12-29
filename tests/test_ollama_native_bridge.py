@@ -2447,6 +2447,11 @@ def test_post_generation_format_audit_accepts_a_structured_biography():
         "licensing practices.\n\n"
         "| Field | Details |\n|---|---|\n"
         "| Occupation | Programmer and free-software activist |\n\n"
+        '<nav align="right">\n'
+        "| Daftar isi | Bagian |\n|---|---|\n"
+        "| [Latar belakang dan karier](#background-and-career) | [Kontribusi](#major-work-and-contributions) |\n"
+        "| [Pengaruh](#influence-and-legacy) | |\n"
+        "</nav>\n\n"
         "## Background and career\n\n"
         "This section describes his education, early computing work, and the historical "
         "context in which he began the GNU Project. Claims should be tied to the evidence "
