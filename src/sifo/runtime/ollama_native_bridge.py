@@ -1945,7 +1945,8 @@ def _person_answer_needs_retry(
     answer: str, *, brief: bool = False, require_wikipro: bool = False
 ) -> bool:
     """Detect refusal-only, incomplete, or structurally non-WikiPro biographies."""
-    text = re.sub(r"\s+", " ", str(answer or "")).strip()
+    raw_text = str(answer or "").strip()
+    text = re.sub(r"\s+", " ", raw_text)
     if not text:
         return True
     words = re.findall(r"[\w'-]+", text, flags=re.UNICODE)
@@ -1960,7 +1961,7 @@ def _person_answer_needs_retry(
     if len(words) < (12 if brief else 35):
         return True
     if require_wikipro:
-        lines = text.splitlines()
+        lines = raw_text.splitlines()
         first_line = next((line.strip() for line in lines if line.strip()), "")
         has_title = bool(re.match(r"^#\s+\S", first_line))
         h2_count = sum(1 for line in lines if re.match(r"^##\s+\S", line.strip()))
