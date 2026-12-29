@@ -838,7 +838,7 @@ class OLMo3CPUReferenceGraph:
                         output_rows.T,
                         cache_key=cache_key,
                         cache_model_bytes=int(getattr(
-                            self.model, "output_vocab_projection_bytes_int8",
+                            self.model, "device_projection_cache_bytes_int8",
                             output_rows.size + (end - start) * 4,
                         )),
                     )
