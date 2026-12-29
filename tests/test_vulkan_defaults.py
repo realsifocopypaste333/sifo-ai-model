@@ -100,11 +100,10 @@ def test_forced_vulkan_skips_auto_benchmark(monkeypatch):
     assert report["reason"] == "vulkan_forced_full_resident_weights"
 
 
-def test_forced_vulkan_rejects_a_weight_cache_that_cannot_hold_the_full_model(monkeypatch):
+def test_forced_vulkan_falls_back_to_cpu_if_the_full_model_does_not_fit(monkeypatch):
     import sys
     import types
 
-    import pytest
     from sifo.cli import _select_olmo3_backend
 
     class FakeBackend:
@@ -745,7 +744,7 @@ def test_vulkan_bf16_odd_element_tile_packing_preserves_padding_and_values(monke
     )
     monkeypatch.setitem(sys.modules,"wgpu",fake)
 
-    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096)
+    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096,available_device_memory_bytes=512 * 1024 * 1024)
     source=np.array([[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0]],dtype=np.float32)
     bits=source.view(np.uint32)
     words=((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
