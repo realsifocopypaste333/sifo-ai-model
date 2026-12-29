@@ -635,6 +635,7 @@ def test_native_linear_many_fuses_unequal_bf16_projection_shapes_in_one_dispatch
     model.projection_tile_dtype="bfloat16"
     model.projection_source_itemsize=2
     model.device_projection_bytes_bf16=123456
+    model.device_projection_cache_bytes_bf16=123456
     model.device_projection_bytes=246912
     model._projection_cache=__import__("collections").OrderedDict()
     model._projection_cache_bytes=0
