@@ -226,7 +226,7 @@ The contract has two layers:
 - A universal editorial contract controls title and lead hierarchy for substantial reference answers, readable paragraphs, section headings, use of lists and tables, citation provenance, language, requested depth, and a final consistency check.
 - A family-specific format contract defines the appropriate shape for all sixteen families: biography, place profile, causal explanation, programming, troubleshooting, how-to, comparison, recommendation, definition, summary, analysis, mathematics, translation, writing, creative work, and general factual answers.
 
-The user's explicit format and length instructions take precedence. Short answers remain short; translations and copy-ready drafts are not wrapped in unnecessary commentary; code uses fenced blocks; tables are used only when they improve comparison. The biographical family retains its dedicated encyclopedic profile structure.
+WikiPro is mandatory for every routed substantive knowledge article and every explicit article/essay/biography/profile request, including requests routed through the writing family. A brief request may shorten section prose, but it cannot remove the article shell. Biographies require one canonical H1, a two- or three-sentence lead, a two-column facts table, a right-aligned two-column TOC linking every H2, all four sections in order (Background and early life, Career, Major work and contributions, Influence and legacy), and a final Sources and limitations section. Other WikiPro articles require one subject H1, a direct two- or three-sentence lead, a two-column overview table, the right-aligned complete TOC, at least three substantive sections, and final Sources and limitations. Translations, non-article copy-ready drafts, code-only requests, creative artifacts, and calculations retain their appropriate non-article formats.
 
 To protect context, the bridge forwards at most **10,000 characters** of planner guidance, then adds the compact evidence-status and follow-up rules. This is a bounded instruction payload, not a reduction of the model's output-token limit or conversation context.
 
@@ -234,7 +234,7 @@ This remains model-guided formatting, not a deterministic Markdown renderer. Tes
 
 ### Post-generation Markdown format audit
 
-Native Chat now runs a small deterministic structure audit on the completed answer and returns the sifo.answer_format_verification field for both streaming and non-streaming chat responses. It checks whether the answer is empty or incomplete, Markdown code fences are balanced, heading levels are sequential, substantial reference answers have section headings, long-form biographies begin with a canonical title, and paragraphs are not excessively long.
+Native Chat runs a deterministic WikiPro structure audit on completed article candidates and returns sifo.answer_format_verification for streaming and non-streaming responses. It checks a single H1, a two- or three-sentence lead, a two-column facts table before the TOC, the right-aligned two-column TOC, real links for every H2, the required section count/order, the final Sources and limitations heading, balanced code fences, and heading hierarchy. Article drafts are held in a private buffer until the audit passes. If the first candidate fails, the bridge requests one full rewrite; if that also fails, it publishes an evidence-limited WikiPro fallback that states what could not be established. A user therefore does not see an unfinished draft suddenly cleared during retry.
 
 The audit is family-aware: translation, writing, creative work, and short calculations are not forced into an encyclopedic article layout. A cancelled stream is marked incomplete; detected structural problems are reported as review_required with machine-readable warning codes.
 
@@ -243,6 +243,6 @@ This is a diagnostic quality gate, not a semantic proof or an automatic rewrite.
 
 ### WikiPro contents navigation for long reference articles
 
-Substantial WikiPro reference articles place a compact two-column table of contents near the upper-right, after the lead and facts table. Each entry must link to a real section heading; use three to six concise, relevant entries rather than decorative navigation. On narrow screens, the contents block becomes full-width and moves above the first section. Do not force a contents block into short answers, translations, copy-ready drafts, or an explicit user-requested format.
+Every WikiPro article, including a brief article, places its complete two-column table of contents inside the right-aligned navigation wrapper after the lead and facts table. Every H2 must have a working anchor. On narrow screens, the contents block becomes full-width and moves above the first section. This article contract does not apply to translations, non-article copy-ready drafts, code-only outputs, creative artifacts, or calculations.
 
 This is a strict presentation contract subject to the user's explicit instructions and available evidence. Structural checks must verify that each contents link resolves to an existing heading. They must never fill unsupported facts or claim semantic verification that was not performed.
