@@ -1725,23 +1725,32 @@ struct Params {
 @group(0) @binding(4) var<storage, read_write> k_out: array<f32>;
 @group(0) @binding(5) var<uniform> p: Params;
 
-fn rope_value(source: ptr<storage, array<f32>, read>, index: u32, heads: u32) -> f32 {
+fn rope_value(index: u32, heads: u32, is_query: bool) -> f32 {
     let dim_index = index % p.dim;
     let half = p.dim / 2u;
     let token = index / (heads * p.dim);
     let paired = select(dim_index - half, dim_index + half, dim_index < half);
     let pair_index = index - dim_index + paired;
-    let rotated = select((*source)[pair_index], -(*source)[pair_index], dim_index < half);
+    var original = 0.0;
+    var paired_value = 0.0;
+    if (is_query) {
+        original = q[index];
+        paired_value = q[pair_index];
+    } else {
+        original = k[index];
+        paired_value = k[pair_index];
+    }
+    let rotated = select(paired_value, -paired_value, dim_index < half);
     let angle = freq[dim_index % half] * f32(p.start_position + token);
     let factor = bitcast<f32>(p.factor_bits);
-    return (*source)[index] * cos(angle) * factor + rotated * sin(angle) * factor;
+    return original * cos(angle) * factor + rotated * sin(angle) * factor;
 }
 
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let i = gid.x;
-    if (i < p.q_count) { q_out[i] = rope_value(&q, i, p.q_heads); }
-    if (i < p.k_count) { k_out[i] = rope_value(&k, i, p.k_heads); }
+    if (i < p.q_count) { q_out[i] = rope_value(i, p.q_heads, true); }
+    if (i < p.k_count) { k_out[i] = rope_value(i, p.k_heads, false); }
 }
 """
 
