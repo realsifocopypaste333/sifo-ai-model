@@ -115,17 +115,28 @@ def _fit_prompt_to_context(
             "the oversized latest message cannot be safely shortened by this tokenizer"
         )
 
+    def decode_part(token_ids: list[int]) -> str:
+        try:
+            return decode(token_ids, skip_special_tokens=True)
+        except TypeError:
+            return decode(token_ids)
+
+    def compact_content(keep: int) -> str:
+        if keep >= len(content_token_ids):
+            return original_content
+        prefix_count = (keep + 1) // 2
+        suffix_count = keep // 2
+        prefix = decode_part(content_token_ids[:prefix_count])
+        suffix = decode_part(content_token_ids[-suffix_count:]) if suffix_count else ""
+        return prefix + "\\n[… ]\\n" + suffix
+
     low, high = 1, len(content_token_ids)
     best_prompt: str | None = None
     best_ids: list[int] | None = None
     best_keep = 0
     while low <= high:
         keep = (low + high) // 2
-        try:
-            suffix = decode(content_token_ids[-keep:], skip_special_tokens=True)
-        except TypeError:
-            suffix = decode(content_token_ids[-keep:])
-        latest_message["content"] = suffix
+        latest_message["content"] = compact_content(keep)
         candidate_prompt, candidate_ids = render_and_encode()
         if len(candidate_ids) <= prompt_budget:
             best_prompt, best_ids, best_keep = candidate_prompt, candidate_ids, keep
@@ -142,9 +153,7 @@ def _fit_prompt_to_context(
             "reduce the system prompt or increase the server context budget"
         )
 
-    latest_message["content"] = decode(
-        content_token_ids[-best_keep:], skip_special_tokens=True
-    )
+    latest_message["content"] = compact_content(best_keep)
     prompt, prompt_ids = render_and_encode()
     if len(prompt_ids) > prompt_budget:
         # Defensive guard for tokenizers whose decode/encode boundary is not

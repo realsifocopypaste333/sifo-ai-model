@@ -268,8 +268,9 @@ def test_native_executor_truncates_an_oversized_latest_message_without_context_e
     prompt, options = graph.calls[0]
     assert len(options["prompt_token_ids"]) <= 56
     assert options["max_new_tokens"] == 8
+    assert "begin-" in prompt
     assert "KEEP-THIS-END" in prompt
-    assert "begin-" not in prompt
+    assert prompt.count("middle-") < 30
 
 
 def test_native_executor_reports_when_system_template_cannot_fit_context():
