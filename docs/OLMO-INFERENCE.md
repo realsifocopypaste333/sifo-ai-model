@@ -46,7 +46,7 @@ The primary benchmark is 4 GB system RAM + 2 GB discrete VRAM; 2 GB RAM + 2 GB V
 
 ## Legacy OLMo-1 generation
 
-The existing legacy CLI generation path remains available for its own imported `hf_olmo` checkpoint only. It is not the selected model path and is not a fallback for OLMo 3.
+The legacy CLI generation path is isolated to its own imported `hf_olmo` checkpoint and is not a backend fallback for the selected OLMo 3 path.
 
 ## Native context budget and serving defaults
 
