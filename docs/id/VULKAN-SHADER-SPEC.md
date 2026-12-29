@@ -12,23 +12,80 @@ Kontrak operator awal: matmul A[M,K] × B[K,N] -> C[M,N]; residual/add dengan at
 
 Kueri fitur/ekstensi perangkat dan pilih jalur berdasarkan kapabilitas. Untuk jalur Vulkan native tingkat rendah di masa mendatang, kompilasi GLSL secara reproduksibel menjadi SPIR-V, catat versi compiler dan hash sumber, validasi SPIR-V, lalu bandingkan dengan referensi CPU. Jangan mengasumsikan perangkat 0, queue family 0, atau fitur opsional tersedia.
 
-## Admission memori GPU saat runtime dan fallback CPU yang aman
+## Admission memori GPU saat runtime, cache resident, dan streaming tile
 
-Launcher native memprioritaskan Vulkan, tetapi Vulkan tidak diwajibkan ketika perangkat terpilih tidak dapat menampung seluruh working set aktif dengan aman. Pada hardware Linux yang didukung, runtime menggunakan penghitung memori bebas yang dicocokkan dengan adapter terpilih (penghitung VRAM DRM atau `nvidia-smi`; UMA menggunakan `MemAvailable` dari host). Jika adapter tidak dapat dicocokkan secara unik atau memori bebas tidak dapat diverifikasi, runtime memilih jalur referensi CPU daripada menebak kapasitas dari total VRAM nominal.
+Launcher native OLMo 3 secara default memaksa Vulkan. Adapter Vulkan hardware
+nyata wajib tersedia; adapter Vulkan software/CPU ditolak secara default.
 
-Kebijakan memori perangkat SIFO saat ini:
+### Memori GPU minimum
 
-- Pada GPU dedicated/discrete, sisakan 30% dari VRAM yang sedang bebas untuk desktop, driver, dan proses lain. Tidak ada batas SIFO tambahan yang dipatok tetap pada 2 GiB; snapshot memori bebas menjadi batas admission.
-- Pada GPU terintegrasi/adapter UMA, pertahankan batas memori bersama yang lebih ketat: maksimal 50% dari memori sistem yang sedang tersedia dan tidak lebih dari 2 GiB.
-- Sisakan cadangan runtime tambahan (hingga 128 MiB) untuk resource pipeline dan driver.
-- Batasi cache bobot persisten hingga maksimal 80% dari sisa anggaran alokasi; cache bobot dan seluruh scratch buffer yang dapat digunakan ulang berbagi satu batas alokasi agregat.
-- Dalam mode `auto`, tolak pemilihan Vulkan jika seluruh working set bobot proyeksi dan vocabulary tidak muat; jalur referensi CPU menghindari upload berulang yang dapat diprediksi pada setiap token.
-- Dalam mode `vulkan` yang dipaksa secara eksplisit, jangan beralih ke CPU hanya karena cache bobot persisten lebih kecil daripada model. Streaming tile proyeksi berbatas melalui scratch buffer Vulkan yang digunakan ulang, dan tetap tegakkan anggaran alokasi. Ini menjamin percobaan dispatch Vulkan, bukan bahwa seluruh model muat di VRAM atau bahwa streaming berjalan cepat. Kegagalan alokasi perangkat yang nyata tetap fatal dalam mode paksa; jangan melakukan overcommit memori atau menyembunyikan error kehabisan memori.
-- Ubah kegagalan alokasi perangkat menjadi error backend Vulkan. Ulangi request pada CPU hanya sebelum teks respons dikirim; jangan pernah menggandakan output yang sudah di-stream.
+- GPU dedicated/discrete harus melaporkan minimal **2.048 MiB VRAM fisik**
+  (\`SIFO_VULKAN_MIN_VRAM_MIB\`, default \`2048\`). Ini adalah ambang kelayakan
+  perangkat, bukan janji bahwa seluruh 2 GiB dapat dialokasikan untuk satu proses.
+- Ambang 2 GiB diperiksa dari kapasitas VRAM fisik/total. Nilainya tidak ditebak
+  dari RAM sistem, nama perangkat, atau spesifikasi GPU yang diasumsikan.
+- GPU terintegrasi/UMA ditangani terpisah karena berbagi memori host; anggarannya
+  memakai \`MemAvailable\` terukur dengan batas 50% dan maksimum 2 GiB.
+- GPU dedicated dengan VRAM total minimal 2 GiB tetap memenuhi syarat walaupun
+  VRAM yang sedang bebas tidak cukup untuk menampung seluruh model. Dalam mode
+  Vulkan paksa, kondisi tersebut memakai tile bobot GPU berbatas, bukan berpindah CPU.
 
-Untuk GPU discrete dengan 8 GiB memori bebas saat pemeriksaan, SIFO menganggarkan hingga 70% dari snapshot tersebut, lalu menyisihkan cadangan resource runtime; cache bobot persisten dibatasi hingga 80% dari sisa anggaran alokasi agregat. Pada UMA, batas terpisah 2 GiB / 50% dari memori bebas mencegah jalur GPU mengambil porsi besar dari RAM sistem bersama. Penghitung memori bebas adalah snapshot saat startup, bukan jaminan bahwa proses lain tidak akan mengambil memori setelahnya; kegagalan alokasi tetap memicu jalur pemulihan CPU.
+### Anggaran alokasi berbasis kondisi aktual
 
-Aturan ini saat ini mencakup bobot proyeksi Vulkan dan scratch buffer Vulkan. Streaming paksa tetap membaca tile proyeksi berbatas dari SQLite/memori host lalu mengunggahnya ke Vulkan sesuai kebutuhan; jalur ini dapat jauh lebih lambat daripada kumpulan bobot yang seluruhnya resident. Hal ini tidak membuat seluruh transformer menjadi GPU-resident: attention, KV cache, normalisasi, RoPE, aktivasi, residual, embedding, dan sampling masih berjalan di CPU pada graph saat ini. Operator-operator tersebut harus dipindahkan dan diuji parity-nya sebelum menyatakan inferensi Vulkan penuh.
+Pada hardware Linux NVIDIA/AMD yang didukung, runtime mencocokkan adapter Vulkan
+terpilih dengan penghitung memori \`nvidia-smi\` atau DRM. Runtime mencatat
+memori total dan memori yang sedang bebas. **VRAM total hanya dipakai untuk
+pemeriksaan kelayakan 2 GiB; seluruh anggaran alokasi dihitung dari snapshot
+memori bebas saat ini.** Adapter yang tidak dapat dicocokkan secara jelas ditolak,
+bukan menggunakan angka memori GPU lain.
+
+- GPU dedicated: mulai dari VRAM bebas saat ini, sisihkan 5% untuk aktivitas
+  driver/desktop secara bersamaan (dibatasi 32–128 MiB), dan jangan mengalokasikan
+  melebihi anggaran aman yang tersisa.
+- UMA: gunakan maksimal 50% dari memori bersama yang sedang tersedia dan tidak
+  lebih dari 2 GiB, dengan cadangan runtime terpisah.
+- Batas default cache bobot persisten adalah 75% dari anggaran alokasi aman.
+  Sisa 25% dicadangkan untuk tile input/bobot/output aktif, staging, dan buffer
+  komputasi sementara. \`SIFO_VULKAN_WEIGHT_CACHE_MIB\` dapat secara eksplisit
+  menurunkan ukuran cache; nilainya tidak dapat menaikkannya melewati batas aman 75%.
+- Batas default storage-binding adalah 128 MiB, lalu dibatasi lagi oleh limit
+  Vulkan/WebGPU perangkat dan seperenam belas anggaran alokasi aman saat ini.
+  Karena itu ukuran tile upload otomatis mengecil ketika VRAM bebas berkurang.
+  \`SIFO_VULKAN_MAX_BINDING_MIB\` dapat digunakan untuk menurunkan batas tersebut.
+
+Penghitung memori adalah snapshot startup, bukan reservasi yang mencegah proses
+GPU lain mengambil memori setelahnya. Setiap buffer Vulkan tetap harus berhasil
+dialokasikan. Jika alokasi bobot persisten atau tekanan scratch membuat cache
+resident tidak aman, runtime melepas cache bobot model terkait lalu mencoba ulang
+matriks tersebut menggunakan buffer streaming yang dapat dipakai ulang. Percobaan
+ulang tetap menjalankan komputasi di Vulkan; hanya strategi residency bobot yang
+berubah. Runtime tidak melakukan overcommit VRAM.
+
+### Mode Vulkan paksa dan mode auto
+
+- Dalam mode \`vulkan\` yang dipaksa secara eksplisit (mode default), runtime
+  tidak menolak model hanya karena seluruh bobot proyeksi + vocabulary lebih besar
+  daripada cache resident. Runtime mengunggah tile berbatas dari SQLite/memori host
+  ke buffer Vulkan yang dapat dipakai ulang dan menjalankan proyeksi di GPU.
+- Jika seluruh working set muat di cache aman, bobot dipertahankan di VRAM untuk
+  menghindari transfer berulang. Jika tidak muat, bobot di-stream per tile.
+- Jika alokasi aktual gagal setelah startup, runtime menurunkan cache bobot
+  persisten dan mencoba ulang melalui streaming tile. Jika satu tile aktif saja
+  tidak dapat dialokasikan, mode paksa mengembalikan error Vulkan yang jelas;
+  runtime tidak diam-diam menjalankan matriks di CPU.
+- Mode \`auto\` dapat memilih CPU sebelum generasi ketika seluruh bobot tidak
+  muat di cache atau benchmark correctness/performa tidak meloloskan adapter.
+  Fallback CPU tidak digunakan untuk menyamarkan kegagalan pada mode Vulkan paksa.
+- \`SIFO_REQUIRE_VULKAN=1\` membuat permintaan Vulkan gagal secara eksplisit bila
+  hardware, admission memori, inisialisasi shader, atau validasi dispatch gagal.
+
+Aturan ini mencakup backend proyeksi matriks padat dan matrix-vector batch-satu
+Vulkan saat ini. Aturan tersebut **belum menjadikan seluruh transformer OLMo
+GPU-resident**: setiap proyeksi saat ini membaca hasil kembali ke host, sedangkan
+RMSNorm, normalisasi Q/K, RoPE, attention, pembaruan KV-cache, operasi elementwise
+MLP, residual, embedding, dan sampling masih berjalan di CPU. Streaming tile
+menghilangkan keharusan agar seluruh bobot proyeksi muat di VRAM, tetapi dapat
+lebih lambat daripada cache resident karena pembacaan SQLite dan upload berulang.
 
 ## Gerbang eksekusi OLMo 3 GPU-resident end-to-end
 
