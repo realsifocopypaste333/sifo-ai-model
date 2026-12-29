@@ -593,6 +593,7 @@ def test_graph_requests_fused_qkv_and_gate_up_projection_groups():
         prefix = f"model.layers.{layer_index}."
         expected.extend([
             (
+                prefix + "self_attn.q_proj.weight",
                 prefix + "self_attn.k_proj.weight",
                 prefix + "self_attn.v_proj.weight",
             ),
