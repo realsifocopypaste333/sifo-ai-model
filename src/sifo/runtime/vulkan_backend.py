@@ -530,7 +530,22 @@ class VulkanComputeBackend:
         size = int(packed.nbytes)
         self._stats["weight_uploads"] += 1
         if cache_key is not None and self.weight_cache_limit_bytes > 0 and size <= self.weight_cache_limit_bytes:
-            while self._weight_cache and self._weight_cache_bytes + size > self.weight_cache_limit_bytes:
+            full_model_cache_active = any(
+                admitted for _, admitted in self._model_cache_policy.values()
+            )
+            if (
+                full_model_cache_active
+                and self._weight_cache_bytes + size > self.weight_cache_limit_bytes
+            ):
+                raise VulkanBackendError(
+                    "actual packed model weights exceed the admitted Vulkan cache budget; "
+                    "using CPU avoids repeated weight eviction and upload"
+                )
+            while (
+                not full_model_cache_active
+                and self._weight_cache
+                and self._weight_cache_bytes + size > self.weight_cache_limit_bytes
+            ):
                 _, (evicted_buffer, evicted_size) = self._weight_cache.popitem(last=False)
                 self._weight_cache_bytes -= evicted_size
                 self._stats["weight_cache_evictions"] += 1
@@ -539,9 +554,6 @@ class VulkanComputeBackend:
                     evicted_buffer.destroy()
                 except Exception:
                     pass
-            full_model_cache_active = any(
-                admitted for _, admitted in self._model_cache_policy.values()
-            )
             self._make_device_room(
                 size, allow_weight_eviction=not full_model_cache_active
             )
