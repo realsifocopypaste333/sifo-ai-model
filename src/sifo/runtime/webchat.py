@@ -177,6 +177,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .answer-feedback button:hover{border-color:var(--accent);color:var(--text)}
 .answer-feedback button:disabled{opacity:.55;cursor:wait}
 .answer-feedback-reason{max-width:120px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);padding:5px 7px;font-size:inherit}
+.answer-review-item{margin-top:5px;padding-left:9px;border-left:2px solid var(--line);overflow-wrap:anywhere}
+#answerOrchestrationReview strong{display:block;color:var(--text);font-size:calc(10px * var(--ui-font-scale,1))}
 .memory-source-note{font-size:calc(10px * var(--ui-font-scale,1));line-height:1.5;color:var(--muted);margin:7px 0 0;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);overflow-wrap:anywhere}.knowledge-save{display:inline-flex;align-items:center;gap:5px;margin:7px 6px 0 0;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);padding:6px 9px;font-size:calc(10px * var(--ui-font-scale,1));font-weight:700;cursor:pointer}.knowledge-save:hover{border-color:var(--accent)}.knowledge-save:disabled{opacity:.55;cursor:wait}
 .mobile-overlay{display:none}
 .ai-status{width:min(var(--content-width),calc(100% - 36px));margin:14px auto 0;padding:14px 16px;border:1px solid color-mix(in srgb,var(--accent) 26%,var(--line));border-radius:16px;background:linear-gradient(115deg,color-mix(in srgb,var(--accent) 9%,var(--panel)),var(--panel) 62%);box-shadow:0 12px 36px #00000012;display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:13px;animation:status-in .24s ease-out}
@@ -474,6 +476,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    <p class="settings-intro">SIFO plans each answer from the Git-versioned strategy catalogue, searches local memory first, and uses a bounded web lookup only when the evidence policy identifies a gap.</p>
    <label class="setting"><span>Automatic web research when evidence is insufficient<small>Current facts and weak local evidence can trigger one bounded public search. Code and diagnostics remain local by default.</small></span><input id="autoWebSearch" type="checkbox" checked></label>
    <div class="memory-status" id="answerOrchestrationStats" aria-live="polite">Checking answer strategy catalogue…</div>
+   <div class="memory-status" id="answerOrchestrationReview" aria-live="polite">Checking review signals…</div>
   </div>
   <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">Auto-capture is off until enabled. Each captured source is unverified; the default reviewed-only retrieval excludes it until you review it. You can disable capture, disable retrieval, or delete individual records above.</p></div>
 </aside>
@@ -1487,6 +1490,9 @@ function safeExternalUrl(value){
     const coordinator=info.coordinator||{};
     const feedbackStats=coordinator.feedback||{};
     const reviewQueue=Array.isArray(coordinator.review_queue)?coordinator.review_queue:[];
+    const tags=coordinator.feedback_by_tag||{};
+    const tagSummary=Object.entries(tags).sort((a,b)=>Number(b[1])-Number(a[1]))
+     .slice(0,4).map(([tag,count])=>tag+" "+Number(count)).join(" · ");
     $("answerOrchestrationStats").textContent=
      (Number(info.intent_families)||0)+" question families · "+formatted+
      " theoretical combinations · "+(Number(info.routes_recorded)||0)+
@@ -1494,9 +1500,29 @@ function safeExternalUrl(value){
      " web searches · "+(Number(coordinator.web_pages_read)||0)+
      " pages read · avg "+(Number(coordinator.average_latency_ms)||0)+
      " ms / p95 "+(Number(coordinator.p95_latency_ms)||0)+
-     " ms · "+(Number(feedbackStats.needs_work)||0)+
-     " needs-work ratings · "+reviewQueue.length+" families flagged for review · catalogue "+
+     " ms · avg lexical coverage "+
+     Math.round((Number(coordinator.average_evidence_coverage)||0)*100)+"% · catalogue "+
      String(info.catalogue_version||"unknown");
+    const reviewPanel=$("answerOrchestrationReview");
+    reviewPanel.replaceChildren();
+    const reviewTitle=document.createElement("strong");
+    reviewTitle.textContent=reviewQueue.length?"Question families flagged for human review":"No question family currently meets the review threshold";
+    reviewPanel.append(reviewTitle);
+    if(reviewQueue.length){
+     reviewQueue.forEach(item=>{
+      const line=document.createElement("div");line.className="answer-review-item";
+      const rate=item.helpful_rate===null||item.helpful_rate===undefined
+       ?"not rated":Math.round(Number(item.helpful_rate)*100)+"% helpful";
+      line.textContent=String(item.intent||"unknown")+" · "+Number(item.needs_work||0)+
+       "/"+Number(item.rated||0)+" needs work · "+rate;
+      reviewPanel.append(line);
+     });
+    }
+    if(tagSummary){
+     const reasonLine=document.createElement("div");reasonLine.className="answer-review-item";
+     reasonLine.textContent="Feedback reasons · "+tagSummary;
+     reviewPanel.append(reasonLine);
+    }
    }catch(error){
     $("answerOrchestrationStats").textContent="Answer orchestration unavailable: "+String(error.message||error);
    }
