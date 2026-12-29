@@ -8,7 +8,7 @@
 
 RAM host Linux dibaca dari /proc/meminfo. Anggaran/penggunaan perangkat Vulkan dan klasifikasi UMA harus berasal dari kueri Vulkan nyata yang disediakan adapter. Kode ini tidak memasang/mengonfigurasi Vulkan atau mengubah Ollama.
 
-Dokumen sumber awal menyatakan bahwa inferensi OLMo CPU, kernel/manager perangkat Vulkan, runtime KV cache, prefill/decode, dan HTTP serving belum diimplementasikan pada saat dokumen ditulis. Status tersebut sudah berkembang pada branch saat ini: runtime OLMo 3 CPU native dan layanan HTTP lokal telah tersedia. Backend Vulkan tetap terbatas pada perkalian matriks padat. Periksa Wiki dan tes penerimaan terkini sebelum menggunakan catatan historis ini sebagai status sekarang.
+Dokumen sumber awal ditulis sebelum graf referensi CPU OLMo dan pekerjaan operator Vulkan native tersedia. Graf CPU kini hanya menjadi referensi kebenaran/fallback perangkat keras; inferensi produksi wajib memakai Vulkan setiap kali GPU fisik kompatibel tersedia. Status tersebut sudah berkembang pada branch saat ini: runtime OLMo 3 CPU native dan layanan HTTP lokal telah tersedia. Backend Vulkan tetap terbatas pada perkalian matriks padat. Periksa Wiki dan tes penerimaan terkini sebelum menggunakan catatan historis ini sebagai status sekarang.
 
 Adapter backend harus memasok dimensi model yang diverifikasi dan estimasi workspace konservatif.
 
