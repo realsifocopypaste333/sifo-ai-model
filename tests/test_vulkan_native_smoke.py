@@ -142,9 +142,28 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             attention_actual, attention_expected, rtol=5e-3, atol=5e-3
         )
 
+        greedy = backend.sample_logits(
+            np.array([0.5, 1.0, 3.0, 2.0], dtype=np.float32),
+            temperature=0.0, top_k=0, top_p=1.0,
+            repeat_token_ids=[], repeat_penalty=1.0, random_value=0.5,
+        )
+        assert greedy == 2
+        penalized = backend.sample_logits(
+            np.array([1.0, 2.0], dtype=np.float32),
+            temperature=0.0, top_k=0, top_p=1.0,
+            repeat_token_ids=[1], repeat_penalty=2.0, random_value=0.5,
+        )
+        assert penalized == 0
+        top_one = backend.sample_logits(
+            np.array([0.0, 3.0, 1.0], dtype=np.float32),
+            temperature=0.7, top_k=1, top_p=1.0,
+            repeat_token_ids=[], repeat_penalty=1.0, random_value=0.99,
+        )
+        assert top_one == 1
+
         stats = backend.cache_stats()
-        assert stats["dispatches"] >= 11
-        assert stats["operator_dispatches"] >= 7
+        assert stats["dispatches"] >= 14
+        assert stats["operator_dispatches"] >= 10
         assert stats["readback_bytes"] > 0
         assert stats["weight_cache_hits"] >= 1
         assert backend.capability_info["backend"] == "Vulkan"
