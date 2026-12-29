@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import pytest
 import threading
 import urllib.error
 import urllib.request
