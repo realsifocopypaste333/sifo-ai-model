@@ -875,7 +875,7 @@ class OLMo3CPUReferenceGraph:
         for start in range(0, vocab_size, vocab_tile):
             end = min(vocab_size, start + vocab_tile)
             hidden32 = hidden.astype(np.float32)
-            model_id = str(self.model.checkpoint.model_id)
+            model_id = str(getattr(self.model.checkpoint, "model_id", "native-model"))
             tensor_name = getattr(
                 self.model, "output_vocab_tensor_name", "output-vocabulary"
             )
