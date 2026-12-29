@@ -97,6 +97,82 @@ def test_native_ollama_executor_uses_chat_template_and_serialized_graph():
 
 
 
+def test_executor_reuses_verified_prefix_for_same_conversation_only(monkeypatch):
+    store = _Store({
+        "chat_template.jinja": (
+            "{% for message in messages %}{{ message['role'] }}={{ message['content'] }};"
+            "{% endfor %}assistant="
+        ).encode(),
+    })
+
+    class Checkpoint:
+        def __init__(self):
+            self.store = store
+
+        def encode(self, prompt):
+            return [ord(character) for character in prompt]
+
+        def decode(self, token_ids, *, skip_special_tokens=True):
+            return "".join(chr(token_id) for token_id in token_ids)
+
+    class Model:
+        checkpoint = Checkpoint()
+
+    class KV:
+        def __init__(self, nbytes):
+            self.nbytes = nbytes
+
+    class Graph:
+        context_tokens = 4096
+
+        def __init__(self):
+            self.kv = KV(0)
+            self._position = 0
+            self.last_generated_token_ids = ()
+            self.calls = []
+
+        def reset(self):
+            self.kv = KV(0)
+            self._position = 0
+            self.last_generated_token_ids = ()
+
+        def truncate(self, length):
+            assert length <= self._position
+            self._position = length
+            self.kv = KV(length)
+
+        def generate(self, prompt, **options):
+            self.calls.append((prompt, dict(options)))
+            ids = options["prompt_token_ids"]
+            assert options["reuse_prefix_tokens"] < len(ids)
+            self._position = len(ids) + 1
+            self.kv = KV(self._position)
+            self.last_generated_token_ids = (ord("x"), ord("y"))
+            return "x"
+
+    monkeypatch.setenv("SIFO_SESSION_KV_CACHE_MIB", "1")
+    graph = Graph()
+    execute = create_olmo3_native_executor(Model(), graph, "fixture")
+
+    execute("fixture", [{"role": "user", "content": "first"}], {
+        "_sifo_api_mode": "chat", "_sifo_session_id": "conversation-a",
+    })
+    execute("fixture", [
+        {"role": "user", "content": "first"},
+        {"role": "assistant", "content": "x"},
+        {"role": "user", "content": "second"},
+    ], {
+        "_sifo_api_mode": "chat", "_sifo_session_id": "conversation-a",
+    })
+    same_session_prefix = graph.calls[-1][1]["reuse_prefix_tokens"]
+    assert same_session_prefix > 0
+
+    execute("fixture", [{"role": "user", "content": "other"}], {
+        "_sifo_api_mode": "chat", "_sifo_session_id": "conversation-b",
+    })
+    assert graph.calls[-1][1]["reuse_prefix_tokens"] == 0
+
+
 def test_native_chat_startup_probe_runs_template_tokenizer_and_graph_then_resets():
     store = _Store({
         "chat_template.jinja": (

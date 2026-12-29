@@ -1,6 +1,8 @@
 """Ollama request adapter that executes only the SIFO OLMo 3 CPU graph."""
 from __future__ import annotations
 
+from collections import OrderedDict
+import os
 import threading
 from typing import Any, Mapping
 
@@ -177,6 +179,107 @@ def _fit_prompt_to_context(
 def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
     """Build a serialized executor closure for one already-loaded SIFO model."""
     lock = threading.Lock()
+    inactive_sessions: OrderedDict[str, dict[str, Any]] = OrderedDict()
+    active_session_id: str | None = None
+    active_processed_tokens: tuple[int, ...] = ()
+    try:
+        cache_mib = int(os.environ.get("SIFO_SESSION_KV_CACHE_MIB", "256"))
+    except (TypeError, ValueError):
+        cache_mib = 256
+    try:
+        max_sessions = int(os.environ.get("SIFO_SESSION_KV_CACHE_MAX_SESSIONS", "8"))
+    except (TypeError, ValueError):
+        max_sessions = 8
+    session_cache_limit = max(0, min(cache_mib, 65536)) * 1024 * 1024
+    max_sessions = max(1, min(max_sessions, 128))
+
+    def _kv_bytes() -> int:
+        cache = getattr(graph, "kv", None)
+        return int(getattr(cache, "nbytes", 0) or 0)
+
+    def _total_cached_bytes() -> int:
+        return _kv_bytes() + sum(
+            int(getattr(state.get("kv"), "nbytes", 0) or 0)
+            for state in inactive_sessions.values()
+        )
+
+    def _evict_inactive_sessions() -> None:
+        while inactive_sessions and (
+            _total_cached_bytes() > session_cache_limit
+            or len(inactive_sessions) + (1 if active_session_id else 0) > max_sessions
+        ):
+            inactive_sessions.popitem(last=False)
+
+    def _save_active_session() -> None:
+        if not active_session_id:
+            return
+        position = int(getattr(graph, "_position", 0) or 0)
+        cache = getattr(graph, "kv", None)
+        if (
+            position > 0 and cache is not None
+            and int(getattr(cache, "nbytes", 0) or 0) <= session_cache_limit
+            and len(active_processed_tokens) == position
+        ):
+            inactive_sessions[active_session_id] = {
+                "kv": cache,
+                "position": position,
+                "tokens": active_processed_tokens,
+            }
+            inactive_sessions.move_to_end(active_session_id)
+        else:
+            inactive_sessions.pop(active_session_id, None)
+
+    def _prepare_session(session_id: str | None, prompt_ids: list[int]) -> int:
+        nonlocal active_session_id, active_processed_tokens
+        if session_id != active_session_id:
+            _save_active_session()
+            if session_id is None:
+                graph.reset()
+                active_session_id = None
+                active_processed_tokens = ()
+            else:
+                saved = inactive_sessions.pop(session_id, None)
+                if saved is not None:
+                    graph.kv = saved["kv"]
+                    graph._position = int(saved["position"])
+                    active_processed_tokens = tuple(saved["tokens"])
+                else:
+                    graph.reset()
+                    active_processed_tokens = ()
+                active_session_id = session_id
+            _evict_inactive_sessions()
+        if session_id is None:
+            return 0
+        # Only an exact token prefix may reuse K/V. Any edit, context compaction,
+        # tokenizer-boundary difference, or changed system prompt forces a shorter
+        # match (or a clean prefill), never stale attention state.
+        prefix = 0
+        for old_token, new_token in zip(active_processed_tokens, prompt_ids):
+            if old_token != new_token:
+                break
+            prefix += 1
+        return min(prefix, max(0, len(prompt_ids) - 1))
+
+    def _finish_session(session_id: str | None, prompt_ids: list[int]) -> None:
+        nonlocal active_processed_tokens
+        if session_id is None:
+            return
+        generated = tuple(getattr(graph, "last_generated_token_ids", ()) or ())
+        processed = tuple(prompt_ids) + generated[:-1]
+        position = int(getattr(graph, "_position", -1))
+        if position != len(processed):
+            graph.reset()
+            active_processed_tokens = ()
+        else:
+            active_processed_tokens = processed
+        _evict_inactive_sessions()
+        if (
+            _kv_bytes() > session_cache_limit
+            or _total_cached_bytes() > session_cache_limit
+        ):
+            graph.reset()
+            active_processed_tokens = ()
+            _evict_inactive_sessions()
 
     def execute(
         requested_model_id: str,
@@ -188,12 +291,19 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
         if not messages:
             raise NativeBridgeError("request has no messages")
         mode = options.get("_sifo_api_mode", "chat")
+        raw_session_id = options.get("_sifo_session_id")
+        session_id = (
+            raw_session_id.strip()
+            if mode == "chat" and isinstance(raw_session_id, str)
+            and raw_session_id.strip() and len(raw_session_id) <= 128
+            else None
+        )
         cancel_event = options.get("_sifo_cancel_event")
         progress_callback = options.get("_sifo_progress_callback")
         token_callback = options.get("_sifo_token_callback")
         unsupported = set(options) - _SUPPORTED_OPTIONS - {
             "_sifo_api_mode", "_sifo_cancel_event", "_sifo_progress_callback",
-            "_sifo_token_callback",
+            "_sifo_token_callback", "_sifo_session_id",
         }
         if unsupported:
             raise NativeBridgeError(
@@ -270,6 +380,7 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                 "generated_tokens": 0,
             })
         with lock:
+            reuse_prefix_tokens = _prepare_session(session_id, prompt_token_ids)
             try:
                 generation_options = {
                     "max_new_tokens": max_new_tokens,
@@ -281,6 +392,7 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                     "repeat_last_n": repeat_last_n,
                     "stop": stop,
                     "prompt_token_ids": prompt_token_ids,
+                    "reuse_prefix_tokens": reuse_prefix_tokens,
                 }
                 emitted_output = False
 
@@ -302,10 +414,16 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                 if callable(token_callback):
                     generation_options["token_callback"] = forward_token
                 try:
-                    return graph.generate(prompt, **generation_options)
+                    result = graph.generate(prompt, **generation_options)
+                    _finish_session(session_id, prompt_token_ids)
+                    return result
                 except Exception as exc:
                     from sifo.runtime.olmo3_graph import GenerationCancelledError
                     if isinstance(exc, GenerationCancelledError):
+                        graph.reset()
+                        active_processed_tokens = ()
+                        if session_id is not None:
+                            inactive_sessions.pop(session_id, None)
                         return ""
                     if (
                         not isinstance(exc, NativeBridgeError)
@@ -325,6 +443,8 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                                 pass
                             graph.backend = None
                             graph.reset()
+                            active_processed_tokens = ()
+                            generation_options["reuse_prefix_tokens"] = 0
                             forward_progress({
                                 "phase": "prefill",
                                 "detail": (
@@ -336,14 +456,22 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                                 "generated_tokens": 0,
                             })
                             try:
-                                return graph.generate(prompt, **generation_options)
+                                fallback_result = graph.generate(prompt, **generation_options)
+                                _finish_session(session_id, prompt_token_ids)
+                                return fallback_result
                             except GenerationCancelledError:
+                                graph.reset()
+                                active_processed_tokens = ()
                                 return ""
                             except Exception as fallback_exc:
                                 raise NativeBridgeError(
                                     "SIFO Vulkan failed and CPU fallback also failed: "
                                     f"{fallback_exc}"
                                 ) from fallback_exc
+                    graph.reset()
+                    active_processed_tokens = ()
+                    if session_id is not None:
+                        inactive_sessions.pop(session_id, None)
                     raise NativeBridgeError(
                         f"SIFO native OLMo 3 generation failed: {exc}"
                     ) from exc

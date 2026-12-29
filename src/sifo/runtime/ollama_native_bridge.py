@@ -4453,6 +4453,17 @@ def create_native_ollama_server(
                     raise ValueError("options must be an object")
                 options = dict(options)
                 options["_sifo_api_mode"] = "generate" if self.path == "/api/generate" else "chat"
+                if (
+                    self.path == "/api/chat"
+                    and getattr(executor, "supports_sifo_control", False)
+                ):
+                    conversation_id = payload.get("conversation_id")
+                    if (
+                        isinstance(conversation_id, str)
+                        and conversation_id.strip()
+                        and len(conversation_id) <= 128
+                    ):
+                        options["_sifo_session_id"] = conversation_id.strip()
                 cancel_event = threading.Event()
                 started = time.monotonic()
                 state = {

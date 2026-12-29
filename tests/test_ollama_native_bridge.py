@@ -308,6 +308,37 @@ def test_native_bridge_calls_injected_executor_and_returns_ollama_chat_shape():
         thread.join(timeout=2)
 
 
+def test_native_bridge_forwards_conversation_id_to_native_executor():
+    calls = []
+
+    def executor(model, messages, options):
+        calls.append(dict(options))
+        return "answer"
+
+    executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, _ = _request(f"http://{host}:{port}/api/chat", {
+            "model": "sifo/fixture",
+            "conversation_id": "browser-chat-session-123",
+            "messages": [{"role": "user", "content": "hello"}],
+            "stream": False,
+        })
+        assert status == 200
+        assert calls[0]["_sifo_session_id"] == "browser-chat-session-123"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
 def test_native_bridge_does_not_fallback_for_unknown_model():
     server = create_native_ollama_server(
         "127.0.0.1", 0,

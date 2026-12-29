@@ -567,6 +567,28 @@ class OLMo3KVCache:
         self.dtype = selected_dtype
         self._layers: dict[int, _LayerKV] = {}
 
+    @property
+    def nbytes(self) -> int:
+        """Bytes currently allocated for K/V payloads (not reserved array capacity)."""
+        return sum(
+            int(layer.keys.nbytes + layer.values.nbytes)
+            for layer in self._layers.values()
+        )
+
+    def truncate(self, length: int) -> None:
+        """Roll every layer back to an already-computed absolute token prefix."""
+        if not isinstance(length, int) or isinstance(length, bool) or length < 0:
+            raise ValueError("KV cache rollback length must be a non-negative integer")
+        if length == 0:
+            self._layers.clear()
+            return
+        if set(self._layers) != set(range(self.profile.layers)):
+            raise OLMo3OperatorError("cannot reuse an incomplete transformer KV cache")
+        for layer_index, layer in self._layers.items():
+            if length > layer.length:
+                raise OLMo3OperatorError("KV cache rollback cannot move beyond computed tokens")
+            layer.length = length
+
     def append(self, layer_index: int, position: int, key: np.ndarray, value: np.ndarray):
         if not 0 <= layer_index < self.profile.layers or position != self.length(layer_index):
             raise OLMo3OperatorError("KV cache writes must be sequential and target a valid layer")
@@ -770,8 +792,12 @@ class OLMo3CPUReferenceGraph:
         ids = tuple(int(token_id) for token_id in token_ids)
         if not ids:
             raise OLMo3OperatorError("prefill requires at least one token")
-        if self._position != 0:
-            raise OLMo3OperatorError("prefill requires an empty graph state")
+        start_position = int(self._position)
+        if start_position < 0 or start_position + len(ids) > self.context_tokens:
+            raise OLMo3OperatorError("prompt exceeds the configured context budget")
+        if any(self.kv.length(index) != start_position for index in range(self.profile.layers)):
+            if start_position != 0 or self.kv.nbytes:
+                raise OLMo3OperatorError("prefill cannot continue from an incomplete KV cache")
         if len(ids) > self.context_tokens:
             raise OLMo3OperatorError("prompt exceeds the configured context budget")
         if _PREFILL_CHUNK_TOKENS < 1:
@@ -831,11 +857,32 @@ class OLMo3CPUReferenceGraph:
                         stop - start, profile.kv_heads, profile.head_dim
                     )
                     _, k = apply_rope_sequence(
-                        k, k, inv_freq, attention_factor, start_position=start,
+                        k, k, inv_freq, attention_factor,
+                        start_position=start_position + start,
                         backend=self.backend,
                     )
                     keys_full[start:stop] = k.astype(self.kv_dtype, copy=False)
                     values_full[start:stop] = v.astype(self.kv_dtype, copy=False)
+
+                past_parts = (
+                    self.kv.view_parts(layer_index) if start_position else ()
+                )
+                past_tokens = sum(int(keys.shape[1]) for keys, _ in past_parts)
+                if past_parts:
+                    past_keys = np.concatenate(
+                        [np.transpose(keys, (1, 0, 2)) for keys, _ in past_parts],
+                        axis=0,
+                    )
+                    past_values = np.concatenate(
+                        [np.transpose(values, (1, 0, 2)) for _, values in past_parts],
+                        axis=0,
+                    )
+                    attention_keys = np.concatenate((past_keys, keys_full), axis=0)
+                    attention_values = np.concatenate((past_values, values_full), axis=0)
+                else:
+                    attention_keys = keys_full
+                    attention_values = values_full
+                key_start_position = start_position - past_tokens
 
                 next_hidden = np.empty_like(hidden)
                 for start in range(0, len(ids), chunk_tokens):
@@ -854,20 +901,21 @@ class OLMo3CPUReferenceGraph:
                         stop - start, profile.attention_heads, profile.head_dim
                     )
                     q, _ = apply_rope_sequence(
-                        q, q, inv_freq, attention_factor, start_position=start,
-                    backend=self.backend,
+                        q, q, inv_freq, attention_factor,
+                        start_position=start_position + start,
+                        backend=self.backend,
                     )
                     context = grouped_causal_attention_sequence(
                         q,
-                        keys_full,
-                        values_full,
+                        attention_keys,
+                        attention_values,
                         num_query_heads=profile.attention_heads,
                         sliding_window=(
                             profile.sliding_window if kind == "sliding_attention" else None
                         ),
                         cancel_event=cancel_event,
-                        query_start_position=start,
-                        key_start_position=0,
+                        query_start_position=start_position + start,
+                        key_start_position=key_start_position,
                         backend=self.backend,
                     ).reshape(stop - start, profile.hidden_size)
 
@@ -906,11 +954,11 @@ class OLMo3CPUReferenceGraph:
                                 f"Layer {layer_index + 1}/{profile.layers}: "
                                 f"processed prompt chunk through token {stop}/{len(ids)}"
                             ),
-                            "prompt_tokens": len(ids),
-                            "processed_prompt_tokens": stop,
+                            "prompt_tokens": start_position + len(ids),
+                            "processed_prompt_tokens": start_position + stop,
                             "generated_tokens": 0,
                         })
-                self.kv.append_many(layer_index, 0, keys_full, values_full)
+                self.kv.append_many(layer_index, start_position, keys_full, values_full)
                 hidden = next_hidden
                 del keys_full, values_full
                 if progress_callback is not None:
@@ -932,7 +980,7 @@ class OLMo3CPUReferenceGraph:
                 hidden, self.model.final_norm(), profile.rms_norm_eps,
                 backend=self.backend,
             )
-            self._position = len(ids)
+            self._position = start_position + len(ids)
             return hidden
         except Exception:
             self.reset()
@@ -1214,6 +1262,7 @@ class OLMo3CPUReferenceGraph:
         progress_callback: Callable[[Mapping[str, Any]], None] | None = None,
         token_callback: Callable[[str], None] | None = None,
         prompt_token_ids: Iterable[int] | None = None,
+        reuse_prefix_tokens: int = 0,
     ) -> str:
         """Generate text with cooperative cancellation, progress and incremental text output."""
         def report(phase: str, detail: str, **metrics: int) -> None:
@@ -1228,6 +1277,13 @@ class OLMo3CPUReferenceGraph:
             raise ValueError("prompt must be a non-empty string")
         if max_new_tokens < 0:
             raise ValueError("max_new_tokens cannot be negative")
+        if (
+            not isinstance(reuse_prefix_tokens, int)
+            or isinstance(reuse_prefix_tokens, bool)
+            or reuse_prefix_tokens < 0
+        ):
+            raise ValueError("reuse_prefix_tokens must be a non-negative integer")
+        self.last_generated_token_ids = ()
         if repeat_penalty <= 0 or repeat_last_n < -1:
             raise ValueError("repeat_penalty must be positive and repeat_last_n must be -1 or non-negative")
         stop_sequences = [item for item in (stop or []) if isinstance(item, str) and item]
@@ -1285,15 +1341,35 @@ class OLMo3CPUReferenceGraph:
                 except Exception:
                     # Tokenizer.decode below remains the compatibility fallback.
                     stream_decoder = None
-        self.reset()
-        report("prefill", "Processing conversation context", prompt_tokens=len(prompt_ids),
-               processed_prompt_tokens=0, generated_tokens=0)
+        if (
+            reuse_prefix_tokens > 0
+            and reuse_prefix_tokens < len(prompt_ids)
+            and reuse_prefix_tokens <= self._position
+        ):
+            self.kv.truncate(reuse_prefix_tokens)
+            self._position = reuse_prefix_tokens
+        else:
+            # A complete-prefix match has no next-token hidden state to sample
+            # from; restart safely rather than inventing logits from KV alone.
+            reuse_prefix_tokens = 0
+            self.reset()
+        report(
+            "prefill",
+            (
+                f"Reusing {reuse_prefix_tokens} verified cached prompt tokens; "
+                "processing only the new suffix"
+                if reuse_prefix_tokens else "Processing conversation context"
+            ),
+            prompt_tokens=len(prompt_ids),
+            processed_prompt_tokens=reuse_prefix_tokens,
+            generated_tokens=0,
+        )
         rng = np.random.default_rng(seed)
         logits = None
         try:
             check_cancelled()
             hidden_states = self.prefill_tokens(
-                prompt_ids, cancel_event=cancel_event,
+                prompt_ids[reuse_prefix_tokens:], cancel_event=cancel_event,
                 progress_callback=progress_callback,
             )
             check_cancelled()
@@ -1380,6 +1456,7 @@ class OLMo3CPUReferenceGraph:
             if stop_positions:
                 decoded = decoded[:min(stop_positions)]
             emit_stream_text(decoded, final=True)
+            self.last_generated_token_ids = tuple(generated)
             report("complete", "Response complete",
                    prompt_tokens=len(prompt_ids), processed_prompt_tokens=len(prompt_ids),
                    generated_tokens=len(generated))
@@ -1395,5 +1472,6 @@ class OLMo3CPUReferenceGraph:
             self.profile, context_tokens=self.context_tokens, dtype=self.kv_dtype
         )
         self._position = 0
+        self.last_generated_token_ids = ()
 
 

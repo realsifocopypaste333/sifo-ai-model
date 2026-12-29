@@ -112,6 +112,22 @@ def test_kv_cache_uses_ring_window_for_swa_and_full_context_for_global_layers():
     np.testing.assert_array_equal(full[0, :, 0], [0, 1, 2, 3, 4])
 
 
+def test_kv_cache_truncate_rolls_back_absolute_lengths_and_releases_empty_cache():
+    profile = OLMo3Profile.from_config(_config())
+    cache = OLMo3KVCache(profile, context_tokens=8)
+    for position in range(6):
+        key = np.full((1, 2), position, dtype=np.float32)
+        cache.append(0, position, key, key)
+        cache.append(3, position, key, key)
+    assert cache.nbytes > 0
+    cache.truncate(3)
+    assert cache.length(0) == 3
+    assert cache.length(3) == 3
+    cache.truncate(0)
+    assert cache.nbytes == 0
+    assert cache.length(0) == 0
+
+
 def test_kv_cache_returns_zero_copy_slices_until_ring_wraps():
     profile = OLMo3Profile.from_config(_config())
     cache = OLMo3KVCache(profile, context_tokens=8)
@@ -216,6 +232,38 @@ def test_olmo3_cpu_reference_graph_runs_token_through_all_layers():
     assert logits.shape == (8,)
     graph.reset()
     assert graph.kv.length(0) == 0
+
+
+def test_incremental_prefill_matches_one_shot_prefill_and_keeps_absolute_positions():
+    tokens = [1, 2, 3, 4, 5]
+    one_shot = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    expected_hidden = one_shot.prefill_tokens(tokens)
+    expected_logits = one_shot.logits(expected_hidden[-1:])
+
+    incremental = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    incremental.prefill_tokens(tokens[:2])
+    actual_hidden = incremental.prefill_tokens(tokens[2:])
+    actual_logits = incremental.logits(actual_hidden[-1:])
+
+    assert incremental._position == len(tokens)
+    assert all(incremental.kv.length(i) == len(tokens) for i in range(incremental.profile.layers))
+    np.testing.assert_allclose(actual_logits, expected_logits, rtol=1e-5, atol=1e-6)
+
+
+def test_incremental_prefill_after_rollback_matches_fresh_prefill():
+    prefix = [1, 2, 3, 4]
+    suffix = [5, 6]
+    reused = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    reused.prefill_tokens(prefix)
+    reused.kv.truncate(2)
+    reused._position = 2
+    actual_hidden = reused.prefill_tokens(suffix)
+    actual_logits = reused.logits(actual_hidden[-1:])
+
+    fresh = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    expected_hidden = fresh.prefill_tokens(prefix[:2] + suffix)
+    expected_logits = fresh.logits(expected_hidden[-1:])
+    np.testing.assert_allclose(actual_logits, expected_logits, rtol=1e-5, atol=1e-6)
 
 
 def test_olmo3_cpu_graph_generates_autoregressively_without_external_runtime():
