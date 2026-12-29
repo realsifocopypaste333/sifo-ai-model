@@ -337,6 +337,7 @@ class VulkanComputeBackend:
                 "bind_group_misses": 0,
                 "dispatches": 0,
                 "readback_bytes": 0,
+                "device_budget_evictions": 0,
             }
             self._pipeline = self._create_pipeline()
         except VulkanBackendError:
@@ -398,6 +399,40 @@ class VulkanComputeBackend:
         )
         return layout, pipeline_layout, matrix_pipeline, vector_pipeline
 
+    def _device_buffer_bytes(self) -> int:
+        return int(
+            self._weight_cache_bytes
+            + sum(size for _, size in self._scratch_buffers.values())
+        )
+
+    def _make_device_room(self, required_bytes: int) -> None:
+        """Evict only cached weights; reject allocations that exceed the device cap."""
+        required = int(required_bytes)
+        if required < 0 or required > self.device_allocation_limit_bytes:
+            raise VulkanBackendError(
+                f"Vulkan allocation of {required} bytes exceeds the safe device budget "
+                f"of {self.device_allocation_limit_bytes} bytes"
+            )
+        while (
+            self._device_buffer_bytes() + required > self.device_allocation_limit_bytes
+            and self._weight_cache
+        ):
+            _, (buffer, size) = self._weight_cache.popitem(last=False)
+            self._weight_cache_bytes -= int(size)
+            self._stats["weight_cache_evictions"] += 1
+            self._stats["device_budget_evictions"] += 1
+            # Cached bind groups retain references to the evicted buffer.
+            self._bind_group_cache.clear()
+            try:
+                buffer.destroy()
+            except Exception:
+                pass
+        if self._device_buffer_bytes() + required > self.device_allocation_limit_bytes:
+            raise VulkanBackendError(
+                "Vulkan request exceeds the guarded device-buffer budget; "
+                "fall back to CPU rather than allocating beyond the safe limit"
+            )
+
     def _ensure_scratch(self, name: str, size: int, usage: int):
         required = max(4, (int(size) + 3) & ~3)
         capacity = _round_capacity(required)
@@ -414,12 +449,14 @@ class VulkanComputeBackend:
         if current is not None and current[1] >= capacity:
             return current[0]
         if current is not None:
+            self._scratch_buffers.pop(name, None)
             try:
                 current[0].destroy()
             except Exception:
                 pass
             # Cached bind groups retain references to the old scratch buffer.
             self._bind_group_cache.clear()
+        self._make_device_room(capacity)
         buffer = self.device.create_buffer(
             size=capacity, usage=usage, label=f"sifo-{name}-scratch"
         )
@@ -475,12 +512,12 @@ class VulkanComputeBackend:
                 _, (evicted_buffer, evicted_size) = self._weight_cache.popitem(last=False)
                 self._weight_cache_bytes -= evicted_size
                 self._stats["weight_cache_evictions"] += 1
-                # Bind groups keep strong references to the evicted buffer.
                 self._bind_group_cache.clear()
                 try:
                     evicted_buffer.destroy()
                 except Exception:
                     pass
+            self._make_device_room(size)
             buffer = self.device.create_buffer_with_data(
                 data=packed, usage=self.wgpu.BufferUsage.STORAGE,
                 label=f"sifo-cached-{weight_format}-weight",
@@ -982,6 +1019,11 @@ class VulkanComputeBackend:
                 "weight_cache_bytes": int(self._weight_cache_bytes),
                 "weight_cache_limit_bytes": int(self.weight_cache_limit_bytes),
                 "scratch_buffer_bytes": int(sum(size for _, size in self._scratch_buffers.values())),
+                "device_buffer_bytes": self._device_buffer_bytes(),
+                "device_memory_budget_bytes": int(self.device_memory_budget_bytes),
+                "device_memory_available_bytes_at_start": int(self.device_memory_available_bytes),
+                "device_allocation_limit_bytes": int(self.device_allocation_limit_bytes),
+                "device_memory_reserve_bytes": int(self.device_memory_reserve_bytes),
             }
 
     def close(self) -> None:
