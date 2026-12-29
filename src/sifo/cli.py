@@ -370,7 +370,7 @@ def main() -> None:
     model_setup_virtual_gguf.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
     generate_olmo3 = sub.add_parser(
         "model-generate-olmo3",
-        help="experimental native CPU generation from the SQLite OLMo 3 checkpoint (no Ollama)",
+        help="native SQLite OLMo 3 generation; Vulkan projections are required by default (no Ollama)",
     )
     generate_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     generate_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
