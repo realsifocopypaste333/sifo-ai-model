@@ -210,7 +210,7 @@ else
   printf '  Debian/Ubuntu AMD/Intel: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
   printf '  NVIDIA: install the matching vendor driver for this kernel, then reboot.\n'
   printf '  Check with: vulkaninfo --summary\n'
-  if [[ "$SIFO_BACKEND" == "vulkan" || "\${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
+  if [[ "$SIFO_BACKEND" == "vulkan" || "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
     die "Vulkan is required, but GPU initialization, the 2 GiB dedicated-VRAM gate, or live memory admission failed. Install/fix the GPU driver or free VRAM, then rerun install.sh."
   fi
   ok "Vulkan is unavailable; auto mode may use the CPU reference backend."
