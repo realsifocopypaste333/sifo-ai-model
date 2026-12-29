@@ -219,7 +219,7 @@ Dashboard human-review dapat menandai keluarga pertanyaan maupun sumbu/nilai var
 
 ### Kontrak format profesional lengkap yang diteruskan ke OLMo Native
 
-Panduan planner lengkap dari route terpilih sekarang dimasukkan ke konteks model, bukan dipangkas menjadi ringkasan singkat yang hanya memuat beberapa pilihan variasi. Perubahan ini menutup celah antara blueprint yang disimpan di SQLite dan instruksi yang benar-benar dipakai saat inferensi.
+Bridge menyusun kontrak prompt terbatas berdasarkan route yang dipilih, bukan menyalin seluruh panduan planner secara verbatim. Kontrak ini membawa intent, kedalaman yang diminta, status bukti, aturan pertanyaan lanjutan, kontrak editorial universal, instruksi khusus keluarga jawaban, dan kerangka WikiPro wajib secara lengkap ketika route merupakan artikel. Pilihan variasi dan workflow blueprint yang terperinci tetap berversi dan dapat diaudit melalui katalog route serta event SQLite; semuanya tidak diperluas menjadi prompt besar pada setiap giliran.
 
 Kontrak format memiliki dua lapisan:
 
@@ -228,7 +228,7 @@ Kontrak format memiliki dua lapisan:
 
 WikiPro wajib untuk setiap artikel pengetahuan substantif yang diarahkan oleh router dan setiap permintaan eksplisit membuat artikel/esai/biografi/profil, termasuk permintaan yang terklasifikasi sebagai keluarga penulisan. Permintaan singkat boleh mempersingkat isi bagian, tetapi tidak boleh menghapus kerangka artikel. Biografi wajib memiliki satu H1 nama kanonis, lead dua atau tiga kalimat, tabel fakta dua kolom, daftar isi dua kolom di dalam wrapper kanan yang menautkan setiap H2, empat bagian dalam urutan Background dan early life, Career, Major work and contributions, Influence and legacy, serta bagian penutup Sources and limitations. Artikel WikiPro lain wajib memiliki satu H1 subjek, lead langsung dua atau tiga kalimat, tabel ikhtisar dua kolom, daftar isi kanan lengkap, minimal tiga bagian substantif, dan bagian penutup Sources and limitations. Terjemahan, draft siap salin yang bukan artikel, output kode saja, karya kreatif, dan perhitungan tetap memakai format yang sesuai dan tidak dipaksa menjadi artikel.
 
-Untuk melindungi context, bridge meneruskan maksimal **10.000 karakter** panduan planner, lalu menambahkan aturan ringkas tentang status bukti dan pertanyaan lanjutan. Ini adalah batas ukuran instruksi, bukan pengurangan batas token output atau context model.
+Bridge menjaga payload instruksi tetap ringkas agar riwayat percakapan dan bukti hasil retrieval tetap memiliki ruang di jendela context. Ini adalah batas desain prompt, bukan pengurangan batas token output model atau kapasitas context checkpoint.
 
 Format ini tetap diarahkan melalui instruksi model, bukan renderer Markdown deterministik. Pengujian memastikan setiap keluarga memperoleh kontrak formatnya dan kontrak terpilih benar-benar sampai ke Native Chat; pengujian tidak dapat menjamin model generatif selalu mengikuti setiap instruksi gaya pada semua jawaban. Kebenaran faktual dan verifikasi sumber tetap merupakan persyaratan kualitas yang terpisah.
 
