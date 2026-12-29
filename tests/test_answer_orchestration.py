@@ -45,7 +45,8 @@ def test_person_questions_default_to_a_balanced_encyclopedic_profile(tmp_path):
     assert result["variation"]["depth"] == "balanced"
     assert result["variation"]["structure"] == "profile"
     assert "WIKIPRO BIOGRAPHY FORMAT" in result["guidance"]
-    assert "Background and career" in result["guidance"]
+    assert "Background and early life" in result["guidance"]
+    assert "Career; Major work and contributions" in result["guidance"]
     assert "Major work and contributions" in result["guidance"]
     assert "Influence and legacy" in result["guidance"]
     assert "250–450 words" in result["guidance"]
