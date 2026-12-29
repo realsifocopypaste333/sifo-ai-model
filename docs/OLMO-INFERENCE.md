@@ -45,3 +45,9 @@ The primary benchmark is 4 GB system RAM + 2 GB discrete VRAM; 2 GB RAM + 2 GB V
 ## Legacy OLMo-1 generation
 
 The existing legacy CLI generation path remains available for its own imported `hf_olmo` checkpoint only. It is not the selected model path and is not a fallback for OLMo 3.
+
+## Native context budget and serving defaults
+
+The pinned Stage 4 model manifest records a 32,768-token training sequence and a 65,536-token maximum context. SIFO's native CLI and native Ollama-compatible server now default to **32,768 context tokens** instead of 2,048. This is a real graph/KV-cache capacity increase, not only prompt truncation or client-side metadata.
+
+Use `--context-tokens 65536` to request the checkpoint's full architectural limit, or set `SIFO_CONTEXT_TOKENS=65536` when launching `sifo-start`. The serving process must be restarted after changing the setting. The actual graph rejects any value above the checkpoint's configured maximum. Higher context increases KV-cache memory use; 32K remains the recommended default, while 64K should be selected only when the host has enough RAM/VRAM. A client's `num_ctx` option may lower the active context for a request, but cannot increase the server graph's startup capacity.
