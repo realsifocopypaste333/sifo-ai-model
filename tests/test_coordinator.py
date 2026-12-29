@@ -51,6 +51,10 @@ def test_local_references_prevent_unnecessary_web_search(tmp_path):
         web_search=lambda query, kind, intent: calls.append((query, kind, intent)) or [],
     )
     assert result["metadata"]["decision"] == "local_only"
+    assert result["metadata"]["scenario_id"] == result["route"]["scenario_id"]
+    assert result["metadata"]["answer_contract"]["scenario_id"] == result["route"]["scenario_id"]
+    assert result["metadata"]["plan_steps"][0]["scenario_id"] == result["route"]["scenario_id"]
+    assert result["metadata"]["plan_steps"][0]["workflow_stage_count"] == len(result["route"]["workflow_blueprint"])
     assert result["metadata"]["web_search_planned"] is False
     assert result["metadata"]["evidence_status"] == "local_references_available"
     assert [step["step"] for step in result["metadata"]["plan_steps"]] == [
