@@ -1,5 +1,7 @@
 # Format Paket Model SIFO dan Jembatan Kompatibilitas Ollama
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 ## Tujuan
 
 SIFO memiliki format model portabel sendiri dan lapisan presentasi yang kompatibel dengan klien Ollama. Model tetap merupakan model SIFO. Ollama adalah permukaan kompatibilitas klien/protokol, bukan pemilik atau eksekutor model.
@@ -29,7 +31,7 @@ manifest.json memakai skema sifo.model-package/v1 dan berisi:
 - inventaris tensor: nama, shape, dtype, layout, lokasi chunk/shard, jumlah byte, SHA-256;
 - inventaris aset tokenizer/prosesor/template beserta hash;
 - garis keturunan kuantisasi dan pemetaan tensor sumber bila berlaku;
-- ABI runtime minimum, operator wajib, klaim CPU/Vulkan, dan fitur yang tidak didukung;
+- ABI runtime minimum, operator wajib, persyaratan Vulkan wajib dan klaim fallback CPU-only, dan fitur yang tidak didukung;
 - profil sumber daya RAM/VRAM/konteks/KV yang diukur atau diestimasi;
 - inventaris integritas paket dan metadata tanda tangan bila tersedia.
 
@@ -53,7 +55,7 @@ CLI Ollama biasa tidak memuat format tensor kustom sembarang dari disk. CLI berb
 Contoh:
 
 ~~~bash
-sifo ollama-native-serve --host 127.0.0.1 --port 11435 --backend auto
+sifo ollama-native-serve --host 127.0.0.1 --port 11435 --backend vulkan
 OLLAMA_HOST=http://127.0.0.1:11435 ollama list
 OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo/olmo3:stage4
 ~~~
@@ -74,7 +76,7 @@ SIFO dapat menawarkan ekspor opsional ke format lain sebagai artefak interoperab
 - Hash rusak, path traversal, adapter tidak didukung, aset hilang, dan ABI runtime tidak kompatibel harus gagal secara aman.
 - sifo ollama-native-serve mencantumkan model SIFO melalui /api/tags.
 - CLI Ollama resmi list/show/run bekerja terhadap endpoint SIFO untuk operasi yang didukung.
-- Trace generasi nyata membuktikan inferensi dilakukan graf CPU/Vulkan native SIFO dan pembaca tensor SQLite.
+- Trace generasi nyata membuktikan inferensi dilakukan graf Vulkan SIFO (fallback CPU-only hanya tanpa GPU fisik kompatibel Vulkan) dan pembaca tensor SQLite.
 - Tidak ada subprocess inferensi Ollama/llama.cpp yang dimulai.
 - Instalasi Ollama pengguna, model store, layanan, stack Vulkan, dan konfigurasi tidak berubah.
 
@@ -83,7 +85,7 @@ SIFO dapat menawarkan ekspor opsional ke format lain sebagai artefak interoperab
 Fondasi yang telah diimplementasikan:
 - Perintah impor/ekspor .sifomodel dengan shard tensor SQLite, inventaris checksum, validasi path relatif yang aman, streaming chunk tensor berbatas, staging, dan promosi model.
 - Server protokol Ollama milik SIFO dengan perintah sifo ollama-native-serve, default localhost port 11435. Server tidak memanggil atau mengubah daemon Ollama standar.
-- Graf referensi CPU OLMo 3 Stage 4 eksperimental dengan akselerasi perkalian matriks padat Vulkan opsional; template chat model native dirender dalam sandbox Jinja.
+- Graf referensi CPU OLMo 3 Stage 4 untuk tes kebenaran; inferensi produksi wajib Vulkan pada GPU kompatibel dan CPU hanya fallback tanpa GPU tersebut; template chat model native dirender dalam sandbox Jinja.
 - CI mencakup round-trip paket, penolakan korupsi, eksekusi graf sintetis, dan perilaku protokol jembatan.
 
 Belum terkualifikasi untuk produksi:
