@@ -104,42 +104,53 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
                 + model.output_vocab_projection_bytes_bf16
             )
 
-        # A partial weight LRU causes SQLite/host reads and VRAM uploads again
-        # during every decode token. Do not label that path "GPU-first": require
-        # the complete projection + vocabulary working set to remain resident.
+        # Auto mode avoids a repeated-upload path when the complete model does
+        # not fit. Explicit Vulkan mode never switches to CPU for this reason:
+        # it streams bounded projection tiles through reusable GPU scratch buffers.
         cache_limit = getattr(backend, "weight_cache_limit_bytes", None)
-        if cache_limit is not None and working_set_bytes > int(cache_limit):
+        full_resident = (
+            cache_limit is not None and working_set_bytes <= int(cache_limit)
+        )
+        force_vulkan = mode == "vulkan" or require_vulkan
+        if not full_resident and not force_vulkan:
             required_mib = (working_set_bytes + 1024 * 1024 - 1) // (1024 * 1024)
-            available_mib = int(cache_limit) // (1024 * 1024)
+            available_mib = int(cache_limit or 0) // (1024 * 1024)
             reason = (
-                f"Vulkan weight cache is too small for the complete model: "
-                f"need {required_mib} MiB, configured {available_mib} MiB. "
-                "This model will use the CPU reference backend on this GPU."
+                f"Complete Vulkan weight residency needs {required_mib} MiB, "
+                f"but the persistent cache allows {available_mib} MiB. "
+                "Auto mode selects CPU rather than repeatedly uploading model weights."
             )
             backend.close()
             backend = None
-            if mode == "vulkan" or require_vulkan:
-                raise RuntimeError(
-                    reason + " Explicit Vulkan mode is fail-closed; no CPU fallback was attempted."
-                )
-            log(reason + " Auto mode selected the CPU reference path to avoid VRAM thrashing.")
+            log(reason)
             return None, {
                 "selected": False,
                 "reason": "gpu_weight_working_set_exceeds_cache",
                 "requested_mode": mode,
                 "fallback": "cpu",
                 "required_weight_cache_bytes": working_set_bytes,
-                "configured_weight_cache_bytes": int(cache_limit),
+                "configured_weight_cache_bytes": int(cache_limit or 0),
             }
 
-        if mode == "vulkan":
-            log(
-                "Vulkan forced; full projection + vocabulary working set fits the "
-                f"resident GPU cache ({working_set_bytes / (1024 * 1024):.1f} MiB)."
-            )
+        if force_vulkan:
+            if full_resident:
+                log(
+                    "Vulkan forced; complete projection + vocabulary weights fit "
+                    f"the persistent GPU cache ({working_set_bytes / (1024 * 1024):.1f} MiB)."
+                )
+                reason = "vulkan_forced_full_resident_weights"
+                weight_mode = "resident"
+            else:
+                log(
+                    "Vulkan forced; persistent cache is smaller than the model. "
+                    "Using bounded tile-by-tile GPU uploads; no CPU backend fallback."
+                )
+                reason = "vulkan_forced_streamed_weights"
+                weight_mode = "streamed"
             return backend, {
                 "selected": True,
-                "reason": "vulkan_forced_full_resident_weights",
+                "reason": reason,
+                "weight_mode": weight_mode,
                 "required_weight_cache_bytes": working_set_bytes,
                 "configured_weight_cache_bytes": int(cache_limit or 0),
             }
@@ -624,20 +635,20 @@ def main() -> None:
                         "Vulkan selected but the startup smoke test produced no GPU dispatch; "
                         "refusing to start a misleading GPU-backed service."
                     )
-                if int(gpu_stats.get("weight_cache_bytes", 0)) < 1:
+                cache_bypasses = int(gpu_stats.get("model_cache_bypasses", 0))
+                resident_bytes = int(gpu_stats.get("weight_cache_bytes", 0))
+                if resident_bytes < 1 and cache_bypasses < 1:
                     raise SystemExit(
-                        "Vulkan selected but no model weights remained resident in the GPU cache."
+                        "Vulkan dispatched but neither resident model weights nor the "
+                        "bounded streaming-weight path was observed."
                     )
-                if int(gpu_stats.get("model_cache_bypasses", 0)) > 0:
-                    raise SystemExit(
-                        "Vulkan bypassed the full-model resident weight cache; refusing startup "
-                        "to avoid repeated host-to-GPU weight uploads."
-                    )
+                weight_mode = "streamed tiles" if cache_bypasses else "resident weights"
                 print(
                     "Verifikasi Vulkan nyata lulus: "
                     f"{gpu_stats['dispatches']} dispatch compute, "
-                    f"{gpu_stats['weight_cache_bytes'] / (1024 * 1024):.1f} MiB bobot resident, "
-                    f"{gpu_stats['weight_cache_hits']} cache hit.",
+                    f"{resident_bytes / (1024 * 1024):.1f} MiB resident, "
+                    f"{gpu_stats['weight_cache_hits']} cache hit, "
+                    f"weight mode={weight_mode}.",
                     flush=True,
                 )
             warm_cache_stats = model.cache_stats()
@@ -649,10 +660,18 @@ def main() -> None:
             # The native executor may have switched to CPU during the startup
             # smoke test after a Vulkan failure that occurred before any output.
             selected_backend = getattr(graph, "backend", None)
-            runtime_backend = (
-                "Vulkan GPU projections + CPU graph operators"
-                if selected_backend is not None else "CPU reference graph"
-            )
+            if selected_backend is None:
+                runtime_backend = "CPU reference graph"
+            else:
+                gpu_stats = selected_backend.cache_stats()
+                weight_mode = (
+                    "streamed projection tiles"
+                    if int(gpu_stats.get("model_cache_bypasses", 0)) > 0
+                    else "resident projection weights"
+                )
+                runtime_backend = (
+                    f"Vulkan {weight_mode} + CPU graph operators"
+                )
             runtime_device = (
                 str(backend.adapter_info)
                 if selected_backend is not None and backend is selected_backend
@@ -673,10 +692,11 @@ def main() -> None:
             print(f"Use: OLLAMA_HOST=http://{args.host}:{args.port} ollama list")
             print(f"Run: OLLAMA_HOST=http://{args.host}:{args.port} ollama run {args.name}")
             print(
-                "Inference uses the SIFO native graph. Vulkan dispatches dense projections and "
-                "keeps the complete projection weight set resident; RMSNorm, RoPE, attention, "
-                "KV-cache operations and elementwise graph operators still run on CPU. "
-                "The Ollama daemon is not started or modified.",
+                "Inference uses the SIFO native graph. Vulkan dispatches dense matrix projections; "
+                "weights are resident when the complete working set fits, otherwise bounded tiles "
+                "are uploaded on demand. RMSNorm, RoPE, attention, KV-cache operations and "
+                "elementwise graph operators still run on CPU; this is not full GPU-resident "
+                "transformer execution. The Ollama daemon is not started or modified.",
                 flush=True,
             )
             try:
