@@ -580,7 +580,10 @@ def test_batched_kv_append_matches_sequential_ring_cache():
         np.testing.assert_array_equal(bv,sv)
 
 
-def test_batched_prefill_matches_sequential_token_forward_and_kv_state():
+def test_batched_prefill_matches_sequential_token_forward_and_kv_state(monkeypatch):
+    from sifo.runtime import olmo3_graph as graph_module
+
+    monkeypatch.setattr(graph_module, "_PREFILL_CHUNK_TOKENS", 2)
     token_ids=[1,2,3,4,5,6]
     batch_graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
     reference_graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
