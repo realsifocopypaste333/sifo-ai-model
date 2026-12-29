@@ -2226,6 +2226,7 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
             "| Contents | Sections |\n|---|---|\n"
             "| [Background](#background-and-early-life) | [Career](#career) |\n"
             "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+            "| [Sources](#sources-and-limitations) | — |\n"
             "</nav>\n\n"
             "## Background and early life\n"
             "His early computing work preceded the GNU Project.\n\n"
@@ -2234,7 +2235,9 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
             "## Major work and contributions\n"
             "His work includes GNU tools and the GNU General Public License.\n\n"
             "## Influence and legacy\n"
-            "His writing and activism influenced the free-software movement."
+            "His writing and activism influenced the free-software movement.\n\n"
+            "## Sources and limitations\n"
+            "The answer uses general knowledge because web search was disabled for this test."
         ),
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
