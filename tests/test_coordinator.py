@@ -484,3 +484,22 @@ def test_variation_feedback_is_aggregated_without_automatic_policy_changes(tmp_p
     assert stats["variation_effectiveness"]
     assert stats["learning_policy"]["automatic_strategy_changes"] is False
     assert stats["learning_policy"]["promotion_requires_held_out_evaluation"] is True
+
+
+
+def test_typo_corrected_local_entity_is_sufficient_and_skips_web(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+    local = _source(
+        "Linus Torvalds",
+        "Linus Torvalds is a Finnish-American software engineer who created the Linux kernel.",
+    )
+    result = manager.coordinate(
+        "who is linux torlvald?",
+        memory_search=lambda query, **kwargs: [local],
+        web_search=lambda query, kind, intent: calls.append(query) or [],
+    )
+    assert result["metadata"]["decision"] == "local_only"
+    assert result["metadata"]["web_search_attempted"] is False
+    assert result["sources"][0]["title"] == "Linus Torvalds"
+    assert calls == []
