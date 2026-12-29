@@ -1,5 +1,7 @@
 # OLMo-1B — SIFO SQLite out-of-core implementation plan
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## 1. Selected pretrained model
 
 Use the already-trained AllenAI **OLMo-1B** checkpoint, including its matching tokenizer and configuration. The selected model is a real pretrained model; SIFO must preserve its learned weights and provenance.
@@ -34,7 +36,7 @@ Pinned OLMo-1B checkpoint + source + tokenizer + config
                        |
       bounded RAM cache + bounded VRAM staging
                        |
-     adaptive layer/batch loading + compute backend
+     adaptive SQLite/RAM staging + mandatory Vulkan compute backend (CPU only when no compatible Vulkan GPU exists)
                        |
              token generation + KV cache
 ```
