@@ -1,4 +1,6 @@
-# Desain Runtime Hybrid Vulkan–SQLite
+# Desain Runtime Vulkan–SQLite (Vulkan wajib pada GPU kompatibel)
+
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
 
 Dokumen ini menjelaskan kontrak desain untuk pendekatan paging Vulkan pada runtime OLMo berbasis SQLite. Dokumen sumber adalah spesifikasi rekayasa; status runtime yang benar-benar tersedia harus dibaca bersama Wiki dan kode branch aktif.
 
@@ -93,13 +95,13 @@ Prototipe compiler.py, vulkan_engine.py, runtime.py, dan main.py berguna sebagai
 - Hindari query SQL LIKE lebar untuk setiap layer dan jangan menebak prefix tensor.
 - Mengunggah bobot bukan berarti layer sudah dihitung; jalankan seluruh graf checkpoint, prefill, decode, KV, logits, sampling, EOS, stop, dan tokenizer.
 - Batasi queue staging, buffer dekompresi/aktivasi, KV cache, logits, dan prefetch dengan backpressure.
-- Binding Vulkan tetap extra opsional; tes penyimpanan dan CPU harus berjalan tanpa Vulkan.
+- Tes referensi/kebenaran CPU tetap harus berjalan tanpa Vulkan; inferensi produksi pada mesin dengan GPU fisik kompatibel Vulkan wajib menggunakan Vulkan. Inferensi CPU hanya fallback jika GPU kompatibel tidak tersedia.
 - Kompilasi GLSL secara reproduksibel; headless compute tidak membutuhkan swapchain.
 - Jangan memasang ulang atau mengubah instalasi Ollama/Vulkan pengguna.
 
 ## Status
 
-Dokumen ini adalah desain teknis. Backend Vulkan saat ini di branch aktif hanya mempercepat perkalian matriks padat. Jangan menyatakan keseluruhan graf OLMo berjalan di Vulkan sebelum semua operator, parity, sinkronisasi, memori, dan penerimaan perangkat nyata berhasil.
+Dokumen ini adalah desain teknis. Backend Vulkan adalah backend inferensi wajib pada mesin dengan GPU fisik kompatibel Vulkan. Operator yang belum tersedia harus dilaporkan sebagai penghambat dan tidak boleh dialihkan ke CPU. Jangan menyatakan keseluruhan graf OLMo berjalan di Vulkan sebelum semua operator, parity, sinkronisasi, memori, dan penerimaan perangkat nyata berhasil.
 
 
 ## Jalur eksekusi Vulkan saat ini dan efisiensi GPU
