@@ -1872,12 +1872,33 @@ def _verify_answer_format(
     first_content = next((line.strip() for line in lines if line.strip()), "")
     has_title = bool(re.match(r"^#\s+\S", first_content))
     has_markdown_table = _has_markdown_table(lines)
-    h2_count = sum(1 for line in lines if re.match(r"^##\s+\S", line.strip()))
+    h2_headings = [
+        match.group(1).strip()
+        for line in lines
+        if (match := re.match(r"^##\s+(.+?)\s*#*\s*$", line.strip()))
+    ]
+    h2_count = len(h2_headings)
     wikipro_required = (
         intent == "person"
         and variation.get("depth") != "brief"
         and plan.get("format_profile", "wikipro") == "wikipro"
     )
+    toc_lines = [
+        line for line in lines
+        if re.search(r"\]\(#[^)]+\)", line) and "|" in line
+    ]
+    toc_required = wikipro_required and len(words) >= 80
+    missing_toc = toc_required and len(toc_lines) < 2
+    broken_toc_links = False
+    if toc_required and not missing_toc:
+        slugs = set()
+        for heading in h2_headings:
+            slug = re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE)
+            slug = re.sub(r"\s+", "-", slug.strip())
+            slugs.add(slug)
+        toc_targets = re.findall(r"\]\(#([^)]+)\)", "\n".join(toc_lines))
+        broken_toc_links = not toc_targets or any(target not in slugs for target in toc_targets)
+
     fence_prefix = re.escape(chr(96) * 3)
     code_fence_count = sum(
         1 for line in lines if re.match(r"^\s*" + fence_prefix, line)
@@ -1910,6 +1931,10 @@ def _verify_answer_format(
             warnings.append("missing_wikipro_facts_table")
         if h2_count < 3:
             warnings.append("missing_wikipro_sections")
+        if missing_toc:
+            warnings.append("missing_wikipro_table_of_contents")
+        elif broken_toc_links:
+            warnings.append("broken_wikipro_table_of_contents_links")
 
     structured_families = {
         "person", "place", "cause", "programming", "troubleshooting",
@@ -1946,6 +1971,8 @@ def _verify_answer_format(
         "has_title": has_title,
         "has_markdown_table": has_markdown_table,
         "format_profile": "wikipro" if wikipro_required else "standard",
+        "table_of_contents_required": bool(toc_required),
+        "table_of_contents_rows": len(toc_lines),
         "code_fence_count": code_fence_count,
         "warnings": list(dict.fromkeys(warnings)),
         "checks": {
@@ -1959,6 +1986,12 @@ def _verify_answer_format(
             ),
             "wikipro_sections_present_when_required": (
                 not wikipro_required or "missing_wikipro_sections" not in warnings
+            ),
+            "wikipro_table_of_contents_present_when_required": (
+                not toc_required or "missing_wikipro_table_of_contents" not in warnings
+            ),
+            "wikipro_table_of_contents_links_resolve": (
+                not toc_required or "broken_wikipro_table_of_contents_links" not in warnings
             ),
         },
         "limitations": (
@@ -1992,7 +2025,13 @@ def _person_answer_needs_retry(
         first_line = next((line.strip() for line in lines if line.strip()), "")
         has_title = bool(re.match(r"^#\s+\S", first_line))
         h2_count = sum(1 for line in lines if re.match(r"^##\s+\S", line.strip()))
-        if not has_title or not _has_markdown_table(lines) or h2_count < 3:
+        toc_present = sum(
+            1 for line in lines if "|" in line and re.search(r"\]\(#[^)]+\)", line)
+        ) >= 2
+        if (
+            not has_title or not _has_markdown_table(lines) or h2_count < 3
+            or (len(words) >= 80 and not toc_present)
+        ):
             return True
     return False
 
