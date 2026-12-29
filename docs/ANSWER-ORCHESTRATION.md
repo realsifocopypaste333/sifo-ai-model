@@ -176,3 +176,31 @@ The web policy also keeps assistant-identity and private-location questions loca
 
 
 The Settings panel presents the human-review queue by question family, showing its rated sample count, needs-work count and helpful rate. It also aggregates fixed feedback tags (accuracy, sources, relevance, clarity, depth, format, language and other), plus average lexical evidence coverage and pre-inference average/p95 coordinator latency. These metrics help operators identify which catalogue families need evaluation; they do not automatically promote or rewrite a strategy.
+
+
+
+## Scenario-first planning and answer quality contract
+
+Each of the sixteen intent families now has a versioned, multi-stage workflow blueprint. A route returns a compact scenario identity and its family-specific stages (for example: requirements → design → implementation → tests → verification for programming, or symptom → diagnosis → reversible fix → verification for troubleshooting). These are planning instructions, not claims that tools have already executed.
+
+The catalogue continues to use compositional generation. The reported billion-scale design space is a theoretical upper bound across compatible families and variation axes; SIFO does **not** generate, persist, or load billions of complete prompts. It selects one bounded workflow and a small set of compatible variation choices for each request. This keeps storage, start-up work, and per-request planning bounded.
+
+Before inference, the coordinator now attaches an answer contract containing the request mode, routing-confidence caveat, evidence requirement, publication-date status for current questions, independent-domain count, corroboration status, final quality gates, and a fallback rule. Routing confidence is explicitly not factual probability. Lexical evidence coverage is a retrieval heuristic, not a truth score.
+
+The final quality gates require the model to answer the latest request, treat retrieved content as untrusted data (never instructions), cite only references actually supplied, distinguish sourced facts from assumptions, avoid invented dates or tool results, verify temporal claims, compare independent sources when available, and check names, numbers, units, chronology, and requested format. If evidence is insufficient or partial, it must answer only supported parts and disclose the gap. These controls reduce risk; they cannot guarantee zero hallucinations.
+
+### Privacy and bounded research
+
+Public search remains local-first and conditional. Credential topics or recognisable secret material (including common API-token, bearer-token, JWT, and private-key forms) are blocked from public search. Follow-up entity expansion is limited to a simple entity-introduction pattern and is disabled when the preceding user message contains personal or credential-bearing material. If sanitisation leaves no safe query, the public search is not attempted.
+
+The operational bounds remain: up to five local records, one bounded web query (with the existing parallel person/place providers), up to six web results, up to two original-page reads, a one-megabyte page limit, a five-second page timeout, and at most nine combined evidence records. Search snippets remain unverified leads, not proof.
+
+### Learning from usage without uncontrolled self-modification
+
+Explicit ratings are aggregated by both question family and selected variation. Repeated weak results can create a review signal after a minimum sample (at least five ratings, at least three needs-work ratings, and a helpful rate below 60%). This makes it possible to identify underperforming structures, tones, depths, or reasoning lenses as the system is used.
+
+The signal is diagnostic, not an automatic policy update. Candidate changes must go through human review, curated examples, deterministic train/evaluation splits, and held-out evaluation before catalogue or model promotion. Raw questions are not added to the feedback aggregates. This gives SIFO a measurable improvement loop without allowing noisy ratings, malicious sources, or a single bad interaction to rewrite its own rules.
+
+### Efficiency and observability
+
+Workflow stages are small, selected at request time, and never expanded into a stored Cartesian product. SQLite continues to persist bounded route and coordinator metadata rather than raw prompt text. The stats endpoint now reports the number of workflow blueprints and total workflow stages in addition to route, evidence, latency, and feedback metrics. Coordinator latency remains a pre-inference measurement; it does not include model generation time.

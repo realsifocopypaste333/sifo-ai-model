@@ -6,7 +6,11 @@ from typing import Any
 import pytest
 
 from sifo.orchestration.answering import AnswerOrchestrator
-from sifo.orchestration.coordinator import SIFOCoordinator, _safe_search_query
+from sifo.orchestration.coordinator import (
+    SIFOCoordinator,
+    _safe_search_query,
+    _web_policy,
+)
 
 
 def _source(
@@ -403,3 +407,73 @@ def test_local_and_web_sources_are_deduplicated_and_bounded(tmp_path):
     assert len(result["sources"]) <= 9
     urls = [item["metadata"].get("source_url") or item["source_id"] for item in result["sources"]]
     assert len(urls) == len(set(urls))
+
+ 
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "sk-1234567890abcdefghijklmnop",
+        "ghp_1234567890abcdefghijklmnopqrstuv",
+        "AKIA1234567890ABCDEF",
+        "Bearer abcdefghijklmnopqrstuvwxyz012345",
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.signaturevalue123",
+    ],
+)
+def test_public_search_query_does_not_expand_secret_bearing_history(secret):
+    history = [{"role": "user", "content": f"Who is Linus Torvalds? {secret}"}]
+    result = _safe_search_query(
+        "What is the latest version?", follow_up=True, history=history
+    )
+    assert secret not in result
+    assert "Linus Torvalds" not in result
+
+
+def test_direct_secret_material_is_not_sent_to_public_search():
+    question = "Find current information for this token sk-1234567890abcdefghijklmnop"
+    planned, reason, _kind = _web_policy(
+        question, "factual", {"source_count": 0, "score": 0.0},
+        allow_web_search=True,
+    )
+    assert planned is False
+    assert reason == "sensitive_content_not_sent_to_web"
+
+
+def test_answer_contract_exposes_date_and_corroboration_gaps(tmp_path):
+    _router, manager = _stack(tmp_path)
+    result = manager.coordinate(
+        "Who is the current CEO of Example Corp today?",
+        memory_search=lambda query, **kwargs: [],
+        web_search=lambda query, kind, intent: {
+            "provider": "test",
+            "results": [{
+                "title": "Example Corp",
+                "url": "https://example.org/company",
+                "domain": "example.org",
+                "snippet": "Example Corp is a company.",
+            }],
+        },
+    )
+    contract = result["metadata"]["answer_contract"]
+    assert contract["request_mode"] == "time_sensitive_research"
+    assert contract["routing_confidence_is_factual_probability"] is False
+    assert contract["temporal_status"] == "no_publication_dates_in_retrieved_sources"
+    assert contract["independent_domain_count"] == 1
+    assert result["metadata"]["plan_steps"][-1]["step"] == "answer_quality_gate"
+    assert "no_publication_dates" in result["guidance"]
+
+
+def test_variation_feedback_is_aggregated_without_automatic_policy_changes(tmp_path):
+    _router, manager = _stack(tmp_path)
+    route_ids = []
+    for index in range(6):
+        result = manager.coordinate(f"Explain Linux kernel architecture example {index}")
+        route_ids.append(result["metadata"]["route_id"])
+    for route_id in route_ids[:4]:
+        manager.record_feedback(route_id, "needs_work", "clarity")
+    for route_id in route_ids[4:]:
+        manager.record_feedback(route_id, "helpful", "clarity")
+    stats = manager.stats()
+    assert stats["variation_effectiveness"]
+    assert stats["learning_policy"]["automatic_strategy_changes"] is False
+    assert stats["learning_policy"]["promotion_requires_held_out_evaluation"] is True

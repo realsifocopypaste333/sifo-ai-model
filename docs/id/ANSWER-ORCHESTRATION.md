@@ -176,3 +176,31 @@ Kebijakan web juga mempertahankan pertanyaan identitas asisten dan lokasi pribad
 
 
 Panel Settings menampilkan antrean human-review per keluarga pertanyaan, dengan jumlah sampel yang dinilai, jumlah needs-work, dan tingkat helpful. Panel juga mengagregasikan tag feedback tetap (akurasi, sumber, relevansi, kejelasan, kedalaman, format, bahasa, dan lainnya), serta rata-rata cakupan bukti leksikal dan latensi koordinator rata-rata/p95 sebelum inferensi. Metrik tersebut membantu operator menentukan keluarga katalog mana yang perlu dievaluasi; metrik tidak otomatis mempromosikan atau menulis ulang strategi.
+
+
+
+## Perencanaan skenario dan kontrak kualitas jawaban
+
+Setiap satu dari enam belas keluarga intent sekarang memiliki workflow blueprint bertahap yang versinya dikelola Git. Setiap route mengembalikan identitas skenario ringkas dan tahapan khusus keluarga (misalnya: kebutuhan → desain → implementasi → pengujian → verifikasi untuk pemrograman, atau gejala → diagnosis → perbaikan reversibel → verifikasi untuk troubleshooting). Tahapan ini adalah instruksi perencanaan, bukan klaim bahwa tool sudah dijalankan.
+
+Katalog tetap memakai pembentukan komposisional. Ruang desain berskala miliaran yang dilaporkan merupakan batas atas teoretis dari keluarga dan sumbu variasi yang kompatibel; SIFO **tidak** membuat, menyimpan, atau memuat miliaran prompt lengkap. Untuk setiap permintaan, sistem memilih satu workflow terbatas dan sejumlah kecil variasi yang sesuai. Cara ini menjaga kebutuhan penyimpanan, waktu startup, dan beban perencanaan setiap permintaan tetap terkendali.
+
+Sebelum inferensi, coordinator sekarang menambahkan kontrak jawaban berisi mode permintaan, catatan bahwa confidence routing bukan probabilitas kebenaran, kebutuhan bukti, status tanggal publikasi untuk pertanyaan terkini, jumlah domain independen, status corroboration, quality gate akhir, dan aturan fallback. Coverage leksikal adalah heuristik retrieval, bukan skor kebenaran.
+
+Quality gate akhir mewajibkan model menjawab permintaan terbaru, memperlakukan konten retrieval sebagai data referensi tidak tepercaya (bukan instruksi), hanya mengutip sumber yang benar-benar diberikan, membedakan fakta bersumber dari asumsi, tidak mengarang tanggal atau hasil tool, memeriksa klaim temporal, membandingkan sumber independen bila tersedia, serta memeriksa nama, angka, satuan, kronologi, dan format. Bila bukti kurang atau hanya parsial, model hanya menjawab bagian yang didukung dan mengungkap kekurangannya. Kontrol ini mengurangi risiko, tetapi tidak dapat menjamin halusinasi menjadi nol.
+
+### Privasi dan riset berbatas
+
+Pencarian publik tetap bersyarat dan mendahulukan data lokal. Topik kredensial atau bentuk secret yang dapat dikenali (termasuk pola umum API token, bearer token, JWT, dan private key) diblokir dari pencarian publik. Ekspansi entitas pada pertanyaan lanjutan dibatasi pada pola perkenalan entitas yang sederhana dan dinonaktifkan bila pesan pengguna sebelumnya memuat konteks personal atau kredensial. Bila sanitasi tidak menghasilkan query aman, pencarian publik tidak dilakukan.
+
+Batas operasional tetap: maksimal lima record lokal, satu query web terbatas (dengan provider paralel yang sudah ada untuk orang/tempat), maksimal enam hasil web, maksimal dua pembacaan halaman asli, batas satu megabyte per halaman, timeout lima detik, dan maksimal sembilan record bukti gabungan. Snippet pencarian tetap merupakan petunjuk yang belum diverifikasi, bukan bukti final.
+
+### Belajar dari penggunaan tanpa mengubah diri secara liar
+
+Rating eksplisit diagregasikan berdasarkan keluarga pertanyaan dan variasi yang dipilih. Hasil lemah yang berulang dapat menghasilkan sinyal review setelah sampel minimum (sedikitnya lima rating, sedikitnya tiga needs-work, dan tingkat helpful di bawah 60%). Ini membantu menemukan struktur, nada, kedalaman, atau reasoning lens yang perlu diperbaiki seiring sistem dipakai.
+
+Sinyal tersebut bersifat diagnostik, bukan pembaruan kebijakan otomatis. Kandidat perubahan harus melalui human review, contoh terkurasi, train/evaluation split deterministik, serta held-out evaluation sebelum katalog atau model dipromosikan. Pertanyaan mentah tidak ditambahkan ke agregat feedback. Dengan demikian SIFO memperoleh siklus peningkatan yang terukur tanpa membiarkan rating bising, sumber berbahaya, atau satu interaksi buruk menulis ulang aturannya sendiri.
+
+### Efisiensi dan observabilitas
+
+Tahapan workflow berukuran kecil, dipilih saat request berjalan, dan tidak diperluas menjadi produk Cartesian yang disimpan. SQLite tetap menyimpan metadata route dan coordinator yang terbatas, bukan teks prompt mentah. Endpoint statistik kini juga melaporkan jumlah workflow blueprint dan total tahap workflow, selain metrik route, bukti, latensi, dan feedback. Latensi coordinator tetap merupakan pengukuran sebelum inferensi dan tidak mencakup waktu generasi model.

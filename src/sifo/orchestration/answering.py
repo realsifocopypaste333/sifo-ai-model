@@ -17,7 +17,7 @@ from typing import Any, Iterable, Mapping
 
 SCHEMA_VERSION = 2
 _MAX_ROUTE_EVENTS = 10_000
-CATALOGUE_VERSION = "2026.12.2"
+CATALOGUE_VERSION = "2026.12.3"
 _MAX_QUESTION_CHARS = 5_000
 _MAX_HISTORY_ITEMS = 12
 
@@ -336,6 +336,26 @@ _REASONING_LENSES_BY_INTENT: dict[str, tuple[str, ...]] = {
     "factual": ("facts-and-context", "chronological", "conceptual", "evidence-quality", "mechanistic", "geographic", "historical"),
 }
 
+# Request-time workflow blueprints: compose stages, never materialise a Cartesian product.
+_WORKFLOW_BLUEPRINTS: dict[str, tuple[str, ...]] = {
+    "person": ("resolve and disambiguate identity", "collect biographical facts and contributions", "organise chronology without inventing dates", "cross-check disputed or current claims", "draft the requested profile", "validate claims and attribution"),
+    "place": ("disambiguate place and geographic scope", "separate stable facts from current access details", "retrieve fresh evidence for routes, hours, prices, or safety", "organise geographic and visitor context", "verify addresses and location-specific claims"),
+    "cause": ("state the direct explanation", "separate primary causes from contributing factors", "explain mechanism and causal sequence", "consider alternatives and counter-evidence", "distinguish established evidence from interpretation"),
+    "programming": ("extract requirements, constraints, and acceptance criteria", "inspect supplied code and errors without assuming execution", "select a compatible design and explain trade-offs", "implement with validation and failure handling", "add focused tests, edge cases, and performance checks", "provide reproducible verification and rollback guidance"),
+    "troubleshooting": ("restate symptom and impact", "separate observations from hypotheses", "rank likely causes and identify missing diagnostics", "run safe reversible checks first", "apply the smallest reversible fix", "verify outcome and define rollback or escalation"),
+    "how_to": ("confirm goal, prerequisites, and environment", "identify safety, permission, and data-loss risks", "give ordered steps with expected outcomes", "verify consequential steps", "provide recovery guidance"),
+    "comparison": ("identify options and comparison assumptions", "select criteria relevant to the use case", "compare equivalent evidence and disclose gaps", "explain trade-offs and dependencies", "give a conditional conclusion"),
+    "recommendation": ("extract goals, constraints, and non-negotiables", "define transparent decision criteria", "compare feasible options using current evidence when needed", "surface risks, costs, and dependencies", "make a conditional recommendation"),
+    "definition": ("give a precise plain-language definition", "explain core mechanism and boundaries", "show a representative example", "distinguish commonly confused concepts", "state exceptions and limitations"),
+    "summary": ("identify source scope and requested length", "extract central claims and support", "preserve material qualifications and disagreements", "remove repetition without adding facts", "check fidelity to the source"),
+    "analysis": ("frame question, scope, and decision context", "separate evidence, assumptions, and unknowns", "compare explanations and counter-evidence", "derive implications and causal links", "stress-test conclusions and disclose limits"),
+    "math": ("parse quantities, units, and precision", "select and state the formula or method", "show substitutions and intermediate work when useful", "check units, bounds, and arithmetic", "present result with assumptions and rounding"),
+    "translation": ("identify languages, audience, and register", "preserve intent, meaning, and nuance", "keep names, numbers, and terminology consistent", "localise idioms without changing facts", "review fluency and terminology"),
+    "writing": ("identify audience, purpose, medium, and constraints", "choose an appropriate structure", "draft with coherent progression", "use placeholders for unknown facts", "check tone, completeness, and usability"),
+    "creative": ("extract creative brief, genre, audience, and boundaries", "select a coherent concept and structure", "develop original material with internal consistency", "check continuity and brief compliance", "deliver requested creative form"),
+    "factual": ("resolve exact question and scope", "classify claims as stable, specialised, personal, or time-sensitive", "retrieve local or external evidence when policy requires", "answer supported parts and mark uncertainty", "check dates, names, quantities, and attribution"),
+}
+
 _FOLLOW_UP = re.compile(
     r"\b(?:it|he|she|they|him|her|his|this|that|these|those|there|then|what about|"
     r"tell me more|explain more|and\s+what|dia|mereka|ini|itu|tersebut|"
@@ -639,6 +659,13 @@ class AnswerOrchestrator:
                 (json.dumps(variation, ensure_ascii=False, sort_keys=True), route_id),
             )
 
+        workflow_blueprint = list(_WORKFLOW_BLUEPRINTS.get(intent, _WORKFLOW_BLUEPRINTS["factual"]))
+        scenario_payload = json.dumps(
+            {"catalogue": CATALOGUE_VERSION, "intent": intent,
+             "variation": variation, "workflow": workflow_blueprint},
+            ensure_ascii=False, sort_keys=True,
+        )
+        scenario_id = hashlib.sha256(scenario_payload.encode("utf-8")).hexdigest()[:20]
         prompt = self._format_guidance(
             intent=intent,
             confidence=confidence,
@@ -647,15 +674,18 @@ class AnswerOrchestrator:
             variation=variation,
             language=language,
             follow_up=follow_up,
+            workflow_blueprint=workflow_blueprint,
         )
         return {
             "route_id": route_id,
+            "scenario_id": scenario_id,
             "intent": intent,
             "label": label,
             "base_intent": base_intent,
             "confidence": round(confidence, 2),
             "follow_up": follow_up,
             "variation": variation,
+            "workflow_blueprint": workflow_blueprint,
             "combination_space": self.combination_count(),
             "guidance": prompt,
         }
@@ -670,8 +700,12 @@ class AnswerOrchestrator:
         variation: Mapping[str, str],
         language: str,
         follow_up: bool,
+        workflow_blueprint: Iterable[str],
     ) -> str:
         axes = "\n".join(f"- {key.replace('_', ' ').title()}: {value}" for key, value in variation.items())
+        workflow_steps = "\n".join(
+            f"{index}. {stage}" for index, stage in enumerate(workflow_blueprint, start=1)
+        )
         followup_note = (
             "This is a follow-up. Resolve pronouns and references using the preceding conversation; "
             "do not restart as an unrelated question."
@@ -685,6 +719,8 @@ class AnswerOrchestrator:
             f"Composition choices:\n{axes}\n"
             f"Answer blueprint: {blueprint}\n"
             f"Context rule: {followup_note}\n"
+            "Adaptive answer workflow (planned stages; do not claim unperformed actions):\n"
+            f"{workflow_steps}\n"
             "Professional quality gate: answer the actual question first; match depth to the request; "
             "separate facts, assumptions, and uncertainty; use headings only when helpful; keep "
             "paragraphs readable; treat composition choices as adaptive defaults and discard any "
@@ -714,6 +750,8 @@ class AnswerOrchestrator:
             ).fetchall()
         return {
             "intent_families": len(_INTENTS),
+            "workflow_blueprints": len(_WORKFLOW_BLUEPRINTS),
+            "workflow_stages": sum(len(stages) for stages in _WORKFLOW_BLUEPRINTS.values()),
             "routes_recorded": int(routes),
             "intent_counts": {row["intent"]: int(row["count"]) for row in intents},
             "variation_axes": {row["axis"]: int(row["values_count"]) for row in axes},

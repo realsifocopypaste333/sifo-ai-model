@@ -170,3 +170,15 @@ def test_answer_schema_migrates_legacy_route_table(tmp_path):
     assert "catalogue_version" in columns
     assert catalogue == router.stats()["catalogue_version"]
     assert router.stats()["schema_version"] == 2
+
+
+
+def test_route_returns_family_workflow_and_virtual_scenario_identity(tmp_path):
+    router = AnswerOrchestrator(tmp_path / "orchestration.sqlite3")
+    result = router.route("Build a production Python API with tests")
+    assert result["intent"] == "programming"
+    assert len(result["scenario_id"]) == 20
+    assert len(result["workflow_blueprint"]) >= 5
+    assert "acceptance criteria" in " ".join(result["workflow_blueprint"])
+    assert "Adaptive answer workflow" in result["guidance"]
+    assert router.combination_count() >= 1_000_000_000
