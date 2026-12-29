@@ -231,3 +231,11 @@ The user's explicit format and length instructions take precedence. Short answer
 To protect context, the bridge forwards at most **10,000 characters** of planner guidance, then adds the compact evidence-status and follow-up rules. This is a bounded instruction payload, not a reduction of the model's output-token limit or conversation context.
 
 This remains model-guided formatting, not a deterministic Markdown renderer. Tests verify that each family receives its format contract and that the full selected contract reaches Native Chat; they cannot guarantee that a generative model will follow every stylistic instruction on every response. Factual correctness and source verification remain separate quality requirements.
+
+### Post-generation Markdown format audit
+
+Native Chat now runs a small deterministic structure audit on the completed answer and returns the sifo.answer_format_verification field for both streaming and non-streaming chat responses. It checks whether the answer is empty or incomplete, Markdown code fences are balanced, heading levels are sequential, substantial reference answers have section headings, long-form biographies begin with a canonical title, and paragraphs are not excessively long.
+
+The audit is family-aware: translation, writing, creative work, and short calculations are not forced into an encyclopedic article layout. A cancelled stream is marked incomplete; detected structural problems are reported as review_required with machine-readable warning codes.
+
+This is a diagnostic quality gate, not a semantic proof or an automatic rewrite. It does not add a second model call, so it avoids making every response slower. The model-facing contract remains responsible for composing the answer correctly; the audit makes observable formatting failures easier to test and improve.
