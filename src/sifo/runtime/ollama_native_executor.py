@@ -248,8 +248,8 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
             detail = (
                 f"Context compacted safely: removed {removed_messages} older message(s)"
                 + (
-                    f", shortened the oldest part of the latest message by "
-                    f"{shortened_tokens} token(s)"
+                    f", compacted the middle of the latest message by "
+                    f"{shortened_tokens} token(s) while preserving its beginning and ending"
                     if shortened_tokens else ""
                 )
             )
