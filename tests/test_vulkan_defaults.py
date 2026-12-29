@@ -835,3 +835,40 @@ def test_vulkan_bind_group_cache_is_cleared_when_scratch_buffer_grows(monkeypatc
     assert stats["bind_group_misses"]>=2
     assert stats["bind_group_hits"]>=1
     backend.close()
+
+
+
+def test_int8_cache_tile_keys_respect_matvec_workgroup_dispatch_limit():
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend.safe_binding_bytes = 8 * 1024 * 1024
+    backend._max_workgroups = 2
+    backend._model_cache_policy = {("model", "int8"): (4096, True)}
+    backend._weight_cache = {}
+
+    keys = backend._int8_cache_tile_keys(
+        ("model", "projection"), (4, 2000), left_rows=1
+    )
+    assert keys
+    column_ranges = [(key[-4], key[-3]) for key in keys]
+    assert all(stop - start <= 32 for start, stop in column_ranges)
+    assert column_ranges[0][0] == 0
+    assert column_ranges[-1][1] == 2000
+
+
+def test_int8_cached_matmul_returns_cache_miss_without_reading_dummy_weights():
+    from threading import RLock
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend._lock = RLock()
+    backend._model_cache_policy = {}
+    backend._weight_cache = {}
+
+    result = backend.matmul_int8_cached(
+        np.ones((1, 4), dtype=np.float32),
+        (4, 8),
+        cache_key=("model", "projection"),
+    )
+    assert result is None
