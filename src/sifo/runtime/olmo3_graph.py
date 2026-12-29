@@ -778,12 +778,20 @@ class OLMo3CPUReferenceGraph:
                             "prompt_tokens": len(ids),
                             "processed_prompt_tokens": stop,
                             "generated_tokens": 0,
-                            "layer_index": layer_index,
-                            "layers_total": profile.layers,
                         })
                 self.kv.append_many(layer_index, 0, keys_full, values_full)
                 hidden = next_hidden
                 del keys_full, values_full
+                if progress_callback is not None:
+                    progress_callback({
+                        "phase": "prefill",
+                        "detail": f"Completed transformer layer {layer_index + 1}/{profile.layers}",
+                        "prompt_tokens": len(ids),
+                        "processed_prompt_tokens": len(ids),
+                        "generated_tokens": 0,
+                        "layer_index": layer_index,
+                        "layers_total": profile.layers,
+                    })
                 if cancel_event is not None and cancel_event.is_set():
                     raise GenerationCancelledError(
                         "prefill cancelled between transformer layers"
