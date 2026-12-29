@@ -3411,6 +3411,14 @@ def create_native_ollama_server(
                     if payload.get("system"):
                         normalised.append({"role": "system", "content": str(payload["system"])})
                     normalised.append({"role": "user", "content": prompt})
+                request_id = payload.get("request_id") or uuid.uuid4().hex
+                if not isinstance(request_id, str) or not request_id or len(request_id) > 128:
+                    raise ValueError("request_id must be a non-empty string of at most 128 characters")
+                with request_lock:
+                    pending_cancel = request_events.get(request_id)
+                    cancelled_before_planning = bool(
+                        pending_cancel is not None and pending_cancel.is_set()
+                    )
                 answer_plan: dict[str, Any] | None = None
                 coordination_result: dict[str, Any] | None = None
                 coordinator_metadata: dict[str, Any] | None = None
@@ -3478,67 +3486,86 @@ def create_native_ollama_server(
                             "results": _search_duckduckgo(search_query, "web"),
                         }
 
-                    memory_enabled = payload.get("memory_enabled") is True
-                    reviewed_only = payload.get("memory_reviewed_only", True) is not False
-                    auto_web_search = payload.get("auto_web_search", True) is True
-                    try:
-                        coordination_result = _get_answer_coordinator().coordinate(
-                            latest_user_query,
-                            history=normalised,
-                            memory_enabled=memory_enabled,
-                            memory_reviewed_only=reviewed_only,
-                            allow_web_search=auto_web_search,
-                            memory_search=(
-                                lambda query, **kwargs: _get_knowledge_memory().search(query, **kwargs)
-                            ) if memory_enabled else None,
-                            web_search=_coordinator_web_search if auto_web_search else None,
-                            page_fetch=(
-                                lambda source_url: _fetch_public_web_page(
-                                    source_url, max_bytes=1_000_000, timeout=5.0
-                                )
-                            ) if auto_web_search else None,
-                        )
-                        answer_plan = coordination_result["route"]
-                        coordinator_metadata = coordination_result["metadata"]
-                        memory_sources = coordination_result["local_sources"]
-                        web_sources = coordination_result["web_sources"]
-                        evidence_sources = coordination_result["sources"]
-                        normalised[0]["content"] += (
-                            "\n\n" + answer_plan["guidance"]
-                            + "\n\n" + coordination_result["guidance"]
-                        )
-                    except Exception as exc:
-                        # Coordinator failures must not disable native inference.
-                        # Fall back to the existing route and local-memory path.
-                        try:
-                            answer_plan = _get_answer_orchestrator().route(
-                                latest_user_query, history=normalised
-                            )
-                            normalised[0]["content"] += "\n\n" + answer_plan["guidance"]
-                        except Exception:
-                            answer_plan = None
-                        if memory_enabled:
-                            try:
-                                memory_sources = _get_knowledge_memory().search(
-                                    latest_user_query[:2000],
-                                    limit=4,
-                                    include_unverified=not reviewed_only,
-                                )
-                                evidence_sources = list(memory_sources)
-                            except (OSError, ValueError, sqlite3.Error):
-                                memory_sources = []
+                    if cancelled_before_planning:
                         coordinator_metadata = {
-                            "decision": "coordinator_fallback",
-                            "decision_reason": "coordinator_unavailable",
+                            "decision": "cancelled_before_planning",
+                            "decision_reason": "request_cancelled_before_retrieval",
                             "evidence_status": "not_assessed",
-                            "local_source_count": len(memory_sources),
+                            "local_source_count": 0,
                             "web_search_planned": False,
                             "web_search_attempted": False,
                             "web_source_count": 0,
                             "evidence_coverage": 0.0,
-                            "search_error": exc.__class__.__name__,
-                            "policy_version": "unavailable",
+                            "plan_steps": [
+                                {"step": "request_cancellation", "status": "accepted"},
+                                {"step": "local_memory_retrieval", "status": "skipped"},
+                                {"step": "web_search", "status": "skipped"},
+                                {"step": "native_inference", "status": "cancelled"},
+                            ],
+                            "policy_version": "not_started",
                         }
+                    else:
+                        memory_enabled = payload.get("memory_enabled") is True
+                        reviewed_only = payload.get("memory_reviewed_only", True) is not False
+                        auto_web_search = payload.get("auto_web_search", True) is True
+                        try:
+                            coordination_result = _get_answer_coordinator().coordinate(
+                                latest_user_query,
+                                history=normalised,
+                                memory_enabled=memory_enabled,
+                                memory_reviewed_only=reviewed_only,
+                                allow_web_search=auto_web_search,
+                                memory_search=(
+                                    lambda query, **kwargs: _get_knowledge_memory().search(query, **kwargs)
+                                ) if memory_enabled else None,
+                                web_search=_coordinator_web_search if auto_web_search else None,
+                                page_fetch=(
+                                    lambda source_url: _fetch_public_web_page(
+                                        source_url, max_bytes=1_000_000, timeout=5.0
+                                    )
+                                ) if auto_web_search else None,
+                            )
+                            answer_plan = coordination_result["route"]
+                            coordinator_metadata = coordination_result["metadata"]
+                            memory_sources = coordination_result["local_sources"]
+                            web_sources = coordination_result["web_sources"]
+                            evidence_sources = coordination_result["sources"]
+                            normalised[0]["content"] += (
+                                "\n\n" + answer_plan["guidance"]
+                                + "\n\n" + coordination_result["guidance"]
+                            )
+                        except Exception as exc:
+                            # Coordinator failures must not disable native inference.
+                            # Fall back to the existing route and local-memory path.
+                            try:
+                                answer_plan = _get_answer_orchestrator().route(
+                                    latest_user_query, history=normalised
+                                )
+                                normalised[0]["content"] += "\n\n" + answer_plan["guidance"]
+                            except Exception:
+                                answer_plan = None
+                            if memory_enabled:
+                                try:
+                                    memory_sources = _get_knowledge_memory().search(
+                                        latest_user_query[:2000],
+                                        limit=4,
+                                        include_unverified=not reviewed_only,
+                                    )
+                                    evidence_sources = list(memory_sources)
+                                except (OSError, ValueError, sqlite3.Error):
+                                    memory_sources = []
+                            coordinator_metadata = {
+                                "decision": "coordinator_fallback",
+                                "decision_reason": "coordinator_unavailable",
+                                "evidence_status": "not_assessed",
+                                "local_source_count": len(memory_sources),
+                                "web_search_planned": False,
+                                "web_search_attempted": False,
+                                "web_source_count": 0,
+                                "evidence_coverage": 0.0,
+                                "search_error": exc.__class__.__name__,
+                                "policy_version": "unavailable",
+                            }
 
                     if evidence_sources:
                         chunks = [
@@ -3582,9 +3609,6 @@ def create_native_ollama_server(
                     raise ValueError("options must be an object")
                 options = dict(options)
                 options["_sifo_api_mode"] = "generate" if self.path == "/api/generate" else "chat"
-                request_id = payload.get("request_id") or uuid.uuid4().hex
-                if not isinstance(request_id, str) or not request_id or len(request_id) > 128:
-                    raise ValueError("request_id must be a non-empty string of at most 128 characters")
                 cancel_event = threading.Event()
                 started = time.monotonic()
                 state = {
