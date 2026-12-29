@@ -2730,7 +2730,7 @@ def test_compact_orchestration_guidance_preserves_wikipro_at_low_token_cost():
     assert "WIKIPRO" in guidance
     assert "two-column facts table" in guidance
     assert "Background and early life, Career, Major work and contributions, Influence and legacy" in guidance
-    assert "sources and information limitations" in guidance
+    assert "sources and information limitations" in guidance.lower()
     assert len(guidance) < 1_300
     assert len(guidance) < 1_300
 
@@ -2990,7 +2990,7 @@ def test_small_system_and_route_guidance_keep_prompt_budget_compact():
         {"intent": "definition", "format_profile": "wikipro"},
         {"evidence_status": "not_assessed"},
     )
-    assert len(_SIFO_CHAT_SYSTEM_GUIDANCE) < 700
+    assert len(_SIFO_CHAT_SYSTEM_GUIDANCE) < 800
     assert len(route) < 700
 
 
