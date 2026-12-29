@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 HOME_SIFO="$HOME/.local/share/sifo"; BIN="$HOME_SIFO/venv/bin/sifo"; DB="$HOME_SIFO/models/olmo3-native.sqlite3"
 PIDFILE="$HOME_SIFO/run/webchat.pid"; LOG="$HOME_SIFO/logs/webchat.log"
-HOST="$(printenv SIFO_HOST || true)"; [[ -n "$HOST" ]] || HOST="127.0.0.1"; PORT="$(printenv SIFO_PORT || true)"; [[ -n "$PORT" ]] || PORT="11435"; BACKEND="$(printenv SIFO_BACKEND || true)"; [[ -n "$BACKEND" ]] || BACKEND="auto"; CONTEXT_TOKENS="$(printenv SIFO_CONTEXT_TOKENS || true)"; [[ -n "$CONTEXT_TOKENS" ]] || CONTEXT_TOKENS="32768"
+HOST="$(printenv SIFO_HOST || true)"; [[ -n "$HOST" ]] || HOST="127.0.0.1"; PORT="$(printenv SIFO_PORT || true)"; [[ -n "$PORT" ]] || PORT="11435"; BACKEND="$(printenv SIFO_BACKEND || true)"; [[ -n "$BACKEND" ]] || BACKEND="vulkan"; CONTEXT_TOKENS="$(printenv SIFO_CONTEXT_TOKENS || true)"; [[ -n "$CONTEXT_TOKENS" ]] || CONTEXT_TOKENS="32768"
 case "$BACKEND" in
   auto|cpu|vulkan) ;;
   *) printf "Unsupported SIFO_BACKEND: %s (use auto, cpu or vulkan).\n" "$BACKEND" >&2; exit 2 ;;
@@ -26,8 +26,10 @@ if [[ -s "$PIDFILE" ]]; then
 fi
 if command -v curl >/dev/null 2>&1 && curl -fsS --max-time 1 "http://$HOST:$PORT/" >/dev/null 2>&1; then echo "$Y Port $PORT is already in use. Choose another port: SIFO_PORT=11436 sifo-start$N"; exit 1; fi
 printf '  Host     : %s\n  Port     : %s\n  Backend  : %s\n  Context  : %s tokens\n  Database : %s\n  Log      : %s\n' "$HOST" "$PORT" "$BACKEND" "$CONTEXT_TOKENS" "$DB" "$LOG"
-if [[ "$BACKEND" == "auto" ]]; then
- printf '  GPU policy: Vulkan hardware first; CPU fallback only when Vulkan is unavailable\n'
+if [[ "$BACKEND" == "vulkan" ]]; then
+ printf '  GPU policy: Vulkan REQUIRED; fail closed instead of silently falling back to CPU\n'
+elif [[ "$BACKEND" == "auto" ]]; then
+ printf '  GPU policy: benchmark Vulkan; CPU fallback is allowed by explicit auto mode\n'
 fi
 printf '\n%sStarting native inference process...%s\n' "$C" "$N"
 nohup env SIFO_HOME="$HOME_SIFO" "$BIN" ollama-native-serve --db "$DB" --host "$HOST" --port "$PORT" --backend "$BACKEND" --context-tokens "$CONTEXT_TOKENS" >>"$LOG" 2>&1 </dev/null &
