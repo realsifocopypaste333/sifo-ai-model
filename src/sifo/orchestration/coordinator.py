@@ -775,7 +775,7 @@ class SIFOCoordinator:
             # using the given name. Keep it only if its returned evidence better
             # connects the original full name to a canonical person.
             name_terms = [
-                token for token in re.findall(r"[\\w'-]{3,}", safe_query, flags=re.UNICODE)
+                token for token in re.findall(r"[\w'-]{3,}", safe_query, flags=re.UNICODE)
                 if token.casefold() not in _STOPWORDS and not token.isdigit()
             ]
             if initial_metrics["coverage"] < 0.75 and len(name_terms) >= 2:
