@@ -1,5 +1,7 @@
 # Ollama and OpenAI-compatible integration
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 This document defines safe integration boundaries for the SQLite–Vulkan
 runtime. It does not claim that the runtime or an Ollama adapter is implemented.
 
@@ -26,7 +28,7 @@ systemd service, Vulkan libraries, or model store as part of this project.
 
 ## 2. Supported integration target: standalone inference HTTP service
 
-The recommended first integration is a separate SIFO inference service. The repository now has a concrete llama.cpp runner path: `model-serve-gguf` verifies the SQLite tensors, mounts a reconstructed GGUF file through read-only FUSE, and launches a separately supplied `llama-server` binary. Build that binary with Vulkan enabled if Vulkan inference is required. This is an OpenAI-compatible SIFO endpoint, not a model registered in stock Ollama.
+The recommended integration is a separate SIFO inference service whose production model-inference backend is Vulkan whenever a compatible physical Vulkan GPU is present; CPU inference is only the no-compatible-GPU fallback. The repository now has a concrete llama.cpp runner path: `model-serve-gguf` verifies the SQLite tensors, mounts a reconstructed GGUF file through read-only FUSE, and launches a separately supplied `llama-server` binary. Build that binary with Vulkan enabled if Vulkan inference is required. This is an OpenAI-compatible SIFO endpoint, not a model registered in stock Ollama.
 
 - SQLite remains the canonical tensor store: metadata and each GGML tensor are stored separately as checksummed chunks.
 - The FUSE view synthesizes GGUF headers/descriptors and maps reads to SQLite tensor ranges; no monolithic GGUF file is retained.
@@ -137,7 +139,7 @@ Planned modules (not yet implemented):
 
 The server must:
 - initialize the model once and share it safely across requests;
-- serialize or explicitly schedule GPU work according to backend capability;
+- serialize GPU work according to device capability; never move model arithmetic to CPU when a compatible Vulkan GPU is present;
 - apply bounded concurrent-request and memory admission limits;
 - keep per-request conversation state separate;
 - handle disconnect, timeout, shutdown and Vulkan device loss;
