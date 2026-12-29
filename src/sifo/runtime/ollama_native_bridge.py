@@ -2357,29 +2357,11 @@ def _wikipedia_biography_fallback(
     if indonesian:
         table_rows[0] = "| Aspek | Informasi |"
         lead = " ".join(lead_parts) or f"{title} merupakan tokoh yang dibahas dalam sumber Wikipedia yang ditemukan."
-        sections = [
-            "## Latar belakang dan identitas",
-            " ".join(lead_parts) or f"Sumber yang ditemukan mengidentifikasi subjek sebagai {title}.",
-            "## Karier dan karya utama",
-            " ".join(career_parts) or "Rincian karier tambahan tidak tersedia dalam cuplikan yang diperoleh.",
-            "## Pengakuan dan pengaruh",
-            " ".join(recognition_parts) or "Cuplikan yang diperoleh tidak memberikan rincian tambahan yang cukup untuk bagian ini.",
-        ]
-        source_heading = "## Sumber dan batasan"
         qualifier = "Profil ringkas ini disusun dari ekstrak Wikipedia yang berhasil diambil."
         if not full_page:
             qualifier = "Ini ringkasan terbatas dari cuplikan hasil pencarian Wikipedia, bukan telaah seluruh halaman."
     else:
         lead = " ".join(lead_parts) or f"{title} is the person identified in the retrieved Wikipedia reference."
-        sections = [
-            "## Background and identity",
-            " ".join(lead_parts) or f"The retrieved source identifies the subject as {title}.",
-            "## Career and major work",
-            " ".join(career_parts) or "The retrieved extract does not provide enough additional career detail for this section.",
-            "## Recognition and influence",
-            " ".join(recognition_parts) or "The retrieved extract does not provide enough additional detail for this section.",
-        ]
-        source_heading = "## Sources and limitations"
         qualifier = qualification
     fallback_prose = " ".join(
         part for part in [lead, *career_parts, *recognition_parts, *facts] if part
