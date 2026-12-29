@@ -280,7 +280,7 @@ def test_vulkan_batch_one_benchmark_checks_correctness_and_releases_temporary_we
         ShaderStage=types.SimpleNamespace(COMPUTE=1),
         BufferUsage=types.SimpleNamespace(STORAGE=1, COPY_DST=2, COPY_SRC=4, UNIFORM=8),
     ))
-    backend = VulkanComputeBackend(weight_cache_bytes=4096, max_binding_bytes=4096)
+    backend = VulkanComputeBackend(weight_cache_bytes=4096, max_binding_bytes=4096, available_device_memory_bytes=512 * 1024 * 1024)
     result = backend.benchmark_batch_one(
         hidden_size=4, model_projection_bytes=1024, repeats=1,
     )
@@ -436,7 +436,7 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
     )
     monkeypatch.setitem(sys.modules, "wgpu", fake_wgpu)
 
-    backend = VulkanComputeBackend(weight_cache_bytes=4096, max_binding_bytes=4096)
+    backend = VulkanComputeBackend(weight_cache_bytes=4096, max_binding_bytes=4096, available_device_memory_bytes=512 * 1024 * 1024)
     left = np.array([[1.0, -2.0, 0.5, 3.0]], dtype=np.float32)
     right = np.arange(20, dtype=np.float32).reshape(4, 5)
 
@@ -822,7 +822,7 @@ def test_vulkan_bind_group_cache_is_cleared_when_scratch_buffer_grows(monkeypatc
         BufferUsage=types.SimpleNamespace(STORAGE=1,COPY_DST=2,COPY_SRC=4,UNIFORM=8),
     )
     monkeypatch.setitem(sys.modules,"wgpu",fake)
-    backend=VulkanComputeBackend(weight_cache_bytes=0,max_binding_bytes=4096)
+    backend=VulkanComputeBackend(weight_cache_bytes=0,max_binding_bytes=4096,available_device_memory_bytes=512 * 1024 * 1024)
     x=np.ones((1,4),dtype=np.float32)
     w=np.ones((4,4),dtype=np.float32)
     backend.matmul(x,w)
@@ -951,5 +951,5 @@ def test_vulkan_backend_releases_device_when_pipeline_initialization_fails(monke
 
     monkeypatch.setattr(VulkanComputeBackend, "_create_pipeline", fail_pipeline)
     with pytest.raises(VulkanBackendError, match="Vulkan initialization failed"):
-        VulkanComputeBackend(weight_cache_bytes=0)
+        VulkanComputeBackend(weight_cache_bytes=0, available_device_memory_bytes=512 * 1024 * 1024)
     assert state["destroyed"] is True
