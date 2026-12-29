@@ -724,7 +724,7 @@ class AnswerOrchestrator:
                 intent in _WIKIPRO_ARTICLE_INTENTS
                 and (intent != "factual" or factual_article_request)
             )
-            or (intent == "writing" and explicit_article_request)
+            or explicit_article_request
         )
         format_profile = "wikipro" if uses_wikipro else "compact"
         scenario_payload = json.dumps(
