@@ -430,6 +430,16 @@ def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
                     if words.size > 1:
                         words[1::2] = (packed[:words.size//2] >> 16).astype(np.uint16)
                     b = (words.astype(np.uint32) << 16).view(np.float32).reshape(int(k),int(n))
+                elif int(fmt) == 2:
+                    raw = memoryview(b_entry["buffer"].data)
+                    quantized = np.frombuffer(
+                        raw, dtype=np.int8, count=int(k*n)
+                    ).astype(np.float32).reshape(int(k),int(n))
+                    scale_offset = ((int(k*n) + 3) // 4) * 4
+                    scales = np.frombuffer(
+                        raw, dtype=np.float32, count=int(n), offset=scale_offset
+                    )
+                    b = quantized * scales[None, :]
                 else:
                     b = packed[:int(k*n)].view(np.float32).reshape(int(k),int(n))
                 result = a @ b
@@ -486,6 +496,24 @@ def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
     assert stats["bind_group_hits"]==1
     assert stats["bind_group_misses"]==1
     assert stats["weight_cache_bytes"]==words.nbytes
+
+    quantized_first = backend.matmul_int8_weighted(
+        left, words, cache_key=("int8-model", "layer.weight"),
+        cache_model_bytes=4096,
+    )
+    quantized_second = backend.matmul_int8_weighted(
+        left * 2, words, cache_key=("int8-model", "layer.weight"),
+        cache_model_bytes=4096,
+    )
+    scales = np.max(np.abs(expected), axis=0) / 127.0
+    quantized = np.clip(np.rint(expected / scales[None, :]), -127, 127)
+    dequantized = quantized * scales[None, :]
+    np.testing.assert_allclose(quantized_first, left @ dequantized, rtol=1e-6, atol=1e-6)
+    np.testing.assert_allclose(quantized_second, (left * 2) @ dequantized, rtol=1e-6, atol=1e-6)
+    stats = backend.cache_stats()
+    assert stats["weight_cache_hits"] == 2
+    assert stats["weight_uploads"] == 2
+    assert stats["weight_cache_bytes"] == words.nbytes + 40
     backend.close()
 
 
