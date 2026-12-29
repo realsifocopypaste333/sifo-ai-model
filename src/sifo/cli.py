@@ -118,9 +118,11 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
             )
             backend.close()
             backend = None
-            if require_vulkan:
-                raise RuntimeError(reason)
-            log(reason + " CPU fallback selected to avoid VRAM thrashing or GPU instability.")
+            if mode == "vulkan" or require_vulkan:
+                raise RuntimeError(
+                    reason + " Explicit Vulkan mode is fail-closed; no CPU fallback was attempted."
+                )
+            log(reason + " Auto mode selected the CPU reference path to avoid VRAM thrashing.")
             return None, {
                 "selected": False,
                 "reason": "gpu_weight_working_set_exceeds_cache",
@@ -172,9 +174,9 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
                 backend.close()
             except Exception:
                 pass
-        if require_vulkan:
+        if mode == "vulkan" or require_vulkan:
             raise RuntimeError(f"Vulkan is required but unavailable or unsafe: {exc}") from exc
-        log(f"Vulkan unavailable or unsafe; using CPU reference backend: {exc}")
+        log(f"Vulkan unavailable or unsafe; auto mode is using the CPU reference backend: {exc}")
         return None, {
             "selected": False,
             "reason": "vulkan_unavailable_or_unsafe",
@@ -591,9 +593,9 @@ def main() -> None:
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
-            # Vulkan is preferred, but any GPU memory/capability/dispatch failure
-            # before text is emitted must be recoverable on the CPU reference path.
-            graph.auto_fallback_to_cpu = True
+            # Only auto mode may fall back. Explicit Vulkan mode must never
+            # advertise a Vulkan runtime after silently switching the graph to CPU.
+            graph.auto_fallback_to_cpu = args.backend == "auto"
             manifest_bytes = json.dumps(
                 checkpoint.provenance["manifest"], sort_keys=True
             ).encode("utf-8")
@@ -721,9 +723,13 @@ def main() -> None:
                 )
             except Exception as exc:
                 from sifo.runtime.vulkan_backend import VulkanBackendError
-                if backend is None or not isinstance(exc, VulkanBackendError):
+                if (
+                    backend is None
+                    or not isinstance(exc, VulkanBackendError)
+                    or args.backend != "auto"
+                ):
                     raise
-                print(f"Vulkan failed before a response was produced; retrying on CPU: {exc}", flush=True)
+                print(f"Auto-selected Vulkan failed before a response was produced; retrying on CPU: {exc}", flush=True)
                 backend.close()
                 backend = None
                 graph.backend = None
