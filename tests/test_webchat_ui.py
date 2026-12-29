@@ -492,7 +492,9 @@ def test_answer_coordinator_web_search_toggle_is_sent_to_native_chat():
 def test_settings_show_question_families_flagged_for_human_review():
     assert 'id="answerOrchestrationReview"' in WEB_CHAT_HTML
     assert "coordinator.review_queue" in WEB_CHAT_HTML
-    assert "Question families flagged for human review" in WEB_CHAT_HTML
+    assert "coordinator.variation_review_queue" in WEB_CHAT_HTML
+    assert "Question families and variations flagged for human review" in WEB_CHAT_HTML
+    assert "Variation combinations to evaluate" in WEB_CHAT_HTML
     assert "Number(item.needs_work||0)+" in WEB_CHAT_HTML
     assert "Number(item.rated||0)+" in WEB_CHAT_HTML
     assert 'reasonLine.textContent="Feedback reasons · "+tagSummary' in WEB_CHAT_HTML
