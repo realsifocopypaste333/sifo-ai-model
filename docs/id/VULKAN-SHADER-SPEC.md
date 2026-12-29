@@ -65,9 +65,7 @@ berubah. Runtime tidak melakukan overcommit VRAM.
   persisten dan mencoba ulang melalui streaming tile. Jika satu tile aktif saja
   tidak dapat dialokasikan, mode paksa mengembalikan error Vulkan yang jelas;
   runtime tidak diam-diam menjalankan matriks di CPU.
-- Mode \`auto\` dapat memilih CPU sebelum generasi ketika seluruh bobot tidak
-  muat di cache atau benchmark correctness/performa tidak meloloskan adapter.
-  Fallback CPU tidak digunakan untuk menyamarkan kegagalan pada mode Vulkan paksa.
+- Mode `auto` wajib memilih Vulkan ketika GPU fisik kompatibel tersedia. Mode ini tidak boleh memilih CPU karena working set tidak muat atau benchmark buruk; gunakan streaming tile Vulkan berbatas atau kembalikan error admission/dispatch. Inferensi CPU hanya diizinkan jika GPU fisik kompatibel Vulkan tidak tersedia.
 - \`SIFO_REQUIRE_VULKAN=1\` membuat permintaan Vulkan gagal secara eksplisit bila
   hardware, admission memori, inisialisasi shader, atau validasi dispatch gagal.
 
@@ -95,7 +93,7 @@ Implementasi GPU-resident hanya diterima setelah seluruh tahap berikut diimpleme
 4. **KV cache.** Implementasikan append/read blok KV ring-window dan full-context di GPU, posisi absolut yang benar, wraparound aman, memori terbatas, serta reset eksplisit saat cancellation/error. Hindari salinan CPU per token.
 5. **MLP, residual dan embedding.** Implementasikan SiLU-gated MLP yang tepat, residual adds, final norm, lookup token embedding, output-head projection, serta persiapan logits di perangkat. Sampling dapat mulai dipindahkan ke GPU hanya setelah parity deterministik dan semantik random-state ditentukan.
 6. **Penjadwalan command dan transfer.** Batch beberapa operator dalam command encoder, gunakan ulang bind group/pipeline/staging buffer, hindari queue-wide wait di token loop, dan gunakan readback asinkron hanya pada batas konsumsi host yang sebenarnya. Jangan membuat readback asynchronous saat operator CPU berikutnya masih memerlukan hasilnya.
-7. **Kebijakan kapabilitas dan memori.** Probe limit/fitur perangkat fisik, validasi batas workgroup/storage, dan sisakan headroom memori. Pilih Vulkan setiap kali GPU fisik kompatibel Vulkan tersedia. Jika memori atau kapabilitas wajib tidak mencukupi, hentikan sebelum output dikirim dan laporkan alasannya; jangan pindahkan komputasi model ke CPU. Inferensi CPU hanya diizinkan jika GPU fisik kompatibel Vulkan tidak tersedia. Laporkan adapter terpilih, fitur, residency cache, jumlah dispatch, byte upload/readback, synchronization wait, eviction, dan fallback.
+7. **Kebijakan kapabilitas dan memori.** Probe limit/fitur perangkat fisik, validasi batas workgroup/storage, dan sisakan headroom. Jika GPU fisik kompatibel tersedia, Vulkan wajib dipilih; jika memori atau kapabilitas tidak cukup, hentikan dengan error yang jelas, jangan pindahkan komputasi model ke CPU. CPU hanya fallback jika GPU Vulkan kompatibel tidak tersedia. Laporkan adapter, fitur, residency cache, dispatch, byte upload/readback, synchronization wait, eviction, dan fallback.
 8. **Penerimaan correctness dan performa.** Bandingkan setiap operator serta full logits dengan referensi CPU pada fixture tetap dan checkpoint OLMo 3 nyata; sertakan toleransi per dtype dan edge case (konteks panjang, SWA wrap, full attention, batch-one decode, prefill chunking, cancellation, OOM, dan restart). Benchmark warm/cold prefill tokens/s, decode tokens/s, latency token p50/p95, peak memori perangkat, upload/readback bytes per token yang dihasilkan, dan utilisasi CPU. Catat model GPU, driver, Vulkan API, versi compiler/runtime, power mode, clock, serta perintah pengujian. Jangan menerima performa hanya berdasarkan microbenchmark matmul.
 
 ### Definisi Vulkan max
