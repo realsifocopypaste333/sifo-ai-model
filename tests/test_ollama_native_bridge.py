@@ -61,12 +61,20 @@ def test_wikipro_retry_requires_title_facts_table_and_ordered_sections():
     formatted_biography = (
         "# Jake Zyrus\n\n"
         "Jake Zyrus is a Filipino singer and television personality known internationally "
-        "through music and television appearances.\n\n"
+        "through music and television appearances. The supplied references also identify "
+        "the public work used to describe this profile.\n\n"
         "| Field | Details |\n|---|---|\n| Occupation | Singer and television personality |\n\n"
-        "## Background and early life\nRelevant supported background.\n\n"
-        "## Career\nRelevant supported career.\n\n"
-        "## Major work and contributions\nRelevant supported work.\n\n"
-        "## Influence and legacy\nRelevant supported influence."
+        '<nav align="right">\n'
+        "| Contents | Sections |\n|---|---|\n"
+        "| [Background](#background-and-early-life) | [Career](#career) |\n"
+        "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+        "| [Sources](#sources-and-limitations) | — |\n"
+        "</nav>\n\n"
+        "## Background and early life\nRelevant supported background from the supplied references.\n\n"
+        "## Career\nRelevant supported career, appearances, and documented professional activity.\n\n"
+        "## Major work and contributions\nRelevant supported work and contributions associated with the public career.\n\n"
+        "## Influence and legacy\nRelevant supported influence, with limits clearly separated from established facts.\n\n"
+        "## Sources and limitations\nThe supplied references are listed here; unavailable facts are not inferred."
     )
     assert _has_markdown_table(formatted_biography.splitlines())
     assert not _person_answer_needs_retry(formatted_biography, require_wikipro=True)
@@ -112,7 +120,9 @@ def test_wikipedia_biography_fallback_requires_a_retrieved_wikipedia_extract_and
     assert answer.startswith("# Jake Zyrus")
     assert "Charice Pempengco" in answer
     assert "| Field | Details |" in answer
-    assert "## Career and major work" in answer
+    assert "## Career" in answer
+    assert "## Sources and limitations" in answer
+    assert "<nav align=\"right\">" in answer
     assert "[Jake Zyrus](https://en.wikipedia.org/wiki/Jake_Zyrus)" in answer
     assert _wikipedia_biography_fallback([{
         **source,
@@ -182,7 +192,7 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
         if len(calls) == 1:
             options["_sifo_token_callback"]("I'm sorry")
             return "I'm sorry"
-        assert "BIOGRAPHY RECOVERY RETRY" in messages[0]["content"]
+        assert "MANDATORY WIKIPRO FORMAT RECOVERY" in messages[0]["content"]
         answer = (
             "# Jake Zyrus\n\nJake Zyrus, formerly known professionally as Charice Pempengco, "
             "is a Filipino singer and television personality known internationally through music "
@@ -194,6 +204,7 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
             "| Contents | Sections |\n|---|---|\n"
             "| [Background](#background-and-early-life) | [Career](#career) |\n"
             "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+            "| [Sources](#sources-and-limitations) | — |\n"
             "</nav>\n\n"
             "## Background and early life\n"
             "The retrieved reference connects the queried former professional name with Jake Zyrus.\n\n"
@@ -203,7 +214,9 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
             "## Major work and contributions\n"
             "The source also records a judging role on The X Factor Philippines.\n\n"
             "## Influence and legacy\n"
-            "These appearances are part of the public career documented in the supplied reference."
+            "These appearances are part of the public career documented in the supplied reference.\n\n"
+            "## Sources and limitations\n"
+            "The supplied Wikipedia extract is limited to the statements summarised above."
         )
         options["_sifo_token_callback"](answer)
         return answer
@@ -2559,7 +2572,7 @@ def test_compact_orchestration_guidance_preserves_wikipro_at_low_token_cost():
     assert len(guidance) < 1_300
 
 
-def test_compact_orchestration_guidance_respects_brief_and_evidence_limits():
+def test_compact_orchestration_guidance_cannot_downgrade_brief_person_requests():
     guidance = _compact_orchestration_guidance(
         {
             "intent": "person",
@@ -2569,11 +2582,11 @@ def test_compact_orchestration_guidance_respects_brief_and_evidence_limits():
         },
         {"evidence_status": "insufficient"},
     )
-    assert "keep it brief when requested" in guidance
+    assert "WIKIPRO BIOGRAPHY FORMAT" in guidance
+    assert "two-column facts table" in guidance
+    assert "final H2 Sources and limitations" in guidance
     assert "Resolve references using the conversation history" in guidance
     assert "No relevant evidence was retrieved" in guidance
-    assert "two-column facts table" not in guidance
-    assert len(guidance) < 900
 
 
 
@@ -2614,7 +2627,9 @@ def test_wikipro_format_audit_requires_a_right_side_table_of_contents_and_valid_
         "layout audit. It explains the subject with clear prose, accurate terminology, and "
         "carefully attributed facts. The contents navigation is expected to be compact and "
         "useful, and every entry must point to a real heading. The layout should remain "
-        "readable on a wide screen and collapse to a full-width block on narrow screens."
+        "readable on a wide screen and collapse to a full-width block on narrow screens. "
+        "The final section records sources and limitations while each earlier section keeps "
+        "the requested topic structure intact."
     )
     valid = (
         "# Example Person\n\n"
@@ -2624,22 +2639,25 @@ def test_wikipro_format_audit_requires_a_right_side_table_of_contents_and_valid_
         + "| Daftar isi | Bagian |\n|---|---|\n"
         + "| [Latar belakang](#latar-belakang) | [Karier](#karier) |\n"
         + "| [Kontribusi](#kontribusi) | [Warisan](#warisan) |\n"
+        + "| [Sumber](#sumber-dan-batasan) | — |\n"
         + "</nav>\n\n"
         + "## Latar belakang\n\nRiwayat yang didukung sumber.\n\n"
         + "## Karier\n\nPerjalanan karier yang didukung sumber.\n\n"
         + "## Kontribusi\n\nKarya dan kontribusi yang relevan.\n\n"
-        + "## Warisan\n\nPengaruh dan batasan penilaian."
+        + "## Warisan\n\nPengaruh dan batasan penilaian.\n\n"
+        + "## Sumber dan batasan\n\nSumber yang disediakan dan batasan bukti."
     )
     result = _verify_answer_format(valid, plan)
     assert result["status"] == "passed"
     assert result["table_of_contents_required"] is True
-    assert result["table_of_contents_rows"] == 4
+    assert result["table_of_contents_rows"] == 5
     assert result["checks"]["wikipro_table_of_contents_links_resolve"] is True
 
     missing = valid.replace(
         '<nav align="right">\n| Daftar isi | Bagian |\n|---|---|\n'
         + "| [Latar belakang](#latar-belakang) | [Karier](#karier) |\n"
-        + "| [Kontribusi](#kontribusi) | [Warisan](#warisan) |\n</nav>\n\n",
+        + "| [Kontribusi](#kontribusi) | [Warisan](#warisan) |\n"
+        + "| [Sumber](#sumber-dan-batasan) | — |\n</nav>\n\n",
         "",
     )
     missing_result = _verify_answer_format(missing, plan)
@@ -2653,13 +2671,37 @@ def test_wikipro_format_audit_requires_a_right_side_table_of_contents_and_valid_
 
 
 
+
+def test_wikipro_audit_is_mandatory_for_every_article_intent_even_when_brief():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    for intent in (
+        "person", "place", "cause", "troubleshooting", "how_to",
+        "comparison", "recommendation", "definition", "summary", "analysis", "factual",
+    ):
+        result = _verify_answer_format(
+            "A brief article without the required Markdown template.",
+            {"intent": intent, "format_profile": "wikipro", "variation": {"depth": "brief"}},
+        )
+        assert result["format_profile"] == "wikipro"
+        assert result["status"] == "review_required"
+        assert "missing_wikipro_facts_table" in result["warnings"]
+        assert "missing_wikipro_table_of_contents" in result["warnings"]
+
+
+
 def test_wikipro_retry_requires_contents_links_for_substantial_biography():
     answer = (
         "# Example Person\n\n"
         + "A substantive biography with enough evidence and explanation to be reviewed. " * 12
         + "\n| Field | Details |\n|---|---|\n| Work | Example |\n\n"
         + "## Background\nFacts.\n\n## Career\nFacts.\n\n"
-        + "## Contributions\nFacts.\n\n## Legacy\nFacts."
+        + '<nav align="right">\n| Contents | Sections |\n|---|---|\n'
+        + '| [Background](#background) | [Career](#career) |\n'
+        + '| [Contributions](#contributions) | [Legacy](#legacy) |\n'
+        + '| [Sources](#sources-and-limitations) | — |\n</nav>\n\n'
+        + "## Contributions\nFacts.\n\n## Legacy\nFacts.\n\n"
+        + "## Sources and limitations\nSource evidence is limited."
     )
     assert _person_answer_needs_retry(answer, require_wikipro=True)
     answer_with_toc = answer.replace(
