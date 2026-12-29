@@ -129,7 +129,7 @@ Saat ini `packaging/install.sh` dan `packaging/start.sh` menetapkan `SIFO_BACKEN
 
 Installer memasang paket Python wgpu, lalu menguji apakah adapter Vulkan perangkat keras benar-benar dapat diinisialisasi. Adapter Vulkan software/CPU ditolak secara default; atur `SIFO_VULKAN_ALLOW_SOFTWARE=1` hanya untuk debugging. Probe melaporkan informasi adapter dan limit perangkat. Installer tidak memasang paket dengan sudo, mengganti driver NVIDIA/AMD/Intel, mengubah file Vulkan ICD, atau memodifikasi modul kernel. Pada Debian/Ubuntu, installer menampilkan petunjuk paket loader Vulkan/Mesa yang relevan jika pemeriksaan gagal. Atur `SIFO_REQUIRE_VULKAN=1` agar adapter perangkat keras yang tidak tersedia menjadi kegagalan instalasi.
 
-**Cakupan GPU tetap hybrid:** kebijakan ini memprioritaskan Vulkan untuk operasi proyeksi dense yang sudah diimplementasikan. Embedding, normalisasi, RoPE, attention, KV cache, aktivasi/gating, residual, sampling, dan tokenisasi tetap berjalan di CPU sampai kernel GPU masing-masing diimplementasikan dan divalidasi. Pemilihan GPU-first tidak berarti seluruh transformer berjalan di GPU atau utilisasi maksimum terjamin.
+**Cakupan GPU tetap hybrid:** kebijakan ini memprioritaskan Vulkan untuk operasi proyeksi dense yang sudah diimplementasikan. Embedding, normalisasi, RoPE, attention, KV cache, aktivasi/gating, residual, dan sampling merupakan kesenjangan implementasi sampai kernel Vulkan masing-masing tersedia dan tervalidasi; operator tersebut tidak boleh diam-diam dijalankan sebagai komputasi model CPU pada mesin dengan GPU Vulkan. Tokenisasi dan alur kontrol boleh tetap di CPU. Pemilihan GPU-first tidak berarti seluruh transformer berjalan di GPU atau utilisasi maksimum terjamin.
 
 ### Penerimaan
 
