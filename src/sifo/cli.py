@@ -642,6 +642,23 @@ def main() -> None:
                         "Vulkan selected but the startup smoke test produced no GPU dispatch; "
                         "refusing to start a misleading GPU-backed service."
                     )
+                required_operator_counters = (
+                    "operator_rms_norm_dispatches",
+                    "operator_silu_dispatches",
+                    "operator_binary_dispatches",
+                    "operator_rope_dispatches",
+                    "operator_attention_dispatches",
+                    "operator_sample_dispatches",
+                )
+                missing_gpu_ops = [
+                    name for name in required_operator_counters
+                    if int(gpu_stats.get(name, 0)) < 1
+                ]
+                if missing_gpu_ops:
+                    raise SystemExit(
+                        "Vulkan-only startup rejected: mandatory model operators did not "
+                        "dispatch on Vulkan: " + ", ".join(missing_gpu_ops)
+                    )
                 cache_bypasses = int(gpu_stats.get("model_cache_bypasses", 0))
                 resident_bytes = int(gpu_stats.get("weight_cache_bytes", 0))
                 if resident_bytes < 1 and cache_bypasses < 1:
@@ -677,7 +694,7 @@ def main() -> None:
                     else "resident projection weights"
                 )
                 runtime_backend = (
-                    f"Vulkan {weight_mode} + CPU graph operators"
+                    f"Vulkan-only model compute ({weight_mode}); CPU handles I/O/tokenizer"
                 )
             runtime_device = (
                 str(backend.adapter_info)
@@ -699,11 +716,15 @@ def main() -> None:
             print(f"Use: OLLAMA_HOST=http://{args.host}:{args.port} ollama list")
             print(f"Run: OLLAMA_HOST=http://{args.host}:{args.port} ollama run {args.name}")
             print(
-                "Inference uses the SIFO native graph. Vulkan dispatches dense matrix projections; "
-                "weights are resident when the complete working set fits, otherwise bounded tiles "
-                "are uploaded on demand. RMSNorm, RoPE, attention, KV-cache operations and "
-                "elementwise graph operators still run on CPU; this is not full GPU-resident "
-                "transformer execution. The Ollama daemon is not started or modified.",
+                "Vulkan operator verification passed: dense projections, RMSNorm, SiLU, "
+                "residual/binary operations, RoPE, grouped causal attention, and token "
+                "sampling all dispatched on the selected Vulkan device. "
+                "Model weights stay resident when admitted, otherwise bounded tiles stream "
+                "through Vulkan. CPU work is limited to SQLite/checkpoint I/O, BF16 data "
+                "staging, KV-cache storage/transfer, tokenizer, and HTTP orchestration. "
+                "Operator outputs currently cross the host boundary between dispatches; "
+                "this is Vulkan-compute-only, not yet a fully GPU-resident tensor graph. "
+                "The Ollama daemon is not started or modified.",
                 flush=True,
             )
             try:
@@ -768,6 +789,25 @@ def main() -> None:
                     temperature=args.temperature, top_k=args.top_k,
                     top_p=args.top_p, seed=args.seed,
                 )
+            if backend is not None and args.max_tokens > 0:
+                gpu_stats = backend.cache_stats()
+                required_operator_counters = (
+                    "operator_rms_norm_dispatches",
+                    "operator_silu_dispatches",
+                    "operator_binary_dispatches",
+                    "operator_rope_dispatches",
+                    "operator_attention_dispatches",
+                    "operator_sample_dispatches",
+                )
+                missing_gpu_ops = [
+                    name for name in required_operator_counters
+                    if int(gpu_stats.get(name, 0)) < 1
+                ]
+                if missing_gpu_ops:
+                    raise SystemExit(
+                        "Vulkan-only generation rejected: mandatory model operators "
+                        "did not dispatch on Vulkan: " + ", ".join(missing_gpu_ops)
+                    )
             print(result)
         finally:
             if backend is not None:
