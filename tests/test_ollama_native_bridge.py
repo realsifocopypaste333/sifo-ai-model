@@ -356,8 +356,12 @@ def test_native_bridge_forwards_conversation_id_to_native_executor(tmp_path, mon
         user_messages = [message for message in messages if message["role"] == "user"]
         assert "Intent=" not in messages[0]["content"]
         assert len(user_messages) == 2
-        assert "Intent=" in user_messages[0]["content"]
-        assert "Intent=" in user_messages[1]["content"]
+        assert user_messages[0]["content"].startswith(
+            "Explain how SQLite stores a transaction."
+        )
+        assert user_messages[1]["content"].startswith(
+            "How does its write-ahead log help?"
+        )
         assert len(calls) == 2
     finally:
         server.shutdown()
