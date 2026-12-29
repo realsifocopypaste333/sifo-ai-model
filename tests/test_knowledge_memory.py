@@ -324,7 +324,7 @@ def test_search_caches_title_vocabulary_and_invalidates_on_record_changes(tmp_pa
     assert memory.search("ada lovelace")
     second_revision = memory._title_terms_cache[True][0]
     assert second_revision > first_revision
-    assert "ada" in memory._title_terms_cache[True][2]
+    assert "lovelace" in memory._title_terms_cache[True][2]
 
     record_id = saved["record"]["id"]
     assert memory.mark_reviewed(record_id, approved=True)
