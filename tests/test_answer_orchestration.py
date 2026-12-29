@@ -1,3 +1,4 @@
+import json
 import sqlite3
 
 import pytest
@@ -93,7 +94,8 @@ def test_route_variants_are_saved_and_reproducible_from_sqlite(tmp_path):
     result = router.route("Who is Richard Stallman?")
     with sqlite3.connect(database) as connection:
         row = connection.execute(
-            "SELECT intent, query_sha256, variation_json, catalogue_version FROM answer_route_events WHERE id=?",
+            "SELECT intent, query_sha256, variation_json, catalogue_version, scenario_id, workflow_json "
+            "FROM answer_route_events WHERE id=?",
             (result["route_id"],),
         ).fetchone()
     stats = AnswerOrchestrator(database).stats()
@@ -103,6 +105,11 @@ def test_route_variants_are_saved_and_reproducible_from_sqlite(tmp_path):
     assert "Richard Stallman" not in row[1]
     assert '"depth"' in row[2]
     assert row[3] == stats["catalogue_version"]
+    assert row[4] == result["scenario_id"]
+    assert json.loads(row[5]) == result["workflow_blueprint"]
+    assert stats["scenarios_recorded"] == 1
+    assert stats["workflow_blueprints"] == 16
+    assert stats["workflow_stages"] >= 70
 
     assert stats["routes_recorded"] == 1
     assert stats["intent_counts"]["person"] == 1
@@ -138,7 +145,7 @@ def test_catalogue_migration_is_idempotent(tmp_path):
     stats = second.stats()
     assert stats["routes_recorded"] == 1
     assert stats["intent_counts"]["cause"] == 1
-    assert stats["schema_version"] == 2
+    assert stats["schema_version"] == 3
 
 
 def test_answer_schema_migrates_legacy_route_table(tmp_path):
@@ -168,8 +175,11 @@ def test_answer_schema_migrates_legacy_route_table(tmp_path):
             (result["route_id"],),
         ).fetchone()[0]
     assert "catalogue_version" in columns
+    assert "scenario_id" in columns
+    assert "workflow_json" in columns
     assert catalogue == router.stats()["catalogue_version"]
-    assert router.stats()["schema_version"] == 2
+    assert router.stats()["schema_version"] == 3
+    assert router.stats()["scenarios_recorded"] == 1
 
 
 
