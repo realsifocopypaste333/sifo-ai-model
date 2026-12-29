@@ -2,9 +2,9 @@
 
 ## Cakupan implementasi saat ini
 
-Runtime SIFO saat ini menggunakan **wgpu + WGSL** untuk mengompilasi dan menjalankan pipeline komputasi Vulkan nyata untuk perkalian matriks padat dan proyeksi vektor-matriks batch-satu. Jalur bobot BF16 dan INT8 per-kanal keluaran, cache bobot perangkat persisten, scratch buffer yang digunakan ulang, dispatch dengan pemeriksaan batas, dan perbandingan referensi CPU telah diimplementasikan serta diuji melalui smoke test Vulkan.
+Runtime SIFO saat ini menggunakan **wgpu + WGSL di atas Vulkan** untuk perkalian matriks padat, proyeksi vektor-matriks batch-satu, RMSNorm, SiLU, residual dan operasi elementwise lain, RoPE, grouped-query causal attention, serta sampling token. Jalur bobot default mempertahankan kata BF16 sumber tanpa kuantisasi lossy dan mendekodenya di shader proyeksi. Cache bobot persisten, streaming tile GPU berbatas, scratch buffer yang dapat digunakan ulang, pemeriksaan limit perangkat, telemetri dispatch per operator, dan perbandingan dengan referensi CPU telah diimplementasikan.
 
-Ini **belum merupakan transformer OLMo yang sepenuhnya berjalan di GPU**. Setiap proyeksi padat saat ini membaca hasilnya kembali ke host; RMSNorm, normalisasi Q/K, RoPE, attention, pembaruan KV cache, operasi elemen MLP, residual, embedding, dan sampling masih berjalan di CPU. Bagian selebihnya dari dokumen ini menjelaskan kontrak operator dan gerbang penerimaan untuk pekerjaan lanjutan; isinya bukan klaim bahwa tahap-tahap tersebut telah selesai diimplementasikan. Runtime saat ini mengompilasi WGSL melalui wgpu, bukan mengirimkan paket shader GLSL/SPIR-V yang dikelola secara terpisah.
+Ketika mode Vulkan paksa dipilih, graph OLMo native mengarahkan operasi aritmetika model melalui pipeline komputasi Vulkan dan gagal secara eksplisit bila operator wajib tidak dapat didispatch. CPU tetap menangani I/O SQLite/checkpoint, membaca dan menyiapkan tile tensor sumber, pengambilan baris embedding, penyimpanan dan pengurutan KV cache di host, tokenizer, pembangkit angka acak, serta alur HTTP/kontrol. Setiap operator saat ini melewati batas host: input disiapkan ke Vulkan dan hasil dibaca kembali sebelum operasi graph berikutnya. Ini adalah **komputasi model melalui Vulkan, tetapi belum merupakan tensor graph yang sepenuhnya GPU-resident**. Sistem belum menghilangkan transfer host ataupun menyimpan seluruh status KV/aktivasi pada perangkat. Runtime mengompilasi WGSL melalui wgpu, bukan mengirimkan paket shader GLSL/SPIR-V terpisah.
 
 Setiap kernel harus mendeklarasikan binding, parameter skalar, layout/dtype tensor, alignment, push constants, dimensi workgroup, serta fitur perangkat yang diperlukan. Dimensi runtime dan pemeriksaan batas wajib. Periksa dimensi dispatch terhadap batas perangkat yang telah dikueri.
 
@@ -79,13 +79,17 @@ berubah. Runtime tidak melakukan overcommit VRAM.
 - \`SIFO_REQUIRE_VULKAN=1\` membuat permintaan Vulkan gagal secara eksplisit bila
   hardware, admission memori, inisialisasi shader, atau validasi dispatch gagal.
 
-Aturan ini mencakup backend proyeksi matriks padat dan matrix-vector batch-satu
-Vulkan saat ini. Aturan tersebut **belum menjadikan seluruh transformer OLMo
-GPU-resident**: setiap proyeksi saat ini membaca hasil kembali ke host, sedangkan
-RMSNorm, normalisasi Q/K, RoPE, attention, pembaruan KV-cache, operasi elementwise
-MLP, residual, embedding, dan sampling masih berjalan di CPU. Streaming tile
-menghilangkan keharusan agar seluruh bobot proyeksi muat di VRAM, tetapi dapat
-lebih lambat daripada cache resident karena pembacaan SQLite dan upload berulang.
+Aturan ini mencakup pipeline proyeksi dan pipeline komputasi non-proyeksi
+Vulkan yang digunakan oleh graph OLMo native. Seluruh aritmetika pada operator
+transformer yang didukung didispatch ke Vulkan dalam mode paksa; shader atau
+dispatch yang gagal menghasilkan error, bukan izin untuk menjalankan operator
+tersebut di CPU. Pembacaan SQLite, pengambilan baris embedding, penyimpanan dan
+packing KV cache, staging host, tokenizer, serta orkestrasi HTTP tetap merupakan
+pekerjaan host. Batas antaroperator saat ini melakukan readback host sinkron
+sebelum operator berikutnya, sehingga graph belum GPU-resident dan masih dapat
+menimbulkan overhead transfer yang besar. Streaming tile menghindari keharusan
+agar seluruh working set proyeksi + vocabulary muat di VRAM, tetapi dapat lebih
+lambat daripada cache resident karena pembacaan SQLite dan upload berulang.
 
 ## Gerbang eksekusi OLMo 3 GPU-resident end-to-end
 
