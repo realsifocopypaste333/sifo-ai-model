@@ -535,22 +535,53 @@ class AnswerOrchestrator:
                 result.append(text)
         return result[-_MAX_HISTORY_ITEMS:]
 
+    def _cached_catalogue(self) -> tuple[dict[str, tuple[str, str, tuple[str, ...]]], dict[str, tuple[str, ...]]]:
+        """Return immutable in-memory catalogue snapshots; SQLite remains the audit store."""
+        catalogue = getattr(self, "_catalogue_cache", None)
+        axes = getattr(self, "_variation_cache", None)
+        if catalogue is None or axes is None:
+            with self._connect() as connection:
+                rows = connection.execute(
+                    "SELECT intent,label,blueprint,structures_json FROM answer_intents WHERE enabled=1"
+                ).fetchall()
+                axis_rows = connection.execute(
+                    "SELECT axis,value FROM answer_variation_axes "
+                    "WHERE catalogue_version=? ORDER BY axis,ordinal",
+                    (CATALOGUE_VERSION,),
+                ).fetchall()
+            catalogue = {
+                str(row["intent"]): (
+                    str(row["label"]), str(row["blueprint"]),
+                    tuple(json.loads(row["structures_json"])),
+                )
+                for row in rows
+            }
+            mutable_axes: dict[str, list[str]] = {}
+            for row in axis_rows:
+                mutable_axes.setdefault(str(row["axis"]), []).append(str(row["value"]))
+            axes = {key: tuple(values) for key, values in mutable_axes.items()}
+            self._catalogue_cache = catalogue
+            self._variation_cache = axes
+        return catalogue, axes
+
+    @staticmethod
+    def _stable_pick(query_hash: str, route_id: int, key: str, values: tuple[str, ...]) -> str:
+        if not values:
+            return ""
+        digest = hashlib.sha256(
+            f"{query_hash}:{route_id}:{key}".encode("utf-8")
+        ).digest()
+        return values[int.from_bytes(digest[:8], "big") % len(values)]
+
     def combination_count(self) -> int:
-        """Return an upper bound for composed variants; templates are not prebuilt."""
-        count = len(_INTENTS)
-        if self._combination_space is not None:
-            return self._combination_space
-        with self._connect() as connection:
-            rows = connection.execute(
-                "SELECT axis,COUNT(*) AS amount FROM answer_variation_axes "
-                "WHERE catalogue_version=? GROUP BY axis",
-                (CATALOGUE_VERSION,),
-            ).fetchall()
-        counts = {str(row["axis"]): int(row["amount"]) for row in rows}
-        for axis in _VARIATION_AXES:
-            count *= max(1, counts.get(axis, 0))
-        self._combination_space = count
-        return count
+        """Return the compositional upper bound without a request-time SQL query."""
+        if self._combination_space is None:
+            count = len(_INTENTS)
+            _, axes = self._cached_catalogue()
+            for axis in _VARIATION_AXES:
+                count *= max(1, len(axes.get(axis, ())))
+            self._combination_space = count
+        return self._combination_space
 
     def route(
         self,
@@ -558,10 +589,8 @@ class AnswerOrchestrator:
         *,
         history: Iterable[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
-        """Choose an intent and compose one repeatable, auditable answer blueprint."""
-        query = _question_text(question)
-        if not query:
-            query = "Please clarify the request."
+        """Route with cached read-only catalogue and one transactional audit write."""
+        query = _question_text(question) or "Please clarify the request."
         previous_users = self._history_users(history)
         if previous_users and previous_users[-1].casefold() == query.casefold():
             previous_users = previous_users[:-1]
@@ -569,77 +598,37 @@ class AnswerOrchestrator:
             len(query.split()) <= 3
             and bool(re.match(r"^(?:why|how|kenapa|mengapa|bagaimana)[?!., ]*$", query, re.IGNORECASE))
         )
-        follow_up = bool(
-            previous_users and (_FOLLOW_UP.search(query) or short_follow_up)
-        )
+        follow_up = bool(previous_users and (_FOLLOW_UP.search(query) or short_follow_up))
         base_intent: str | None = None
-        confidence = 0.0
         if follow_up:
             base_intent, base_confidence = self._classify(previous_users[-1])
             if base_intent != "factual":
-                intent = base_intent
-                confidence = min(0.92, base_confidence)
+                intent, confidence = base_intent, min(0.92, base_confidence)
             else:
                 intent, confidence = self._classify(query)
         else:
             intent, confidence = self._classify(query)
 
+        catalogue, axis_values = self._cached_catalogue()
+        selected = catalogue.get(intent) or catalogue.get("factual")
+        if selected is None:
+            raise RuntimeError("answer intent catalogue is unavailable")
+        if intent not in catalogue:
+            intent = "factual"
+        label, blueprint, structures = selected
         query_hash = hashlib.sha256(query.casefold().encode("utf-8")).hexdigest()
-        with self._connect() as connection:
-            row = connection.execute(
-                "SELECT * FROM answer_intents WHERE intent=? AND enabled=1",
-                (intent,),
-            ).fetchone()
-            if row is None:
-                row = connection.execute(
-                    "SELECT * FROM answer_intents WHERE intent='factual'"
-                ).fetchone()
-                intent = "factual"
-            if row is None:
-                raise RuntimeError("answer intent catalogue is unavailable")
-            cursor = connection.execute("""
-                INSERT INTO answer_route_events(
-                    query_sha256,intent,base_intent,confidence,variation_json,language,
-                    catalogue_version,follow_up
-                ) VALUES(?,?,?,?,?,?,?,?)
-            """, (
-                query_hash, intent, base_intent, confidence, "{}", _detect_language(query),
-                CATALOGUE_VERSION, int(follow_up),
-            ))
-            route_id = int(cursor.lastrowid)
-            structures = json.loads(row["structures_json"])
-            variation: dict[str, str] = {}
-            axis_rows = connection.execute(
-                "SELECT axis,value FROM answer_variation_axes "
-                "WHERE catalogue_version=? ORDER BY axis,ordinal",
-                (CATALOGUE_VERSION,),
-            ).fetchall()
-            axis_values: dict[str, list[str]] = {}
-            for axis_row in axis_rows:
-                axis_values.setdefault(str(axis_row["axis"]), []).append(str(axis_row["value"]))
-            for axis in _VARIATION_AXES:
-                values = axis_values.get(axis, [])
-                if not values:
-                    continue
-                digest = hashlib.sha256(
-                    f"{query_hash}:{route_id}:{axis}:{intent}".encode("utf-8")
-                ).digest()
-                index = int.from_bytes(digest[:8], "big") % len(values)
-                variation[axis] = values[index]
-            if structures:
-                digest = hashlib.sha256(f"{query_hash}:{route_id}:structure".encode()).digest()
-                variation["structure"] = structures[int.from_bytes(digest[:8], "big") % len(structures)]
-            if route_id % 500 == 0:
-                connection.execute(
-                    "DELETE FROM answer_route_events WHERE id NOT IN ("
-                    "SELECT id FROM answer_route_events ORDER BY id DESC LIMIT ?)",
-                    (_MAX_ROUTE_EVENTS,),
-                )
-
-        label = str(row["label"])
-        blueprint = str(row["blueprint"])
         language = _detect_language(query)
-        # Honor explicit audience/depth signals, while keeping other axes compositional.
+
+        # Derive all route variation data before opening a write transaction.
+        variation: dict[str, str] = {
+            axis: self._stable_pick(query_hash, 0, axis + ":" + intent, values)
+            for axis, values in axis_values.items() if values
+        }
+        if structures:
+            variation["structure"] = self._stable_pick(
+                query_hash, 0, "structure", structures
+            )
+
         lowered = query.casefold()
         explicit_brief = any(
             word in lowered for word in ("brief", "short", "quick", "singkat", "ringkas")
@@ -653,19 +642,13 @@ class AnswerOrchestrator:
         elif explicit_deep:
             variation["depth"] = "deep-dive"
         if intent == "person":
-            # Biographies should default to a stable, balanced reference profile.
-            # Random composition must not silently turn an ordinary "Who is...?"
-            # request into a brief/quick profile.
-            if not explicit_brief and not explicit_deep:
-                variation["depth"] = "balanced"
+            variation["depth"] = "brief" if explicit_brief else "deep-dive" if explicit_deep else "balanced"
             if re.search(r"\b(timeline|chronology|chronological|kronologi|linimasa)\b", lowered):
                 variation["structure"] = "timeline"
             elif re.search(r"\b(contributions|contribution|karya|kontribusi)\b", lowered):
                 variation["structure"] = "contributions"
-            elif explicit_brief:
-                variation["structure"] = "quick-profile"
             else:
-                variation["structure"] = "profile"
+                variation["structure"] = "quick-profile" if explicit_brief else "profile"
             variation["audience"] = "general"
             variation["tone"] = "clear-neutral"
             variation["evidence"] = "facts-and-caveats"
@@ -680,60 +663,50 @@ class AnswerOrchestrator:
         if "empathetic" in lowered or "empatik" in lowered:
             variation["tone"] = "empathetic"
         reasoning_options = _REASONING_LENSES_BY_INTENT.get(intent, _REASONING_LENSES_BY_INTENT["factual"])
-        lens_digest = hashlib.sha256(
-            f"{query_hash}:{route_id}:reasoning-lens:{intent}".encode("utf-8")
-        ).digest()
-        variation["reasoning_lens"] = reasoning_options[
-            int.from_bytes(lens_digest[:8], "big") % len(reasoning_options)
-        ]
-
-        workflow_blueprint = list(_WORKFLOW_BLUEPRINTS.get(intent, _WORKFLOW_BLUEPRINTS["factual"]))
-        # WikiPro is a stable editorial schema, not a random presentation variation.
-        format_profile = (
-            "wikipro" if intent == "person" and variation.get("depth") != "brief"
-            else "compact"
+        variation["reasoning_lens"] = self._stable_pick(
+            query_hash, 0, "reasoning-lens:" + intent, reasoning_options
         )
+        workflow_blueprint = list(_WORKFLOW_BLUEPRINTS.get(intent, _WORKFLOW_BLUEPRINTS["factual"]))
+        format_profile = "wikipro" if intent == "person" and variation.get("depth") != "brief" else "compact"
         scenario_payload = json.dumps(
             {"catalogue": CATALOGUE_VERSION, "intent": intent,
-             "format_profile": format_profile,
-             "variation": variation, "workflow": workflow_blueprint},
+             "format_profile": format_profile, "variation": variation,
+             "workflow": workflow_blueprint},
             ensure_ascii=False, sort_keys=True,
         )
         scenario_id = hashlib.sha256(scenario_payload.encode("utf-8")).hexdigest()[:20]
+        variation_json = json.dumps(variation, ensure_ascii=False, sort_keys=True)
+        workflow_json = json.dumps(workflow_blueprint, ensure_ascii=False)
 
-        # Persist the exact selected variation and its versioned scenario blueprint.
+        # Single short transaction; avoid a second connection/update per request.
         with self._connect() as connection:
-            connection.execute(
-                "UPDATE answer_route_events SET variation_json=?,scenario_id=?,workflow_json=? WHERE id=?",
-                (
-                    json.dumps(variation, ensure_ascii=False, sort_keys=True),
-                    scenario_id,
-                    json.dumps(workflow_blueprint, ensure_ascii=False),
-                    route_id,
-                ),
+            cursor = connection.execute(
+                "INSERT INTO answer_route_events("
+                "query_sha256,intent,base_intent,confidence,variation_json,language,"
+                "catalogue_version,scenario_id,workflow_json,follow_up"
+                ") VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (query_hash, intent, base_intent, confidence, variation_json, language,
+                 CATALOGUE_VERSION, scenario_id, workflow_json, int(follow_up)),
             )
+            route_id = int(cursor.lastrowid)
+            if route_id % 500 == 0:
+                connection.execute(
+                    "DELETE FROM answer_route_events WHERE id NOT IN "
+                    "(SELECT id FROM answer_route_events ORDER BY id DESC LIMIT ?)",
+                    (_MAX_ROUTE_EVENTS,),
+                )
+
         prompt = self._format_guidance(
-            intent=intent,
-            confidence=confidence,
-            label=label,
-            blueprint=blueprint,
-            variation=variation,
-            language=language,
-            follow_up=follow_up,
+            intent=intent, confidence=confidence, label=label, blueprint=blueprint,
+            variation=variation, language=language, follow_up=follow_up,
             workflow_blueprint=workflow_blueprint,
         )
         return {
-            "route_id": route_id,
-            "scenario_id": scenario_id,
-            "intent": intent,
-            "label": label,
-            "base_intent": base_intent,
-            "confidence": round(confidence, 2),
-            "follow_up": follow_up,
-            "variation": variation,
-            "workflow_blueprint": workflow_blueprint,
-            "format_profile": format_profile,
-            "combination_space": self.combination_count(),
+            "route_id": route_id, "scenario_id": scenario_id, "intent": intent,
+            "label": label, "base_intent": base_intent,
+            "confidence": round(confidence, 2), "follow_up": follow_up,
+            "variation": variation, "workflow_blueprint": workflow_blueprint,
+            "format_profile": format_profile, "combination_space": self.combination_count(),
             "guidance": prompt,
         }
 
