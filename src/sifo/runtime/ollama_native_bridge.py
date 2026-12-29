@@ -3879,6 +3879,28 @@ def create_native_ollama_server(
                     )
                     heartbeat_thread.start()
 
+                def reset_streamed_answer() -> None:
+                    """Replace a streamed draft before biography recovery emits the corrected answer."""
+                    if not streaming or not streamed_output[0] or stream_disconnected.is_set():
+                        return
+                    reset_item = {
+                        "model": public["name"],
+                        "created_at": public["modified_at"],
+                        "done": False,
+                        "sifo": {"reset_response": True},
+                    }
+                    if self.path == "/api/generate":
+                        reset_item["response"] = ""
+                    else:
+                        reset_item["message"] = {"role": "assistant", "content": ""}
+                    try:
+                        self._write_chunk(_json_bytes(reset_item) + b"\\n")
+                        answer_fragments.clear()
+                        streamed_output[0] = False
+                    except OSError:
+                        stream_disconnected.set()
+                        cancel_event.set()
+
                 if getattr(executor, "supports_sifo_control", False):
                     options["_sifo_cancel_event"] = cancel_event
                     options["_sifo_progress_callback"] = progress
@@ -3890,7 +3912,6 @@ def create_native_ollama_server(
                                 return
                             if biography_retry_enabled:
                                 biography_token_buffer.append(fragment)
-                                return
                             answer_fragments.append(fragment)
                             if self.path == "/api/generate":
                                 item = {
@@ -3948,6 +3969,7 @@ def create_native_ollama_server(
                                 "lead, background/career, major work, and influence. Cite only supplied sources. "
                                 "If a fact is unavailable, omit or qualify it rather than refusing the request."
                             )
+                            reset_streamed_answer()
                             biography_token_buffer.clear()
                             try:
                                 retry_result = executor(model_id, retry_messages, dict(options))
@@ -3960,9 +3982,12 @@ def create_native_ollama_server(
                             if _person_answer_needs_retry(retry_answer, brief=brief_biography):
                                 fallback_answer = _wikipedia_biography_fallback(evidence_sources, latest_user_query)
                                 if fallback_answer:
+                                    reset_streamed_answer()
                                     result = fallback_answer
                                     biography_recovery["extractive_fallback_used"] = True
                                 else:
+                                    if not retry_answer:
+                                        reset_streamed_answer()
                                     result = retry_answer or first_answer
                             else:
                                 result = retry_answer
