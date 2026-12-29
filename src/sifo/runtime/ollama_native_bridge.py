@@ -82,8 +82,9 @@ def _compact_orchestration_guidance(
         lines.append("Resolve references using the conversation history.")
     if intent == "person":
         lines.append(
-            "For a benign public biography, answer directly without apology-only refusal. "
-            "Use the canonical public name; cover identity, background, major work, and influence."
+            "Identify the person and canonical name first. For a benign public biography, answer "
+            "directly without apology-only refusal. Use the canonical public name; cover identity, "
+            "background, major work, and influence."
         )
     if evidence == "insufficient":
         lines.append("No relevant evidence was retrieved; do not imply external verification.")
