@@ -701,7 +701,18 @@ class AnswerOrchestrator:
             query_hash, "reasoning-lens:" + intent, reasoning_options
         )
         workflow_blueprint = list(_WORKFLOW_BLUEPRINTS.get(intent, _WORKFLOW_BLUEPRINTS["factual"]))
-        format_profile = "wikipro" if intent in _WIKIPRO_ARTICLE_INTENTS else "compact"
+        factual_article_request = bool(re.search(
+            r"\\b(?:explain|describe|history|overview|tell me about|what is|what are|why does|why is|"
+            r"how does|how do|who is|who was|where is|jelaskan|sejarah|apa itu|mengapa|bagaimana|"
+            r"siapa|uraikan|ceritakan|gambaran umum)\\b",
+            query,
+            flags=re.IGNORECASE,
+        ))
+        uses_wikipro = (
+            intent in _WIKIPRO_ARTICLE_INTENTS
+            and (intent != "factual" or factual_article_request)
+        )
+        format_profile = "wikipro" if uses_wikipro else "compact"
         scenario_payload = json.dumps(
             {"catalogue": CATALOGUE_VERSION, "intent": intent,
              "format_profile": format_profile, "variation": variation,
@@ -732,6 +743,7 @@ class AnswerOrchestrator:
             intent=intent, confidence=confidence, label=label, blueprint=blueprint,
             variation=variation, language=language, follow_up=follow_up,
             workflow_blueprint=workflow_blueprint,
+            format_profile=format_profile,
         )
         return {
             "route_id": route_id, "scenario_id": scenario_id, "intent": intent,
@@ -753,6 +765,7 @@ class AnswerOrchestrator:
         language: str,
         follow_up: bool,
         workflow_blueprint: Iterable[str],
+        format_profile: str = "compact",
     ) -> str:
         axes = "\n".join(
             f"- {key.replace('_', ' ').title()}: {value}"
@@ -859,7 +872,7 @@ class AnswerOrchestrator:
         )
 
         profile_guidance = ""
-        if intent in _WIKIPRO_ARTICLE_INTENTS:
+        if format_profile == "wikipro":
             if intent == "person":
                 profile_guidance = (
                     "WIKIPRO BIOGRAPHY FORMAT — ABSOLUTE AND MANDATORY FOR EVERY PERSON ARTICLE. "
