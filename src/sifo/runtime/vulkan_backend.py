@@ -8,7 +8,9 @@ reports cache/dispatch telemetry. Non-matmul OLMo operators remain on CPU.
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
+from pathlib import Path
 
 # This backend explicitly means Vulkan; set wgpu selection before importing it.
 os.environ["WGPU_BACKEND_TYPE"] = "Vulkan"
@@ -23,6 +25,112 @@ import numpy as np
 
 
 _MIB = 1024 * 1024
+_GIB = 1024 * _MIB
+_MAX_DEVICE_BUDGET_BYTES = 2 * _GIB
+_DEVICE_HEADROOM_FRACTION = 0.30
+_DEVICE_RUNTIME_RESERVE_BYTES = 128 * _MIB
+
+
+def _device_id(value: Any) -> int | None:
+    if isinstance(value, int):
+        return value
+    if value is None:
+        return None
+    try:
+        return int(str(value).strip(), 0)
+    except ValueError:
+        return None
+
+
+def _probe_linux_vulkan_memory(adapter_info: dict[str, Any]):
+    """Return (total, currently-free, source) only when the adapter can be matched safely.
+
+    wgpu does not expose VK_EXT_memory_budget. On Linux, use a unique DRM
+    device's VRAM counters, or nvidia-smi for a single/matched NVIDIA adapter.
+    UMA adapters use MemAvailable with a deliberately small shared-memory cap.
+    Unknown or ambiguous devices fail closed to the CPU path.
+    """
+    if not sys.platform.startswith("linux"):
+        return None
+    vendor = _device_id(adapter_info.get("vendor"))
+    device_id = _device_id(adapter_info.get("device"))
+    adapter_type = str(adapter_info.get("adapter_type", "unknown")).lower()
+    normalized_type = adapter_type.replace(" ", "").replace("_", "").replace("-", "")
+
+    drm_devices = []
+    for device_path in Path("/sys/class/drm").glob("card[0-9]*/device"):
+        try:
+            raw_vendor = (device_path / "vendor").read_text(encoding="ascii").strip()
+            raw_device = (device_path / "device").read_text(encoding="ascii").strip()
+            drm_vendor = _device_id(raw_vendor)
+            drm_device = _device_id(raw_device)
+            total_path = device_path / "mem_info_vram_total"
+            used_path = device_path / "mem_info_vram_used"
+            if drm_vendor != vendor or not total_path.is_file() or not used_path.is_file():
+                continue
+            total = int(total_path.read_text(encoding="ascii").strip())
+            used = int(used_path.read_text(encoding="ascii").strip())
+            if total > 0 and 0 <= used <= total:
+                drm_devices.append((drm_device, total, total - used, str(device_path)))
+        except (OSError, ValueError):
+            continue
+
+    if len(drm_devices) == 1:
+        _, total, available, source = drm_devices[0]
+        return total, available, "drm:" + source
+    if device_id is not None:
+        matched = [item for item in drm_devices if item[0] == device_id]
+        if len(matched) == 1:
+            _, total, available, source = matched[0]
+            return total, available, "drm:" + source
+
+    # nvidia-smi has a live free-memory counter on proprietary NVIDIA drivers.
+    if vendor == 0x10DE:
+        try:
+            result = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--query-gpu=name,memory.total,memory.used",
+                    "--format=csv,noheader,nounits",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=2.0,
+            )
+            rows = []
+            for line in result.stdout.splitlines():
+                fields = [field.strip() for field in line.split(",")]
+                if len(fields) != 3:
+                    continue
+                try:
+                    total_mib, used_mib = int(fields[1]), int(fields[2])
+                except ValueError:
+                    continue
+                if total_mib > 0 and 0 <= used_mib <= total_mib:
+                    rows.append((fields[0], total_mib * _MIB, (total_mib - used_mib) * _MIB))
+            description = str(
+                adapter_info.get("description") or adapter_info.get("name") or ""
+            ).casefold()
+            matched = [row for row in rows if description and row[0].casefold() in description]
+            selected = matched if len(matched) == 1 else rows if len(rows) == 1 else []
+            if len(selected) == 1:
+                name, total, available = selected[0]
+                return total, available, "nvidia-smi:" + name
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    # Integrated GPUs share system RAM. Limit them to a conservative fraction
+    # of MemAvailable rather than treating nominal system RAM as dedicated VRAM.
+    if normalized_type == "integratedgpu":
+        try:
+            from sifo.runtime.adaptive import read_linux_ram
+            total_ram, available_ram = read_linux_ram()
+        except Exception:
+            total_ram, available_ram = 0, 0
+        if total_ram > 0 and available_ram > 0:
+            return total_ram, min(available_ram, total_ram), "linux-memavailable-uma"
+    return None
 
 
 class VulkanBackendError(RuntimeError):
@@ -105,6 +213,7 @@ class VulkanComputeBackend:
         weight_cache_bytes: int | None = None,
         max_binding_bytes: int | None = None,
         allow_software_adapter: bool | None = None,
+        available_device_memory_bytes: int | None = None,
     ):
         try:
             import wgpu
@@ -149,11 +258,7 @@ class VulkanComputeBackend:
                 raise VulkanBackendError(
                     "Vulkan device reports an invalid compute workgroup dispatch limit"
                 )
-            # Shared-memory GPUs and software adapters must not reserve the
-            # same large cache as a discrete GPU with separate VRAM.
-            adapter_type, software_adapter, default_cache_mib = _adapter_memory_profile(
-                self.adapter
-            )
+            adapter_type, software_adapter, _ = _adapter_memory_profile(self.adapter)
             if allow_software_adapter is None:
                 allow_software_adapter = os.environ.get(
                     "SIFO_VULKAN_ALLOW_SOFTWARE", "0"
@@ -163,7 +268,40 @@ class VulkanComputeBackend:
                     "wgpu selected a software/CPU Vulkan adapter; refusing to use it "
                     "as a GPU accelerator. Set SIFO_VULKAN_ALLOW_SOFTWARE=1 only for debugging."
                 )
-            self.weight_cache_limit_bytes = (
+            memory_profile = (
+                (0, int(available_device_memory_bytes), "explicit-test-or-embedding-budget")
+                if available_device_memory_bytes is not None
+                else _probe_linux_vulkan_memory(self.adapter_info)
+            )
+            if memory_profile is None:
+                raise VulkanBackendError(
+                    "cannot verify free memory for the selected Vulkan adapter; "
+                    "using CPU is safer than risking a GPU hang or out-of-memory failure"
+                )
+            self.device_memory_total_bytes, self.device_memory_available_bytes, memory_source = memory_profile
+            if self.device_memory_available_bytes <= 0:
+                raise VulkanBackendError("Vulkan adapter reports no currently available device memory")
+            # The budget is based on current free memory, not advertised total
+            # VRAM. Keep 30% free for the desktop/driver and cap SIFO at 2 GiB.
+            self.device_memory_budget_bytes = min(
+                _MAX_DEVICE_BUDGET_BYTES,
+                int(self.device_memory_available_bytes * (1.0 - _DEVICE_HEADROOM_FRACTION)),
+            )
+            self.device_memory_reserve_bytes = min(
+                _DEVICE_RUNTIME_RESERVE_BYTES,
+                max(16 * _MIB, int(self.device_memory_budget_bytes * 0.15)),
+            )
+            self.device_allocation_limit_bytes = (
+                self.device_memory_budget_bytes - self.device_memory_reserve_bytes
+            )
+            if self.device_allocation_limit_bytes < 32 * _MIB:
+                raise VulkanBackendError(
+                    "Vulkan free-memory budget is too small after the safety reserve; using CPU"
+                )
+            default_cache_mib = int(
+                (self.device_allocation_limit_bytes * 0.80) // _MIB
+            )
+            requested_cache_bytes = (
                 int(weight_cache_bytes)
                 if weight_cache_bytes is not None
                 else _env_mib(
@@ -172,8 +310,14 @@ class VulkanComputeBackend:
                     allow_zero=True,
                 ) * _MIB
             )
-            if self.weight_cache_limit_bytes < 0:
+            if requested_cache_bytes < 0:
                 raise VulkanBackendError("weight_cache_bytes cannot be negative")
+            # Scratch buffers and transient weights share the same hard device
+            # allocation ceiling. Never let the persistent weight LRU consume it.
+            self.weight_cache_limit_bytes = min(
+                requested_cache_bytes, int(self.device_allocation_limit_bytes * 0.80)
+            )
+            self.memory_budget_source = memory_source
             self._weight_cache: OrderedDict[tuple[Any, ...], tuple[Any, int]] = OrderedDict()
             self._weight_cache_bytes = 0
             self._model_cache_policy: dict[Any, tuple[int | None, bool]] = {}
@@ -219,6 +363,12 @@ class VulkanComputeBackend:
             "max_buffer_size": self._max_buffer_size,
             "max_compute_workgroups_per_dimension": self._max_workgroups,
             "weight_cache_limit_bytes": self.weight_cache_limit_bytes,
+            "device_memory_total_bytes": self.device_memory_total_bytes,
+            "device_memory_available_bytes_at_start": self.device_memory_available_bytes,
+            "device_memory_budget_bytes": self.device_memory_budget_bytes,
+            "device_memory_reserve_bytes": self.device_memory_reserve_bytes,
+            "device_allocation_limit_bytes": self.device_allocation_limit_bytes,
+            "memory_budget_source": self.memory_budget_source,
             "software_adapter": software_adapter,
         }
 
