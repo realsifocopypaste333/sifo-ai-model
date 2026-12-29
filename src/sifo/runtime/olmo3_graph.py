@@ -799,7 +799,8 @@ class OLMo3CPUReferenceGraph:
         self._position += 1
         return hidden
 
-    def logits(self, hidden: np.ndarray, *, vocab_tile: int = 2048) -> np.ndarray:
+    def logits(self, hidden: np.ndarray, *, vocab_tile: int = 8192) -> np.ndarray:
+        """Project vocabulary in larger bounded tiles to reduce per-token GPU dispatches."""
         if vocab_tile < 1:
             raise ValueError("vocab_tile must be positive")
         config = self.model.checkpoint.config
