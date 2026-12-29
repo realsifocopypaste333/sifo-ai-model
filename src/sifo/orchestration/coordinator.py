@@ -64,6 +64,17 @@ _PERSONAL_CUES = re.compile(
     r"proyek saya|file saya|percakapan saya)\b",
     re.IGNORECASE,
 )
+_SELF_REFERENTIAL_CUES = re.compile(
+    r"\b(who are you|what are you|how are you|what can you do|"
+    r"what are your capabilities|tell me about yourself|introduce yourself|"
+    r"who made you|who created you|who developed you|"
+    r"siapa kamu|siapa anda|apa kemampuanmu|apa kemampuan anda|"
+    r"kamu bisa apa|anda bisa apa|ceritakan tentang dirimu|"
+    r"perkenalkan dirimu|siapa yang membuatmu|siapa pembuatmu|"
+    r"where am i|what is my location|where do i live|"
+    r"di mana saya sekarang|dimana saya sekarang|lokasi saya|alamat saya)\b",
+    re.IGNORECASE,
+)
 _CODE_FENCE = re.compile(r"`{3,}[\s\S]*?`{3,}")
 _INLINE_CODE = re.compile(r"`[^`]{1,500}`")
 _URL = re.compile(r"https?://\S+", re.IGNORECASE)
@@ -191,6 +202,8 @@ def _web_policy(
         return False, "web_search_disabled_by_user", "web"
     if _SENSITIVE_CUES.search(question):
         return False, "sensitive_content_not_sent_to_web", "web"
+    if _SELF_REFERENTIAL_CUES.search(question):
+        return False, "assistant_identity_or_private_location_stays_local", "web"
     if _PERSONAL_CUES.search(question):
         return False, "personal_context_stays_local", "web"
     current = bool(_CURRENT_CUES.search(question))
