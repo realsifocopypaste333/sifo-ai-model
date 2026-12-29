@@ -1,5 +1,7 @@
 # Inferensi dan Arsitektur
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 ## Perbedaan utama: SIFO menjalankan jalur inferensi native sendiri
 
 SIFO bukan sekadar frontend untuk daemon Ollama standar atau peluncur llama.cpp. Model referensi OLMo 3 saat ini disimpan di SQLite dan dieksekusi melalui pembaca checkpoint serta graf model native milik SIFO.
@@ -54,13 +56,13 @@ Proyek mengimpor bobot Safetensors BF16 dan aset terkait ke SQLite. Arsitektur y
 
 Runtime harus mempertahankan konfigurasi model yang tepat, termasuk jadwal attention, perilaku sliding-window, positional encoding, tokenizer, template chat, dan semantik cache. Runtime membaca data model melalui antarmuka SQLite checkpoint. Matriks proyeksi besar dapat diproses sebagai ubin baris terbatas; cache tensor dengan batas byte mencegah pemuatan seluruh checkpoint sekaligus.
 
-Alur penerimaan full-checkpoint pada repositori menguji impor checkpoint terpilih, integritas, dan generasi CPU. Ini merupakan pencapaian implementasi yang berarti, bukan jaminan kualitas produksi atau performa pada semua sistem.
+Alur penerimaan full-checkpoint menguji impor dan integritas checkpoint. Generasi CPU hanya jalur referensi/fallback perangkat keras; mesin dengan GPU Vulkan wajib menjalankan inferensi produksi melalui Vulkan. Ini merupakan pencapaian implementasi yang berarti, bukan jaminan kualitas produksi atau performa pada semua sistem.
 
 ## Batas CPU dan Vulkan
 
-CPU adalah jalur eksekusi referensi. Backend Vulkan saat ini mempercepat **perkalian matriks padat**. Attention, RoPE/penanganan posisi, normalisasi, operasi KV-cache, dan pekerjaan graf OLMo 3 lainnya belum seluruhnya dijalankan di GPU.
+Vulkan adalah backend inferensi model produksi yang wajib setiap kali GPU fisik kompatibel Vulkan tersedia. Graf CPU dipertahankan untuk tes referensi/kebenaran dan fallback perangkat keras hanya jika GPU Vulkan kompatibel tidak ada. Operator Vulkan yang belum tersedia adalah error penghambat, bukan alasan fallback CPU. Attention, RoPE/penanganan posisi, normalisasi, operasi KV-cache, dan pekerjaan graf OLMo 3 lainnya belum seluruhnya dijalankan di GPU.
 
-Karena itu SIFO belum menjadi runtime OLMo 3 full-GPU. Dukungan Vulkan bergantung pada loader dan driver GPU. Perangkat yang mendukung Vulkan tidak berarti semua operasi model berjalan di GPU. Proyek belum menerbitkan spesifikasi minimum RAM/VRAM universal yang terverifikasi. Perangkat dengan RAM 2 GB + VRAM 2 GB merupakan target rekayasa untuk diuji, bukan jaminan.
+Karena itu SIFO belum menjadi runtime OLMo 3 full-GPU. Dukungan Vulkan bergantung pada loader dan driver GPU. Cakupan operator Vulkan dan residensi GPU masih harus dilengkapi; operator yang belum didukung tidak boleh diam-diam dijalankan pada CPU. Proyek belum menerbitkan spesifikasi minimum RAM/VRAM universal yang terverifikasi. Perangkat dengan RAM 2 GB + VRAM 2 GB merupakan target rekayasa untuk diuji, bukan jaminan.
 
 ## Protokol kompatibel Ollama bukan inferensi Ollama
 
