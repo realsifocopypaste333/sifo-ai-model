@@ -1907,6 +1907,8 @@ def _verify_answer_format(
     ]
     first_content = next((line.strip() for line in lines if line.strip()), "")
     has_title = bool(re.match(r"^#\s+\S", first_content))
+    h1_count = sum(1 for line in lines if re.match(r"^#\s+\S", line.strip()))
+    has_single_title = has_title and h1_count == 1
     has_markdown_table = _has_markdown_table(lines)
     h2_headings = [
         match.group(1).strip()
@@ -1988,8 +1990,8 @@ def _verify_answer_format(
 
     if wikipro_required and len(words) < 80:
         warnings.append("wikipro_article_too_short")
-    if wikipro_required and not has_title:
-        warnings.append("missing_canonical_title")
+    if wikipro_required and not has_single_title:
+        warnings.append("missing_single_canonical_title")
     if wikipro_required and not has_markdown_table:
         warnings.append("missing_wikipro_facts_table")
     elif wikipro_required and not facts_table_present:
@@ -2070,6 +2072,7 @@ def _verify_answer_format(
         "word_count": len(words),
         "heading_count": len(heading_rows),
         "has_title": has_title,
+        "h1_count": h1_count,
         "has_markdown_table": has_markdown_table,
         "format_profile": "wikipro" if wikipro_required else "standard",
         "table_of_contents_required": bool(toc_required),
@@ -2080,7 +2083,7 @@ def _verify_answer_format(
             "nonempty": bool(text),
             "code_fences_balanced": code_fence_count % 2 == 0,
             "heading_hierarchy_valid": "heading_level_skip" not in warnings,
-            "canonical_title_present_when_required": "missing_canonical_title" not in warnings,
+            "canonical_title_present_when_required": "missing_single_canonical_title" not in warnings,
             "section_headings_present_when_required": "missing_section_headings" not in warnings,
             "wikipro_facts_table_present_when_required": (
                 not wikipro_required or (
