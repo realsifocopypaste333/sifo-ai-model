@@ -306,3 +306,33 @@ def test_native_executor_reports_when_system_template_cannot_fit_context():
             {"role": "system", "content": "S" * 80},
             {"role": "user", "content": "hello"},
         ], {"_sifo_api_mode": "chat", "num_ctx": 32, "num_predict": 4})
+
+
+def test_native_executor_rejects_num_ctx_above_actual_server_graph_budget():
+    class Store:
+        def get_asset_bytes(self, *_args):
+            raise KeyError("no asset")
+
+    class Checkpoint:
+        store = Store()
+
+        def encode(self, text):
+            return [ord(character) for character in text]
+
+        def decode(self, token_ids, *, skip_special_tokens=True):
+            return "".join(chr(token_id) for token_id in token_ids)
+
+    class Model:
+        checkpoint = Checkpoint()
+
+    class Graph:
+        context_tokens = 64
+
+        def generate(self, *_args, **_kwargs):
+            raise AssertionError("invalid context must fail before graph execution")
+
+    execute = create_olmo3_native_executor(Model(), Graph(), "fixture")
+    with pytest.raises(Exception, match="exceeds SIFO server context budget 64"):
+        execute("fixture", [{"role": "user", "content": "hello"}], {
+            "_sifo_api_mode": "generate", "num_ctx": 2048, "num_predict": 8
+        })
