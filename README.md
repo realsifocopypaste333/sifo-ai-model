@@ -44,7 +44,7 @@ The native runtime can read selected tensor chunks and matrix tiles from SQLite 
 
 ### 2. Native inference — not an Ollama or llama.cpp wrapper
 
-The current OLMo 3 path is executed by SIFO's own native runtime. The runtime reads the SQLite checkpoint and performs model execution through SIFO's CPU graph, with limited Vulkan acceleration for dense matrix multiplication.
+The OLMo 3 path is executed by SIFO's native runtime. The default launcher requires a hardware Vulkan adapter and enough configured GPU weight-cache space to keep the complete dense projection and vocabulary weight set resident. Dense matrix multiplication is dispatched to Vulkan; RMSNorm, RoPE, attention, KV-cache updates, activations, embeddings and sampling still use CPU operators. Use `--backend auto` only when CPU fallback is explicitly acceptable.
 
 **SIFO does not need the stock Ollama daemon, `ollama serve`, llama.cpp or `llama-server` to perform this native inference path.** An Ollama-compatible HTTP interface exists so compatible client applications can talk to SIFO; that protocol adapter is a doorway into SIFO, not the engine running the model.
 
@@ -76,8 +76,8 @@ This separation is intentional: model weights do not belong in Git, and the nati
 
 - **Local AI chat** through SIFO's browser interface.
 - **Configurable generation controls** for temperature, top-p and response length, with up to 1,024 new tokens per response.
-- **SQLite-backed OLMo 3 inference** through SIFO's native CPU execution path.
-- **Limited Vulkan acceleration** for dense matrix multiplication on supported systems.
+- **SQLite-backed OLMo 3 inference** through SIFO's native runtime.
+- **Vulkan-required-by-default dense projections** with a full-resident GPU weight-cache admission check on supported systems.
 - **Direct web, news and Wikipedia search** from the chat interface.
 - **Image, video, music and audio discovery** with separate result views and pagination.
 - **A SIFO-owned HTTP service** with an experimental Ollama-compatible subset for client applications.
@@ -127,7 +127,7 @@ Start with the [Getting Started guide](wiki/02-Getting-Started.md), then read th
 
 SIFO's current native reference target is **OLMo 3 1B Stage 4 Instruct**. Its native CPU generation path reads the SQLite-backed checkpoint. The full-checkpoint acceptance workflow tests the configured import, integrity and generation path.
 
-Vulkan currently accelerates dense matrix multiplication only. Attention, positional encoding, normalization, KV-cache operations and other model graph work are not yet fully executed on the GPU. The project has not published a verified minimum RAM/VRAM requirement or a universal performance guarantee.
+Vulkan currently accelerates dense matrix multiplication only. Attention, positional encoding, normalization, KV-cache operations, activations, embedding and sampling still run on CPU. Projection results are synchronously read back to host memory between operators, so this is not yet a device-resident transformer and host/device synchronization remains a bottleneck. The default launcher now requires hardware Vulkan and rejects a GPU cache too small for the complete projection + vocabulary working set; explicitly choose `--backend auto` to permit CPU fallback or `--backend cpu` to force CPU. The project has not published a verified minimum VRAM requirement or a universal performance guarantee.
 
 The SQLite-Git orchestration engine persists and validates workflow actions. Its deterministic planning path does not need an external model; a separate optional model-planning adapter can connect to an Ollama-compatible endpoint when explicitly selected. That optional integration is distinct from, and is not required by, SIFO-native OLMo inference.
 
