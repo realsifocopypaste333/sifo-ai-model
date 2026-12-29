@@ -1171,7 +1171,7 @@ class VulkanComputeBackend:
         found: list[tuple[int, int, Any, int]] = []
         for stored_key, (buffer, size) in self._weight_cache.items():
             if (
-                len(stored_key) != len(prefix) + 5
+                len(stored_key) != len(prefix) + 4
                 or stored_key[:len(prefix)] != prefix
                 or stored_key[-1] != "bfloat16"
             ):
