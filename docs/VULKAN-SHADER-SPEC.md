@@ -81,9 +81,7 @@ changes only the weight-residency strategy. It does not overcommit VRAM.
   weights and retries via tile streaming. If even one active tile cannot be
   allocated, forced mode returns a clear Vulkan error; it never silently runs
   the matrix on CPU.
-- \`auto\` mode may choose CPU before generation when full weight residency
-  does not fit or the correctness/performance benchmark does not qualify the
-  adapter. CPU fallback is not used to disguise a failure in forced Vulkan mode.
+- `auto` mode must select Vulkan whenever a compatible physical Vulkan GPU is available. It must not choose CPU because full weight residency does not fit or a benchmark is unfavorable; use bounded Vulkan tile streaming or return an explicit Vulkan admission/dispatch error. CPU model inference is permitted only when no compatible physical Vulkan GPU exists.
 - \`SIFO_REQUIRE_VULKAN=1\` makes a Vulkan request fail closed when hardware,
   memory admission, shader initialization, or dispatch validation fails.
 
@@ -111,7 +109,7 @@ The GPU-resident implementation is accepted only when all stages below are imple
 4. **KV cache.** Implement GPU-side append/read of ring-window and full-context KV blocks, correct absolute positions, safe wraparound, bounded memory, and explicit reset on cancellation/error. Avoid per-token CPU copies.
 5. **MLP, residual and embedding.** Implement exact SiLU-gated MLP, residual adds, final norm, token embedding lookup, output-head projection and device-side logits preparation. Sampling may begin on GPU only after deterministic parity and random-state semantics are defined.
 6. **Command scheduling and transfers.** Batch multiple operators in command encoders, reuse bind groups/pipelines and staging buffers, avoid queue-wide waits in the token loop, and use asynchronous readback only at actual host-consumption boundaries. Never make a readback asynchronous while the next CPU operator still depends on its contents.
-7. **Capability and memory policy.** Probe physical-device limits/features, validate workgroup/storage limits, and reserve memory headroom. Select Vulkan whenever a compatible physical Vulkan GPU exists. If memory or required capabilities are insufficient, fail before output and report the reason; do not switch model arithmetic to CPU. CPU model inference is allowed only when no compatible physical Vulkan GPU exists. Expose selected adapter, feature set, cache residency, dispatch count, bytes uploaded/read back, synchronization waits, evictions and fallback counters.
+7. **Capability and memory policy.** Probe physical-device limits/features, validate workgroup/storage limits, and reserve headroom. If a compatible physical Vulkan GPU exists, Vulkan is mandatory; if memory or capabilities are insufficient, stop with a clear error instead of moving model arithmetic to CPU. CPU is permitted only when no compatible Vulkan GPU exists. Expose adapter, features, cache residency, dispatch count, upload/readback bytes, synchronization waits, evictions and fallback counters.
 8. **Correctness and performance acceptance.** Compare every operator and full logits against the CPU reference on fixed fixtures and real OLMo 3 checkpoints; include tolerances by dtype and edge cases (long context, SWA wrap, full attention, batch-one decode, prefill chunking, cancellation, OOM and restart). Benchmark warm/cold prefill tokens/s, decode tokens/s, p50/p95 token latency, peak device memory, upload/readback bytes per generated token and CPU utilization. Record GPU model, driver, Vulkan API, compiler/runtime versions, power mode, clock and test command. Do not accept performance based on matmul microbenchmarks alone.
 
 ### Definition of Vulkan max
