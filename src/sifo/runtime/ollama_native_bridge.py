@@ -113,6 +113,22 @@ def _compact_orchestration_guidance(
         lines.append("Translate only; preserve meaning, names, structure, and tone without unsolicited commentary.")
     elif intent == "writing":
         lines.append("Deliver a complete copy-ready draft in the requested medium and tone.")
+    elif intent == "place":
+        lines.append("Separate stable geographic facts from current access, hours, prices, routes, and safety; verify current claims.")
+    elif intent == "cause":
+        lines.append("Separate primary causes from contributing factors and distinguish evidence from interpretation.")
+    elif intent == "recommendation":
+        lines.append("State decision criteria, compare relevant trade-offs, and make only evidence-supported recommendations.")
+    elif intent == "definition":
+        lines.append("Define the concept plainly, explain its boundaries, and include an example when useful.")
+    elif intent == "summary":
+        lines.append("Preserve the source's central meaning, qualifications, and disagreements; do not add new facts.")
+    elif intent == "analysis":
+        lines.append("Separate sourced facts, assumptions, inferences, uncertainty, and material counter-evidence.")
+    elif intent == "math":
+        lines.append("Check arithmetic and units; show formula and substitution for non-trivial calculations.")
+    elif intent == "creative":
+        lines.append("Honor the creative brief, genre, continuity, and stated constraints; avoid factual invention when realism is requested.")
     if evidence == "insufficient":
         lines.append("No relevant evidence was retrieved; do not imply verification and qualify uncertain details.")
     elif evidence == "partial":

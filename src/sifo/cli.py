@@ -572,8 +572,15 @@ def main() -> None:
                 + json.dumps(warm_cache_stats, sort_keys=True),
                 flush=True,
             )
-            runtime_backend = "Vulkan + CPU ops" if backend is not None else "CPU"
-            runtime_device = str(backend.adapter_info) if backend is not None else "CPU reference device"
+            # The native executor may have switched to CPU during the startup
+            # smoke test after a Vulkan failure that occurred before any output.
+            selected_backend = getattr(graph, "backend", None)
+            runtime_backend = "Vulkan + CPU ops" if selected_backend is not None else "CPU"
+            runtime_device = (
+                str(backend.adapter_info)
+                if selected_backend is not None and backend is selected_backend
+                else "CPU reference device"
+            )
             server = create_native_ollama_server(
                 args.host, args.port,
                 models={args.model_id: {

@@ -2559,3 +2559,27 @@ def test_compact_orchestration_guidance_respects_brief_and_evidence_limits():
     assert "No relevant evidence was retrieved" in guidance
     assert "two-column facts table" not in guidance
     assert len(guidance) < 900
+
+
+
+def test_compact_orchestration_guidance_keeps_specialist_contracts_concise():
+    from sifo.runtime.ollama_native_bridge import _compact_orchestration_guidance
+
+    cases = [
+        ("place", "stable geographic facts"),
+        ("cause", "primary causes"),
+        ("recommendation", "decision criteria"),
+        ("definition", "Define the concept"),
+        ("summary", "central meaning"),
+        ("analysis", "sourced facts"),
+        ("math", "arithmetic and units"),
+        ("creative", "creative brief"),
+    ]
+    for intent, expected in cases:
+        guidance = _compact_orchestration_guidance(
+            {"intent": intent, "variation": {"depth": "balanced"}},
+            {"evidence_status": "partial"},
+        )
+        assert expected.lower() in guidance.lower()
+        assert "evidence gaps" in guidance
+        assert len(guidance) < 1_200
