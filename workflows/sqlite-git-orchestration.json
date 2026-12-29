@@ -1,0 +1,64 @@
+{
+  "id": "sqlite-git-orchestration",
+  "version": 1,
+  "description": "Model plans typed Git actions; SQLite stores run state; human approval gates writes.",
+  "inputs": {
+    "repository": {
+      "type": "directory",
+      "required": true
+    },
+    "request": {
+      "type": "string",
+      "required": true
+    },
+    "planner_model": {
+      "type": "string",
+      "required": false
+    }
+  },
+  "steps": [
+    {
+      "id": "register",
+      "tool": "sifo.repo.register",
+      "permissions": [
+        "git.read"
+      ]
+    },
+    {
+      "id": "plan",
+      "tool": "sifo.orchestration.plan",
+      "permissions": [
+        "sqlite.write",
+        "ollama.local.optional"
+      ]
+    },
+    {
+      "id": "approve",
+      "tool": "human.approval",
+      "required": true
+    },
+    {
+      "id": "execute",
+      "tool": "sifo.orchestration.execute",
+      "permissions": [
+        "git.read",
+        "git.write.approved"
+      ]
+    },
+    {
+      "id": "verify",
+      "tool": "sifo.repo.inspect",
+      "permissions": [
+        "git.read"
+      ]
+    }
+  ],
+  "constraints": {
+    "default_deny": true,
+    "model_outputs_typed_actions_only": true,
+    "no_shell": true,
+    "write_requires_approval": true,
+    "repo_scope": "registered_root_only",
+    "audit": "sqlite"
+  }
+}

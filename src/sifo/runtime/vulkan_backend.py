@@ -1,0 +1,766 @@
+"""Bounded, reusable Vulkan compute backend for SIFO's dense projections.
+
+The current implementation accelerates dense matrix/matrix and batch-1
+matrix/vector products through wgpu-native's Vulkan backend. It keeps model
+weights in a byte-bounded device-buffer LRU, reuses scratch buffers, and
+reports cache/dispatch telemetry. Non-matmul OLMo operators remain on CPU.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+# This backend explicitly means Vulkan; set wgpu selection before importing it.
+os.environ["WGPU_BACKEND_TYPE"] = "Vulkan"
+
+from collections import OrderedDict
+from statistics import median
+from threading import RLock
+from time import perf_counter
+from typing import Any
+
+import numpy as np
+
+
+_MIB = 1024 * 1024
+
+
+class VulkanBackendError(RuntimeError):
+    """Vulkan adapter/device/dispatch failure."""
+
+
+def _env_mib(name: str, default: int, *, allow_zero: bool = False) -> int:
+    raw = os.environ.get(name)
+    if raw is None or raw == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError as exc:
+        raise VulkanBackendError(f"{name} must be an integer number of MiB") from exc
+    minimum = 0 if allow_zero else 1
+    if value < minimum:
+        raise VulkanBackendError(f"{name} must be >= {minimum}")
+    return value
+
+
+def _round_capacity(size: int) -> int:
+    """Grow reusable buffers geometrically while retaining four-byte alignment."""
+    required = max(4, (int(size) + 3) & ~3)
+    return 1 << (required - 1).bit_length()
+
+
+def _adapter_memory_profile(adapter: Any) -> tuple[str, bool, int]:
+    """Return normalized type, software flag, and conservative default cache MiB."""
+    info = dict(adapter.info)
+    adapter_type = str(info.get("adapter_type", "unknown"))
+    normalized = (
+        adapter_type.lower()
+        .replace(" ", "")
+        .replace("_", "")
+        .replace("-", "")
+    )
+    software = bool(getattr(adapter, "is_software", False)) or (
+        normalized in {"cpu", "software"}
+    )
+    default_cache_mib = (
+        0 if software
+        else 384 if normalized == "discretegpu"
+        else 128
+    )
+    return adapter_type, software, default_cache_mib
+
+
+class VulkanComputeBackend:
+    """Synchronous matmul backend with reusable GPU weights and bounded VRAM use.
+
+    wgpu exposes device limits, not a portable live VRAM-budget API. The
+    device-weight cache is therefore controlled by an explicit conservative
+    byte cap (default 384 MiB), not by pretending nominal VRAM equals free VRAM.
+    """
+
+    def __init__(
+        self,
+        *,
+        force_fallback_adapter: bool = False,
+        weight_cache_bytes: int | None = None,
+        max_binding_bytes: int | None = None,
+        allow_software_adapter: bool | None = None,
+    ):
+        try:
+            import wgpu
+        except ImportError as exc:
+            raise VulkanBackendError(
+                "Vulkan backend requires the optional 'wgpu' package; install sifo-ai-model[vulkan]"
+            ) from exc
+
+        self.wgpu = wgpu
+        self._lock = RLock()
+        try:
+            self.adapter = wgpu.gpu.request_adapter_sync(
+                power_preference="high-performance",
+                force_fallback_adapter=force_fallback_adapter,
+            )
+            if self.adapter is None:
+                raise VulkanBackendError("no Vulkan adapter was returned")
+            self.device = self.adapter.request_device_sync()
+            self.queue = self.device.queue
+            self.adapter_info = dict(self.adapter.info)
+            self.device_limits = dict(getattr(self.device, "limits", {}) or {})
+            self._max_buffer_size = int(
+                self.device_limits.get("max_buffer_size", 256 * _MIB)
+            )
+            self._max_storage_binding = int(
+                self.device_limits.get("max_storage_buffer_binding_size", 128 * _MIB)
+            )
+            configured_binding = (
+                int(max_binding_bytes)
+                if max_binding_bytes is not None
+                else _env_mib("SIFO_VULKAN_MAX_BINDING_MIB", 32) * _MIB
+            )
+            self.safe_binding_bytes = min(
+                configured_binding, self._max_buffer_size, self._max_storage_binding
+            )
+            if self.safe_binding_bytes < 4:
+                raise VulkanBackendError("Vulkan storage-buffer limit is too small for FP32")
+            self._max_workgroups = int(
+                self.device_limits.get("max_compute_workgroups_per_dimension", 65535)
+            )
+            # Shared-memory GPUs and software adapters must not reserve the
+            # same large cache as a discrete GPU with separate VRAM.
+            adapter_type, software_adapter, default_cache_mib = _adapter_memory_profile(
+                self.adapter
+            )
+            if allow_software_adapter is None:
+                allow_software_adapter = os.environ.get(
+                    "SIFO_VULKAN_ALLOW_SOFTWARE", "0"
+                ).strip().lower() in {"1", "true", "yes"}
+            if software_adapter and not allow_software_adapter:
+                try:
+                    self.device.destroy()
+                except Exception:
+                    pass
+                raise VulkanBackendError(
+                    "wgpu selected a software/CPU Vulkan adapter; refusing to use it "
+                    "as a GPU accelerator. Set SIFO_VULKAN_ALLOW_SOFTWARE=1 only for debugging."
+                )
+            self.weight_cache_limit_bytes = (
+                int(weight_cache_bytes)
+                if weight_cache_bytes is not None
+                else _env_mib(
+                    "SIFO_VULKAN_WEIGHT_CACHE_MIB",
+                    default_cache_mib,
+                    allow_zero=True,
+                ) * _MIB
+            )
+            if self.weight_cache_limit_bytes < 0:
+                raise VulkanBackendError("weight_cache_bytes cannot be negative")
+            self._weight_cache: OrderedDict[tuple[Any, ...], tuple[Any, int]] = OrderedDict()
+            self._weight_cache_bytes = 0
+            self._model_cache_policy: dict[Any, tuple[int | None, bool]] = {}
+            self._scratch_buffers: dict[str, tuple[Any, int]] = {}
+            self._bind_group_cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
+            self._bind_group_cache_limit = 256
+            self._closed = False
+            self._stats = {
+                "weight_cache_hits": 0,
+                "weight_cache_misses": 0,
+                "weight_cache_evictions": 0,
+                "model_cache_admissions": 0,
+                "model_cache_bypasses": 0,
+                "weight_uploads": 0,
+                "scratch_buffer_creations": 0,
+                "bind_group_hits": 0,
+                "bind_group_misses": 0,
+                "dispatches": 0,
+                "readback_bytes": 0,
+            }
+            self._pipeline = self._create_pipeline()
+        except VulkanBackendError:
+            raise
+        except Exception as exc:
+            raise VulkanBackendError(f"Vulkan initialization failed: {exc}") from exc
+
+        self.capability_info = {
+            "backend": "Vulkan",
+            "adapter_type": adapter_type,
+            "safe_storage_binding_bytes": self.safe_binding_bytes,
+            "max_buffer_size": self._max_buffer_size,
+            "max_compute_workgroups_per_dimension": self._max_workgroups,
+            "weight_cache_limit_bytes": self.weight_cache_limit_bytes,
+            "software_adapter": software_adapter,
+        }
+
+    def _create_pipeline(self):
+        wgpu = self.wgpu
+        module = self.device.create_shader_module(code=_MATMUL_WGSL)
+        layout = self.device.create_bind_group_layout(entries=[
+            {"binding": 0, "visibility": wgpu.ShaderStage.COMPUTE,
+             "buffer": {"type": "read-only-storage"}},
+            {"binding": 1, "visibility": wgpu.ShaderStage.COMPUTE,
+             "buffer": {"type": "read-only-storage"}},
+            {"binding": 2, "visibility": wgpu.ShaderStage.COMPUTE,
+             "buffer": {"type": "storage"}},
+            {"binding": 3, "visibility": wgpu.ShaderStage.COMPUTE,
+             "buffer": {"type": "uniform"}},
+        ])
+        pipeline_layout = self.device.create_pipeline_layout(bind_group_layouts=[layout])
+        matrix_pipeline = self.device.create_compute_pipeline(
+            layout=pipeline_layout,
+            compute={"module": module, "entry_point": "main"},
+        )
+        # Batch-1 decode uses a workgroup reduction across the input width;
+        # this avoids a long serial K-loop in every output-neuron invocation.
+        vector_pipeline = self.device.create_compute_pipeline(
+            layout=pipeline_layout,
+            compute={"module": module, "entry_point": "matvec"},
+        )
+        return layout, pipeline_layout, matrix_pipeline, vector_pipeline
+
+    def _ensure_scratch(self, name: str, size: int, usage: int):
+        required = max(4, (int(size) + 3) & ~3)
+        capacity = _round_capacity(required)
+        # A non-power-of-two device limit can make geometric growth overshoot
+        # even though the requested aligned buffer itself is valid.
+        if capacity > self._max_buffer_size and required <= self._max_buffer_size:
+            capacity = required
+        if capacity > self._max_buffer_size:
+            raise VulkanBackendError(
+                f"Vulkan {name} scratch buffer requires {capacity} bytes, "
+                f"device max_buffer_size is {self._max_buffer_size}"
+            )
+        current = self._scratch_buffers.get(name)
+        if current is not None and current[1] >= capacity:
+            return current[0]
+        if current is not None:
+            try:
+                current[0].destroy()
+            except Exception:
+                pass
+            # Cached bind groups retain references to the old scratch buffer.
+            self._bind_group_cache.clear()
+        buffer = self.device.create_buffer(
+            size=capacity, usage=usage, label=f"sifo-{name}-scratch"
+        )
+        self._scratch_buffers[name] = (buffer, capacity)
+        self._stats["scratch_buffer_creations"] += 1
+        return buffer
+
+    def _weight_buffer(
+        self,
+        key: tuple[Any, ...] | None,
+        values: np.ndarray,
+        *,
+        weight_format: str,
+    ) -> tuple[Any, np.ndarray | None, int]:
+        """Return a packed device buffer, upload data on misses, and byte size."""
+        values = np.asarray(values)
+        if weight_format == "float32":
+            packed = np.ascontiguousarray(values, dtype=np.float32).view(np.uint32)
+        elif weight_format == "bfloat16":
+            if values.dtype != np.uint16:
+                raise ValueError("BF16 Vulkan weights must be supplied as uint16 words")
+            flat = np.ascontiguousarray(values).reshape(-1)
+            if flat.size % 2:
+                padded = np.zeros(flat.size + 1, dtype=np.uint16)
+                padded[:-1] = flat
+                flat = padded
+            if sys.byteorder == "little":
+                # BF16 is little-endian in the SQLite checkpoint. On little-
+                # endian hosts, a view packs adjacent words with zero copies.
+                packed = flat.view(np.uint32)
+            else:
+                pairs = flat.reshape(-1, 2)
+                packed = np.empty(pairs.shape[0], dtype=np.uint32)
+                packed[:] = pairs[:, 0]
+                np.bitwise_or(
+                    packed,
+                    pairs[:, 1].astype(np.uint32) << 16,
+                    out=packed,
+                )
+        else:
+            raise ValueError(f"unsupported Vulkan weight format: {weight_format}")
+
+        size = int(packed.nbytes)
+        cache_key = None if key is None else (*key, tuple(values.shape), weight_format)
+        if cache_key is not None:
+            cached = self._weight_cache.pop(cache_key, None)
+            if cached is not None:
+                self._weight_cache[cache_key] = cached
+                self._stats["weight_cache_hits"] += 1
+                return cached[0], None, size
+            self._stats["weight_cache_misses"] += 1
+
+        self._stats["weight_uploads"] += 1
+        if cache_key is not None and self.weight_cache_limit_bytes > 0 and size <= self.weight_cache_limit_bytes:
+            while self._weight_cache and self._weight_cache_bytes + size > self.weight_cache_limit_bytes:
+                _, (evicted_buffer, evicted_size) = self._weight_cache.popitem(last=False)
+                self._weight_cache_bytes -= evicted_size
+                self._stats["weight_cache_evictions"] += 1
+                # Bind groups keep strong references to the evicted buffer.
+                self._bind_group_cache.clear()
+                try:
+                    evicted_buffer.destroy()
+                except Exception:
+                    pass
+            buffer = self.device.create_buffer_with_data(
+                data=packed, usage=self.wgpu.BufferUsage.STORAGE,
+                label=f"sifo-cached-{weight_format}-weight",
+            )
+            self._weight_cache[cache_key] = (buffer, size)
+            self._weight_cache_bytes += size
+            return buffer, None, size
+
+        buffer = self._ensure_scratch(
+            "weight", size,
+            self.wgpu.BufferUsage.STORAGE | self.wgpu.BufferUsage.COPY_DST,
+        )
+        return buffer, packed, size
+
+    def matmul(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
+        """Compute FP32 A @ B using reusable device buffers."""
+        return self._matmul(left, right, cache_key=None, weight_format="float32")
+
+    def matmul_weighted(
+        self,
+        left: np.ndarray,
+        right: np.ndarray,
+        *,
+        cache_key: tuple[Any, ...],
+        cache_model_bytes: int | None = None,
+    ) -> np.ndarray:
+        """Compute FP32 A @ B with whole-model cache admission."""
+        return self._matmul_weighted(
+            left, right, cache_key=cache_key,
+            cache_model_bytes=cache_model_bytes, weight_format="float32",
+        )
+
+    def matmul_bf16_weighted(
+        self,
+        left: np.ndarray,
+        right: np.ndarray,
+        *,
+        cache_key: tuple[Any, ...],
+        cache_model_bytes: int | None = None,
+    ) -> np.ndarray:
+        """Compute FP32 A @ BF16 B, unpacking BF16 on GPU and accumulating FP32."""
+        if np.asarray(right).dtype != np.uint16:
+            raise ValueError("BF16 weight matrices must be encoded as uint16 words")
+        return self._matmul_weighted(
+            left, right, cache_key=cache_key,
+            cache_model_bytes=cache_model_bytes, weight_format="bfloat16",
+        )
+
+    def _matmul_weighted(
+        self,
+        left: np.ndarray,
+        right: np.ndarray,
+        *,
+        cache_key: tuple[Any, ...],
+        cache_model_bytes: int | None,
+        weight_format: str,
+    ) -> np.ndarray:
+        if not isinstance(cache_key, tuple) or not cache_key:
+            raise ValueError("cache_key must be a non-empty tuple")
+        if cache_model_bytes is not None and cache_model_bytes < 0:
+            raise ValueError("cache_model_bytes cannot be negative")
+        model_key = (cache_key[0], weight_format)
+        policy = self._model_cache_policy.get(model_key)
+        if policy is None:
+            admitted = (
+                cache_model_bytes is None
+                or (
+                    self.weight_cache_limit_bytes > 0
+                    and cache_model_bytes <= self.weight_cache_limit_bytes
+                )
+            )
+            self._model_cache_policy[model_key] = (cache_model_bytes, admitted)
+            counter = "model_cache_admissions" if admitted else "model_cache_bypasses"
+            self._stats[counter] += 1
+        else:
+            previous_size, admitted = policy
+            if cache_model_bytes is not None and previous_size is not None and cache_model_bytes != previous_size:
+                raise VulkanBackendError(
+                    f"projection cache size changed for model {model_key[0]!r}"
+                )
+        selected_key = cache_key if admitted else None
+        return self._matmul(left, right, cache_key=selected_key, weight_format=weight_format)
+
+    def _matmul(
+        self,
+        left: np.ndarray,
+        right: np.ndarray,
+        *,
+        cache_key: tuple[Any, ...] | None,
+        weight_format: str,
+    ) -> np.ndarray:
+        # Shared scratch buffers and the wgpu queue are serialized across requests.
+        with self._lock:
+            if self._closed:
+                raise VulkanBackendError("Vulkan backend is closed")
+            a = np.ascontiguousarray(left, dtype=np.float32)
+            b = np.asarray(right)
+            expected_dtype = np.float32 if weight_format == "float32" else np.uint16
+            if b.dtype != expected_dtype:
+                raise ValueError(
+                    f"{weight_format} Vulkan weights must have dtype {np.dtype(expected_dtype)}"
+                )
+            if a.ndim != 2 or b.ndim != 2 or a.shape[1] != b.shape[0]:
+                raise ValueError(f"matmul shape mismatch: {a.shape} @ {b.shape}")
+            m, k = a.shape
+            _, n = b.shape
+            if not m or not n or not k:
+                return np.zeros((m, n), dtype=np.float32)
+
+            input_row_bytes = k * 4
+            if input_row_bytes > self.safe_binding_bytes:
+                raise VulkanBackendError(
+                    f"one FP32 input row requires {input_row_bytes} bytes, "
+                    f"binding budget is {self.safe_binding_bytes}"
+                )
+            row_tile = max(1, min(m, self.safe_binding_bytes // input_row_bytes,
+                                 self._max_workgroups * 16))
+            output = np.empty((m, n), dtype=np.float32)
+            weight_item_bytes = 4 if weight_format == "float32" else 2
+            for row_start in range(0, m, row_tile):
+                row_end = min(m, row_start + row_tile)
+                a_tile = np.ascontiguousarray(a[row_start:row_end])
+                row_count = row_end - row_start
+                if weight_format == "float32":
+                    max_by_weight = self.safe_binding_bytes // input_row_bytes
+                else:
+                    max_by_weight = max(1, (self.safe_binding_bytes // 4) * 2 // k)
+                max_by_output = self.safe_binding_bytes // (row_count * 4)
+                max_by_dispatch = self._max_workgroups * (256 if row_count == 1 else 16)
+                max_cols = max(1, min(n, max_by_weight, max_by_output, max_by_dispatch))
+                for col_start in range(0, n, max_cols):
+                    col_end = min(n, col_start + max_cols)
+                    weight_view = b[:, col_start:col_end]
+                    tile_key = None if cache_key is None else (*cache_key, col_start, col_end)
+                    weight_buffer, upload_data, tile_bytes = self._weight_buffer(
+                        tile_key, weight_view, weight_format=weight_format,
+                    )
+                    logical_bytes = k * (col_end - col_start) * weight_item_bytes
+                    expected_bytes = logical_bytes if weight_format == "float32" else ((logical_bytes + 3) // 4) * 4
+                    if tile_bytes != expected_bytes:
+                        raise VulkanBackendError("invalid packed weight-buffer size")
+                    product = self._dispatch_tile(
+                        a_tile, weight_buffer, col_end - col_start, tile_bytes,
+                        weight_data=upload_data, weight_format=weight_format,
+                    )
+                    output[row_start:row_end, col_start:col_end] = product
+            return output
+
+    def _get_bind_group(
+        self,
+        a_buffer: Any,
+        b_buffer: Any,
+        c_buffer: Any,
+        params_buffer: Any,
+        *,
+        a_bytes: int,
+        b_bytes: int,
+        c_bytes: int,
+    ) -> Any:
+        """Reuse bind groups while the underlying GPU buffers and ranges match."""
+        key = (
+            id(a_buffer), id(b_buffer), id(c_buffer), id(params_buffer),
+            int(a_bytes), int(b_bytes), int(c_bytes),
+        )
+        cached = self._bind_group_cache.pop(key, None)
+        if cached is not None:
+            self._bind_group_cache[key] = cached
+            self._stats["bind_group_hits"] += 1
+            return cached
+
+        self._stats["bind_group_misses"] += 1
+        bind_group = self.device.create_bind_group(
+            layout=self._pipeline[0],
+            entries=[
+                {"binding": 0, "resource": {"buffer": a_buffer, "offset": 0, "size": a_bytes}},
+                {"binding": 1, "resource": {"buffer": b_buffer, "offset": 0, "size": b_bytes}},
+                {"binding": 2, "resource": {"buffer": c_buffer, "offset": 0, "size": c_bytes}},
+                {"binding": 3, "resource": {"buffer": params_buffer, "offset": 0, "size": 16}},
+            ],
+        )
+        self._bind_group_cache[key] = bind_group
+        while len(self._bind_group_cache) > self._bind_group_cache_limit:
+            self._bind_group_cache.popitem(last=False)
+        return bind_group
+
+    def _dispatch_tile(
+        self,
+        a: np.ndarray,
+        b_buffer: Any,
+        n: int,
+        b_bytes: int,
+        *,
+        weight_data: np.ndarray | None = None,
+        weight_format: str = "float32",
+    ) -> np.ndarray:
+        m, k = a.shape
+        expected_bytes = k * n * 4 if weight_format == "float32" else ((k * n + 1) // 2) * 4
+        if n < 1 or b_bytes != expected_bytes:
+            raise VulkanBackendError("invalid Vulkan weight-buffer dimensions")
+        output_bytes = m * n * 4
+        wgpu = self.wgpu
+        try:
+            a_buffer = self._ensure_scratch(
+                "input", a.nbytes,
+                wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_DST,
+            )
+            c_buffer = self._ensure_scratch(
+                "output", output_bytes,
+                wgpu.BufferUsage.STORAGE | wgpu.BufferUsage.COPY_SRC,
+            )
+            params_buffer = self._ensure_scratch(
+                "params", 16,
+                wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST,
+            )
+            self.queue.write_buffer(a_buffer, 0, a)
+            if weight_data is not None:
+                self.queue.write_buffer(b_buffer, 0, weight_data)
+            params = np.asarray([m, n, k, 0 if weight_format == "float32" else 1], dtype=np.uint32)
+            self.queue.write_buffer(params_buffer, 0, params)
+            bind_group = self._get_bind_group(
+                a_buffer, b_buffer, c_buffer, params_buffer,
+                a_bytes=a.nbytes, b_bytes=b_bytes, c_bytes=output_bytes,
+            )
+            encoder = self.device.create_command_encoder(label="sifo-matmul")
+            compute_pass = encoder.begin_compute_pass()
+            vector_mode = m == 1
+            compute_pass.set_pipeline(self._pipeline[3] if vector_mode else self._pipeline[2])
+            compute_pass.set_bind_group(0, bind_group)
+            if vector_mode:
+                compute_pass.dispatch_workgroups((n + 15) // 16, 1, 1)
+            else:
+                compute_pass.dispatch_workgroups((n + 15) // 16, (m + 15) // 16, 1)
+            compute_pass.end()
+            self.queue.submit([encoder.finish()])
+            raw = self.queue.read_buffer(c_buffer, 0, output_bytes)
+            self._stats["dispatches"] += 1
+            self._stats["readback_bytes"] += output_bytes
+            return np.frombuffer(raw, dtype=np.float32).reshape(m, n)
+        except VulkanBackendError:
+            raise
+        except Exception as exc:
+            raise VulkanBackendError(
+                f"Vulkan matmul dispatch failed for {m}x{k} @ {k}x{n}: {exc}"
+            ) from exc
+
+    def benchmark_batch_one(
+        self,
+        *,
+        hidden_size: int,
+        model_projection_bytes: int,
+        repeats: int = 3,
+    ) -> dict[str, float | bool | str]:
+        """Compare real batch-1 Vulkan and NumPy matvec costs before auto-selecting.
+
+        The benchmark uses BF16 weights and passes the *complete model*
+        projection working-set size to the cache admission policy. Therefore
+        it measures repeated weight uploads when the full model cannot fit,
+        and a warm cached-weight path only when the configured GPU cache can
+        actually admit the model. A numerical check is mandatory before the
+        result may be used for backend selection.
+        """
+        if hidden_size < 1 or model_projection_bytes < 0 or repeats < 1:
+            raise ValueError("benchmark dimensions, model bytes and repeats are invalid")
+
+        output_size = min(8192, max(hidden_size, hidden_size * 4))
+        rng = np.random.default_rng(20261228)
+        left = rng.standard_normal((1, hidden_size), dtype=np.float32)
+        source = rng.standard_normal((hidden_size, output_size), dtype=np.float32)
+        source_bits = source.view(np.uint32)
+        words = (
+            source_bits + np.uint32(0x7FFF) + ((source_bits >> 16) & np.uint32(1))
+        ).astype(np.uint32)
+        bf16 = (words >> 16).astype(np.uint16)
+        reference_weights = (
+            bf16.astype(np.uint32) << np.uint32(16)
+        ).view(np.float32)
+        expected = np.matmul(left, reference_weights)
+        cache_key = ("__sifo_startup_benchmark__", hidden_size, output_size)
+
+        def run_gpu():
+            return self.matmul_bf16_weighted(
+                left, bf16,
+                cache_key=cache_key,
+                cache_model_bytes=model_projection_bytes,
+            )
+
+        # Compile the pipeline, populate a possible persistent weight entry,
+        # and reject a broken/incorrect adapter before choosing it.
+        warm_output = run_gpu()
+        if not np.allclose(warm_output, expected, rtol=5e-3, atol=5e-3):
+            raise VulkanBackendError(
+                "Vulkan batch-1 benchmark failed numerical comparison with NumPy"
+            )
+
+        gpu_samples = []
+        for _ in range(repeats):
+            started = perf_counter()
+            actual = run_gpu()
+            gpu_samples.append(perf_counter() - started)
+            if not np.allclose(actual, expected, rtol=5e-3, atol=5e-3):
+                raise VulkanBackendError(
+                    "Vulkan batch-1 benchmark produced inconsistent numerical output"
+                )
+
+        # Warm NumPy's BLAS path separately, then compare medians rather than
+        # trusting one noisy timing sample.
+        np.matmul(left, reference_weights)
+        cpu_samples = []
+        for _ in range(repeats):
+            started = perf_counter()
+            np.matmul(left, reference_weights)
+            cpu_samples.append(perf_counter() - started)
+
+        gpu_seconds = float(median(gpu_samples))
+        cpu_seconds = float(median(cpu_samples))
+        selected = gpu_seconds <= cpu_seconds * 1.15
+
+        # The benchmark's matrix is temporary. Do not leave it occupying
+        # device memory for the actual model session.
+        with self._lock:
+            # A narrow storage-binding limit may split this temporary matrix
+            # into multiple cached column tiles. Remove every tile by prefix.
+            for full_key in tuple(self._weight_cache):
+                if full_key[:len(cache_key)] != cache_key:
+                    continue
+                cached = self._weight_cache.pop(full_key)
+                self._weight_cache_bytes -= int(cached[1])
+                try:
+                    cached[0].destroy()
+                except Exception:
+                    pass
+
+        return {
+            "selected": bool(selected),
+            "gpu_seconds": gpu_seconds,
+            "cpu_seconds": cpu_seconds,
+            "gpu_tokens_per_second_estimate": 1.0 / max(gpu_seconds, 1e-12),
+            "cpu_tokens_per_second_estimate": 1.0 / max(cpu_seconds, 1e-12),
+            "reason": (
+                "Vulkan passed correctness and is within 15% of or faster than NumPy"
+                if selected
+                else "NumPy CPU matvec is more than 15% faster on this device"
+            ),
+        }
+
+    def cache_stats(self) -> dict[str, int]:
+        with self._lock:
+            return {
+                **self._stats,
+                "weight_cache_bytes": int(self._weight_cache_bytes),
+                "weight_cache_limit_bytes": int(self.weight_cache_limit_bytes),
+                "scratch_buffer_bytes": int(sum(size for _, size in self._scratch_buffers.values())),
+            }
+
+    def close(self) -> None:
+        """Release cache/scratch buffers and the logical wgpu device."""
+        with self._lock:
+            if self._closed:
+                return
+            for buffer, _ in self._weight_cache.values():
+                try:
+                    buffer.destroy()
+                except Exception:
+                    pass
+            self._weight_cache.clear()
+            self._weight_cache_bytes = 0
+            self._bind_group_cache.clear()
+            for buffer, _ in self._scratch_buffers.values():
+                try:
+                    buffer.destroy()
+                except Exception:
+                    pass
+            self._scratch_buffers.clear()
+            try:
+                self.device.destroy()
+            except Exception:
+                pass
+            self._closed = True
+
+
+_MATMUL_WGSL = r"""
+struct Params { m: u32, n: u32, k: u32, weight_format: u32 };
+@group(0) @binding(0) var<storage, read> a: array<f32>;
+// FP32 weights are raw u32 bit patterns. BF16 weights are packed two per u32.
+@group(0) @binding(1) var<storage, read> b: array<u32>;
+@group(0) @binding(2) var<storage, read_write> c: array<f32>;
+@group(0) @binding(3) var<uniform> p: Params;
+
+var<workgroup> tile_a: array<f32, 256>;
+var<workgroup> tile_b: array<f32, 256>;
+
+fn weight_value(index: u32) -> f32 {
+    if (p.weight_format == 1u) {
+        let packed = b[index >> 1u];
+        let bits = select(packed & 0xffffu, packed >> 16u, (index & 1u) == 1u);
+        return bitcast<f32>(bits << 16u);
+    }
+    return bitcast<f32>(b[index]);
+}
+
+// Batch-1 decode: one 16x16 workgroup computes 16 output columns.
+// The 16 lanes in local.y split the K dimension and reduce partial sums.
+// Adjacent local.x lanes access adjacent output columns, keeping weight reads
+// coalesced for the row-major [K, N] projection layout.
+var<workgroup> vector_partial: array<f32, 256>;
+@compute @workgroup_size(16, 16, 1)
+fn matvec(
+    @builtin(workgroup_id) group: vec3<u32>,
+    @builtin(local_invocation_id) local: vec3<u32>
+) {
+    let col = group.x * 16u + local.x;
+    let k_lane = local.y;
+    var sum = 0.0;
+    for (var index = k_lane; index < p.k; index = index + 16u) {
+        if (col < p.n) {
+            sum = sum + a[index] * weight_value(index * p.n + col);
+        }
+    }
+    vector_partial[local.y * 16u + local.x] = sum;
+    workgroupBarrier();
+
+    for (var stride = 8u; stride > 0u; stride = stride >> 1u) {
+        if (local.y < stride) {
+            let own = local.y * 16u + local.x;
+            let other = (local.y + stride) * 16u + local.x;
+            vector_partial[own] = vector_partial[own] + vector_partial[other];
+        }
+        workgroupBarrier();
+    }
+    if (local.y == 0u && col < p.n) {
+        c[col] = vector_partial[local.x];
+    }
+}
+
+// Batched matrix path with 16x16 shared-memory tiles.
+@compute @workgroup_size(16, 16, 1)
+fn main(
+    @builtin(workgroup_id) group: vec3<u32>,
+    @builtin(local_invocation_id) local: vec3<u32>
+) {
+    let row = group.y * 16u + local.y;
+    let col = group.x * 16u + local.x;
+    var sum = 0.0;
+    let tiles = (p.k + 15u) / 16u;
+    for (var t = 0u; t < tiles; t = t + 1u) {
+        let ak = t * 16u + local.x;
+        let bk = t * 16u + local.y;
+        if (row < p.m && ak < p.k) { tile_a[local.y * 16u + local.x] = a[row * p.k + ak]; }
+        else { tile_a[local.y * 16u + local.x] = 0.0; }
+        if (bk < p.k && col < p.n) { tile_b[local.y * 16u + local.x] = weight_value(bk * p.n + col); }
+        else { tile_b[local.y * 16u + local.x] = 0.0; }
+        workgroupBarrier();
+        for (var j = 0u; j < 16u; j = j + 1u) {
+            sum = sum + tile_a[local.y * 16u + j] * tile_b[j * 16u + local.x];
+        }
+        workgroupBarrier();
+    }
+    if (row < p.m && col < p.n) {
+        c[row * p.n + col] = sum;
+    }
+}
+"""

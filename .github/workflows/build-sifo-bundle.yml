@@ -1,0 +1,17 @@
+name: Retired legacy SIFO bundle workflow
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# This workflow is intentionally retired. Native SIFO validation lives in ci.yml.
+# Do not add llama.cpp, GGUF, FUSE, external inference servers, or Release packaging here.
+jobs:
+  retired:
+    if: false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Explain retirement
+        run: echo "This legacy bundle workflow is retired; use SIFO native CI."

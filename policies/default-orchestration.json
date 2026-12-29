@@ -1,0 +1,33 @@
+{
+  "id": "sifo-default-orchestration-policy",
+  "version": 1,
+  "default": "deny",
+  "allowed_actions": [
+    "status",
+    "diff",
+    "log",
+    "branches",
+    "create_branch",
+    "stage",
+    "commit",
+    "sqlite_tables",
+    "sqlite_schema",
+    "sqlite_select"
+  ],
+  "prohibited": [
+    "arbitrary_shell",
+    "arbitrary_sql",
+    "force_push",
+    "hard_reset",
+    "clean",
+    "branch_delete",
+    "unrestricted_filesystem",
+    "model_overrides_policy"
+  ],
+  "rules": [
+    "Write actions require explicit approval.",
+    "Only registered Git repository roots may be operated on.",
+    "Model weights and local databases must never be committed to Git.",
+    "SQLite inspection is read-only and bounded to 200 rows / 900 KB output; database paths must be explicitly present in the user's request."
+  ]
+}
