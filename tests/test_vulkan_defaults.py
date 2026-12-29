@@ -17,7 +17,7 @@ def test_native_launcher_prefers_vulkan_with_safe_cpu_fallback_by_default():
     assert 'if [[ "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]' in installer
     assert 'export SIFO_BACKEND' in installer
     assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
-    assert 'free VRAM' in installer
+    assert "free-VRAM" in installer
     assert 'model_cache_bypasses' in cli
     assert 'Vulkan selected but the startup smoke test produced no GPU dispatch' in cli
     backend = (ROOT / "src/sifo/runtime/vulkan_backend.py").read_text(encoding="utf-8")
