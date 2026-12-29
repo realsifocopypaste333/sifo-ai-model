@@ -219,7 +219,7 @@ The human-review dashboard can flag both a question family and a specific variat
 
 ### Full professional format contract delivered to Native OLMo
 
-The selected route's complete planner guidance is now attached to the model context, rather than being reduced to a short summary containing only a few variation choices. This closes the gap between the blueprint stored in SQLite and the instructions actually used by inference.
+The bridge composes a bounded prompt contract from the selected route rather than copying the entire planner guidance verbatim. It carries the route intent, requested depth, evidence status, follow-up rule, a universal editorial contract, family-specific instructions, and the complete mandatory WikiPro shell when the route is an article. The detailed variation choices and workflow blueprint remain versioned and auditable in the route catalogue and SQLite event record; they are not expanded into a large prompt on every turn.
 
 The contract has two layers:
 
@@ -228,7 +228,7 @@ The contract has two layers:
 
 WikiPro is mandatory for every routed substantive knowledge article and every explicit article/essay/biography/profile request, including requests routed through the writing family. A brief request may shorten section prose, but it cannot remove the article shell. Biographies require one canonical H1, a two- or three-sentence lead, a two-column facts table, a right-aligned two-column TOC linking every H2, all four sections in order (Background and early life, Career, Major work and contributions, Influence and legacy), and a final Sources and limitations section. Other WikiPro articles require one subject H1, a direct two- or three-sentence lead, a two-column overview table, the right-aligned complete TOC, at least three substantive sections, and final Sources and limitations. Translations, non-article copy-ready drafts, code-only requests, creative artifacts, and calculations retain their appropriate non-article formats.
 
-To protect context, the bridge forwards at most **10,000 characters** of planner guidance, then adds the compact evidence-status and follow-up rules. This is a bounded instruction payload, not a reduction of the model's output-token limit or conversation context.
+The bridge keeps this composed instruction payload compact so conversation history and retrieved evidence retain room in the context window. This is a prompt-design bound, not a reduction of the model's output-token limit or the checkpoint's context capacity.
 
 This remains model-guided formatting, not a deterministic Markdown renderer. Tests verify that each family receives its format contract and that the full selected contract reaches Native Chat; they cannot guarantee that a generative model will follow every stylistic instruction on every response. Factual correctness and source verification remain separate quality requirements.
 
