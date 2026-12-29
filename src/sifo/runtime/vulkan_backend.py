@@ -178,7 +178,7 @@ def _quantize_bf16_per_output_channel(values: np.ndarray) -> np.ndarray:
 
 
 def _adapter_memory_profile(adapter: Any) -> tuple[str, bool, int]:
-    """Return normalized type, software flag, and conservative default cache MiB."""
+    """Return normalized adapter type, software flag, and legacy cache hint."""
     info = dict(adapter.info)
     adapter_type = str(info.get("adapter_type", "unknown"))
     normalized = (
@@ -201,9 +201,11 @@ def _adapter_memory_profile(adapter: Any) -> tuple[str, bool, int]:
 class VulkanComputeBackend:
     """Synchronous matmul backend with reusable GPU weights and bounded VRAM use.
 
-    wgpu exposes device limits, not a portable live VRAM-budget API. The
-    device-weight cache is therefore controlled by an explicit conservative
-    byte cap (default 384 MiB), not by pretending nominal VRAM equals free VRAM.
+    wgpu exposes device limits, not a portable live VRAM-budget API. On Linux,
+    the backend requires a safely matched live free-memory counter (DRM sysfs
+    or nvidia-smi; UMA uses MemAvailable), reserves driver headroom, and caps
+    all SIFO-owned weight/scratch buffers at 2 GiB in aggregate. Unknown memory
+    capacity fails closed so the caller can use the CPU path.
     """
 
     def __init__(
