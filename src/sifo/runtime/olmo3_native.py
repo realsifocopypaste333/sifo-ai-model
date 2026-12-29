@@ -718,16 +718,64 @@ class SQLiteNativeOLMo3Model:
                 f"fused projection input shape {values.shape} does not match {input_columns}"
             )
         flattened = values.reshape(-1, input_columns)
+        source_dtype = getattr(self, "projection_tile_dtype", "float32")
         if (
             flattened.shape[0] == 1
             and backend is not None
+            and source_dtype == "bfloat16"
             and getattr(self, "projection_weight_format", "bfloat16") == "int8"
-            and callable(getattr(backend, "matmul_int8_weighted", None))
+            and callable(getattr(backend, "matmul_int8_cached", None))
+            and callable(getattr(backend, "has_cached_int8_weight", None))
         ):
-            # Keep each projection on its own stable GPU cache key. This avoids
-            # rebuilding a fused host-side weight matrix on every decode step.
-            return tuple(self.linear(name, values, backend=backend) for name in names)
-        source_dtype = getattr(self, "projection_tile_dtype", "float32")
+            # Prefill stores fused INT8 tiles under stable per-layer keys. Reuse
+            # those buffers directly during single-token decode, without
+            # reconstructing the fused weights from SQLite or the mmap cache.
+            tile_rows = int(self.projection_tile_bytes) // max(1, input_columns * 2)
+            if tile_rows >= 1:
+                planned_tiles = []
+                all_resident = True
+                max_output_rows = max(output_rows for output_rows, _ in shapes)
+                model_id = self.checkpoint.model_id
+                for start in range(0, max_output_rows, tile_rows):
+                    part_specs: list[tuple[int, int]] = []
+                    total_rows = 0
+                    for projection_index, (output_rows, _) in enumerate(shapes):
+                        if start >= output_rows:
+                            continue
+                        stop = min(output_rows, start + tile_rows)
+                        part_specs.append((projection_index, stop))
+                        total_rows += stop - start
+                    cache_key = (
+                        model_id, "fused-projections", *names, start,
+                        tuple(stop for _, stop in part_specs),
+                    )
+                    weight_shape = (input_columns, total_rows)
+                    if not backend.has_cached_int8_weight(
+                        cache_key, weight_shape, left_rows=flattened.shape[0]
+                    ):
+                        all_resident = False
+                        break
+                    planned_tiles.append((start, part_specs, cache_key, weight_shape))
+                if all_resident and planned_tiles:
+                    cached_outputs = [
+                        np.empty((flattened.shape[0], output_rows), dtype=np.float32)
+                        for output_rows, _ in shapes
+                    ]
+                    for start, part_specs, cache_key, weight_shape in planned_tiles:
+                        product = backend.matmul_int8_cached(
+                            flattened, weight_shape, cache_key=cache_key
+                        )
+                        cursor = 0
+                        for projection_index, stop in part_specs:
+                            count = stop - start
+                            cached_outputs[projection_index][:, start:stop] = (
+                                product[:, cursor:cursor + count]
+                            )
+                            cursor += count
+                    return tuple(
+                        output.reshape(*values.shape[:-1], output.shape[-1])
+                        for output in cached_outputs
+                    )
         itemsize = int(getattr(
             self, "projection_source_itemsize",
             2 if source_dtype == "bfloat16" else 4,
@@ -748,10 +796,19 @@ class SQLiteNativeOLMo3Model:
             for output_rows, _ in shapes
         ]
         max_output_rows = max(output_rows for output_rows, _ in shapes)
+        int8_mode = (
+            backend is not None
+            and source_dtype == "bfloat16"
+            and getattr(self, "projection_weight_format", "bfloat16") == "int8"
+            and callable(getattr(backend, "matmul_int8_weighted", None))
+        )
         full_model_bytes = int(getattr(
             self,
-            "device_projection_bytes_bf16" if source_dtype == "bfloat16"
-            else "device_projection_bytes",
+            (
+                "device_projection_cache_bytes_int8" if int8_mode else
+                "device_projection_bytes_bf16" if source_dtype == "bfloat16" else
+                "device_projection_bytes"
+            ),
             0,
         ))
         model_id = self.checkpoint.model_id
@@ -797,7 +854,16 @@ class SQLiteNativeOLMo3Model:
                 model_id, "fused-projections", *names, start,
                 tuple(stop for _, stop, _ in parts),
             )
-            if callable(bf16_matmul):
+            int8_matmul = (
+                getattr(backend, "matmul_int8_weighted", None)
+                if int8_mode else None
+            )
+            if callable(int8_matmul):
+                product = int8_matmul(
+                    flattened, combined.T, cache_key=fused_key,
+                    cache_model_bytes=full_model_bytes,
+                )
+            elif callable(bf16_matmul):
                 product = bf16_matmul(
                     flattened, combined.T, cache_key=fused_key,
                     cache_model_bytes=full_model_bytes,
