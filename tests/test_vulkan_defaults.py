@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_native_launcher_requires_hardware_vulkan_by_default():
+def test_native_launcher_prefers_vulkan_with_safe_cpu_fallback_by_default():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     startup = (ROOT / "packaging/start.sh").read_text(encoding="utf-8")
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
@@ -12,12 +12,12 @@ def test_native_launcher_requires_hardware_vulkan_by_default():
     assert 'default=os.environ.get("SIFO_BACKEND", "vulkan")' in cli
     assert 'BACKEND="vulkan"' in startup
     assert 'SIFO_BACKEND || true' in startup
-    assert 'GPU policy: Vulkan REQUIRED' in startup
+    assert 'GPU policy: Vulkan PREFERRED' in startup
     assert 'SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"' in installer
     assert 'if [[ "$SIFO_BACKEND" == "vulkan"' in installer
     assert 'export SIFO_BACKEND' in installer
     assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
-    assert 'default_cache_mib = 0 if software else 384 if adapter_key == "integratedgpu" else 1280' in installer
+    assert 'free VRAM' in installer
     assert 'model_cache_bypasses' in cli
     assert 'Vulkan selected but the startup smoke test produced no GPU dispatch' in cli
     backend = (ROOT / "src/sifo/runtime/vulkan_backend.py").read_text(encoding="utf-8")
@@ -128,8 +128,10 @@ def test_forced_vulkan_rejects_a_weight_cache_that_cannot_hold_the_full_model(mo
         projection_weight_format="int8",
         device_projection_cache_bytes_int8=101,
     )
-    with pytest.raises(RuntimeError, match="complete model"):
-        _select_olmo3_backend(model, "vulkan", log=lambda _: None)
+    selected, report = _select_olmo3_backend(model, "vulkan", log=lambda _: None)
+    assert selected is None
+    assert report["reason"] == "gpu_weight_working_set_exceeds_cache"
+    assert report["fallback"] == "cpu"
     assert backend.closed is True
 
 
