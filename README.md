@@ -1,5 +1,7 @@
 # SIFO — A Native AI Platform Built Around SQLite
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 **Bahasa / Language:** [Bahasa Indonesia — README](README.id.md) · [Wiki Indonesia](wiki/id/Home.md) | [English README](README.md) · [English Wiki](wiki/Home.md)
 
 
@@ -44,7 +46,7 @@ The native runtime can read selected tensor chunks and matrix tiles from SQLite 
 
 ### 2. Native inference — not an Ollama or llama.cpp wrapper
 
-The OLMo 3 path is executed by SIFO's native runtime. The default launcher requires a hardware Vulkan adapter and enough configured GPU weight-cache space to keep the complete dense projection and vocabulary weight set resident. Dense matrix multiplication is dispatched to Vulkan; RMSNorm, RoPE, attention, KV-cache updates, activations, embeddings and sampling still use CPU operators. Use `--backend auto` only when CPU fallback is explicitly acceptable.
+SIFO's production inference backend is Vulkan whenever a compatible physical Vulkan GPU is available. Model operators implemented by the Vulkan graph must execute on that GPU; missing kernels or insufficient device memory produce an explicit error, never a CPU execution fallback. CPU-only model inference is allowed solely on machines without a compatible physical Vulkan GPU. CPU remains available for SQLite I/O, bounded RAM staging, tokenization/control flow and reference tests.
 
 **SIFO does not need the stock Ollama daemon, `ollama serve`, llama.cpp or `llama-server` to perform this native inference path.** An Ollama-compatible HTTP interface exists so compatible client applications can talk to SIFO; that protocol adapter is a doorway into SIFO, not the engine running the model.
 
@@ -125,9 +127,9 @@ Start with the [Getting Started guide](wiki/02-Getting-Started.md), then read th
 
 ## Current capabilities and honest boundaries
 
-SIFO's current native reference target is **OLMo 3 1B Stage 4 Instruct**. Its native CPU generation path reads the SQLite-backed checkpoint. The full-checkpoint acceptance workflow tests the configured import, integrity and generation path.
+SIFO's current native reference target is **OLMo 3 1B Stage 4 Instruct**. The CPU graph is retained as a correctness/reference path and as a hardware-compatibility fallback only when no compatible physical Vulkan GPU exists. On Vulkan-capable systems, production model inference must select Vulkan; the full-checkpoint workflow validates import, integrity and the selected backend.
 
-Vulkan currently accelerates dense matrix multiplication only. Attention, positional encoding, normalization, KV-cache operations, activations, embedding and sampling still run on CPU. Projection results are synchronously read back to host memory between operators, so this is not yet a device-resident transformer and host/device synchronization remains a bottleneck. The default launcher now requires hardware Vulkan and rejects a GPU cache too small for the complete projection + vocabulary working set; explicitly choose `--backend auto` to permit CPU fallback or `--backend cpu` to force CPU. The project has not published a verified minimum VRAM requirement or a universal performance guarantee. See [the end-to-end Vulkan-resident execution gate](docs/VULKAN-SHADER-SPEC.md#end-to-end-olmo-3-gpu-resident-execution-gate) for the explicit operator, parity and performance acceptance criteria.
+Vulkan currently accelerates dense matrix multiplication only. Attention, positional encoding, normalization, KV-cache operations, activations, embedding and sampling still run on CPU. Projection results are synchronously read back to host memory between operators, so this is not yet a device-resident transformer and host/device synchronization remains a bottleneck. The default launcher requires hardware Vulkan whenever a compatible GPU is present. If Vulkan initialization or a required allocation/operator fails, inference stops with an explicit error rather than switching to CPU. CPU-only inference is reserved for systems with no compatible physical Vulkan GPU. The project has not published a verified minimum VRAM requirement or a universal performance guarantee. See [the end-to-end Vulkan-resident execution gate](docs/VULKAN-SHADER-SPEC.md#end-to-end-olmo-3-gpu-resident-execution-gate) for the explicit operator, parity and performance acceptance criteria.
 
 The SQLite-Git orchestration engine persists and validates workflow actions. Its deterministic planning path does not need an external model; a separate optional model-planning adapter can connect to an Ollama-compatible endpoint when explicitly selected. That optional integration is distinct from, and is not required by, SIFO-native OLMo inference.
 
