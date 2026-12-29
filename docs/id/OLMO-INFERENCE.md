@@ -62,3 +62,8 @@ Mode cache INT8 adalah jalur bobot aproksimasi, bukan inferensi BF16 yang identi
 
 
 Untuk perangkat dengan RAM kecil, LRU proyeksi hasil decode di host dibatasi default 128 MiB, bukan memakai hampir seluruh memori yang sedang tersedia. Setel `SIFO_HOST_PROJECTION_CACHE_MIB` untuk menaikkan batas pada sistem CPU-only dengan RAM lebih besar, atau gunakan `0` agar tile BF16 tetap file-backed. Cache projection mmap yang dapat dibangun ulang tetap diverifikasi checksum dan sumber otoritatifnya tetap SQLite.
+
+
+### Prefill prompt dengan memori terbatas
+
+Prefill prompt diproses dalam potongan 128 token. K/V untuk layer aktif disiapkan bertahap, lalu aktivasi query, output attention, dan MLP gate/up dihitung per potongan. K/V layer baru dimasukkan ke cache full-attention atau ring SWA setelah seluruh layer selesai. Posisi absolut query/key menjaga causal masking lintas batas potongan, dan sliding-window attention melewati tile key yang lebih tua dari jendela aktif. Cara ini mengurangi puncak penggunaan memori aktivasi; batas jumlah token prompt tidak dikurangi dan teks prompt tidak dibuang. Prefill bertahap diuji terhadap forward token sekuensial dan attention sliding-window full-sequence.
