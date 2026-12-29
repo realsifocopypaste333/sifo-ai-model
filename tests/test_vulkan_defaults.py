@@ -955,3 +955,126 @@ def test_vulkan_backend_releases_device_when_pipeline_initialization_fails(monke
     with pytest.raises(VulkanBackendError, match="Vulkan initialization failed"):
         VulkanComputeBackend(weight_cache_bytes=0, available_device_memory_bytes=512 * 1024 * 1024)
     assert state["destroyed"] is True
+
+
+def test_vulkan_device_budget_is_capped_at_2gib_and_keeps_headroom(monkeypatch):
+    import sys
+    import types
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Device:
+        limits = {
+            "max_buffer_size": 4 * 1024 * 1024 * 1024,
+            "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        queue = object()
+        def destroy(self):
+            pass
+
+    class Adapter:
+        info = {"adapter_type": "DiscreteGpu", "vendor": "0x10de"}
+        is_software = False
+        def request_device_sync(self):
+            return Device()
+
+    fake_wgpu = types.SimpleNamespace(
+        gpu=types.SimpleNamespace(
+            request_adapter_sync=lambda **kwargs: Adapter()
+        )
+    )
+    monkeypatch.setitem(sys.modules, "wgpu", fake_wgpu)
+    monkeypatch.setattr(
+        VulkanComputeBackend, "_create_pipeline",
+        lambda self: (None, None, None, None),
+    )
+
+    backend = VulkanComputeBackend(
+        available_device_memory_bytes=8 * 1024 * 1024 * 1024,
+        weight_cache_bytes=4 * 1024 * 1024 * 1024,
+    )
+    try:
+        assert backend.device_memory_budget_bytes == 2 * 1024 * 1024 * 1024
+        assert backend.device_allocation_limit_bytes < backend.device_memory_budget_bytes
+        assert backend.weight_cache_limit_bytes <= int(
+            backend.device_allocation_limit_bytes * 0.80
+        )
+        assert backend.device_memory_reserve_bytes > 0
+    finally:
+        backend.close()
+
+
+def test_vulkan_2gib_available_gpu_uses_only_a_headroom_adjusted_fraction(monkeypatch):
+    import sys
+    import types
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Device:
+        limits = {
+            "max_buffer_size": 2 * 1024 * 1024 * 1024,
+            "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        queue = object()
+        def destroy(self):
+            pass
+
+    class Adapter:
+        info = {"adapter_type": "DiscreteGpu", "vendor": "0x1002"}
+        is_software = False
+        def request_device_sync(self):
+            return Device()
+
+    fake_wgpu = types.SimpleNamespace(
+        gpu=types.SimpleNamespace(
+            request_adapter_sync=lambda **kwargs: Adapter()
+        )
+    )
+    monkeypatch.setitem(sys.modules, "wgpu", fake_wgpu)
+    monkeypatch.setattr(
+        VulkanComputeBackend, "_create_pipeline",
+        lambda self: (None, None, None, None),
+    )
+    available = 2 * 1024 * 1024 * 1024
+    backend = VulkanComputeBackend(available_device_memory_bytes=available)
+    try:
+        assert backend.device_memory_budget_bytes == int(available * 0.70)
+        assert backend.device_memory_budget_bytes < available
+        assert backend.weight_cache_limit_bytes < backend.device_allocation_limit_bytes
+    finally:
+        backend.close()
+
+
+def test_vulkan_allocation_guard_rejects_request_above_aggregate_budget():
+    import pytest
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend.device_allocation_limit_bytes = 1024
+    backend._weight_cache_bytes = 0
+    backend._weight_cache = {}
+    backend._scratch_buffers = {}
+    backend._stats = {"weight_cache_evictions": 0, "device_budget_evictions": 0}
+    backend._bind_group_cache = {}
+    with pytest.raises(VulkanBackendError, match="exceeds the safe device budget"):
+        backend._make_device_room(1025)
+
+
+def test_requested_vulkan_falls_back_to_cpu_when_adapter_initialization_fails(monkeypatch):
+    import sys
+    import types
+    from sifo.cli import _select_olmo3_backend
+
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    class BrokenBackend:
+        def __init__(self):
+            raise RuntimeError("no safe VRAM budget")
+    module.VulkanComputeBackend = BrokenBackend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+
+    selected, report = _select_olmo3_backend(
+        types.SimpleNamespace(), "vulkan", log=lambda _: None
+    )
+    assert selected is None
+    assert report["fallback"] == "cpu"
+    assert report["reason"] == "vulkan_unavailable_or_unsafe"
