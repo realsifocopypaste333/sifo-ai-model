@@ -513,6 +513,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      code.push("<code>"+item+"</code>");
      return "%%INLINECODE"+(code.length-1)+"%%";
     });
+    text=text.replace(/\[([^\]]+)\]\(#([\p{L}\p{N}_-]+)\)/gu,
+     (_,label,anchor)=>'<a href="#'+anchor+'">'+label+"</a>");
     text=text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
      (_,label,url)=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+label+"</a>");
     text=text.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>");
@@ -532,6 +534,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    const flushAll=()=>{flushParagraph();flushList()};
    const tableCells=line=>line.trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(cell=>cell.trim());
    const fence=String.fromCharCode(96).repeat(3);
+   const headingIds=new Set();
    for(let i=0;i<lines.length;i++){
     const line=lines[i];
     if(codeLines!==null){
@@ -559,7 +562,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     const heading=line.match(/^(#{1,6})\s+(.+)$/);
     if(heading){
      flushAll();const level=heading[1].length;
-     output.push("<h"+level+">"+inline(heading[2])+"</h"+level+">");continue;
+     const baseSlug=heading[2].normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
+     let slug=baseSlug,suffix=1;
+     while(headingIds.has(slug)){slug=baseSlug+"-"+suffix++}
+     headingIds.add(slug);
+     const anchor=level===2?' id="'+esc(slug)+'"':"";
+     output.push("<h"+level+anchor+">"+inline(heading[2])+"</h"+level+">");continue;
     }
     if(line.includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
      flushAll();
