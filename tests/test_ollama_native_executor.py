@@ -82,14 +82,18 @@ def test_native_ollama_executor_uses_chat_template_and_serialized_graph():
         "_sifo_token_callback": token_callback,
     })
     assert result == "native completion"
-    assert graph.calls == [(
-        "user=hi;assistant=",
-        {"max_new_tokens": 12, "temperature": 0.2, "top_k": 8,
-         "top_p": 0.9, "seed": 4, "repeat_penalty": 1.0,
-         "repeat_last_n": 64, "stop": [],
-         "prompt_token_ids": [1, 2],
-         "token_callback": token_callback},
-    )]
+    assert len(graph.calls) == 1
+    prompt, generation_options = graph.calls[0]
+    assert prompt == "user=hi;assistant="
+    assert {key: value for key, value in generation_options.items()
+            if key != "token_callback"} == {
+        "max_new_tokens": 12, "temperature": 0.2, "top_k": 8,
+        "top_p": 0.9, "seed": 4, "repeat_penalty": 1.0,
+        "repeat_last_n": 64, "stop": [], "prompt_token_ids": [1, 2],
+    }
+    assert callable(generation_options["token_callback"])
+    generation_options["token_callback"]("wrapped callback")
+    assert streamed == ["wrapped callback"]
 
 
 
