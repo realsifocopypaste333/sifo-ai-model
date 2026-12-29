@@ -2196,20 +2196,20 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         "127.0.0.1", 0,
         models={"fixture": {"name": "sifo/fixture"}},
         executor=lambda model, messages, options: received.append(messages) or (
-            "# Richard Stallman\\n\\n"
+            "# Richard Stallman\n\n"
             "Richard Stallman is a programmer and free-software activist known for initiating "
             "the GNU Project and helping establish the Free Software Foundation. His work "
-            "influenced the free-software movement and software licensing practices.\\n\\n"
-            "| Field | Details |\\n|---|---|\\n"
-            "| Occupation | Programmer and free-software activist |\\n"
-            "| Known for | GNU Project and free-software advocacy |\\n\\n"
-            "## Background and early life\\n"
-            "His early computing work preceded the GNU Project.\\n\\n"
-            "## Career\\n"
-            "He developed software and advocated for users' software freedoms.\\n\\n"
-            "## Major work and contributions\\n"
-            "His work includes GNU tools and the GNU General Public License.\\n\\n"
-            "## Influence and legacy\\n"
+            "influenced the free-software movement and software licensing practices.\n\n"
+            "| Field | Details |\n|---|---|\n"
+            "| Occupation | Programmer and free-software activist |\n"
+            "| Known for | GNU Project and free-software advocacy |\n\n"
+            "## Background and early life\n"
+            "His early computing work preceded the GNU Project.\n\n"
+            "## Career\n"
+            "He developed software and advocated for users' software freedoms.\n\n"
+            "## Major work and contributions\n"
+            "His work includes GNU tools and the GNU General Public License.\n\n"
+            "## Influence and legacy\n"
             "His writing and activism influenced the free-software movement."
         ),
     )
