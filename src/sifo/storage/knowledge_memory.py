@@ -23,6 +23,7 @@ _MAX_CONTENT_CHARS = 200_000
 _MAX_QUERY_CHARS = 2_000
 _MAX_METADATA_CHARS = 16_000
 _MAX_BATCH_RECORDS = 500
+_MAX_TITLE_VOCABULARY = 5_000
 _ALLOWED_STORED_TRUST = {"unverified"}
 _SEARCHABLE_TRUST = ("reviewed", "verified")
 
@@ -356,7 +357,8 @@ class SQLiteKnowledgeMemory:
             trust_sql = "" if include_unverified else " AND trust IN ('reviewed','verified')"
             title_rows = conn.execute(
                 "SELECT DISTINCT title FROM knowledge_records "
-                "WHERE title <> ''" + trust_sql + " ORDER BY title"
+                "WHERE title <> ''" + trust_sql + " ORDER BY title LIMIT ?",
+                (_MAX_TITLE_VOCABULARY,),
             ).fetchall()
             tokens = {
                 token.casefold()
