@@ -1326,6 +1326,7 @@ function safeExternalUrl(value){
   c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);if(x.answerOrchestration&&x.answerOrchestration.label){
     const strategy=document.createElement("div");strategy.className="answer-strategy-note";
     strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label);
+    if(x.answerOrchestration.scenario_id)strategy.textContent+=" · scenario "+String(x.answerOrchestration.scenario_id);
     if(x.answerOrchestration.follow_up)strategy.textContent+=" · follow-up context";
     body.append(strategy);
    }if(Array.isArray(x.memorySources)&&x.memorySources.length){
@@ -1350,6 +1351,7 @@ function safeExternalUrl(value){
     const decision=String(x.coordinator.decision).replace(/_/g," ");
     const evidence=String(x.coordinator.evidence_status||"not assessed").replace(/_/g," ");
     research.textContent="Coordinator · "+decision+" · evidence "+evidence;
+    if(x.coordinator.scenario_id)research.textContent+=" · scenario "+String(x.coordinator.scenario_id);
     const stepLabels={
      question_routing:"route",local_memory_retrieval:"local",evidence_assessment:"assess",
      web_search:"web",bounded_page_extraction:"pages",evidence_assembly:"assemble",
@@ -1494,7 +1496,10 @@ function safeExternalUrl(value){
     const tagSummary=Object.entries(tags).sort((a,b)=>Number(b[1])-Number(a[1]))
      .slice(0,4).map(([tag,count])=>tag+" "+Number(count)).join(" · ");
     $("answerOrchestrationStats").textContent=
-     (Number(info.intent_families)||0)+" question families · "+formatted+
+     (Number(info.intent_families)||0)+" question families · "+
+     (Number(info.workflow_blueprints)||0)+" blueprints / "+
+     (Number(info.workflow_stages)||0)+" workflow stages · "+
+     (Number(info.scenarios_recorded)||0)+" scenarios · "+formatted+
      " theoretical combinations · "+(Number(info.routes_recorded)||0)+
      " routes · "+(Number(coordinator.web_search_attempted)||0)+
      " web searches · "+(Number(coordinator.web_pages_read)||0)+
