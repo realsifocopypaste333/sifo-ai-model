@@ -578,3 +578,10 @@ def test_wikipro_right_aligned_toc_wrapper_is_rendered_as_safe_responsive_naviga
     assert 'class="wikipro-toc" aria-label="Table of contents"' in WEB_CHAT_HTML
     assert ".wikipro-toc{float:right" in WEB_CHAT_HTML
     assert "@media(max-width:640px){.wikipro-toc{float:none" in WEB_CHAT_HTML
+
+
+def test_wikipro_contents_links_resolve_to_real_unicode_heading_ids():
+    assert r'text.replace(/\[([^\]]+)\]\(#([\p{L}\p{N}_-]+)\)/gu' in WEB_CHAT_HTML
+    assert 'const headingIds=new Set()' in WEB_CHAT_HTML
+    assert 'heading[2].normalize("NFKC").toLowerCase()' in WEB_CHAT_HTML
+    assert 'const anchor=level===2?' in WEB_CHAT_HTML
