@@ -1,5 +1,7 @@
 # SIFO Model Package Format and Ollama Compatibility Bridge
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## Purpose
 
 SIFO needs its own portable model format and an Ollama-compatible presentation layer. The model itself remains a SIFO model. Ollama is a client/protocol compatibility surface, not the owner or executor of the model.
@@ -30,7 +32,7 @@ The current exporter stores both weights and model assets as independently index
 - tensor inventory: names, shapes, dtype, layout, chunk/shard locator, byte count and SHA-256;
 - tokenizer/processor/template asset inventory and hashes;
 - quantization lineage and source tensor mapping where applicable;
-- minimum runtime ABI, required operators, CPU/Vulkan capability claims and explicit unsupported features;
+- minimum runtime ABI, required operators, mandatory Vulkan capability requirements and CPU-only hardware-fallback claims and explicit unsupported features;
 - resource profile (measured or estimated RAM, VRAM, context/KV budget);
 - package integrity inventory and signature metadata where available.
 
@@ -48,12 +50,12 @@ A normal Ollama CLI does not load arbitrary custom tensor formats from disk. It 
 2. SIFO starts its own compatibility service, using `sifo ollama-native-serve`.
 3. The service implements Ollama-compatible HTTP endpoints and reports SIFO model IDs through `GET /api/tags`.
 4. Ollama CLI/apps connect to the SIFO service endpoint. The model appears in `ollama list` and can be selected with `ollama run <name>`.
-5. Requests route directly to SIFO Model Council -> SIFO native CPU/Vulkan runtime -> SQLite-Git tensor store.
+5. Requests route directly to SIFO Model Council -> mandatory Vulkan runtime when a compatible physical GPU exists (CPU-only hardware fallback otherwise) -> SQLite-Git tensor store.
 
 Example:
 
 ```bash
-sifo ollama-native-serve --host 127.0.0.1 --port 11435 --backend auto
+sifo ollama-native-serve --host 127.0.0.1 --port 11435 --backend vulkan
 OLLAMA_HOST=http://127.0.0.1:11435 ollama list
 OLLAMA_HOST=http://127.0.0.1:11435 ollama run sifo/olmo3:stage4
 ```
@@ -74,7 +76,7 @@ SIFO may offer an optional export to another format only as an explicit interope
 - Corrupt hashes, path traversal, unsupported adapters, missing assets and incompatible runtime ABI fail closed.
 - `sifo ollama-native-serve` lists the loaded SIFO model through `/api/tags`.
 - Official Ollama CLI `list`, `show` and `run` work against the SIFO endpoint for supported operations.
-- A real generation trace proves inference is executed by SIFO native CPU/Vulkan graph and SQLite tensor reader.
+- A real generation trace proves inference is executed by SIFO Vulkan graph (CPU-only hardware fallback only without a compatible physical Vulkan GPU) and SQLite tensor reader.
 - No Ollama/llama.cpp inference subprocess is started.
 - Existing Ollama installation, model store, service, Vulkan stack and configuration remain untouched.
 
