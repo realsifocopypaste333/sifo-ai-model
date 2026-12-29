@@ -238,7 +238,7 @@ _INTENTS: tuple[dict[str, Any], ...] = (
         "priority": 91,
         "patterns": (
             r"\b(calculate|solve|equation|formula|percentage|convert\s+\d|how\s+many)\b",
-            r"\bcompute\s+(?:\d|(?:the\s+)?(?:value|sum|product|determinant|integral|derivative|eigenvalue|probability|percentage|mean|median|total|result))\b",
+            r"\bcompute\s+(?:\d+(?:[.,]\d+)?|(?:the\s+)?(?:value|sum|product|determinant|integral|derivative|eigenvalue|probability|percentage|mean|median|total|result))\b",
             r"\b(hitung|kalkulasi|persamaan|rumus|berapa\s+hasil|persentase)\b",
             r"[0-9]\s*[+*/=^]\s*[0-9]",
         ),
