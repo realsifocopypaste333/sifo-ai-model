@@ -383,6 +383,72 @@ class VulkanComputeBackend:
             cache_model_bytes=cache_model_bytes, weight_format="int8",
         )
 
+    def _int8_cache_tile_keys(
+        self,
+        cache_key: tuple[Any, ...],
+        weight_shape: tuple[int, int],
+        *,
+        left_rows: int,
+    ) -> tuple[tuple[Any, ...], ...]:
+        k, n = (int(weight_shape[0]), int(weight_shape[1]))
+        if k < 1 or n < 1 or left_rows < 1:
+            return ()
+        input_row_bytes = k * 4
+        row_tile = max(1, min(
+            left_rows, self.safe_binding_bytes // input_row_bytes,
+            self._max_workgroups * 16, 512,
+        ))
+        row_count = min(left_rows, row_tile)
+        max_by_weight = max(1, self.safe_binding_bytes // (k + 4))
+        max_by_output = self.safe_binding_bytes // (row_count * 4)
+        max_by_dispatch = self._max_workgroups * (256 if row_count == 1 else 16)
+        max_cols = max(1, min(n, max_by_weight, max_by_output, max_by_dispatch))
+        return tuple(
+            (
+                *cache_key, start, min(n, start + max_cols),
+                (k, min(max_cols, n - start)), "int8",
+            )
+            for start in range(0, n, max_cols)
+        )
+
+    def has_cached_int8_weight(
+        self,
+        cache_key: tuple[Any, ...],
+        weight_shape: tuple[int, int],
+        *,
+        left_rows: int = 1,
+    ) -> bool:
+        """Check that every INT8 column tile is resident before skipping host reads."""
+        if not isinstance(cache_key, tuple) or not cache_key:
+            return False
+        with self._lock:
+            policy = self._model_cache_policy.get((cache_key[0], "int8"))
+            if policy is None or not policy[1]:
+                return False
+            keys = self._int8_cache_tile_keys(
+                cache_key, weight_shape, left_rows=left_rows
+            )
+            return bool(keys) and all(key in self._weight_cache for key in keys)
+
+    def matmul_int8_cached(
+        self,
+        left: np.ndarray,
+        weight_shape: tuple[int, int],
+        *,
+        cache_key: tuple[Any, ...],
+    ) -> np.ndarray:
+        """Run using resident INT8 GPU tiles without loading source weights from host memory."""
+        if not self.has_cached_int8_weight(
+            cache_key, weight_shape, left_rows=int(np.asarray(left).shape[0])
+        ):
+            raise VulkanBackendError("requested INT8 projection is not fully resident in the GPU cache")
+        # This zero-stride shape-only view is safe because the cache check above
+        # guarantees _weight_buffer returns before it reads or quantizes values.
+        dummy = np.broadcast_to(np.zeros(1, dtype=np.uint16), weight_shape)
+        return self._matmul(
+            left, dummy, cache_key=cache_key, weight_format="int8"
+        )
+
     def _matmul_weighted(
         self,
         left: np.ndarray,
@@ -450,8 +516,11 @@ class VulkanComputeBackend:
                     f"one FP32 input row requires {input_row_bytes} bytes, "
                     f"binding budget is {self.safe_binding_bytes}"
                 )
-            row_tile = max(1, min(m, self.safe_binding_bytes // input_row_bytes,
-                                 self._max_workgroups * 16))
+            row_tile = max(1, min(
+                m, self.safe_binding_bytes // input_row_bytes,
+                self._max_workgroups * 16,
+                512 if weight_format == "int8" else m,
+            ))
             output = np.empty((m, n), dtype=np.float32)
             weight_item_bytes = (
                 4 if weight_format == "float32" else 1 if weight_format == "int8" else 2
