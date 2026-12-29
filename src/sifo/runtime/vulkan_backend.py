@@ -791,7 +791,8 @@ class VulkanComputeBackend:
                     if 0 <= int(token) < values.size}),
             dtype=np.uint32,
         )
-        if selected_repeats.size == 0:
+        repeat_count = int(selected_repeats.size)
+        if repeat_count == 0:
             selected_repeats = np.zeros(1, dtype=np.uint32)
         # The shader uses a fixed, bounded workgroup candidate array. Refuse an
         # unsupported unbounded Top-K request rather than moving the sampler to CPU.
@@ -803,7 +804,7 @@ class VulkanComputeBackend:
             )
         params = np.array([
             values.size,
-            int(selected_repeats.size if repeat_token_ids else 0),
+            repeat_count,
             effective_k,
             np.asarray([temperature], dtype=np.float32).view(np.uint32)[0],
             np.asarray([top_p], dtype=np.float32).view(np.uint32)[0],
