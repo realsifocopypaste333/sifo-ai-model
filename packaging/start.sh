@@ -27,7 +27,7 @@ fi
 if command -v curl >/dev/null 2>&1 && curl -fsS --max-time 1 "http://$HOST:$PORT/" >/dev/null 2>&1; then echo "$Y Port $PORT is already in use. Choose another port: SIFO_PORT=11436 sifo-start$N"; exit 1; fi
 printf '  Host     : %s\n  Port     : %s\n  Backend  : %s\n  Context  : %s tokens\n  Database : %s\n  Log      : %s\n' "$HOST" "$PORT" "$BACKEND" "$CONTEXT_TOKENS" "$DB" "$LOG"
 if [[ "$BACKEND" == "vulkan" ]]; then
- printf '  GPU policy: Vulkan PREFERRED; CPU fallback if VRAM or device limits are insufficient\n'
+ printf '  GPU policy: Vulkan REQUIRED; startup fails if the GPU path is not qualified\n'
 elif [[ "$BACKEND" == "auto" ]]; then
  printf '  GPU policy: Vulkan preferred; CPU fallback on memory, capability or performance failure\n'
 fi
