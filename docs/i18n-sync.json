@@ -3,6 +3,176 @@
   "description": "Pasangan terjemahan dan Git blob SHA dari dokumen sumber Inggris pada saat terjemahan terakhir ditinjau. Perubahan pada sumber akan membuat pemeriksaan CI gagal sampai terjemahan ditinjau dan fingerprint diperbarui.",
   "pairs": [
     {
+      "source": "AUDIT-FIXES.md",
+      "translation": "AUDIT-FIXES.id.md",
+      "source_blob_sha": "a3e25c87055cd0661fc05e00f1cfd267fa14c1eb"
+    },
+    {
+      "source": "docs/ADAPTIVE-RUNTIME.md",
+      "translation": "docs/id/ADAPTIVE-RUNTIME.md",
+      "source_blob_sha": "22e61ae0b5d7c83bc44ca24a7d8fc5f3048f29d4"
+    },
+    {
+      "source": "docs/ANSWER-ORCHESTRATION.md",
+      "translation": "docs/id/ANSWER-ORCHESTRATION.md",
+      "source_blob_sha": "3048180ef3420352b795c52bb8a1e69fe6479557"
+    },
+    {
+      "source": "docs/ARCHITECTURE.md",
+      "translation": "docs/id/ARCHITECTURE.md",
+      "source_blob_sha": "e8e067a07918b2568af522a166056a3fe9b4456b"
+    },
+    {
+      "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
+      "translation": "docs/id/BRANCHING-AND-CLEAN-SYNC.md",
+      "source_blob_sha": "54885fda819c54f52baa6e9d39ab69f615da2611"
+    },
+    {
+      "source": "docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
+      "translation": "docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
+      "source_blob_sha": "e96db43d463a16c6931dd173337751e0e7e8f43d"
+    },
+    {
+      "source": "docs/DATA-MODEL.md",
+      "translation": "docs/id/DATA-MODEL.md",
+      "source_blob_sha": "eb6a5e7601172291ed9053d3d407c826b9437a34"
+    },
+    {
+      "source": "docs/DIRECT-SEARCH.md",
+      "translation": "docs/id/DIRECT-SEARCH.md",
+      "source_blob_sha": "986fca8aa1302c55499a0cd86f7d69cbfc334677"
+    },
+    {
+      "source": "docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md",
+      "translation": "docs/id/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md",
+      "source_blob_sha": "c796d7aba0c061c2a2789a1d72d8715568468a52"
+    },
+    {
+      "source": "docs/IMPORT-OLMO-1B.md",
+      "translation": "docs/id/IMPORT-OLMO-1B.md",
+      "source_blob_sha": "af7debac6bd6a988b7520c97bcf22a3db94d690a"
+    },
+    {
+      "source": "docs/INFERENCE-PIPELINE.md",
+      "translation": "docs/id/INFERENCE-PIPELINE.md",
+      "source_blob_sha": "526ca6a9f99b48bdbf4e3c063b127a1153fb4b77"
+    },
+    {
+      "source": "docs/LEARNING-PIPELINE.md",
+      "translation": "docs/id/LEARNING-PIPELINE.md",
+      "source_blob_sha": "ded873b2f7250574967c09993ea68fedd14488bf"
+    },
+    {
+      "source": "docs/LICENSES-AND-THIRD-PARTY-NOTICES.md",
+      "translation": "docs/id/LICENSES-AND-THIRD-PARTY-NOTICES.md",
+      "source_blob_sha": "64948019e120850e53c13a71eb1baf3994d4a89f"
+    },
+    {
+      "source": "docs/LITESQL-AI-INTEGRATION.md",
+      "translation": "docs/id/LITESQL-AI-INTEGRATION.md",
+      "source_blob_sha": "052970b9bfe75b26fee487f85d2336ed2945c282"
+    },
+    {
+      "source": "docs/MEMORY-BUDGET.md",
+      "translation": "docs/id/MEMORY-BUDGET.md",
+      "source_blob_sha": "50f6242e0fdfd419ef97a8c6b3537b19c56ddfaf"
+    },
+    {
+      "source": "docs/models/OLMO3-1B-OLLAMA.md",
+      "translation": "docs/id/models/OLMO3-1B-OLLAMA.md",
+      "source_blob_sha": "b1aacae32cc475f88027067fae7e8d8de64db872"
+    },
+    {
+      "source": "docs/MOLMO3-4B-PORTING.md",
+      "translation": "docs/id/MOLMO3-4B-PORTING.md",
+      "source_blob_sha": "6bfea32c02e0c29ef7fb8e7d03b05dce60596abb"
+    },
+    {
+      "source": "docs/OLLAMA-COMPATIBILITY.md",
+      "translation": "docs/id/OLLAMA-COMPATIBILITY.md",
+      "source_blob_sha": "fac92a94f79025e140d4920b6e9c1f58438dd15f"
+    },
+    {
+      "source": "docs/OLLAMA-INTEGRATION.md",
+      "translation": "docs/id/OLLAMA-INTEGRATION.md",
+      "source_blob_sha": "251911d3ac3f1f8edae7d6889b74b6c429070770"
+    },
+    {
+      "source": "docs/OLMO-1B-SQLITE-PIPELINE.md",
+      "translation": "docs/id/OLMO-1B-SQLITE-PIPELINE.md",
+      "source_blob_sha": "20986eee1e81526553f20f55a72955854e3b9019"
+    },
+    {
+      "source": "docs/OLMO-INFERENCE.md",
+      "translation": "docs/id/OLMO-INFERENCE.md",
+      "source_blob_sha": "6211bdfc3c9a9403438eea7a3f8787e8d976b172"
+    },
+    {
+      "source": "docs/OPERATIONS.md",
+      "translation": "docs/id/OPERATIONS.md",
+      "source_blob_sha": "c5794baffbb4e73a7bc5b49d9b26ff6d1c280e82"
+    },
+    {
+      "source": "docs/SHA256-OPTIMIZATION.md",
+      "translation": "docs/id/SHA256-OPTIMIZATION.md",
+      "source_blob_sha": "a0716902d41a5c5ac0cfd1da82309ab3f5575a19"
+    },
+    {
+      "source": "docs/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md",
+      "translation": "docs/id/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md",
+      "source_blob_sha": "ab805145cb67a36343be7e4f1e4bac198d559b6e"
+    },
+    {
+      "source": "docs/SKILL-PLUGIN-SYSTEM.md",
+      "translation": "docs/id/SKILL-PLUGIN-SYSTEM.md",
+      "source_blob_sha": "9988cd5e5bfa9a39cf209b36ad8341c0b3ccbdda"
+    },
+    {
+      "source": "docs/SQLITE-GIT-ORCHESTRATION.md",
+      "translation": "docs/id/SQLITE-GIT-ORCHESTRATION.md",
+      "source_blob_sha": "186a66998a881d1b78e0cc0feabefe8aa186774f"
+    },
+    {
+      "source": "docs/SQLITE-OLMO-CHECKPOINT.md",
+      "translation": "docs/id/SQLITE-OLMO-CHECKPOINT.md",
+      "source_blob_sha": "59a70bab2c1080a599b68636583f95bf8f1616ba"
+    },
+    {
+      "source": "docs/SQLITE-SCHEMA.md",
+      "translation": "docs/id/SQLITE-SCHEMA.md",
+      "source_blob_sha": "4c76a66f442111e7621307be93cdd38c4ed4165b"
+    },
+    {
+      "source": "docs/TIERED-STORAGE-AND-MEMORY.md",
+      "translation": "docs/id/TIERED-STORAGE-AND-MEMORY.md",
+      "source_blob_sha": "622bdde7601229642cbf3d841b7be11f8fc9c142"
+    },
+    {
+      "source": "docs/UNIVERSAL-MODEL-FACTORY.md",
+      "translation": "docs/id/UNIVERSAL-MODEL-FACTORY.md",
+      "source_blob_sha": "42d8f199d413dcd6ae6aa7f31c524c05fab9ad50"
+    },
+    {
+      "source": "docs/VULKAN-SHADER-SPEC.md",
+      "translation": "docs/id/VULKAN-SHADER-SPEC.md",
+      "source_blob_sha": "7b979e4e9cf6d1dd0152bcd681d04ce61b0cbe0f"
+    },
+    {
+      "source": "docs/VULKAN-SQLITE-RUNTIME.md",
+      "translation": "docs/id/VULKAN-SQLITE-RUNTIME.md",
+      "source_blob_sha": "9dc477ade7a28d706fb2a658fd5d6ac2faf85c53"
+    },
+    {
+      "source": "docs/WEBCHAT-SETTINGS.md",
+      "translation": "docs/id/WEBCHAT-SETTINGS.md",
+      "source_blob_sha": "b52201621d8d972ad27e493b64546d0399532806"
+    },
+    {
+      "source": "policies/README.md",
+      "translation": "policies/README.id.md",
+      "source_blob_sha": "4ecb654a5c7c5a6a36d1df25c0dd02a3e21d2566"
+    },
+    {
       "source": "README.md",
       "translation": "README.id.md",
       "source_blob_sha": "94d5194ac3d5391802bed919416c2be88ccf0c8e"
@@ -13,19 +183,19 @@
       "source_blob_sha": "8b699b3c45ef091433b221dbf1579f8070ccbc08"
     },
     {
-      "source": "AUDIT-FIXES.md",
-      "translation": "AUDIT-FIXES.id.md",
-      "source_blob_sha": "a3e25c87055cd0661fc05e00f1cfd267fa14c1eb"
-    },
-    {
       "source": "SECURITY.md",
       "translation": "SECURITY.id.md",
       "source_blob_sha": "5d6872a833a2820eed41f3a1013e585d2cdbe1d6"
     },
     {
-      "source": "wiki/Home.md",
-      "translation": "wiki/id/Home.md",
-      "source_blob_sha": "3b2f3faa8b5d8a4468b299f3a94b43e57e2a220b"
+      "source": "skills/README.md",
+      "translation": "skills/README.id.md",
+      "source_blob_sha": "97c6e7ecb5b64756028a46f092cc8670baa268be"
+    },
+    {
+      "source": "training/README.md",
+      "translation": "training/README.id.md",
+      "source_blob_sha": "36a239c3c8b0c714135caee2b39c637ed87e999b"
     },
     {
       "source": "wiki/_Sidebar.md",
@@ -118,169 +288,9 @@
       "source_blob_sha": "d975bef4f01898884ca8f7903a88acfc28f37b1a"
     },
     {
-      "source": "docs/ADAPTIVE-RUNTIME.md",
-      "translation": "docs/id/ADAPTIVE-RUNTIME.md",
-      "source_blob_sha": "22e61ae0b5d7c83bc44ca24a7d8fc5f3048f29d4"
-    },
-    {
-      "source": "docs/ARCHITECTURE.md",
-      "translation": "docs/id/ARCHITECTURE.md",
-      "source_blob_sha": "e8e067a07918b2568af522a166056a3fe9b4456b"
-    },
-    {
-      "source": "docs/DATA-MODEL.md",
-      "translation": "docs/id/DATA-MODEL.md",
-      "source_blob_sha": "eb6a5e7601172291ed9053d3d407c826b9437a34"
-    },
-    {
-      "source": "docs/DIRECT-SEARCH.md",
-      "translation": "docs/id/DIRECT-SEARCH.md",
-      "source_blob_sha": "986fca8aa1302c55499a0cd86f7d69cbfc334677"
-    },
-    {
-      "source": "docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md",
-      "translation": "docs/id/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md",
-      "source_blob_sha": "c796d7aba0c061c2a2789a1d72d8715568468a52"
-    },
-    {
-      "source": "docs/IMPORT-OLMO-1B.md",
-      "translation": "docs/id/IMPORT-OLMO-1B.md",
-      "source_blob_sha": "af7debac6bd6a988b7520c97bcf22a3db94d690a"
-    },
-    {
-      "source": "docs/INFERENCE-PIPELINE.md",
-      "translation": "docs/id/INFERENCE-PIPELINE.md",
-      "source_blob_sha": "526ca6a9f99b48bdbf4e3c063b127a1153fb4b77"
-    },
-    {
-      "source": "docs/LITESQL-AI-INTEGRATION.md",
-      "translation": "docs/id/LITESQL-AI-INTEGRATION.md",
-      "source_blob_sha": "052970b9bfe75b26fee487f85d2336ed2945c282"
-    },
-    {
-      "source": "docs/MEMORY-BUDGET.md",
-      "translation": "docs/id/MEMORY-BUDGET.md",
-      "source_blob_sha": "50f6242e0fdfd419ef97a8c6b3537b19c56ddfaf"
-    },
-    {
-      "source": "docs/OLLAMA-COMPATIBILITY.md",
-      "translation": "docs/id/OLLAMA-COMPATIBILITY.md",
-      "source_blob_sha": "fac92a94f79025e140d4920b6e9c1f58438dd15f"
-    },
-    {
-      "source": "docs/OLLAMA-INTEGRATION.md",
-      "translation": "docs/id/OLLAMA-INTEGRATION.md",
-      "source_blob_sha": "251911d3ac3f1f8edae7d6889b74b6c429070770"
-    },
-    {
-      "source": "docs/OLMO-1B-SQLITE-PIPELINE.md",
-      "translation": "docs/id/OLMO-1B-SQLITE-PIPELINE.md",
-      "source_blob_sha": "20986eee1e81526553f20f55a72955854e3b9019"
-    },
-    {
-      "source": "docs/OLMO-INFERENCE.md",
-      "translation": "docs/id/OLMO-INFERENCE.md",
-      "source_blob_sha": "6211bdfc3c9a9403438eea7a3f8787e8d976b172"
-    },
-    {
-      "source": "docs/OPERATIONS.md",
-      "translation": "docs/id/OPERATIONS.md",
-      "source_blob_sha": "c5794baffbb4e73a7bc5b49d9b26ff6d1c280e82"
-    },
-    {
-      "source": "docs/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md",
-      "translation": "docs/id/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md",
-      "source_blob_sha": "ab805145cb67a36343be7e4f1e4bac198d559b6e"
-    },
-    {
-      "source": "docs/SKILL-PLUGIN-SYSTEM.md",
-      "translation": "docs/id/SKILL-PLUGIN-SYSTEM.md",
-      "source_blob_sha": "9988cd5e5bfa9a39cf209b36ad8341c0b3ccbdda"
-    },
-    {
-      "source": "docs/SQLITE-GIT-ORCHESTRATION.md",
-      "translation": "docs/id/SQLITE-GIT-ORCHESTRATION.md",
-      "source_blob_sha": "186a66998a881d1b78e0cc0feabefe8aa186774f"
-    },
-    {
-      "source": "docs/SQLITE-OLMO-CHECKPOINT.md",
-      "translation": "docs/id/SQLITE-OLMO-CHECKPOINT.md",
-      "source_blob_sha": "59a70bab2c1080a599b68636583f95bf8f1616ba"
-    },
-    {
-      "source": "docs/SQLITE-SCHEMA.md",
-      "translation": "docs/id/SQLITE-SCHEMA.md",
-      "source_blob_sha": "4c76a66f442111e7621307be93cdd38c4ed4165b"
-    },
-    {
-      "source": "docs/TIERED-STORAGE-AND-MEMORY.md",
-      "translation": "docs/id/TIERED-STORAGE-AND-MEMORY.md",
-      "source_blob_sha": "622bdde7601229642cbf3d841b7be11f8fc9c142"
-    },
-    {
-      "source": "docs/VULKAN-SHADER-SPEC.md",
-      "translation": "docs/id/VULKAN-SHADER-SPEC.md",
-      "source_blob_sha": "7b979e4e9cf6d1dd0152bcd681d04ce61b0cbe0f"
-    },
-    {
-      "source": "docs/VULKAN-SQLITE-RUNTIME.md",
-      "translation": "docs/id/VULKAN-SQLITE-RUNTIME.md",
-      "source_blob_sha": "9dc477ade7a28d706fb2a658fd5d6ac2faf85c53"
-    },
-    {
-      "source": "docs/models/OLMO3-1B-OLLAMA.md",
-      "translation": "docs/id/models/OLMO3-1B-OLLAMA.md",
-      "source_blob_sha": "b1aacae32cc475f88027067fae7e8d8de64db872"
-    },
-    {
-      "source": "policies/README.md",
-      "translation": "policies/README.id.md",
-      "source_blob_sha": "4ecb654a5c7c5a6a36d1df25c0dd02a3e21d2566"
-    },
-    {
-      "source": "skills/README.md",
-      "translation": "skills/README.id.md",
-      "source_blob_sha": "97c6e7ecb5b64756028a46f092cc8670baa268be"
-    },
-    {
-      "source": "training/README.md",
-      "translation": "training/README.id.md",
-      "source_blob_sha": "36a239c3c8b0c714135caee2b39c637ed87e999b"
-    },
-    {
-      "source": "workflows/README.md",
-      "translation": "workflows/README.id.md",
-      "source_blob_sha": "6362afa213b1a0df25141b08c5494e3dcc689659"
-    },
-    {
-      "source": "docs/MOLMO3-4B-PORTING.md",
-      "translation": "docs/id/MOLMO3-4B-PORTING.md",
-      "source_blob_sha": "6bfea32c02e0c29ef7fb8e7d03b05dce60596abb"
-    },
-    {
-      "source": "docs/UNIVERSAL-MODEL-FACTORY.md",
-      "translation": "docs/id/UNIVERSAL-MODEL-FACTORY.md",
-      "source_blob_sha": "42d8f199d413dcd6ae6aa7f31c524c05fab9ad50"
-    },
-    {
-      "source": "docs/SHA256-OPTIMIZATION.md",
-      "translation": "docs/id/SHA256-OPTIMIZATION.md",
-      "source_blob_sha": "a0716902d41a5c5ac0cfd1da82309ab3f5575a19"
-    },
-    {
-      "source": "docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
-      "translation": "docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
-      "source_blob_sha": "e96db43d463a16c6931dd173337751e0e7e8f43d"
-    },
-    {
       "source": "wiki/18-Continuous-Learning-and-Knowledge-Memory.md",
       "translation": "wiki/id/18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md",
       "source_blob_sha": "bf37065cb33085b23ef5cc14f0b37b93d06c6a59"
-    },
-    {
-      "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
-      "translation": "docs/id/BRANCHING-AND-CLEAN-SYNC.md",
-      "source_blob_sha": "54885fda819c54f52baa6e9d39ab69f615da2611"
     },
     {
       "source": "wiki/19-Branching-and-Clean-Synchronization.md",
@@ -293,34 +303,24 @@
       "source_blob_sha": "16464e16851954265daf1d464753ad788039358e"
     },
     {
-      "source": "docs/WEBCHAT-SETTINGS.md",
-      "translation": "docs/id/WEBCHAT-SETTINGS.md",
-      "source_blob_sha": "aeb3e55fdf1e215343e6a8075a26a95bd992d0ff"
-    },
-    {
       "source": "wiki/21-Licenses-and-Third-Party-Notices.md",
       "translation": "wiki/id/21-Lisensi-dan-Pemberitahuan-Pihak-Ketiga.md",
       "source_blob_sha": "bb0aa4269ede429d9f285ea3fc027559dbfd7500"
     },
     {
-      "source": "docs/LICENSES-AND-THIRD-PARTY-NOTICES.md",
-      "translation": "docs/id/LICENSES-AND-THIRD-PARTY-NOTICES.md",
-      "source_blob_sha": "64948019e120850e53c13a71eb1baf3994d4a89f"
-    },
-    {
-      "source": "docs/LEARNING-PIPELINE.md",
-      "translation": "docs/id/LEARNING-PIPELINE.md",
-      "source_blob_sha": "ded873b2f7250574967c09993ea68fedd14488bf"
-    },
-    {
-      "source": "docs/ANSWER-ORCHESTRATION.md",
-      "translation": "docs/id/ANSWER-ORCHESTRATION.md",
-      "source_blob_sha": "3048180ef3420352b795c52bb8a1e69fe6479557"
-    },
-    {
       "source": "wiki/22-Answer-Orchestration.md",
       "translation": "wiki/id/22-Orkestrasi-Jawaban.md",
       "source_blob_sha": "08e4996f7eebd340a7a0a7a60a41b375c33e71c4"
+    },
+    {
+      "source": "wiki/Home.md",
+      "translation": "wiki/id/Home.md",
+      "source_blob_sha": "3b2f3faa8b5d8a4468b299f3a94b43e57e2a220b"
+    },
+    {
+      "source": "workflows/README.md",
+      "translation": "workflows/README.id.md",
+      "source_blob_sha": "6362afa213b1a0df25141b08c5494e3dcc689659"
     }
   ]
 }

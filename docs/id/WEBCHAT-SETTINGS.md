@@ -86,6 +86,8 @@ Batas saat ini:
 
 Browser menetapkan identifier model sifo/olmo3:stage4. Tidak ada pemilih model di Settings. Kontrol token membatasi token baru yang dihasilkan; bukan pemilih jendela konteks.
 
+Untuk /api/chat native, browser meneruskan conversation_id sebagai kunci sesi ke executor. SIFO hanya mempertahankan prefix token persis yang sudah tersedia di KV cache sesi, lalu melakukan prefill pada suffix baru. Ketidakcocokan token, pemadatan konteks, sesi yang tidak ada, atau pengusiran cache akan secara aman memicu prefill baru. Cache ini hanya berlaku selama proses server berjalan dan dibatasi oleh SIFO_SESSION_KV_CACHE_MIB (default 256 MiB) serta SIFO_SESSION_KV_CACHE_MAX_SESSIONS (default 8). Sesi tidak aktif yang paling lama digunakan akan diusir lebih dahulu; sesi aktif yang melampaui batas byte akan dibuang setelah respons saat ini. Cache ini menyimpan state KV sementara, bukan bobot model atau rekaman percakapan persisten.
+
 ### Ketidaksesuaian temperature nol
 
 Pembentuk request menggunakan ekspresi yang setara dengan Number(input) || 0.7. Karena JavaScript memperlakukan angka nol sebagai falsy, nilai 0.0 menyebabkan request membawa 0.7. Input HTML mengizinkan nol, tetapi jalur request tidak mempertahankannya. Perbaiki bersama regression test sebelum mendokumentasikan dukungan nilai tepat nol sebagai berfungsi.
