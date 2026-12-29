@@ -216,3 +216,18 @@ Koordinator juga melampirkan kontrak kualitas jawaban tepat sebelum inferensi na
 Koordinator membedakan tanggal publikasi dari timestamp revisi sumber. Secara khusus, timestamp revisi dari Wikipedia API disimpan sebagai tanggal terakhir diperbarui dan **tidak** dihitung sebagai tanggal publikasi artikel untuk pemeriksaan informasi terkini. Domain berbeda dilaporkan sebagai keragaman domain saja; hal ini tidak membuktikan independensi editorial atau kepemilikan. Karena itu kontrak jawaban meminta model memeriksa kepemilikan bersama, teks sindikasi, dan sumber asli sebelum menyatakan corroboration.
 
 Dashboard human-review dapat menandai keluarga pertanyaan maupun sumbu/nilai variasi tertentu setelah ambang feedback minimum yang sama terpenuhi. Misalnya, rating needs-work berulang dapat merekomendasikan pilihan kedalaman, nada, atau struktur tertentu untuk dievaluasi. Ini tetap merupakan sinyal review manusia; sistem tidak otomatis menonaktifkan, menulis ulang, atau melatih ulang variasi tersebut.
+
+### Kontrak format profesional lengkap yang diteruskan ke OLMo Native
+
+Panduan planner lengkap dari route terpilih sekarang dimasukkan ke konteks model, bukan dipangkas menjadi ringkasan singkat yang hanya memuat beberapa pilihan variasi. Perubahan ini menutup celah antara blueprint yang disimpan di SQLite dan instruksi yang benar-benar dipakai saat inferensi.
+
+Kontrak format memiliki dua lapisan:
+
+- Kontrak editorial universal mengatur hierarki judul dan lead untuk jawaban referensi yang panjang, paragraf yang mudah dibaca, heading bagian, penggunaan daftar dan tabel, keabsahan kutipan sumber, bahasa, kedalaman yang diminta, serta pemeriksaan konsistensi akhir.
+- Kontrak format khusus keluarga menentukan bentuk yang tepat untuk seluruh enam belas keluarga: biografi, profil tempat, penjelasan sebab, pemrograman, troubleshooting, panduan langkah, perbandingan, rekomendasi, definisi, ringkasan, analisis, matematika, terjemahan, penulisan, karya kreatif, dan jawaban faktual umum.
+
+Instruksi format dan panjang yang ditulis pengguna tetap memiliki prioritas tertinggi. Jawaban singkat tetap singkat; terjemahan dan draft siap pakai tidak dibungkus komentar yang tidak perlu; kode memakai fenced code block; tabel hanya digunakan saat membantu perbandingan. Keluarga biografi tetap memakai struktur profil ensiklopedis khusus.
+
+Untuk melindungi context, bridge meneruskan maksimal **10.000 karakter** panduan planner, lalu menambahkan aturan ringkas tentang status bukti dan pertanyaan lanjutan. Ini adalah batas ukuran instruksi, bukan pengurangan batas token output atau context model.
+
+Format ini tetap diarahkan melalui instruksi model, bukan renderer Markdown deterministik. Pengujian memastikan setiap keluarga memperoleh kontrak formatnya dan kontrak terpilih benar-benar sampai ke Native Chat; pengujian tidak dapat menjamin model generatif selalu mengikuti setiap instruksi gaya pada semua jawaban. Kebenaran faktual dan verifikasi sumber tetap merupakan persyaratan kualitas yang terpisah.
