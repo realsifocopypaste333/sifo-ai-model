@@ -209,3 +209,10 @@ Workflow stages are small, selected at request time, and never expanded into a s
 Each route now persists its virtual `scenario_id` and the exact family workflow stages in `answer_route_events`, alongside the selected variation JSON and catalogue version. The scenario ID is a short SHA-256-derived identity over the versioned catalogue, intent, selected variation axes and family workflow. It does not contain the user's question. This makes a route reproducible and lets feedback be grouped by both intent and variation without storing billions of complete plans.
 
 The coordinator also attaches an answer-quality contract immediately before native inference. It records the request mode, routing-confidence caveat, evidence requirement, publication-date status, domain diversity, corroboration guidance and final answer checks. The plan step is labelled `instruction_attached`: this is a model-facing quality contract, not a deterministic verifier that can independently prove the generated answer is correct. The contract explicitly requires the model not to claim checks or tool actions that did not occur.
+
+
+### Provenance precision and variation-level review
+
+The coordinator distinguishes publication dates from source revision timestamps. In particular, a Wikipedia API revision timestamp is retained as a last-revised date and is **not** counted as an article publication date for current-information checks. Distinct domains are reported as domain diversity only; they do not prove editorial or ownership independence, so the answer contract asks the model to inspect common ownership, syndicated wording and original sourcing before claiming corroboration.
+
+The human-review dashboard can flag both a question family and a specific variation axis/value after the same minimum feedback threshold. For example, repeated needs-work ratings can nominate a particular depth, tone or structure choice for evaluation. This remains a human-review signal; the system does not automatically suppress, rewrite, or retrain on that variation.
