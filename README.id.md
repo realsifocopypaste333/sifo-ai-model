@@ -1,5 +1,7 @@
 # SIFO — Platform AI Native Berbasis SQLite
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 <p align="center"><strong>Satu platform. Penyimpanan model berbasis SQLite. Runtime inferensi milik SIFO sendiri.</strong></p>
 <p align="center"><em>Kelola, periksa, dan jalankan model AI di komputer sendiri—tanpa menjadikan Ollama atau llama.cpp sebagai mesin inferensi di baliknya.</em></p>
 
@@ -118,7 +120,7 @@ Mulailah dari [Panduan Memulai](wiki/id/02-Mulai-Menggunakan-SIFO.md), lalu baca
 
 ## Kemampuan saat ini dan batas yang perlu diketahui
 
-Target referensi native SIFO saat ini adalah **OLMo 3 1B Stage 4 Instruct**. Jalur generasi CPU native membaca checkpoint yang disimpan di SQLite. Alur penerimaan full-checkpoint menguji jalur impor, integritas, dan generasi yang dikonfigurasi.
+Target referensi native SIFO saat ini adalah **OLMo 3 1B Stage 4 Instruct**. Graf CPU dipertahankan sebagai jalur referensi/kebenaran dan fallback kompatibilitas perangkat keras hanya ketika tidak ada GPU fisik kompatibel Vulkan. Pada sistem yang memiliki GPU Vulkan, inferensi model produksi wajib memilih Vulkan.
 
 Vulkan saat ini hanya mempercepat perkalian matriks padat. Attention, positional encoding, normalisasi, operasi KV-cache, aktivasi, embedding, dan sampling masih berjalan di CPU. Hasil proyeksi disalin kembali secara sinkron ke memori host di antara operator, sehingga ini belum merupakan transformer yang seluruh state-nya resident di perangkat GPU; sinkronisasi host/GPU masih menjadi bottleneck. Launcher default sekarang mewajibkan hardware Vulkan dan menolak cache GPU yang tidak cukup untuk seluruh bobot proyeksi + vocabulary; pilih `--backend auto` secara eksplisit untuk mengizinkan fallback CPU atau `--backend cpu` untuk memaksa CPU. Proyek belum menerbitkan persyaratan minimum VRAM yang telah diverifikasi atau jaminan performa umum. Lihat [gerbang penerimaan Vulkan GPU-resident end-to-end](docs/VULKAN-SHADER-SPEC.md#end-to-end-olmo-3-gpu-resident-execution-gate) untuk kriteria operator, parity, dan performa yang eksplisit.
 
