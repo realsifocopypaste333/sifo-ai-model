@@ -423,7 +423,6 @@ class SQLiteNativeOLMo3Model:
             and self.projection_tile_dtype == "bfloat16"
         ):
             import hashlib
-            import os
             from pathlib import Path
 
             store_path = getattr(checkpoint.store, "path", None)
