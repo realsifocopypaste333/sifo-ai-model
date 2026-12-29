@@ -28,9 +28,11 @@ SQLite model store
        v
 SIFO-native OLMo 3 runtime
        |
-       +---- CPU reference graph
+       +---- CPU reference graph (tests / no-compatible-GPU hardware fallback)
        |
-       +---- Vulkan dense matrix multiplication
+       +---- Vulkan model-compute path (mandatory on compatible physical GPUs)
+       |
+       +---- SQLite → bounded host-RAM staging → Vulkan buffers
        |
        v
 SIFO local HTTP service
@@ -68,14 +70,11 @@ The repository's full-checkpoint workflow validates checkpoint import and integr
 
 ## CPU and Vulkan boundaries
 
-Vulkan is the required production model-inference backend whenever a compatible physical Vulkan GPU is present. The CPU graph is retained for correctness/reference tests and for hardware fallback only when no compatible Vulkan GPU exists. Missing Vulkan operators are blocking errors, not CPU fallback opportunities. Some OLMo 3 graph operators and GPU residency work remain incomplete; those gaps must be closed in Vulkan before a Vulkan-capable system can qualify for production inference. They must not be silently executed on CPU. fully GPU-executed.
+Vulkan is the mandatory model-inference backend whenever a compatible physical Vulkan GPU exists. Every model-compute operator must execute through Vulkan; a missing shader, unsupported operator, allocation failure, or dispatch error is a hard inference error, never permission to run that operation on CPU. CPU model inference is permitted only when no compatible physical Vulkan GPU exists. CPU remains valid for SQLite/file I/O, bounded host-RAM staging, tokenization, request/control flow, and CPU-reference tests.
 
-Therefore:
-- SIFO is not yet a full-GPU OLMo 3 runtime.
-- Vulkan support depends on the operating-system loader and GPU driver.
-- A Vulkan-capable device does not imply that every model operation runs on the GPU.
-- The project has not published a verified universal minimum RAM/VRAM requirement.
-- A 2 GB RAM + 2 GB VRAM device is an engineering target to measure, not a guarantee.
+Model tensor data is read from SQLite in bounded chunks, staged in a bounded amount of host RAM, then uploaded to reusable Vulkan buffers. This permits out-of-core weight access without requiring the complete model to fit in VRAM. RAM staging does not mean CPU performs model arithmetic: Vulkan remains responsible for model computation. Low VRAM must lead to smaller tiles/cache budgets or a clear Vulkan allocation error, never CPU inference fallback.
+
+The current graph is not yet fully GPU-resident. Device-resident hidden states and KV-cache, Vulkan attention/MLP/logits, and removal of routine host readbacks between operators remain explicit implementation and acceptance gates. Do not describe the current runtime as a completed Vulkan transformer. No universal minimum RAM/VRAM or performance guarantee has been verified.
 
 ## Ollama-compatible protocol is not Ollama inference
 
