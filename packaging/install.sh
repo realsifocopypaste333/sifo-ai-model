@@ -188,7 +188,7 @@ try:
             "max_compute_workgroups_per_dimension",
         ) if key in limits
     })
-    print("SIFO runtime policy: query current free VRAM, reserve driver headroom, cap SIFO at 2 GiB, then admit the full working set or use CPU.")
+    print("SIFO runtime policy: dedicated GPUs use physical VRAM capacity minus a small driver reserve; reserve 10% of the remaining budget for scratch buffers. UMA keeps a conservative shared-memory budget capped at 2 GiB.")
     print("SIFO max storage binding: 128 MiB default, capped by hardware limits (override SIFO_VULKAN_MAX_BINDING_MIB)")
     print("Adapter class:", "software/CPU" if software else "hardware/unknown")
     device.destroy()
@@ -200,18 +200,18 @@ except Exception as exc:
 PY
 then
   VULKAN_AVAILABLE=1
-  ok "A hardware Vulkan compute adapter is available; runtime will verify free VRAM before allocation."
-  ok "Default inference policy: Vulkan preferred; CPU fallback when the GPU memory/capability budget is insufficient."
+  ok "A hardware Vulkan compute adapter is available; runtime will reserve the complete model weight set in VRAM."
+  ok "Default inference policy: Vulkan REQUIRED; all projection and vocabulary weights must be resident in VRAM."
 else
   VULKAN_AVAILABLE=0
   printf '  %sVulkan GPU not ready or safe memory could not be verified. SIFO will automatically use CPU.%s\n' "$Y" "$N"
   printf '  Debian/Ubuntu AMD/Intel: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
   printf '  NVIDIA: install the matching vendor driver for this kernel, then reboot.\n'
   printf '  Check with: vulkaninfo --summary\n'
-  if [[ "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
-    die "SIFO_REQUIRE_VULKAN=1 but a hardware Vulkan adapter could not be initialized."
+  if [[ "$SIFO_BACKEND" == "vulkan" || "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
+    die "Vulkan is required, but a hardware Vulkan adapter could not be initialized. Install/fix the GPU driver and rerun install.sh."
   fi
-  ok "Installation will continue; SIFO will use CPU unless a safe Vulkan adapter is available at runtime."
+  ok "Vulkan is unavailable; auto mode may use the CPU reference backend."
 fi
 
 say "3/7 · Download and assemble the SIFO SQLite release (resumable)"
