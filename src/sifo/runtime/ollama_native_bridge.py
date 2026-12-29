@@ -1888,11 +1888,11 @@ def _verify_answer_format(
     h2_count = len(h2_headings)
     wikipro_required = intent in _WIKIPRO_ARTICLE_INTENTS
     nav_match = re.search(
-        r'<nav\\s+align\\s*=\\s*"right"\\s*>(.*?)</nav>',
+        r'<nav\s+align\s*=\s*"right"\s*>(.*?)</nav>',
         text, flags=re.IGNORECASE | re.DOTALL,
     )
     nav_content = nav_match.group(1) if nav_match else ""
-    toc_targets = re.findall(r"\\]\\(#([^)]+)\\)", nav_content)
+    toc_targets = re.findall(r"\]\(#([^)]+)\)", nav_content)
     required_toc_rows = 5 if intent == "person" else 4
     nav_table_present = _has_markdown_table(nav_content.splitlines())
     toc_required = wikipro_required
@@ -1905,8 +1905,8 @@ def _verify_answer_format(
     if toc_required and not missing_toc:
         slugs = set()
         for heading in h2_headings:
-            slug = re.sub(r"[^\\w -]", "", heading.casefold(), flags=re.UNICODE)
-            slug = re.sub(r"\\s+", "-", slug.strip())
+            slug = re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE)
+            slug = re.sub(r"\s+", "-", slug.strip())
             slugs.add(slug)
         linked_slugs = set(toc_targets)
         broken_toc_links = (
@@ -1916,7 +1916,7 @@ def _verify_answer_format(
 
     fence_prefix = re.escape(chr(96) * 3)
     code_fence_count = sum(
-        1 for line in lines if re.match(r"^\\s*" + fence_prefix, line)
+        1 for line in lines if re.match(r"^\s*" + fence_prefix, line)
     )
     warnings: list[str] = []
 
@@ -1943,7 +1943,7 @@ def _verify_answer_format(
 
     source_heading_present = bool(
         h2_headings and re.search(
-            r"\\b(sources?|references?|sumber|referensi)\\b",
+            r"\b(sources?|references?|sumber|referensi)\b",
             h2_headings[-1], flags=re.IGNORECASE,
         )
     )
