@@ -7,7 +7,7 @@ DB="$SIFO_HOME/models/olmo3-native.sqlite3"
 SIFO_BACKEND="${SIFO_BACKEND:-auto}"
 case "$SIFO_BACKEND" in
   auto|cpu|vulkan) ;;
-  *) printf "Unsupported SIFO_BACKEND: %s (use auto, cpu or vulkan).\\n" "$SIFO_BACKEND" >&2; exit 2 ;;
+  *) printf "Unsupported SIFO_BACKEND: %s (use auto, cpu or vulkan).\n" "$SIFO_BACKEND" >&2; exit 2 ;;
 esac
 export SIFO_BACKEND
 RELEASE_JSON="$SIFO_HOME/downloads/release.json"

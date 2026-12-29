@@ -27,7 +27,7 @@ fi
 if command -v curl >/dev/null 2>&1 && curl -fsS --max-time 1 "http://$HOST:$PORT/" >/dev/null 2>&1; then echo "$Y Port $PORT is already in use. Choose another port: SIFO_PORT=11436 sifo-start$N"; exit 1; fi
 printf '  Host     : %s\n  Port     : %s\n  Backend  : %s\n  Context  : %s tokens\n  Database : %s\n  Log      : %s\n' "$HOST" "$PORT" "$BACKEND" "$CONTEXT_TOKENS" "$DB" "$LOG"
 if [[ "$BACKEND" == "auto" ]]; then
- printf '  GPU policy: Vulkan hardware first; CPU fallback only when Vulkan is unavailable\\n'
+ printf '  GPU policy: Vulkan hardware first; CPU fallback only when Vulkan is unavailable\n'
 fi
 printf '\n%sStarting native inference process...%s\n' "$C" "$N"
 nohup env SIFO_HOME="$HOME_SIFO" "$BIN" ollama-native-serve --db "$DB" --host "$HOST" --port "$PORT" --backend "$BACKEND" --context-tokens "$CONTEXT_TOKENS" >>"$LOG" 2>&1 </dev/null &
