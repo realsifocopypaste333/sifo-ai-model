@@ -66,3 +66,6 @@ Users can rate a completed answer as Helpful or Needs improvement. SQLite stores
 Improvement uses the existing reviewed QA pipeline: inspect failures, curate corrected examples, approve them, export deterministic training/evaluation data, and evaluate any adapter on held-out examples. New search material is not promoted to trusted Knowledge Memory without explicit consent and review.
 
 The coordinator's read-only status endpoint also reports web searches, bounded page reads, feedback and families flagged for review.
+
+
+The web policy keeps greetings, short conversational messages, assistant self-identity questions, private-location questions, credential-like requests, and personal-memory queries local. These guardrails reduce unnecessary network traffic and avoid sending private context to public search.
