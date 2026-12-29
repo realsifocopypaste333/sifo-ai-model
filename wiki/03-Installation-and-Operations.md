@@ -87,7 +87,7 @@ The default HTTP port is 11435 and the default bind address is 127.0.0.1.
 Configuration examples:
 
 ~~~bash
-SIFO_BACKEND=auto SIFO_PORT=11436 sifo-start
+SIFO_BACKEND=vulkan SIFO_PORT=11436 sifo-start
 SIFO_START_TIMEOUT=180 sifo-start
 ~~~
 
@@ -107,7 +107,7 @@ The installed service helpers read these variables when starting or checking SIF
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | HTTP bind address |
 | SIFO_PORT | 11435 | HTTP port |
-| SIFO_BACKEND | auto | auto (Vulkan-first; CPU only without compatible Vulkan GPU), cpu (no-GPU only), or vulkan |
+| SIFO_BACKEND | vulkan | auto (Vulkan-first; CPU only without compatible Vulkan GPU), cpu (no-GPU only), or vulkan |
 | SIFO_START_TIMEOUT | 120 | Positive integer seconds to wait for HTTP readiness |
 | SIFO_REQUIRE_VULKAN | 0 | Installer preflight only; set to 1 to make a failed hardware Vulkan probe fatal |
 
