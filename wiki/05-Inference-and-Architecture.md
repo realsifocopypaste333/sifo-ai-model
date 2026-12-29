@@ -1,5 +1,7 @@
 # Inference and Architecture
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## The defining distinction: SIFO runs its own native inference path
 
 SIFO is not simply a frontend for the stock Ollama daemon or a launcher for llama.cpp. The current OLMo 3 reference model is stored in SQLite and executed through SIFO's own native checkpoint reader and model graph.
@@ -62,11 +64,11 @@ The runtime must preserve the model's exact configuration, including its attenti
 
 The native runtime reads model data through the SQLite checkpoint interface. Large projection matrices can be processed as bounded row tiles; a byte-bounded tensor cache avoids eagerly loading the complete checkpoint.
 
-The repository's configured full-checkpoint acceptance workflow exercises the selected checkpoint's import, integrity and CPU generation path. This is a meaningful implementation milestone, not a production-quality or performance guarantee for every system.
+The repository's full-checkpoint workflow validates checkpoint import and integrity. CPU generation is a reference/hardware-fallback path only; Vulkan-capable machines must run production model inference through Vulkan. This is a meaningful implementation milestone, not a production-quality or performance guarantee for every system.
 
 ## CPU and Vulkan boundaries
 
-CPU is the reference execution path. The current Vulkan backend accelerates **dense matrix multiplication**. Attention, RoPE/positional handling, normalization, KV-cache operations and other OLMo 3 graph work are not yet fully GPU-executed.
+Vulkan is the required production model-inference backend whenever a compatible physical Vulkan GPU is present. The CPU graph is retained for correctness/reference tests and for hardware fallback only when no compatible Vulkan GPU exists. Missing Vulkan operators are blocking errors, not CPU fallback opportunities. Some OLMo 3 graph operators and GPU residency work remain incomplete; those gaps must be closed in Vulkan before a Vulkan-capable system can qualify for production inference. They must not be silently executed on CPU. fully GPU-executed.
 
 Therefore:
 - SIFO is not yet a full-GPU OLMo 3 runtime.
