@@ -39,7 +39,14 @@ def _device_id(value: Any) -> int | None:
     try:
         return int(str(value).strip(), 0)
     except ValueError:
-        return None
+        normalized = str(value).strip().casefold()
+        named_vendors = {
+            "nvidia": 0x10DE,
+            "amd": 0x1002,
+            "advanced micro devices": 0x1002,
+            "intel": 0x8086,
+        }
+        return named_vendors.get(normalized)
 
 
 def _probe_linux_vulkan_memory(adapter_info: dict[str, Any]):
@@ -459,9 +466,14 @@ class VulkanComputeBackend:
             # Cached bind groups retain references to the old scratch buffer.
             self._bind_group_cache.clear()
         self._make_device_room(capacity)
-        buffer = self.device.create_buffer(
-            size=capacity, usage=usage, label=f"sifo-{name}-scratch"
-        )
+        try:
+            buffer = self.device.create_buffer(
+                size=capacity, usage=usage, label=f"sifo-{name}-scratch"
+            )
+        except Exception as exc:
+            raise VulkanBackendError(
+                f"Vulkan could not allocate {name} scratch buffer ({capacity} bytes): {exc}"
+            ) from exc
         self._scratch_buffers[name] = (buffer, capacity)
         self._stats["scratch_buffer_creations"] += 1
         return buffer
@@ -520,10 +532,15 @@ class VulkanComputeBackend:
                 except Exception:
                     pass
             self._make_device_room(size)
-            buffer = self.device.create_buffer_with_data(
-                data=packed, usage=self.wgpu.BufferUsage.STORAGE,
-                label=f"sifo-cached-{weight_format}-weight",
-            )
+            try:
+                buffer = self.device.create_buffer_with_data(
+                    data=packed, usage=self.wgpu.BufferUsage.STORAGE,
+                    label=f"sifo-cached-{weight_format}-weight",
+                )
+            except Exception as exc:
+                raise VulkanBackendError(
+                    f"Vulkan could not allocate cached {weight_format} weights ({size} bytes): {exc}"
+                ) from exc
             self._weight_cache[cache_key] = (buffer, size)
             self._weight_cache_bytes += size
             return buffer, None, size
