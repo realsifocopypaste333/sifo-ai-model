@@ -4274,7 +4274,7 @@ def create_native_ollama_server(
                                 },
                             }
                             try:
-                                self._write_chunk(_json_bytes(heartbeat) + b"\\n")
+                                self._write_chunk(_json_bytes(heartbeat) + b"\n")
                             except OSError:
                                 stream_disconnected.set()
                                 cancel_event.set()
