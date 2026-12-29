@@ -547,8 +547,8 @@ class VulkanComputeBackend:
                     max_by_weight = max(1, (self.safe_binding_bytes // 4) * 2 // k)
                 max_by_output = self.safe_binding_bytes // (row_count * 4)
                 # Both matvec and matmul dispatch one workgroup per 16 output columns.
-        # Bound rows and columns so every dispatched dimension stays within Vulkan limits.
-        max_by_dispatch = self._max_workgroups * 16
+                # Bound rows and columns so every dispatched dimension stays within Vulkan limits.
+                max_by_dispatch = self._max_workgroups * 16
                 max_cols = max(1, min(n, max_by_weight, max_by_output, max_by_dispatch))
                 for col_start in range(0, n, max_cols):
                     col_end = min(n, col_start + max_cols)
