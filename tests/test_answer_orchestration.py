@@ -379,7 +379,14 @@ def test_explicit_article_requests_always_select_wikipro_even_when_router_uses_w
     router = AnswerOrchestrator(tmp_path / "explicit-wikipro.sqlite3")
     result = router.route(question)
     assert result["format_profile"] == "wikipro"
-    assert "WIKIPRO ARTICLE FORMAT" in result["guidance"]
-    assert "two-column Markdown facts table" in result["guidance"]
     assert "two-column Markdown table of contents" in result["guidance"]
     assert "Sources and limitations" in result["guidance"]
+    if result["intent"] == "person":
+        assert "WIKIPRO BIOGRAPHY FORMAT" in result["guidance"]
+        assert "two-column Markdown facts table" in result["guidance"]
+        assert "Background and early life" in result["guidance"]
+        assert "Major work and contributions" in result["guidance"]
+        assert "Influence and legacy" in result["guidance"]
+    else:
+        assert "WIKIPRO ARTICLE FORMAT" in result["guidance"]
+        assert "two-column Markdown overview/facts table" in result["guidance"]
