@@ -439,7 +439,7 @@ def main() -> None:
     ollama_native_serve.add_argument(
         "--backend", choices=("auto", "cpu", "vulkan"),
         default=os.environ.get("SIFO_BACKEND", "vulkan"),
-        help="vulkan: require hardware Vulkan and the complete resident weight cache (default); auto: benchmark and may fall back to CPU; cpu: force CPU",
+        help="vulkan: require hardware Vulkan (resident weights when they fit, otherwise bounded GPU tile streaming; no CPU fallback); auto: benchmark and may fall back to CPU; cpu: force CPU",
     )
 
     package_export = sub.add_parser(
@@ -608,7 +608,7 @@ def main() -> None:
             )
             # Only auto mode may fall back. Explicit Vulkan mode must never
             # advertise a Vulkan runtime after silently switching the graph to CPU.
-            graph.auto_fallback_to_cpu = args.backend == "auto"
+            graph.auto_fallback_to_cpu = args.backend == "auto" and os.environ.get("SIFO_REQUIRE_VULKAN", "0").strip().lower() not in {"1", "true", "yes"}
             manifest_bytes = json.dumps(
                 checkpoint.provenance["manifest"], sort_keys=True
             ).encode("utf-8")
@@ -749,6 +749,8 @@ def main() -> None:
                     backend is None
                     or not isinstance(exc, VulkanBackendError)
                     or args.backend != "auto"
+                    or os.environ.get("SIFO_REQUIRE_VULKAN", "0").strip().lower()
+                    in {"1", "true", "yes"}
                 ):
                     raise
                 print(f"Auto-selected Vulkan failed before a response was produced; retrying on CPU: {exc}", flush=True)
