@@ -70,6 +70,16 @@ _WIKIPRO_ARTICLE_INTENTS = frozenset({
 _MAX_PLANNER_GUIDANCE_CHARS = 10_000
 
 
+def _plan_requires_wikipro(plan: Mapping[str, Any] | None) -> bool:
+    """Return whether the selected route has the mandatory WikiPro article contract."""
+    if not isinstance(plan, Mapping):
+        return False
+    if str(plan.get("format_profile") or "").casefold() == "wikipro":
+        return True
+    intent = str(plan.get("intent") or "")
+    return intent in _WIKIPRO_ARTICLE_INTENTS and intent != "factual"
+
+
 def _compact_orchestration_guidance(
     answer_plan: Mapping[str, Any] | None,
     coordinator_metadata: Mapping[str, Any] | None,
@@ -101,10 +111,7 @@ def _compact_orchestration_guidance(
             lines.append(planner_guidance[marker_index:marker_index + 256])
     if plan.get("follow_up") is True:
         lines.append("Resolve references using the conversation history; do not change the established subject.")
-    if (
-        intent in _WIKIPRO_ARTICLE_INTENTS
-        and (intent != "factual" or plan.get("format_profile") == "wikipro")
-    ):
+    if _plan_requires_wikipro(plan):
         if intent == "person":
             lines.append(
                 "WIKIPRO BIOGRAPHY FORMAT — MANDATORY, INCLUDING BRIEF REQUESTS: Identify the person and canonical name first. "
@@ -1847,19 +1854,36 @@ class NativeBridgeError(RuntimeError):
     """The native SIFO bridge cannot safely serve the requested model."""
 
 
-def _has_markdown_table(lines: Iterable[str]) -> bool:
-    """Return True only for a Markdown table with a header, separator, and data row."""
+def _markdown_table_column_count(line: str) -> int:
+    """Count Markdown table cells without requiring optional outer pipes."""
+    return len([cell for cell in line.strip().strip("|").split("|")])
+
+
+def _markdown_table_blocks(lines: Iterable[str]) -> list[tuple[int, int]]:
+    """Return (header line index, column count) for tables with at least one data row."""
     material = list(lines)
+    tables: list[tuple[int, int]] = []
     for index in range(len(material) - 2):
         header = material[index].strip()
         separator = material[index + 1].strip()
         data = material[index + 2].strip()
         if "|" not in header or "|" not in data:
             continue
-        cells = [cell.strip() for cell in separator.strip("|").split("|")]
-        if len(cells) >= 2 and all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
-            return True
-    return False
+        columns = _markdown_table_column_count(header)
+        separator_cells = [cell.strip() for cell in separator.strip("|").split("|")]
+        if (
+            columns >= 2
+            and len(separator_cells) == columns
+            and _markdown_table_column_count(data) == columns
+            and all(re.fullmatch(r":?-{3,}:?", cell) for cell in separator_cells)
+        ):
+            tables.append((index, columns))
+    return tables
+
+
+def _has_markdown_table(lines: Iterable[str]) -> bool:
+    """Return True only for a Markdown table with a header, separator, and data row."""
+    return bool(_markdown_table_blocks(lines))
 
 
 def _verify_answer_format(
@@ -1890,10 +1914,7 @@ def _verify_answer_format(
         if (match := re.match(r"^##\s+(.+?)\s*#*\s*$", line.strip()))
     ]
     h2_count = len(h2_headings)
-    wikipro_required = (
-        intent in _WIKIPRO_ARTICLE_INTENTS
-        and (intent != "factual" or plan.get("format_profile") == "wikipro")
-    )
+    wikipro_required = _plan_requires_wikipro(plan)
     nav_match = re.search(
         r'<nav\s+align\s*=\s*"right"\s*>(.*?)</nav>',
         text, flags=re.IGNORECASE | re.DOTALL,
@@ -1901,7 +1922,33 @@ def _verify_answer_format(
     nav_content = nav_match.group(1) if nav_match else ""
     toc_targets = re.findall(r"\]\(#([^)]+)\)", nav_content)
     required_toc_rows = 5 if intent == "person" else 4
-    nav_table_present = _has_markdown_table(nav_content.splitlines())
+    toc_tables = _markdown_table_blocks(nav_content.splitlines())
+    nav_table_present = bool(toc_tables) and toc_tables[0][1] == 2
+    facts_tables = _markdown_table_blocks(lines)
+    facts_table_present = bool(facts_tables) and facts_tables[0][1] == 2
+    facts_table_index = facts_tables[0][0] if facts_table_present else None
+    title_index = next(
+        (index for index, line in enumerate(lines) if re.match(r"^#\s+\S", line.strip())),
+        None,
+    )
+    lead_text = ""
+    if title_index is not None and facts_table_index is not None and facts_table_index > title_index:
+        lead_text = " ".join(
+            line.strip() for line in lines[title_index + 1:facts_table_index]
+            if line.strip() and not line.strip().startswith("<nav")
+        )
+    lead_sentences = [
+        sentence for sentence in re.split(r"(?<=[.!?])\s+", lead_text.strip())
+        if sentence.strip()
+    ]
+    lead_sentence_count = len(lead_sentences)
+    facts_table_precedes_toc = (
+        facts_table_index is not None
+        and (not nav_match or facts_table_index < next(
+            (index for index, line in enumerate(lines) if line.strip().casefold() == '<nav align="right">'),
+            len(lines),
+        ))
+    )
     toc_required = wikipro_required
     missing_toc = bool(
         toc_required and (
@@ -1943,14 +1990,19 @@ def _verify_answer_format(
         warnings.append("wikipro_article_too_short")
     if wikipro_required and not has_title:
         warnings.append("missing_canonical_title")
-    if wikipro_required and not has_markdown_table:
-        warnings.append("missing_wikipro_facts_table")
+    if wikipro_required and (not has_markdown_table or not facts_table_present):
+        warnings.append("missing_wikipro_two_column_facts_table")
+    if wikipro_required and not facts_table_precedes_toc:
+        warnings.append("wikipro_facts_table_not_before_toc")
+    if wikipro_required and not 2 <= lead_sentence_count <= 3:
+        warnings.append("wikipro_lead_must_have_two_or_three_sentences")
     if wikipro_required and h2_count < (5 if intent == "person" else 4):
         warnings.append("missing_wikipro_sections")
 
     source_heading_present = bool(
         h2_headings and re.search(
-            r"\b(sources?|references?|sumber|referensi)\b",
+            r"(?:sources?|references?|sumber|referensi).*(?:limitations?|information gaps?|caveats?|batasan)|"
+            r"(?:limitations?|information gaps?|caveats?|batasan).*(?:sources?|references?|sumber|referensi)",
             h2_headings[-1], flags=re.IGNORECASE,
         )
     )
@@ -1965,11 +2017,18 @@ def _verify_answer_format(
             r"major work|karya utama|contributions?|kontribusi",
             r"influence|legacy|pengaruh|warisan",
         )
-        if any(
-            not any(re.search(pattern, heading, flags=re.IGNORECASE) for heading in normalized_headings)
+        category_positions = [
+            next(
+                (index for index, heading in enumerate(normalized_headings)
+                 if re.search(pattern, heading, flags=re.IGNORECASE)),
+                -1,
+            )
             for pattern in required_biography_groups
-        ):
+        ]
+        if any(index < 0 for index in category_positions):
             warnings.append("missing_wikipro_biography_section_categories")
+        elif category_positions != sorted(category_positions):
+            warnings.append("wikipro_biography_sections_out_of_order")
 
     if missing_toc:
         warnings.append("missing_wikipro_table_of_contents")
@@ -2022,12 +2081,19 @@ def _verify_answer_format(
             "canonical_title_present_when_required": "missing_canonical_title" not in warnings,
             "section_headings_present_when_required": "missing_section_headings" not in warnings,
             "wikipro_facts_table_present_when_required": (
-                not wikipro_required or "missing_wikipro_facts_table" not in warnings
+                not wikipro_required or (
+                    facts_table_present
+                    and "wikipro_facts_table_not_before_toc" not in warnings
+                )
+            ),
+            "wikipro_lead_sentence_count_valid": (
+                not wikipro_required or "wikipro_lead_must_have_two_or_three_sentences" not in warnings
             ),
             "wikipro_sections_present_when_required": (
                 not wikipro_required or (
                     "missing_wikipro_sections" not in warnings
                     and "missing_wikipro_biography_section_categories" not in warnings
+                    and "wikipro_biography_sections_out_of_order" not in warnings
                 )
             ),
             "wikipro_sources_section_present_when_required": (
@@ -2096,7 +2162,11 @@ def _wikipro_article_fallback(
     title = title_match.group(1).strip() if title_match else ""
     if not title:
         title = re.sub(
-            r"(?i)^(?:who is|who was|what is|where is|why does|tell me about|siapa(?: itu)?|apa itu|di mana|mengapa)\s+",
+            r"(?i)^(?:who is|who was|what is|where is|why does|tell me about|"
+            r"write (?:an? )?(?:article|essay|biography|profile) (?:about|on)|"
+            r"create (?:an? )?(?:article|essay|biography|profile) (?:about|on)|"
+            r"(?:buat|tulis) (?:artikel|biografi|profil) (?:tentang|mengenai)|"
+            r"siapa(?: itu)?|apa itu|di mana|mengapa)\s+",
             "", str(query or "").strip(),
         ).rstrip(" ?.!") or "Article"
     title = re.sub(r"[#*_|<>]", "", title).strip()[:180] or "Article"
@@ -4291,12 +4361,7 @@ def create_native_ollama_server(
 
                 wikipro_retry_enabled = bool(
                     self.path == "/api/chat"
-                    and answer_plan
-                    and answer_plan.get("intent") in _WIKIPRO_ARTICLE_INTENTS
-                    and (
-                        answer_plan.get("intent") != "factual"
-                        or answer_plan.get("format_profile") == "wikipro"
-                    )
+                    and _plan_requires_wikipro(answer_plan)
                     and not cancelled_before_planning
                 )
                 options = payload.get("options") or {}
@@ -4416,6 +4481,7 @@ def create_native_ollama_server(
                                 return
                             if wikipro_retry_enabled:
                                 wikipro_token_buffer.append(fragment)
+                                return
                             answer_fragments.append(fragment)
                             if self.path == "/api/generate":
                                 item = {
@@ -4443,14 +4509,17 @@ def create_native_ollama_server(
                             result, wikipro_token_buffer
                         )
                         article_intent = str((answer_plan or {}).get("intent") or "factual")
-                        if article_intent in _WIKIPRO_ARTICLE_INTENTS and _wikipro_article_needs_retry(
+                        if _plan_requires_wikipro(answer_plan) and _wikipro_article_needs_retry(
                             first_answer, intent=article_intent
                         ):
                             biography_recovery["attempted"] = True
                             _set_state(
                                 request_id,
                                 phase="generating",
-                                detail="Repairing the response to the mandatory WikiPro article format",
+                                detail=(
+                                    "Validating WikiPro structure; the draft is still private. "
+                                    "Repairing any missing required sections before display."
+                                ),
                             )
                             retry_messages = [dict(message) for message in normalised]
                             if article_intent == "person":
@@ -4492,7 +4561,6 @@ def create_native_ollama_server(
                                 "Use only supplied evidence and the user's language. Keep all required headings and "
                                 "TOC anchors valid; put the Sources and limitations section last."
                             )
-                            reset_streamed_answer()
                             wikipro_token_buffer.clear()
                             try:
                                 retry_result = executor(model_id, retry_messages, dict(options))
@@ -4526,6 +4594,12 @@ def create_native_ollama_server(
                                 biography_recovery["succeeded"] = True
                         else:
                             result = first_answer
+                        if wikipro_retry_enabled and not cancel_event.is_set():
+                            _set_state(
+                                request_id,
+                                phase="validating",
+                                detail="WikiPro structure passed; publishing the complete verified article.",
+                            )
                     if coordinator_metadata is not None and wikipro_retry_enabled:
                         coordinator_metadata["biography_recovery"] = biography_recovery
                     chunks = (result,) if isinstance(result, str) else result
