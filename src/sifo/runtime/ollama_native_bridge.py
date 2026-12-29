@@ -1990,8 +1990,10 @@ def _verify_answer_format(
         warnings.append("wikipro_article_too_short")
     if wikipro_required and not has_title:
         warnings.append("missing_canonical_title")
-    if wikipro_required and (not has_markdown_table or not facts_table_present):
-        warnings.append("missing_wikipro_two_column_facts_table")
+    if wikipro_required and not has_markdown_table:
+        warnings.append("missing_wikipro_facts_table")
+    elif wikipro_required and not facts_table_present:
+        warnings.append("wikipro_facts_table_must_have_two_columns")
     if wikipro_required and not facts_table_precedes_toc:
         warnings.append("wikipro_facts_table_not_before_toc")
     if wikipro_required and not 2 <= lead_sentence_count <= 3:
