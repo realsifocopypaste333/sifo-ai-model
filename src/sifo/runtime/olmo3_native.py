@@ -382,6 +382,13 @@ class SQLiteNativeOLMo3Model:
             ((int(np.prod(output_vocab_shape, dtype=np.int64)) + 3) // 4) * 4
             + int(output_vocab_shape[0]) * 4
         )
+        # Admission must cover the complete recurrent decode working set, including
+        # the output head. Separate per-model policies otherwise over-admit both
+        # caches and can evict hot transformer weights during every decode step.
+        self.device_projection_cache_bytes_int8 = (
+            self.device_projection_bytes_int8
+            + self.output_vocab_projection_bytes_int8
+        )
         self.projection_cache_source_bytes = (
             self.device_projection_bytes_bf16
             if self.projection_tile_dtype == "bfloat16"
@@ -559,6 +566,7 @@ class SQLiteNativeOLMo3Model:
             "device_projection_bytes_int8": int(getattr(self, "device_projection_bytes_int8", 0)),
             "projection_weight_format": str(getattr(self, "projection_weight_format", "bfloat16")),
             "output_vocab_projection_bytes_int8": int(getattr(self, "output_vocab_projection_bytes_int8", 0)),
+            "device_projection_cache_bytes_int8": int(getattr(self, "device_projection_cache_bytes_int8", 0)),
             "projection_cache_source_bytes": int(getattr(self, "projection_cache_source_bytes", 0)),
             "projection_tile_itemsize": int(getattr(self, "projection_source_itemsize", 4)),
             "output_vocab_projection_bytes_bf16": int(
@@ -637,7 +645,7 @@ class SQLiteNativeOLMo3Model:
                 product = int8_matmul(
                     flattened, tile.T, cache_key=cache_key,
                     cache_model_bytes=int(getattr(
-                        self, "device_projection_bytes_int8",
+                        self, "device_projection_cache_bytes_int8",
                         self.device_projection_bytes_bf16,
                     )),
                 )
