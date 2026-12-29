@@ -519,15 +519,21 @@ class VulkanComputeBackend:
 
     def _ensure_scratch(self, name: str, size: int, usage: int):
         required = max(4, (int(size) + 3) & ~3)
+        if required > self.safe_binding_bytes:
+            raise VulkanBackendError(
+                f"Vulkan {name} scratch buffer requires {required} bytes, "
+                f"safe storage-binding budget is {self.safe_binding_bytes}"
+            )
         capacity = _round_capacity(required)
-        # A non-power-of-two device limit can make geometric growth overshoot
-        # even though the requested aligned buffer itself is valid.
-        if capacity > self._max_buffer_size and required <= self._max_buffer_size:
+        # Geometric growth is only an optimization. It must not silently exceed
+        # either the hardware buffer limit or the live-VRAM-derived binding cap.
+        if capacity > self.safe_binding_bytes and required <= self.safe_binding_bytes:
             capacity = required
-        if capacity > self._max_buffer_size:
+        if capacity > self._max_buffer_size or capacity > self.safe_binding_bytes:
             raise VulkanBackendError(
                 f"Vulkan {name} scratch buffer requires {capacity} bytes, "
-                f"device max_buffer_size is {self._max_buffer_size}"
+                f"safe binding limit is {self.safe_binding_bytes} bytes "
+                f"(hardware max_buffer_size {self._max_buffer_size})"
             )
         current = self._scratch_buffers.get(name)
         if current is not None and current[1] >= capacity:
