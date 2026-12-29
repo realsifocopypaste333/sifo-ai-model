@@ -1,6 +1,6 @@
 {
   "id": "sqlite-git-answer-orchestration",
-  "version": 2,
+  "version": 3,
   "description": "Coordinate Native Chat answer planning, local-first knowledge retrieval, evidence-gated bounded web research and page extraction, source-aware inference, route audit and explicit feedback.",
   "inputs": {
     "question": {
@@ -78,8 +78,22 @@
       "outputs": [
         "structure",
         "variation_axes",
-        "answer_guidance"
-      ]
+        "answer_guidance",
+        "family_workflow_blueprint",
+        "virtual_scenario_id"
+      ],
+      "scenario_id": "sha256_of_catalogue_intent_variations_and_workflow",
+      "persist_route_artifact": {
+        "sqlite_tables": [
+          "answer_route_events"
+        ],
+        "fields": [
+          "scenario_id",
+          "workflow_json",
+          "variation_json",
+          "catalogue_version"
+        ]
+      }
     },
     {
       "id": "record-route",
@@ -92,6 +106,24 @@
         "store_query_sha256": true,
         "store_selected_strategy": true
       }
+    },
+    {
+      "id": "attach-answer-quality-contract",
+      "tool": "sifo.coordinator.answer_contract.build",
+      "permissions": [
+        "local.compute"
+      ],
+      "outputs": [
+        "request_mode",
+        "evidence_requirement",
+        "routing_confidence_caveat",
+        "publication_date_status",
+        "corroboration_status",
+        "quality_gates",
+        "fallback"
+      ],
+      "timing": "before_native_inference",
+      "note": "These are model-facing instructions and plan metadata, not a deterministic post-generation verifier."
     },
     {
       "id": "retrieve-local-evidence",
@@ -181,10 +213,13 @@
         "recent_messages",
         "answer_guidance",
         "evidence_guidance",
-        "retrieved_references"
+        "retrieved_references",
+        "family_workflow_blueprint",
+        "answer_quality_contract"
       ],
       "must_disclose_evidence_gaps": true,
-      "never_invent_citations": true
+      "never_invent_citations": true,
+      "must_not_claim_unperformed_checks": true
     },
     {
       "id": "render-and-report",
@@ -215,6 +250,20 @@
       "free_text": false
     },
     {
+      "id": "variation-effectiveness-review",
+      "tool": "sifo.answer.feedback.aggregate_by_variation",
+      "permissions": [
+        "sqlite.read"
+      ],
+      "outputs": [
+        "variation_helpful_rates",
+        "variation_review_queue"
+      ],
+      "minimum_feedback_per_variation": 5,
+      "minimum_needs_work_ratings": 3,
+      "automatic_variation_changes": false
+    },
+    {
       "id": "review-signal",
       "tool": "sifo.answer.feedback.aggregate",
       "permissions": [
@@ -237,6 +286,8 @@
     "no_automatic_strategy_promotion": true,
     "only_reviewed_qa_examples_can_be_exported": true,
     "route_or_search_failure_falls_back_to_cautious_native_chat": true,
-    "evidence_coverage_is_not_probability_or_fact_verification": true
+    "evidence_coverage_is_not_probability_or_fact_verification": true,
+    "no_automatic_variation_changes": true,
+    "answer_quality_contract_is_not_post_generation_verification": true
   }
 }
