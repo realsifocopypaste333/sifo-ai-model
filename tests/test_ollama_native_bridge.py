@@ -2655,19 +2655,19 @@ def test_wikipro_format_audit_requires_a_right_side_table_of_contents_and_valid_
 
 def test_wikipro_retry_requires_contents_links_for_substantial_biography():
     answer = (
-        "# Example Person\\n\\n"
+        "# Example Person\n\n"
         + "A substantive biography with enough evidence and explanation to be reviewed. " * 12
-        + "\\n| Field | Details |\\n|---|---|\\n| Work | Example |\\n\\n"
-        + "## Background\\nFacts.\\n\\n## Career\\nFacts.\\n\\n"
-        + "## Contributions\\nFacts.\\n\\n## Legacy\\nFacts."
+        + "\n| Field | Details |\n|---|---|\n| Work | Example |\n\n"
+        + "## Background\nFacts.\n\n## Career\nFacts.\n\n"
+        + "## Contributions\nFacts.\n\n## Legacy\nFacts."
     )
     assert _person_answer_needs_retry(answer, require_wikipro=True)
     answer_with_toc = answer.replace(
         "## Background",
-        '<nav align="right">\\n'
-        "| Contents | Sections |\\n|---|---|\\n"
-        "| [Background](#background) | [Career](#career) |\\n"
-        "| [Contributions](#contributions) | [Legacy](#legacy) |\\n"
-        "</nav>\\n\\n## Background",
+        '<nav align="right">\n'
+        "| Contents | Sections |\n|---|---|\n"
+        "| [Background](#background) | [Career](#career) |\n"
+        "| [Contributions](#contributions) | [Legacy](#legacy) |\n"
+        "</nav>\n\n## Background",
     )
     assert not _person_answer_needs_retry(answer_with_toc, require_wikipro=True)
