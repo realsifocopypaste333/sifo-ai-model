@@ -79,3 +79,8 @@ Koordinator memberi label timestamp revisi Wikipedia sebagai tanggal terakhir di
 Biografi tokoh publik yang substantif menggunakan tata letak WikiPro yang stabil: judul dengan nama kanonis, lead singkat yang menjelaskan identitas, tabel fakta ringkas, lalu bagian berurutan tentang latar belakang, karier, karya atau kontribusi utama, serta pengaruh atau warisan. Tabel hanya memuat fakta yang didukung referensi yang benar-benar diambil. Tanggal, afiliasi, penghargaan, atau informasi lain yang tidak diketahui dihilangkan, bukan ditebak. Jawaban singkat dan format khusus yang diminta pengguna tetap diprioritaskan.
 
 Audit format setelah generasi memeriksa judul, tabel Markdown, struktur bagian, dan code fence. Jika biografi dengan sumber tidak mengikuti struktur WikiPro atau hanya berisi permintaan maaf/jawaban tidak lengkap, bridge melakukan satu retry terkontrol. Jika retry tetap gagal, fallback ekstraktif yang konservatif hanya tersedia ketika ekstrak Wikipedia yang relevan benar-benar berhasil diambil. Dengan demikian tata letak menjadi konsisten tanpa mengklaim bahwa audit format membuktikan kebenaran faktual.
+
+
+## Daftar isi WikiPro untuk artikel referensi panjang
+
+Artikel WikiPro yang substantif menempatkan daftar isi ringkas dua kolom di kanan atas, setelah lead dan tabel fakta. Setiap entri menaut ke heading bagian yang benar-benar ada, dengan tiga hingga enam entri yang berguna. Pada layar sempit, blok berubah menjadi lebar penuh di atas bagian pertama. Jawaban singkat, terjemahan, draft siap salin, kode saja, dan format eksplisit dari pengguna tetap dikecualikan. Audit struktur memeriksa heading dan anchor saja; audit tidak membuktikan akurasi faktual.
