@@ -282,20 +282,77 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                     "stop": stop,
                     "prompt_token_ids": prompt_token_ids,
                 }
+                emitted_output = False
+
+                def forward_progress(update: Mapping[str, Any]) -> None:
+                    if callable(progress_callback):
+                        progress_callback(update)
+
+                def forward_token(fragment: str) -> None:
+                    nonlocal emitted_output
+                    if isinstance(fragment, str) and fragment:
+                        emitted_output = True
+                    if callable(token_callback):
+                        token_callback(fragment)
+
                 if cancel_event is not None:
                     generation_options["cancel_event"] = cancel_event
                 if callable(progress_callback):
-                    generation_options["progress_callback"] = progress_callback
+                    generation_options["progress_callback"] = forward_progress
                 if callable(token_callback):
-                    generation_options["token_callback"] = token_callback
-                return graph.generate(prompt, **generation_options)
-            except Exception as exc:
-                from sifo.runtime.olmo3_graph import GenerationCancelledError
-                if isinstance(exc, GenerationCancelledError):
-                    return ""
-                raise NativeBridgeError(
-                    f"SIFO native OLMo 3 generation failed: {exc}"
-                ) from exc
+                    generation_options["token_callback"] = forward_token
+                try:
+                    return graph.generate(prompt, **generation_options)
+                except Exception as exc:
+                    from sifo.runtime.olmo3_graph import GenerationCancelledError
+                    if isinstance(exc, GenerationCancelledError):
+                        return ""
+                    if (
+                        not isinstance(exc, NativeBridgeError)
+                        and not emitted_output
+                        and cancel_event is None or (
+                            not isinstance(exc, NativeBridgeError)
+                            and not emitted_output
+                            and (cancel_event is None or not cancel_event.is_set())
+                        )
+                    ):
+                        from sifo.runtime.vulkan_backend import VulkanBackendError
+                        backend = getattr(graph, "backend", None)
+                        if (
+                            isinstance(exc, VulkanBackendError)
+                            and backend is not None
+                            and getattr(graph, "auto_fallback_to_cpu", False) is True
+                        ):
+                            try:
+                                backend.close()
+                            except Exception:
+                                pass
+                            graph.backend = None
+                            graph.reset()
+                            forward_progress({
+                                "phase": "prefill",
+                                "detail": (
+                                    "Vulkan failed before output; retrying this request "
+                                    "with the CPU reference backend"
+                                ),
+                                "prompt_tokens": prompt_tokens,
+                                "processed_prompt_tokens": 0,
+                                "generated_tokens": 0,
+                            })
+                            try:
+                                return graph.generate(prompt, **generation_options)
+                            except GenerationCancelledError:
+                                return ""
+                            except Exception as fallback_exc:
+                                raise NativeBridgeError(
+                                    "SIFO Vulkan failed and CPU fallback also failed: "
+                                    f"{fallback_exc}"
+                                ) from fallback_exc
+                    raise NativeBridgeError(
+                        f"SIFO native OLMo 3 generation failed: {exc}"
+                    ) from exc
+            except NativeBridgeError:
+                raise
 
     execute.supports_sifo_control = True
     return execute
