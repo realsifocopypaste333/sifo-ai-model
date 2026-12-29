@@ -1,5 +1,7 @@
 # Arsitektur — OLMo 3 1B Stage 4 Instruct, SQLite-first
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 Dokumen ini menjelaskan batas tanggung jawab dan jalur referensi native SIFO. Rincian implementasi yang sudah berubah harus diperiksa bersama kode pada branch aktif.
 
 ## Pemisahan sumber kebenaran
@@ -29,11 +31,11 @@ Graf OLMo 3 yang tepat harus menerapkan embedding dan proyeksi sesuai konfiguras
 
 ## Batas backend Vulkan
 
-Prototipe Vulkan yang ada mempercepat tiled matrix multiplication saja. Ini bukan inferensi OLMo 3 lengkap. Backend produksi harus memeriksa perangkat dan memory heap yang nyata, menerapkan setiap operator yang dibutuhkan, membatasi staging/aktivasi/KV cache, melakukan sinkronisasi sebelum buffer digunakan ulang, dan membandingkan keluaran operator dengan referensi tepercaya.
+Runtime Vulkan adalah backend inferensi produksi wajib pada mesin dengan GPU fisik kompatibel Vulkan. Operator graf yang belum diimplementasikan adalah error penghambat, bukan izin menjalankan operator tersebut di CPU. Graf CPU hanya menjadi referensi kebenaran dan fallback perangkat keras jika GPU Vulkan kompatibel tidak tersedia. Backend produksi harus memeriksa perangkat dan memory heap yang nyata, menerapkan setiap operator yang dibutuhkan, membatasi staging/aktivasi/KV cache, melakukan sinkronisasi sebelum buffer digunakan ulang, dan membandingkan keluaran operator dengan referensi tepercaya.
 
 Permintaan Vulkan eksplisit harus gagal jelas jika tidak tersedia; jangan diam-diam mengganti target Vulkan ke CPU.
 
-**Status implementasi saat ini:** jalur OLMo 3 CPU native telah tersedia; Vulkan di branch aktif hanya mempercepat perkalian matriks padat, sedangkan attention, RoPE, normalisasi, KV cache, dan bagian graf lain tetap dijalankan host-side. Jangan menyebutnya full-GPU.
+**Status implementasi saat ini:** graf CPU OLMo 3 dipertahankan sebagai referensi/fallback perangkat keras; Vulkan wajib untuk inferensi produksi ketika GPU fisik kompatibel tersedia. Cakupan operator Vulkan yang belum lengkap harus gagal secara eksplisit, sedangkan attention, RoPE, normalisasi, KV cache, dan bagian graf lain tetap dijalankan host-side. Jangan menyebutnya full-GPU.
 
 ## Kebijakan sumber daya
 
