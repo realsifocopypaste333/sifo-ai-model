@@ -81,6 +81,9 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
     """Select a backend; auto mode benchmarks the real batch-1 decode path first."""
     if mode not in {"auto", "cpu", "vulkan"}:
         raise ValueError("backend mode must be auto, cpu, or vulkan")
+    require_vulkan = os.environ.get("SIFO_REQUIRE_VULKAN", "0").strip().lower() in {
+        "1", "true", "yes"
+    }
     if mode == "cpu":
         log("Using CPU reference backend (requested).")
         return None, {"selected": False, "reason": "cpu_requested"}
@@ -113,6 +116,8 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
             )
             backend.close()
             backend = None
+            if require_vulkan:
+                raise RuntimeError(reason)
             log(reason + " CPU fallback selected to avoid VRAM thrashing or GPU instability.")
             return None, {
                 "selected": False,
@@ -160,6 +165,8 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
                 backend.close()
             except Exception:
                 pass
+        if require_vulkan:
+            raise RuntimeError(f"Vulkan is required but unavailable or unsafe: {exc}") from exc
         log(f"Vulkan unavailable or unsafe; using CPU reference backend: {exc}")
         return None, {
             "selected": False,
