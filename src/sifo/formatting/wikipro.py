@@ -107,6 +107,7 @@ def render_article(
         no_source = "No sources were supplied for this article."
         limitation_default = "Unsupported details have not been inferred."
 
+    field_label, detail_label = ("Bidang", "Rincian") if template.language == "id" else ("Field", "Details")
     rows = [
         f"# {title}",
         "",
@@ -114,7 +115,7 @@ def render_article(
         "",
         f"**{facts_heading}**",
         "",
-        "| Field | Details |",
+        f"| {field_label} | {detail_label} |",
         "|---|---|",
     ]
     for key, value in facts.items():
@@ -127,8 +128,8 @@ def render_article(
 
     rows.extend(["", '<nav align="right">', "", "| Contents | Section |", "|---|---|"])
     section_titles = list(template.sections) + [("sources", source_heading)]
-    for key, heading in section_titles:
-        rows.append(f"| {len(rows) - 10:02d} | [{heading}](#{_slug(heading)}) |")
+    for index, (key, heading) in enumerate(section_titles, 1):
+        rows.append(f"| {index:02d} | [{heading}](#{_slug(heading)}) |")
     rows.extend(["", "</nav>", ""])
 
     for key, heading in template.sections:
