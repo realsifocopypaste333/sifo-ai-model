@@ -2977,3 +2977,29 @@ def test_wikipro_evidence_limited_fallback_passes_the_full_structure_audit(inten
     assert audit["checks"]["canonical_title_present_when_required"] is True
     assert audit["checks"]["wikipro_facts_table_present_when_required"] is True
     assert audit["checks"]["wikipro_table_of_contents_links_resolve"] is True
+
+
+
+def test_small_system_and_route_guidance_keep_prompt_budget_compact():
+    from sifo.runtime.ollama_native_bridge import (
+        _SIFO_CHAT_SYSTEM_GUIDANCE,
+        _compact_orchestration_guidance,
+    )
+
+    route = _compact_orchestration_guidance(
+        {"intent": "definition", "format_profile": "wikipro"},
+        {"evidence_status": "not_assessed"},
+    )
+    assert len(_SIFO_CHAT_SYSTEM_GUIDANCE) < 700
+    assert len(route) < 700
+
+
+def test_gnu_linux_questions_receive_canonical_terminology_context():
+    from sifo.runtime.ollama_native_bridge import _domain_accuracy_guidance
+
+    guidance = _domain_accuracy_guidance("What is GNU/Linux?")
+    assert "Richard Stallman in 1983" in guidance
+    assert "Linus Torvalds in 1991" in guidance
+    assert "GNU/Linux" in guidance
+    assert "Linux Foundation are distinct organizations" in guidance
+    assert _domain_accuracy_guidance("What is Python?") == ""
