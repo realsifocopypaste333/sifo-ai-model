@@ -1474,6 +1474,7 @@ function safeExternalUrl(value){
    if(!line.trim())return;
    const item=JSON.parse(line);
    if(item.error)throw new Error(item.error);
+   if(item.sifo&&item.sifo.reset_response===true){answer="";if(typeof onText==="function")onText(answer)}
    const fragment=item.message&&typeof item.message.content==="string"?item.message.content:(typeof item.response==="string"?item.response:"");
    if(fragment){answer+=fragment;if(typeof onText==="function")onText(answer)}
    if(item.done===true)terminal=item;
