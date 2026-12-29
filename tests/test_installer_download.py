@@ -35,7 +35,7 @@ def test_installer_embedded_python_blocks_compile() -> None:
 def test_model_download_retries_after_sha256_mismatch(tmp_path: Path) -> None:
     source = INSTALLER.read_text(encoding="utf-8")
     match = re.search(
-        r'python3 - "\$RELEASE_JSON" "\$DOWNLOAD_ROOT" "\$DB" <<\'PY\'\n'
+        r"""python3 - "\$RELEASE_JSON" "\$DOWNLOAD_ROOT" "\$DB" <<'PY'\n"""
         r"(?P<body>.*?)\nPY(?:\n|$)",
         source,
         re.DOTALL,
