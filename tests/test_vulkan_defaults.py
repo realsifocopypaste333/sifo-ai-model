@@ -510,8 +510,18 @@ def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
     dequantized = quantized * scales[None, :]
     np.testing.assert_allclose(quantized_first, left @ dequantized, rtol=1e-6, atol=1e-6)
     np.testing.assert_allclose(quantized_second, (left * 2) @ dequantized, rtol=1e-6, atol=1e-6)
+    assert backend.has_cached_int8_weight(
+        ("int8-model", "layer.weight"), (4, 5), left_rows=1
+    )
+    cached_only = backend.matmul_int8_cached(
+        left * 3, (4, 5), cache_key=("int8-model", "layer.weight")
+    )
+    np.testing.assert_allclose(cached_only, (left * 3) @ dequantized, rtol=1e-6, atol=1e-6)
+    assert backend.has_cached_int8_weight(
+        ("int8-model", "layer.weight"), (4, 5), left_rows=8
+    )
     stats = backend.cache_stats()
-    assert stats["weight_cache_hits"] == 2
+    assert stats["weight_cache_hits"] == 3
     assert stats["weight_uploads"] == 2
     assert stats["weight_cache_bytes"] == words.nbytes + 40
     backend.close()
