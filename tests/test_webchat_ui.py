@@ -521,6 +521,9 @@ def test_chat_discloses_answer_strategy_and_saved_knowledge_sources():
     assert "answer-strategy-note" in WEB_CHAT_HTML
     assert 'strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label)' in WEB_CHAT_HTML
     assert 'liveDraft.answerOrchestration=data.sifo?.answer_orchestration||null' in WEB_CHAT_HTML
+    assert 'liveDraft.answerVerification=data.sifo?.answer_verification||null' in WEB_CHAT_HTML
+    assert "Citation integrity check" in WEB_CHAT_HTML
+    assert "factual truth is not certified" in WEB_CHAT_HTML
     assert "memory-source-note" in WEB_CHAT_HTML
     assert 'lead.textContent="Saved knowledge used ("+x.memorySources.length+"): "' in WEB_CHAT_HTML
     assert 'link.href=safeUrl' in WEB_CHAT_HTML

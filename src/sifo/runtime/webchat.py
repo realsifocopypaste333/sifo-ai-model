@@ -1364,6 +1364,20 @@ function safeExternalUrl(value){
     }
     if(x.coordinator.search_error)research.textContent+=" · search unavailable";
     body.append(research);
+   }if(x.role==="assistant"&&x.answerVerification){
+    const check=x.answerVerification;
+    const note=document.createElement("div");note.className="answer-strategy-note";
+    if(check.status==="passed"){
+     note.textContent="Citation integrity check · source IDs and linked URLs match retrieved evidence; factual truth is not certified.";
+    }else if(check.status==="review_required"){
+     const issues=[];
+     if(Array.isArray(check.invalid_source_ids)&&check.invalid_source_ids.length)issues.push("unknown IDs "+check.invalid_source_ids.join(", "));
+     if(Array.isArray(check.unmatched_markdown_urls)&&check.unmatched_markdown_urls.length)issues.push("links not in evidence "+check.unmatched_markdown_urls.length);
+     note.textContent="Citation integrity needs review"+(issues.length?" · "+issues.join("; "):"");
+    }else{
+     note.textContent="Citation integrity · "+String(check.status||"not checked").replace(/_/g," ");
+    }
+    body.append(note);
    }if(Array.isArray(x.webSources)&&x.webSources.length){
     const note=document.createElement("div");note.className="memory-source-note";
     const lead=document.createElement("span");lead.textContent="Web research sources ("+x.webSources.length+"): ";note.append(lead);
@@ -1746,6 +1760,7 @@ function safeExternalUrl(value){
      liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[];
      liveDraft.webSources=Array.isArray(data.sifo?.web_sources)?data.sifo.web_sources:[];
      liveDraft.answerOrchestration=data.sifo?.answer_orchestration||null;
+     liveDraft.answerVerification=data.sifo?.answer_verification||null;
      liveDraft.coordinator=data.sifo?.coordinator||null;
      if(prefs.autoSaveSearchSources===true&&liveDraft.webSources.length){
       await autoSaveSearchResults({
