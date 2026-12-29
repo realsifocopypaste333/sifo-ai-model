@@ -420,8 +420,10 @@ class VulkanComputeBackend:
                 "readback_bytes": 0,
                 "device_budget_evictions": 0,
                 "model_cache_runtime_fallbacks": 0,
+                "operator_dispatches": 0,
             }
             self._pipeline = self._create_pipeline()
+            self._operator_pipelines = None
         except VulkanBackendError:
             device = getattr(self, "device", None)
             if device is not None:
@@ -482,6 +484,306 @@ class VulkanComputeBackend:
             compute={"module": module, "entry_point": "matvec"},
         )
         return layout, pipeline_layout, matrix_pipeline, vector_pipeline
+
+
+    def _ensure_operator_pipelines(self) -> None:
+        """Compile the Vulkan compute kernels for non-projection OLMo operators."""
+        if self._operator_pipelines is not None:
+            return
+        wgpu = self.wgpu
+        kernels = {
+            "rms_norm": (_RMS_NORM_WGSL, 4, "main"),
+            "silu": (_SILU_WGSL, 3, "main"),
+            "binary": (_BINARY_WGSL, 4, "main"),
+            "rope": (_ROPE_WGSL, 6, "main"),
+            "attention": (_ATTENTION_WGSL, 5, "main"),
+        }
+        compiled = {}
+        try:
+            for name, (source, binding_count, entry_point) in kernels.items():
+                module = self.device.create_shader_module(code=source)
+                entries = []
+                for index in range(binding_count):
+                    is_uniform = index == binding_count - 1
+                    entries.append({
+                        "binding": index,
+                        "visibility": wgpu.ShaderStage.COMPUTE,
+                        "buffer": {
+                            "type": "uniform" if is_uniform else (
+                                "storage" if index in {
+                                    (1,) if name == "rms_norm" else
+                                    (0, 1, 2, 3) if name == "rope" else
+                                    (1, 2) if name == "attention" else ()
+                                } else "read-only-storage"
+                            )
+                        },
+                    })
+                layout = self.device.create_bind_group_layout(entries=entries)
+                pipeline_layout = self.device.create_pipeline_layout(
+                    bind_group_layouts=[layout]
+                )
+                pipeline = self.device.create_compute_pipeline(
+                    layout=pipeline_layout,
+                    compute={"module": module, "entry_point": entry_point},
+                )
+                compiled[name] = (layout, pipeline)
+        except Exception as exc:
+            raise VulkanBackendError(
+                f"Vulkan OLMo operator shader initialization failed: {exc}"
+            ) from exc
+        self._operator_pipelines = compiled
+
+    def _dispatch_operator(
+        self,
+        name: str,
+        inputs: tuple[np.ndarray, ...],
+        params: np.ndarray,
+        output_shapes: tuple[tuple[int, ...], ...],
+        workgroups: int,
+    ) -> tuple[np.ndarray, ...]:
+        """Upload operator inputs, dispatch Vulkan compute, and read bounded outputs."""
+        with self._lock:
+            if self._closed:
+                raise VulkanBackendError("Vulkan backend is closed")
+            self._ensure_operator_pipelines()
+            try:
+                layout, pipeline = self._operator_pipelines[name]
+                usage = self.wgpu.BufferUsage.STORAGE | self.wgpu.BufferUsage.COPY_DST
+                output_usage = self.wgpu.BufferUsage.STORAGE | self.wgpu.BufferUsage.COPY_SRC
+                buffers = []
+                bind_entries = []
+                input_arrays = tuple(
+                    np.ascontiguousarray(array, dtype=np.float32)
+                    for array in inputs
+                )
+                for index, array in enumerate(input_arrays):
+                    if array.nbytes > self.safe_binding_bytes:
+                        raise VulkanBackendError(
+                            f"Vulkan {name} input {index} requires {array.nbytes} bytes, "
+                            f"safe storage-binding budget is {self.safe_binding_bytes}"
+                        )
+                    buffer = self._ensure_scratch(
+                        f"op-{name}-input-{index}", array.nbytes, usage
+                    )
+                    self.queue.write_buffer(buffer, 0, array)
+                    buffers.append(buffer)
+                    bind_entries.append({
+                        "binding": index,
+                        "resource": {"buffer": buffer, "offset": 0, "size": array.nbytes},
+                    })
+                outputs = []
+                for index, shape in enumerate(output_shapes):
+                    count = int(np.prod(shape, dtype=np.int64))
+                    if count < 1:
+                        outputs.append(np.empty(shape, dtype=np.float32))
+                        # An empty output is not dispatched; callers handle
+                        # empty tensors before entering this helper.
+                        continue
+                    output_bytes = count * 4
+                    if output_bytes > self.safe_binding_bytes:
+                        raise VulkanBackendError(
+                            f"Vulkan {name} output requires {output_bytes} bytes, "
+                            f"safe storage-binding budget is {self.safe_binding_bytes}"
+                        )
+                    buffer = self._ensure_scratch(
+                        f"op-{name}-output-{index}", output_bytes, output_usage
+                    )
+                    buffers.append(buffer)
+                    bind_entries.append({
+                        "binding": len(inputs) + index,
+                        "resource": {"buffer": buffer, "offset": 0, "size": output_bytes},
+                    })
+                    outputs.append(None)
+                packed_params = np.ascontiguousarray(params, dtype=np.uint32)
+                params_buffer = self._ensure_scratch(
+                    f"op-{name}-params",
+                    packed_params.nbytes,
+                    self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST,
+                )
+                self.queue.write_buffer(params_buffer, 0, packed_params)
+                bind_entries.append({
+                    "binding": len(inputs) + len(output_shapes),
+                    "resource": {
+                        "buffer": params_buffer, "offset": 0,
+                        "size": packed_params.nbytes,
+                    },
+                })
+                bind_group = self.device.create_bind_group(
+                    layout=layout, entries=bind_entries
+                )
+                encoder = self.device.create_command_encoder(label=f"sifo-{name}")
+                compute_pass = encoder.begin_compute_pass()
+                compute_pass.set_pipeline(pipeline)
+                compute_pass.set_bind_group(0, bind_group)
+                compute_pass.dispatch_workgroups(max(1, int(workgroups)), 1, 1)
+                compute_pass.end()
+                self.queue.submit([encoder.finish()])
+                resolved = []
+                for index, shape in enumerate(output_shapes):
+                    if int(np.prod(shape, dtype=np.int64)) == 0:
+                        resolved.append(outputs[index])
+                        continue
+                    buffer = buffers[len(inputs) + index]
+                    byte_count = int(np.prod(shape, dtype=np.int64)) * 4
+                    raw = self.queue.read_buffer(buffer, 0, byte_count)
+                    resolved.append(
+                        np.frombuffer(raw, dtype=np.float32).reshape(shape).copy()
+                    )
+                    self._stats["readback_bytes"] += byte_count
+                self._stats["dispatches"] += 1
+                self._stats["operator_dispatches"] += 1
+                return tuple(resolved)
+            except VulkanBackendError:
+                raise
+            except Exception as exc:
+                raise VulkanBackendError(
+                    f"Vulkan {name} operator dispatch failed: {exc}"
+                ) from exc
+
+    def rms_norm(self, values: np.ndarray, weight: np.ndarray, eps: float) -> np.ndarray:
+        x = np.ascontiguousarray(values, dtype=np.float32)
+        w = np.ascontiguousarray(weight, dtype=np.float32)
+        if x.ndim < 1 or w.ndim != 1 or x.shape[-1] != w.shape[0] or eps <= 0:
+            raise ValueError("Vulkan RMSNorm dimensions or epsilon are invalid")
+        width = int(x.shape[-1])
+        rows = int(x.size // width)
+        if rows == 0:
+            return np.empty_like(x)
+        if rows > self._max_workgroups:
+            raise VulkanBackendError(
+                f"Vulkan RMSNorm requires {rows} workgroups, limit is {self._max_workgroups}"
+            )
+        params = np.array(
+            [width, rows, np.asarray([eps], dtype=np.float32).view(np.uint32)[0], 0],
+            dtype=np.uint32,
+        )
+        return self._dispatch_operator(
+            "rms_norm", (x.reshape(rows, width), w), params,
+            (x.shape,), rows,
+        )[0]
+
+    def silu(self, values: np.ndarray) -> np.ndarray:
+        x = np.ascontiguousarray(values, dtype=np.float32)
+        if x.size == 0:
+            return x.copy()
+        params = np.array([x.size, 0], dtype=np.uint32)
+        return self._dispatch_operator(
+            "silu", (x.reshape(-1),), params,
+            (x.shape,), (x.size + 255) // 256,
+        )[0]
+
+    def binary_op(
+        self, left: np.ndarray, right: np.ndarray, *, operation: str,
+        broadcast_last_dim: bool = False,
+    ) -> np.ndarray:
+        a = np.ascontiguousarray(left, dtype=np.float32)
+        b = np.ascontiguousarray(right, dtype=np.float32)
+        if operation not in {"add", "multiply"}:
+            raise ValueError("Vulkan binary operation must be add or multiply")
+        if broadcast_last_dim:
+            if b.ndim != 1 or a.ndim < 1 or b.size != a.shape[-1]:
+                raise ValueError("Vulkan last-dimension broadcast shapes are invalid")
+        elif a.shape != b.shape:
+            raise ValueError("Vulkan binary operation requires equal tensor shapes")
+        if a.size == 0:
+            return np.empty_like(a)
+        op_code = 0 if operation == "add" else 1
+        params = np.array([
+            a.size, int(broadcast_last_dim), int(b.size),
+            op_code,
+        ], dtype=np.uint32)
+        return self._dispatch_operator(
+            "binary", (a.reshape(-1), b.reshape(-1)), params,
+            (a.shape,), (a.size + 255) // 256,
+        )[0]
+
+    def add(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
+        return self.binary_op(left, right, operation="add")
+
+    def add_bias(self, values: np.ndarray, bias: np.ndarray) -> np.ndarray:
+        return self.binary_op(
+            values, bias, operation="add", broadcast_last_dim=True
+        )
+
+    def multiply(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
+        return self.binary_op(left, right, operation="multiply")
+
+    def apply_rope(
+        self, query: np.ndarray, key: np.ndarray, inv_freq: np.ndarray,
+        *, start_position: int, attention_factor: float = 1.0,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        q = np.ascontiguousarray(query, dtype=np.float32)
+        k = np.ascontiguousarray(key, dtype=np.float32)
+        freq = np.ascontiguousarray(inv_freq, dtype=np.float32)
+        if q.ndim < 2 or k.ndim < 2 or q.shape[-1] != k.shape[-1]:
+            raise ValueError("Vulkan RoPE requires matching query/key head dimensions")
+        dim = int(q.shape[-1])
+        if dim % 2 or freq.ndim != 1 or freq.size * 2 != dim or start_position < 0:
+            raise ValueError("Vulkan RoPE frequencies, position, or head dimension are invalid")
+        q_heads = int(q.size // (q.shape[0] * dim))
+        k_heads = int(k.size // (k.shape[0] * dim))
+        if q.shape[0] != k.shape[0]:
+            raise ValueError("Vulkan RoPE query/key token counts must match")
+        params = np.array([
+            q.size, k.size, q_heads, k_heads, dim, int(start_position),
+            np.asarray([attention_factor], dtype=np.float32).view(np.uint32)[0], 0,
+        ], dtype=np.uint32)
+        groups = (max(q.size, k.size) + 255) // 256
+        return self._dispatch_operator(
+            "rope", (q.reshape(-1), k.reshape(-1), freq), params,
+            (q.shape, k.shape), groups,
+        )
+
+    def grouped_attention(
+        self, query: np.ndarray, keys: np.ndarray, values: np.ndarray, *,
+        num_query_heads: int, query_start_position: int = 0,
+        key_start_position: int = 0, sliding_window: int | None = None,
+    ) -> np.ndarray:
+        q = np.ascontiguousarray(query, dtype=np.float32)
+        k = np.asarray(keys)
+        v = np.asarray(values)
+        if (
+            q.ndim != 3 or k.ndim != 3 or v.shape != k.shape
+            or k.shape[0] < 1 or k.shape[2] != q.shape[2]
+            or q.shape[1] != num_query_heads or num_query_heads % k.shape[0]
+        ):
+            raise ValueError("Vulkan GQA tensor dimensions or head mapping are invalid")
+        if q.shape[0] < 1 or k.shape[1] < 1 or query_start_position < 0 or key_start_position < 0:
+            raise ValueError("Vulkan GQA sequence lengths and positions must be valid")
+        if sliding_window is not None and sliding_window < 1:
+            raise ValueError("Vulkan GQA sliding window must be positive")
+        dim = int(q.shape[-1])
+        kv_heads, key_tokens = int(k.shape[0]), int(k.shape[1])
+        # Store KV cache pages as packed IEEE-754 binary16 to halve host-to-device
+        # traffic and fit long contexts under conservative storage-binding limits.
+        k16 = np.ascontiguousarray(k, dtype=np.float16).reshape(-1).view(np.uint16)
+        v16 = np.ascontiguousarray(v, dtype=np.float16).reshape(-1).view(np.uint16)
+        if k16.size % 2:
+            k16 = np.pad(k16, (0, 1))
+            v16 = np.pad(v16, (0, 1))
+        k_packed = k16.view(np.uint32)
+        v_packed = v16.view(np.uint32)
+        if k_packed.nbytes > self.safe_binding_bytes or v_packed.nbytes > self.safe_binding_bytes:
+            raise VulkanBackendError(
+                "Vulkan attention KV tile exceeds the safe storage-binding budget; "
+                "the GPU KV paging path must split this context into smaller pages"
+            )
+        if q.nbytes > self.safe_binding_bytes:
+            raise VulkanBackendError("Vulkan attention query exceeds the safe storage-binding budget")
+        if q.size > self._max_workgroups * 256:
+            raise VulkanBackendError("Vulkan attention output exceeds the dispatch workgroup limit")
+        params = np.array([
+            q.shape[0], key_tokens, num_query_heads, kv_heads, dim,
+            query_start_position, key_start_position,
+            0 if sliding_window is None else int(sliding_window),
+        ], dtype=np.uint32)
+        return self._dispatch_operator(
+            "attention",
+            (q.reshape(-1), k_packed.view(np.float32), v_packed.view(np.float32)),
+            params,
+            (q.shape,),
+            (q.size + 255) // 256,
+        )[0]
 
     def _device_buffer_bytes(self) -> int:
         return int(
@@ -1229,6 +1531,167 @@ class VulkanComputeBackend:
                 pass
             self._closed = True
 
+
+
+_RMS_NORM_WGSL = r"""
+struct Params { width: u32, rows: u32, eps_bits: u32, pad: u32 };
+@group(0) @binding(0) var<storage, read> x: array<f32>;
+@group(0) @binding(1) var<storage, read> w: array<f32>;
+@group(0) @binding(2) var<storage, read_write> y: array<f32>;
+@group(0) @binding(3) var<uniform> p: Params;
+var<workgroup> partial: array<f32, 256>;
+@compute @workgroup_size(256)
+fn main(
+    @builtin(workgroup_id) group: vec3<u32>,
+    @builtin(local_invocation_id) local: vec3<u32>
+) {
+    let row = group.x;
+    let lane = local.x;
+    if (row >= p.rows) { return; }
+    let base = row * p.width;
+    var sum = 0.0;
+    for (var i = lane; i < p.width; i = i + 256u) {
+        let v = x[base + i];
+        sum = sum + v * v;
+    }
+    partial[lane] = sum;
+    workgroupBarrier();
+    var stride = 128u;
+    loop {
+        if (stride == 0u) { break; }
+        if (lane < stride) {
+            partial[lane] = partial[lane] + partial[lane + stride];
+        }
+        workgroupBarrier();
+        stride = stride >> 1u;
+    }
+    let eps = bitcast<f32>(p.eps_bits);
+    let inv = inverseSqrt(partial[0] / f32(p.width) + eps);
+    for (var i = lane; i < p.width; i = i + 256u) {
+        y[base + i] = x[base + i] * inv * w[i];
+    }
+}
+""";
+
+_SILU_WGSL = r"""
+struct Params { count: u32, pad: u32 };
+@group(0) @binding(0) var<storage, read> x: array<f32>;
+@group(0) @binding(1) var<storage, read_write> y: array<f32>;
+@group(0) @binding(2) var<uniform> p: Params;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= p.count) { return; }
+    let v = clamp(x[i], -80.0, 80.0);
+    y[i] = x[i] / (1.0 + exp(-v));
+}
+""";
+
+_BINARY_WGSL = r"""
+struct Params { count: u32, broadcast: u32, right_count: u32, operation: u32 };
+@group(0) @binding(0) var<storage, read> a: array<f32>;
+@group(0) @binding(1) var<storage, read> b: array<f32>;
+@group(0) @binding(2) var<storage, read_write> y: array<f32>;
+@group(0) @binding(3) var<uniform> p: Params;
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= p.count) { return; }
+    let j = select(i, i % p.right_count, p.broadcast != 0u);
+    if (p.operation == 0u) {
+        y[i] = a[i] + b[j];
+    } else {
+        y[i] = a[i] * b[j];
+    }
+}
+""";
+
+_ROPE_WGSL = r"""
+struct Params {
+    q_count: u32, k_count: u32, q_heads: u32, k_heads: u32,
+    dim: u32, start_position: u32, factor_bits: u32, pad: u32
+};
+@group(0) @binding(0) var<storage, read> q: array<f32>;
+@group(0) @binding(1) var<storage, read> k: array<f32>;
+@group(0) @binding(2) var<storage, read> freq: array<f32>;
+@group(0) @binding(3) var<storage, read_write> q_out: array<f32>;
+@group(0) @binding(4) var<storage, read_write> k_out: array<f32>;
+@group(0) @binding(5) var<uniform> p: Params;
+
+fn rope_value(source: ptr<storage, array<f32>, read>, index: u32, heads: u32) -> f32 {
+    let dim_index = index % p.dim;
+    let half = p.dim / 2u;
+    let token = index / (heads * p.dim);
+    let paired = select(dim_index - half, dim_index + half, dim_index < half);
+    let pair_index = index - dim_index + paired;
+    let rotated = select((*source)[pair_index], -(*source)[pair_index], dim_index < half);
+    let angle = freq[dim_index % half] * f32(p.start_position + token);
+    let factor = bitcast<f32>(p.factor_bits);
+    return (*source)[index] * cos(angle) * factor + rotated * sin(angle) * factor;
+}
+
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i < p.q_count) { q_out[i] = rope_value(&q, i, p.q_heads); }
+    if (i < p.k_count) { k_out[i] = rope_value(&k, i, p.k_heads); }
+}
+""";
+
+_ATTENTION_WGSL = r"""
+struct Params {
+    q_tokens: u32, k_tokens: u32, q_heads: u32, kv_heads: u32,
+    dim: u32, query_start: u32, key_start: u32, window: u32
+};
+@group(0) @binding(0) var<storage, read> q: array<f32>;
+@group(0) @binding(1) var<storage, read> k: array<u32>;
+@group(0) @binding(2) var<storage, read> v: array<u32>;
+@group(0) @binding(3) var<storage, read_write> out: array<f32>;
+@group(0) @binding(4) var<uniform> p: Params;
+
+fn load_half(data: ptr<storage, array<u32>, read>, index: u32) -> f32 {
+    let pair = unpack2x16float((*data)[index >> 1u]);
+    return select(pair.x, pair.y, (index & 1u) != 0u);
+}
+
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let index = gid.x;
+    let total = p.q_tokens * p.q_heads * p.dim;
+    if (index >= total) { return; }
+    let d = index % p.dim;
+    let query_head = (index / p.dim) % p.q_heads;
+    let query_token = index / (p.q_heads * p.dim);
+    let query_position = p.query_start + query_token;
+    let kv_head = query_head / (p.q_heads / p.kv_heads);
+    let q_base = (query_token * p.q_heads + query_head) * p.dim;
+    let scale = inverseSqrt(f32(p.dim));
+    var running_max = -3.402823e+38;
+    var running_sum = 0.0;
+    var running_value = 0.0;
+    for (var token = 0u; token < p.k_tokens; token = token + 1u) {
+        let key_position = p.key_start + token;
+        let causal = key_position <= query_position;
+        let in_window = p.window == 0u || key_position + p.window > query_position;
+        if (causal && in_window) {
+            let kv_base = (kv_head * p.k_tokens + token) * p.dim;
+            var score = 0.0;
+            for (var j = 0u; j < p.dim; j = j + 1u) {
+                score = score + q[q_base + j] * load_half(&k, kv_base + j);
+            }
+            score = score * scale;
+            let next_max = max(running_max, score);
+            let old_scale = select(0.0, exp(running_max - next_max), running_sum > 0.0);
+            let new_scale = exp(score - next_max);
+            running_value = running_value * old_scale
+                + load_half(&v, kv_base + d) * new_scale;
+            running_sum = running_sum * old_scale + new_scale;
+            running_max = next_max;
+        }
+    }
+    out[index] = running_value / max(running_sum, 1.0e-30);
+}
+""";
 
 _MATMUL_WGSL = r"""
 struct Params { m: u32, n: u32, k: u32, weight_format: u32 };
