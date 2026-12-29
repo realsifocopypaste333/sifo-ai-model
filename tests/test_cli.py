@@ -82,6 +82,7 @@ def test_model_inspect_config_rejects_invalid_json_without_loading_model(monkeyp
 def test_native_olmo3_commands_default_to_32k_context(monkeypatch, command):
     import argparse
 
+    monkeypatch.delenv("SIFO_CONTEXT_TOKENS", raising=False)
     captured = {}
     original_parse_args = argparse.ArgumentParser.parse_args
 
