@@ -61,8 +61,52 @@ def test_explicitly_brief_person_request_stays_brief(tmp_path):
     assert result["intent"] == "person"
     assert result["variation"]["depth"] == "brief"
     assert result["variation"]["structure"] == "quick-profile"
-    assert "because the user requested brevity" in result["guidance"]
+    assert result["format_profile"] == "wikipro"
+    assert "There is no brief/compact exception" in result["guidance"]
+    assert "Sources and limitations" in result["guidance"]
 
+
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Where is Mount Fuji?",
+        "Why does Linux use a monolithic kernel?",
+        "How do I install SIFO?",
+        "Fix this traceback in the Python script",
+        "Compare GNU/Linux and BSD",
+        "Which option do you recommend?",
+        "What is SQL?",
+        "Summarize the main points",
+        "Analyze the risks and implications",
+        "Jelaskan sejarah GNU dan Linux",
+    ],
+)
+def test_all_knowledge_article_families_use_mandatory_wikipro(tmp_path, question):
+    router = AnswerOrchestrator(tmp_path / "wikipro-articles.sqlite3")
+    result = router.route(question)
+    assert result["format_profile"] == "wikipro"
+    assert "WIKIPRO ARTICLE FORMAT" in result["guidance"]
+    assert "two-column Markdown table of contents" in result["guidance"]
+    assert "Sources and limitations" in result["guidance"]
+    assert "There is no brief/compact exception" in result["guidance"]
+
+
+def test_person_articles_keep_full_wikipro_shell_even_for_explicit_brief_requests(tmp_path):
+    router = AnswerOrchestrator(tmp_path / "wikipro-brief.sqlite3")
+    result = router.route("Who is Richard Stallman? Keep it brief.")
+    assert result["variation"]["depth"] == "brief"
+    assert result["format_profile"] == "wikipro"
+    for marker in (
+        "two-column Markdown facts table",
+        "two-column Markdown table of contents",
+        "Background and early life",
+        "Major work and contributions",
+        "Influence and legacy",
+        "Sources and limitations",
+    ):
+        assert marker in result["guidance"]
 
 def test_answer_router_reuses_prior_intent_for_follow_up(tmp_path):
     router = AnswerOrchestrator(tmp_path / "orchestration.sqlite3")
