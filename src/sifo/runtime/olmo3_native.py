@@ -28,14 +28,25 @@ def _recommended_cache_budgets() -> tuple[int, int]:
         return 8 * _MIB, 64 * _MIB
     tensor_cache = min(32 * _MIB, max(1 * _MIB, available // 96))
     reserve = max(768 * _MIB, min(1280 * _MIB, available // 5 + 256 * _MIB))
-    # The complete BF16 transformer projection set is larger than 2 GiB
-    # for this checkpoint.  A 2 GiB hard cap silently disabled the entire
-    # cache on otherwise capable workstations, forcing every decode token to
-    # reread and decompress the same SQLite weight chunks.  Use only memory
-    # reported as currently available, retain the existing safety reserve,
-    # and allow a larger cache when the host genuinely has room.
+    try:
+        host_projection_limit_mib = int(
+            os.environ.get("SIFO_HOST_PROJECTION_CACHE_MIB", "128")
+        )
+    except ValueError as exc:
+        raise NativeRuntimeError(
+            "SIFO_HOST_PROJECTION_CACHE_MIB must be a non-negative integer"
+        ) from exc
+    if host_projection_limit_mib < 0:
+        raise NativeRuntimeError(
+            "SIFO_HOST_PROJECTION_CACHE_MIB must be a non-negative integer"
+        )
+    # Keep the decoded host LRU deliberately small by default. The native GPU
+    # path now retains quantized INT8 projection and vocabulary tiles in VRAM;
+    # spending up to 2 GiB on a second host copy would starve KV cache/prefill
+    # activations on 4 GiB machines. The BF16 source stays in SQLite/mmap.
     projection_cache = min(
-        16 * 1024 * _MIB, max(0, available - reserve - tensor_cache)
+        host_projection_limit_mib * _MIB,
+        max(0, available - reserve - tensor_cache),
     )
     return tensor_cache, projection_cache
 
