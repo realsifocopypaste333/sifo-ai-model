@@ -421,6 +421,12 @@ class VulkanComputeBackend:
                 "device_budget_evictions": 0,
                 "model_cache_runtime_fallbacks": 0,
                 "operator_dispatches": 0,
+                "operator_rms_norm_dispatches": 0,
+                "operator_silu_dispatches": 0,
+                "operator_binary_dispatches": 0,
+                "operator_rope_dispatches": 0,
+                "operator_attention_dispatches": 0,
+                "operator_sample_dispatches": 0,
             }
             self._pipeline = self._create_pipeline()
             self._operator_pipelines = None
@@ -654,6 +660,7 @@ class VulkanComputeBackend:
                     self._stats["readback_bytes"] += byte_count
                 self._stats["dispatches"] += 1
                 self._stats["operator_dispatches"] += 1
+                self._stats[f"operator_{name}_dispatches"] += 1
                 return tuple(resolved)
             except VulkanBackendError as exc:
                 # A full resident projection cache is optional; the GPU operator
