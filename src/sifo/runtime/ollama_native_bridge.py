@@ -1861,7 +1861,8 @@ def _verify_answer_format(
         "how_to", "comparison", "recommendation", "definition", "summary",
         "analysis", "factual",
     }
-    if len(words) >= 120 and intent in structured_families and not heading_rows:
+    heading_threshold = 60 if intent == "person" else 120
+    if len(words) >= heading_threshold and intent in structured_families and not heading_rows:
         warnings.append("missing_section_headings")
 
     if len(words) >= 160:
