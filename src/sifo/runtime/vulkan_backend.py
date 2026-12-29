@@ -398,10 +398,20 @@ class VulkanComputeBackend:
         if k < 1 or n < 1 or left_rows < 1:
             return ()
         input_row_bytes = k * 4
-        row_tile = max(1, min(
+        minimum_weight_bytes = ((k + 3) // 4) * 4 + 4
+        if (
+            input_row_bytes > self.safe_binding_bytes
+            or minimum_weight_bytes > self.safe_binding_bytes
+            or self.safe_binding_bytes < 4
+        ):
+            return ()
+        row_tile = min(
             left_rows, self.safe_binding_bytes // input_row_bytes,
+            self.safe_binding_bytes // 4,
             self._max_workgroups * 16, 512,
-        ))
+        )
+        if row_tile < 1:
+            return ()
         row_count = min(left_rows, row_tile)
         max_by_weight = max(1, (self.safe_binding_bytes - 3) // (k + 4))
         max_by_output = self.safe_binding_bytes // (row_count * 4)
@@ -530,15 +540,31 @@ class VulkanComputeBackend:
                     f"one FP32 input row requires {input_row_bytes} bytes, "
                     f"binding budget is {self.safe_binding_bytes}"
                 )
-            row_tile = max(1, min(
-                m, self.safe_binding_bytes // input_row_bytes,
+            row_tile = min(
+                m,
+                self.safe_binding_bytes // input_row_bytes,
+                self.safe_binding_bytes // 4,
                 self._max_workgroups * 16,
                 512 if weight_format == "int8" else m,
-            ))
-            output = np.empty((m, n), dtype=np.float32)
+            )
+            if row_tile < 1:
+                raise VulkanBackendError(
+                    "Vulkan output binding limit cannot hold one FP32 output row"
+                )
             weight_item_bytes = (
                 4 if weight_format == "float32" else 1 if weight_format == "int8" else 2
             )
+            minimum_weight_bytes = (
+                k * 4 if weight_format == "float32"
+                else ((k + 3) // 4) * 4 + 4 if weight_format == "int8"
+                else ((k + 1) // 2) * 4
+            )
+            if minimum_weight_bytes > self.safe_binding_bytes:
+                raise VulkanBackendError(
+                    "Vulkan storage binding limit cannot hold one output-column weight tile: "
+                    f"need {minimum_weight_bytes} bytes, limit is {self.safe_binding_bytes}"
+                )
+            output = np.empty((m, n), dtype=np.float32)
             for row_start in range(0, m, row_tile):
                 row_end = min(m, row_start + row_tile)
                 a_tile = np.ascontiguousarray(a[row_start:row_end])
