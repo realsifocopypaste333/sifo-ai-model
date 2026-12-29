@@ -1,5 +1,7 @@
 # Anggaran Memori Adaptif
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 Dokumen ini menjelaskan batas desain dan implementasi untuk inferensi pada perangkat terbatas.
 
 - Kapasitas host berasal dari MemAvailable Linux, dengan margin keselamatan yang dapat dikonfigurasi.
@@ -8,7 +10,7 @@ Dokumen ini menjelaskan batas desain dan implementasi untuk inferensi pada peran
 - Backend memasok estimasi layer, aktivasi, dan workspace yang telah diverifikasi.
 - Estimasi KV cache untuk penyimpanan K/V standar: 2 × layer × konteks × batch × KV heads × dimensi head × byte per elemen. Pastikan tata letak dan dtype cache OLMo yang tepat terlebih dahulu.
 - Alokasi Vulkan tetap memvalidasi alignment, memoryTypeBits, kebutuhan alokasi, dan batas dispatch. Lolos admission bukan jaminan driver berhasil mengalokasikan memori.
-- Fallback CPU hanya diizinkan bila RAM host secara independen cukup untuk layer CPU aktif, aktivasi, KV cache, dan cadangan runtime.
+- Fallback inferensi CPU hanya diizinkan bila GPU fisik kompatibel Vulkan tidak tersedia dan RAM host secara independen cukup untuk layer CPU aktif, aktivasi, KV cache, serta cadangan runtime. Pada sistem dengan GPU Vulkan, VRAM yang tidak cukup harus menghasilkan error admission Vulkan, bukan inferensi CPU.
 
 Benchmark secara terpisah: RAM 4 GB + VRAM diskret 2 GB (utama), RAM 2 GB + VRAM diskret 2 GB (target peregangan), dan UMA. Catat RSS, efek page-cache, anggaran/penggunaan heap perangkat, I/O SQLite, konteks, latensi prefill/decode, dan token per detik.
 
