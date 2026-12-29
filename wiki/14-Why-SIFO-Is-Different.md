@@ -1,5 +1,7 @@
 # Why SIFO Is Different
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## The central idea
 
 **SIFO is not designed to be another chat interface that hands a prompt to someone else's model server. It is designed to become the platform that owns the model lifecycle.**
@@ -40,9 +42,9 @@ SQLite model store
        v
 SIFO-native OLMo 3 runtime
        |
-       +---- CPU reference graph
+       +---- CPU reference / no-Vulkan hardware fallback
        |
-       +---- Vulkan dense-matrix acceleration
+       +---- Mandatory Vulkan compute graph on Vulkan-capable GPUs
        |
        v
 SIFO local service and web chat
@@ -112,7 +114,7 @@ Store and verify model data in SQLite
 Select a native architecture/task adapter
         |
         v
-Validate CPU/Vulkan execution and output parity
+Validate mandatory Vulkan execution against the CPU correctness reference
         |
         v
 Expose the model through SIFO APIs
@@ -151,8 +153,8 @@ These principles do not automatically make SIFO faster, smaller or more accurate
 | Area | Current position |
 |---|---|
 | SQLite tensor store | Implemented for the selected model path, with metadata, chunks and integrity checks. |
-| Native OLMo 3 inference | Implemented CPU generation path with repository acceptance workflow. |
-| Vulkan inference | Dense matrix multiplication acceleration; the full graph is not yet GPU-executed. |
+| Native OLMo 3 inference | Mandatory Vulkan inference on compatible GPUs; CPU graph retained for reference and no-compatible-GPU hardware fallback. |
+| Vulkan inference | Vulkan compute for supported graph operators; full device residency and transfer elimination remain engineering work. |
 | SQLite-Git orchestration | Implemented typed repository actions, persistent run/task records and approval flow. |
 | No-Ollama native inference | The current native OLMo 3 path does not require Ollama or llama.cpp. |
 | Ollama-compatible client API | Experimental subset served by SIFO; not the stock Ollama daemon. |
