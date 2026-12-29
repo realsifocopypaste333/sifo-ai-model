@@ -2293,11 +2293,13 @@ def _wikipro_article_fallback(
         ) if indonesian else (
             "Retrieved reference material is available" if has_sources else "No retrieved reference material is available"
         )
+        subject_label = "Subjek" if indonesian else "Subject"
+        evidence_label = "Status bukti" if indonesian else "Evidence status"
         table_lines = [
             f"| {table_headers[0]} | {table_headers[1]} |",
             "|---|---|",
-            f"| Subject | {title.replace('|', '—')} |",
-            f"| Evidence status | {evidence} |",
+            f"| {subject_label} | {title.replace('|', '—')} |",
+            f"| {evidence_label} | {evidence} |",
         ]
 
     toc_rows = []
@@ -2377,7 +2379,7 @@ def _wikipro_article_fallback(
     )
     body_sections.append(
         f"## {headings[-1]}\n\n{source_text}\n\n"
-        (
+        + (
             "Artikel ini membedakan informasi yang tersedia dalam konteks dari fakta yang belum dapat dipastikan."
             if indonesian else
             "The article distinguishes information present in the available context from facts that could not be established."
