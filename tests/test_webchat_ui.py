@@ -479,7 +479,8 @@ def test_settings_show_answer_orchestration_catalogue_stats():
     assert "info.scenarios_recorded" in WEB_CHAT_HTML
     assert "coordinator.average_latency_ms" in WEB_CHAT_HTML
     assert "coordinator.p95_latency_ms" in WEB_CHAT_HTML
-    assert "Question families flagged for human review" in WEB_CHAT_HTML
+    assert "Question families and variations flagged for human review" in WEB_CHAT_HTML
+    assert "Variation combinations to evaluate" in WEB_CHAT_HTML
 
 
 def test_answer_coordinator_web_search_toggle_is_sent_to_native_chat():
