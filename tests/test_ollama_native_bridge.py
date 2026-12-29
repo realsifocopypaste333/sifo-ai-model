@@ -2583,3 +2583,55 @@ def test_compact_orchestration_guidance_keeps_specialist_contracts_concise():
         assert expected.lower() in guidance.lower()
         assert "state evidence gaps" in guidance
         assert len(guidance) < 1_200
+
+
+
+def test_wikipro_format_audit_requires_a_right_side_table_of_contents_and_valid_anchors():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    plan = {
+        "intent": "person",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    }
+    body = (
+        "This article contains enough descriptive content to activate the extended WikiPro "
+        "layout audit. It explains the subject with clear prose, accurate terminology, and "
+        "carefully attributed facts. The contents navigation is expected to be compact and "
+        "useful, and every entry must point to a real heading. The layout should remain "
+        "readable on a wide screen and collapse to a full-width block on narrow screens."
+    )
+    valid = (
+        "# Example Person\n\n"
+        + body + "\n\n"
+        + "| Aspek | Informasi |\n|---|---|\n| Bidang | Contoh |\n\n"
+        + '<nav align="right">\n'
+        + "| Daftar isi | Bagian |\n|---|---|\n"
+        + "| [Latar belakang](#latar-belakang) | [Karier](#karier) |\n"
+        + "| [Kontribusi](#kontribusi) | [Warisan](#warisan) |\n"
+        + "</nav>\n\n"
+        + "## Latar belakang\n\nRiwayat yang didukung sumber.\n\n"
+        + "## Karier\n\nPerjalanan karier yang didukung sumber.\n\n"
+        + "## Kontribusi\n\nKarya dan kontribusi yang relevan.\n\n"
+        + "## Warisan\n\nPengaruh dan batasan penilaian."
+    )
+    result = _verify_answer_format(valid, plan)
+    assert result["status"] == "passed"
+    assert result["table_of_contents_required"] is True
+    assert result["table_of_contents_rows"] == 4
+    assert result["checks"]["wikipro_table_of_contents_links_resolve"] is True
+
+    missing = valid.replace(
+        '<nav align="right">\n| Daftar isi | Bagian |\n|---|---|\n'
+        + "| [Latar belakang](#latar-belakang) | [Karier](#karier) |\n"
+        + "| [Kontribusi](#kontribusi) | [Warisan](#warisan) |\n</nav>\n\n",
+        "",
+    )
+    missing_result = _verify_answer_format(missing, plan)
+    assert missing_result["status"] == "review_required"
+    assert "missing_wikipro_table_of_contents" in missing_result["warnings"]
+
+    broken = valid.replace("#karier", "#karir-tidak-ada")
+    broken_result = _verify_answer_format(broken, plan)
+    assert broken_result["status"] == "review_required"
+    assert "broken_wikipro_table_of_contents_links" in broken_result["warnings"]
