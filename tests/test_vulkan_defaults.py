@@ -100,9 +100,10 @@ def test_forced_vulkan_skips_auto_benchmark(monkeypatch):
     assert report["reason"] == "vulkan_forced_full_resident_weights"
 
 
-def test_forced_vulkan_falls_back_to_cpu_if_the_full_model_does_not_fit(monkeypatch):
+def test_forced_vulkan_fails_closed_if_the_full_model_does_not_fit(monkeypatch):
     import sys
     import types
+    import pytest
 
     from sifo.cli import _select_olmo3_backend
 
@@ -127,10 +128,8 @@ def test_forced_vulkan_falls_back_to_cpu_if_the_full_model_does_not_fit(monkeypa
         projection_weight_format="int8",
         device_projection_cache_bytes_int8=101,
     )
-    selected, report = _select_olmo3_backend(model, "vulkan", log=lambda _: None)
-    assert selected is None
-    assert report["reason"] == "gpu_weight_working_set_exceeds_cache"
-    assert report["fallback"] == "cpu"
+    with pytest.raises(RuntimeError, match="Explicit Vulkan mode is fail-closed"):
+        _select_olmo3_backend(model, "vulkan", log=lambda _: None)
     assert backend.closed is True
 
 
@@ -1059,9 +1058,10 @@ def test_vulkan_allocation_guard_rejects_request_above_aggregate_budget():
         backend._make_device_room(1025)
 
 
-def test_requested_vulkan_falls_back_to_cpu_when_adapter_initialization_fails(monkeypatch):
+def test_requested_vulkan_fails_closed_when_adapter_initialization_fails(monkeypatch):
     import sys
     import types
+    import pytest
     from sifo.cli import _select_olmo3_backend
 
     module = types.ModuleType("sifo.runtime.vulkan_backend")
@@ -1071,12 +1071,10 @@ def test_requested_vulkan_falls_back_to_cpu_when_adapter_initialization_fails(mo
     module.VulkanComputeBackend = BrokenBackend
     monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
 
-    selected, report = _select_olmo3_backend(
-        types.SimpleNamespace(), "vulkan", log=lambda _: None
-    )
-    assert selected is None
-    assert report["fallback"] == "cpu"
-    assert report["reason"] == "vulkan_unavailable_or_unsafe"
+    with pytest.raises(RuntimeError, match="Vulkan is required but unavailable or unsafe"):
+        _select_olmo3_backend(
+            types.SimpleNamespace(), "vulkan", log=lambda _: None
+        )
 
 
 def test_vulkan_scratch_growth_does_not_evict_admitted_full_model_weights():
