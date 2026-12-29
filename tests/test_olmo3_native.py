@@ -810,3 +810,45 @@ def test_native_linear_uses_resident_int8_projection_without_host_tile_read():
         backend=Backend(),
     )
     np.testing.assert_array_equal(result, np.array([[3.0, 4.0]], dtype=np.float32))
+
+
+def test_native_linear_many_reuses_cached_fused_int8_tiles_during_decode():
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model._tensor_shapes = {
+        "layer.q.weight": (2, 2),
+        "layer.k.weight": (2, 2),
+    }
+    model.projection_tile_dtype = "bfloat16"
+    model.projection_weight_format = "int8"
+    model.projection_source_itemsize = 2
+    model.projection_tile_bytes = 4
+    model.checkpoint = type("Checkpoint", (), {"model_id": "fixture"})()
+
+    def fail_if_host_projection_read(*_args, **_kwargs):
+        raise AssertionError("warm fused INT8 decode must not read projection tiles")
+
+    model._projection_tile = fail_if_host_projection_read
+
+    class Backend:
+        def __init__(self):
+            self.keys = []
+
+        def has_cached_int8_weight(self, cache_key, weight_shape, *, left_rows=1):
+            self.keys.append((cache_key, weight_shape, left_rows))
+            return True
+
+        def matmul_int8_cached(self, inputs, weight_shape, *, cache_key):
+            assert weight_shape == (2, 4)
+            return np.array([[10.0, 20.0, 30.0, 40.0]], dtype=np.float32)
+
+    backend = Backend()
+    q, k = model.linear_many(
+        ("layer.q.weight", "layer.k.weight"),
+        np.array([[1.0, 2.0]], dtype=np.float32),
+        backend=backend,
+    )
+
+    np.testing.assert_array_equal(q, np.array([[10.0, 20.0]], dtype=np.float32))
+    np.testing.assert_array_equal(k, np.array([[30.0, 40.0]], dtype=np.float32))
+    assert len(backend.keys) == 2
+    assert all(item[2] == 1 for item in backend.keys)
