@@ -77,6 +77,67 @@ def initialize(home: Path) -> None:
     print(f"Initialized SIFO state database: {db}")
 
 
+def _select_olmo3_backend(model, mode: str, *, log=print):
+    """Select a backend; auto mode benchmarks the real batch-1 decode path first."""
+    if mode not in {"auto", "cpu", "vulkan"}:
+        raise ValueError("backend mode must be auto, cpu, or vulkan")
+    if mode == "cpu":
+        log("Using CPU reference backend (requested).")
+        return None, {"selected": False, "reason": "cpu_requested"}
+
+    backend = None
+    try:
+        from sifo.runtime.vulkan_backend import VulkanComputeBackend
+        backend = VulkanComputeBackend()
+        log(f"Vulkan adapter: {backend.adapter_info}")
+        log(f"Vulkan capabilities: {backend.capability_info}")
+        if mode == "vulkan":
+            log("Vulkan forced by user; adaptive CPU/GPU selection is disabled.")
+            return backend, {"selected": True, "reason": "vulkan_forced"}
+
+        if model.projection_weight_format == "int8":
+            working_set_bytes = int(model.device_projection_cache_bytes_int8)
+        else:
+            working_set_bytes = int(
+                model.device_projection_bytes_bf16
+                + model.output_vocab_projection_bytes_bf16
+            )
+        repeats = int(os.environ.get("SIFO_VULKAN_BENCHMARK_REPEATS", "5"))
+        if not 3 <= repeats <= 9:
+            raise ValueError("SIFO_VULKAN_BENCHMARK_REPEATS must be between 3 and 9")
+        benchmark = backend.benchmark_batch_one(
+            hidden_size=int(model.profile.hidden_size),
+            model_projection_bytes=working_set_bytes,
+            repeats=repeats,
+            weight_format=str(model.projection_weight_format),
+        )
+        log(
+            "Auto backend benchmark: "
+            f"Vulkan={benchmark['gpu_seconds']:.4f}s, "
+            f"CPU={benchmark['cpu_seconds']:.4f}s; "
+            f"selected={benchmark['selected']} ({benchmark['reason']})."
+        )
+        if not benchmark["selected"]:
+            backend.close()
+            backend = None
+            log("Vulkan is not faster enough for this device/workload; using CPU reference backend.")
+        return backend, benchmark
+    except Exception as exc:
+        if backend is not None:
+            try:
+                backend.close()
+            except Exception:
+                pass
+        if mode == "vulkan":
+            raise RuntimeError(f"Vulkan backend requested but unavailable: {exc}") from exc
+        log(f"Vulkan auto-probe failed; using CPU reference backend: {exc}")
+        return None, {
+            "selected": False,
+            "reason": "auto_probe_failed",
+            "error": exc.__class__.__name__,
+        }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="sifo", description="Local-first deterministic orchestration")
     sub = parser.add_subparsers(dest="command", required=True)
