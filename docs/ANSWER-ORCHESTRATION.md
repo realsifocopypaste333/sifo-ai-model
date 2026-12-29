@@ -239,3 +239,10 @@ Native Chat now runs a small deterministic structure audit on the completed answ
 The audit is family-aware: translation, writing, creative work, and short calculations are not forced into an encyclopedic article layout. A cancelled stream is marked incomplete; detected structural problems are reported as review_required with machine-readable warning codes.
 
 This is a diagnostic quality gate, not a semantic proof or an automatic rewrite. It does not add a second model call, so it avoids making every response slower. The model-facing contract remains responsible for composing the answer correctly; the audit makes observable formatting failures easier to test and improve.
+
+
+### WikiPro contents navigation for long reference articles
+
+Substantial WikiPro reference articles place a compact two-column table of contents near the upper-right, after the lead and facts table. Each entry must link to a real section heading; use three to six concise, relevant entries rather than decorative navigation. On narrow screens, the contents block becomes full-width and moves above the first section. Do not force a contents block into short answers, translations, copy-ready drafts, or an explicit user-requested format.
+
+This is a strict presentation contract subject to the user's explicit instructions and available evidence. Structural checks must verify that each contents link resolves to an existing heading. They must never fill unsupported facts or claim semantic verification that was not performed.

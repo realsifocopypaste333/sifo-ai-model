@@ -239,3 +239,10 @@ Native Chat sekarang menjalankan audit struktur deterministik yang ringan pada j
 Audit memahami jenis keluarga jawaban: terjemahan, penulisan, karya kreatif, dan perhitungan singkat tidak dipaksa memakai bentuk artikel ensiklopedis. Stream yang dibatalkan diberi status incomplete; masalah struktur yang terdeteksi dilaporkan sebagai review_required dengan kode peringatan yang dapat dibaca mesin.
 
 Ini adalah quality gate diagnostik, bukan bukti semantik atau penulisan ulang otomatis. Audit tidak menambahkan panggilan model kedua, sehingga tidak memperlambat setiap jawaban. Kontrak yang diberikan kepada model tetap bertanggung jawab menyusun jawaban dengan benar; audit membuat kegagalan format lebih mudah diamati, diuji, dan diperbaiki.
+
+
+### Daftar isi WikiPro pada artikel panjang
+
+Artikel referensi panjang yang menggunakan profil WikiPro menempatkan daftar isi ringkas berbentuk tabel dua kolom di kanan atas, setelah lead dan tabel fakta. Setiap entri harus menautkan heading yang benar-benar ada; gunakan tiga hingga enam bagian utama yang relevan, bukan daftar isi dekoratif. Pada layar sempit blok daftar isi berubah menjadi lebar penuh dan berada di atas bagian pertama agar tidak mengganggu pembacaan. Daftar isi tidak dipaksakan pada jawaban pendek, terjemahan, draft siap salin, atau format khusus yang diminta pengguna.
+
+Kontrak ini adalah instruksi format yang ketat dan tetap tunduk pada permintaan eksplisit pengguna serta ketersediaan bukti. Audit struktur harus memeriksa bahwa setiap tautan daftar isi menunjuk ke heading yang ada. Audit tidak boleh mengisi fakta yang tidak didukung atau menyatakan verifikasi semantik yang tidak dilakukan.

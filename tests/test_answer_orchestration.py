@@ -50,6 +50,8 @@ def test_person_questions_default_to_a_balanced_encyclopedic_profile(tmp_path):
     assert "Major work and contributions" in result["guidance"]
     assert "Influence and legacy" in result["guidance"]
     assert "250–450 words" in result["guidance"]
+    assert "two-column Markdown table of contents" in result["guidance"]
+    assert "right-floated HTML nav wrapper" in result["guidance"]
 
 
 def test_explicitly_brief_person_request_stays_brief(tmp_path):

@@ -889,8 +889,14 @@ class AnswerOrchestrator:
                     "only as an identity link.\n"
                     "9. A benign public biography supported by retrieved references must be answered directly; "
                     "never replace it with an apology-only or generic refusal.\n"
-                    "Write as an independent reference article, not casual chat. This format controls presentation, "
-                    "not factual certainty: omit unsupported facts and disclose source limitations."
+                    "Write as an independent reference article, not casual chat. After the lead and facts table, "
+                    "insert a compact two-column Markdown table of contents aligned to the upper-right using a "
+                    "right-floated HTML nav wrapper with a clear border, subtle background, small type, and real "
+                    "Markdown heading anchors; keep the article text flowing to its left on wide layouts. On narrow "
+                    "layouts the contents block must become full-width and appear before the first section. Use "
+                    "three to six concise entries linking to the actual H2 sections, never invent anchors. Then use "
+                    "the fixed H2 order below. Write as an independent reference article, not casual chat. This "
+                    "format controls presentation, not factual certainty: omit unsupported facts and disclose source limitations."
                 )
 
         return (

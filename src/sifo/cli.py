@@ -81,7 +81,12 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
     """Select a backend; auto mode benchmarks the real batch-1 decode path first."""
     if mode not in {"auto", "cpu", "vulkan"}:
         raise ValueError("backend mode must be auto, cpu, or vulkan")
+    require_vulkan = os.environ.get("SIFO_REQUIRE_VULKAN", "0").strip().lower() in {
+        "1", "true", "yes"
+    }
     if mode == "cpu":
+        if require_vulkan:
+            raise RuntimeError("SIFO_REQUIRE_VULKAN=1 conflicts with --backend cpu")
         log("Using CPU reference backend (requested).")
         return None, {"selected": False, "reason": "cpu_requested"}
 
@@ -109,16 +114,18 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
             reason = (
                 f"Vulkan weight cache is too small for the complete model: "
                 f"need {required_mib} MiB, configured {available_mib} MiB. "
-                "Increase SIFO_VULKAN_WEIGHT_CACHE_MIB or use --backend cpu explicitly."
+                "This model will use the CPU reference backend on this GPU."
             )
             backend.close()
             backend = None
-            if mode == "vulkan":
+            if require_vulkan:
                 raise RuntimeError(reason)
-            log(reason + " Auto mode will use the CPU reference backend.")
+            log(reason + " CPU fallback selected to avoid VRAM thrashing or GPU instability.")
             return None, {
                 "selected": False,
                 "reason": "gpu_weight_working_set_exceeds_cache",
+                "requested_mode": mode,
+                "fallback": "cpu",
                 "required_weight_cache_bytes": working_set_bytes,
                 "configured_weight_cache_bytes": int(cache_limit),
             }
@@ -152,6 +159,11 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
         if not benchmark["selected"]:
             backend.close()
             backend = None
+            if require_vulkan:
+                raise RuntimeError(
+                    "SIFO_REQUIRE_VULKAN=1 but the correctness-checked benchmark "
+                    "did not qualify this Vulkan device for the workload"
+                )
             log("Vulkan is not faster enough for this device/workload; using CPU reference backend.")
         return backend, benchmark
     except Exception as exc:
@@ -160,12 +172,14 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
                 backend.close()
             except Exception:
                 pass
-        if mode == "vulkan":
-            raise RuntimeError(f"Vulkan backend requested but unavailable: {exc}") from exc
-        log(f"Vulkan auto-probe failed; using CPU reference backend: {exc}")
+        if require_vulkan:
+            raise RuntimeError(f"Vulkan is required but unavailable or unsafe: {exc}") from exc
+        log(f"Vulkan unavailable or unsafe; using CPU reference backend: {exc}")
         return None, {
             "selected": False,
-            "reason": "auto_probe_failed",
+            "reason": "vulkan_unavailable_or_unsafe",
+            "requested_mode": mode,
+            "fallback": "cpu",
             "error": exc.__class__.__name__,
         }
 
@@ -577,9 +591,9 @@ def main() -> None:
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
-            # Auto mode may retry on the CPU reference path only when Vulkan fails
-            # before any response text has been emitted. Explicit Vulkan stays fail-closed.
-            graph.auto_fallback_to_cpu = args.backend == "auto"
+            # Vulkan is preferred, but any GPU memory/capability/dispatch failure
+            # before text is emitted must be recoverable on the CPU reference path.
+            graph.auto_fallback_to_cpu = True
             manifest_bytes = json.dumps(
                 checkpoint.provenance["manifest"], sort_keys=True
             ).encode("utf-8")
@@ -707,7 +721,7 @@ def main() -> None:
                 )
             except Exception as exc:
                 from sifo.runtime.vulkan_backend import VulkanBackendError
-                if args.backend != "auto" or backend is None or not isinstance(exc, VulkanBackendError):
+                if backend is None or not isinstance(exc, VulkanBackendError):
                     raise
                 print(f"Vulkan failed before a response was produced; retrying on CPU: {exc}", flush=True)
                 backend.close()

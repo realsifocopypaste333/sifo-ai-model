@@ -4,7 +4,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_native_launcher_requires_hardware_vulkan_by_default():
+def test_native_launcher_prefers_vulkan_with_safe_cpu_fallback_by_default():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     startup = (ROOT / "packaging/start.sh").read_text(encoding="utf-8")
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
@@ -12,12 +12,12 @@ def test_native_launcher_requires_hardware_vulkan_by_default():
     assert 'default=os.environ.get("SIFO_BACKEND", "vulkan")' in cli
     assert 'BACKEND="vulkan"' in startup
     assert 'SIFO_BACKEND || true' in startup
-    assert 'GPU policy: Vulkan REQUIRED' in startup
+    assert 'GPU policy: Vulkan PREFERRED' in startup
     assert 'SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"' in installer
-    assert 'if [[ "$SIFO_BACKEND" == "vulkan"' in installer
+    assert 'if [[ "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]' in installer
     assert 'export SIFO_BACKEND' in installer
     assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
-    assert 'default_cache_mib = 0 if software else 384 if adapter_key == "integratedgpu" else 1280' in installer
+    assert 'free VRAM' in installer
     assert 'model_cache_bypasses' in cli
     assert 'Vulkan selected but the startup smoke test produced no GPU dispatch' in cli
     backend = (ROOT / "src/sifo/runtime/vulkan_backend.py").read_text(encoding="utf-8")
@@ -100,11 +100,10 @@ def test_forced_vulkan_skips_auto_benchmark(monkeypatch):
     assert report["reason"] == "vulkan_forced_full_resident_weights"
 
 
-def test_forced_vulkan_rejects_a_weight_cache_that_cannot_hold_the_full_model(monkeypatch):
+def test_forced_vulkan_falls_back_to_cpu_if_the_full_model_does_not_fit(monkeypatch):
     import sys
     import types
 
-    import pytest
     from sifo.cli import _select_olmo3_backend
 
     class FakeBackend:
@@ -128,8 +127,10 @@ def test_forced_vulkan_rejects_a_weight_cache_that_cannot_hold_the_full_model(mo
         projection_weight_format="int8",
         device_projection_cache_bytes_int8=101,
     )
-    with pytest.raises(RuntimeError, match="complete model"):
-        _select_olmo3_backend(model, "vulkan", log=lambda _: None)
+    selected, report = _select_olmo3_backend(model, "vulkan", log=lambda _: None)
+    assert selected is None
+    assert report["reason"] == "gpu_weight_working_set_exceeds_cache"
+    assert report["fallback"] == "cpu"
     assert backend.closed is True
 
 
@@ -280,7 +281,7 @@ def test_vulkan_batch_one_benchmark_checks_correctness_and_releases_temporary_we
         ShaderStage=types.SimpleNamespace(COMPUTE=1),
         BufferUsage=types.SimpleNamespace(STORAGE=1, COPY_DST=2, COPY_SRC=4, UNIFORM=8),
     ))
-    backend = VulkanComputeBackend(weight_cache_bytes=4096, max_binding_bytes=4096)
+    backend = VulkanComputeBackend(weight_cache_bytes=4096, max_binding_bytes=4096, available_device_memory_bytes=512 * 1024 * 1024)
     result = backend.benchmark_batch_one(
         hidden_size=4, model_projection_bytes=1024, repeats=1,
     )
@@ -436,7 +437,7 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
     )
     monkeypatch.setitem(sys.modules, "wgpu", fake_wgpu)
 
-    backend = VulkanComputeBackend(weight_cache_bytes=4096, max_binding_bytes=4096)
+    backend = VulkanComputeBackend(weight_cache_bytes=4096, max_binding_bytes=4096, available_device_memory_bytes=512 * 1024 * 1024)
     left = np.array([[1.0, -2.0, 0.5, 3.0]], dtype=np.float32)
     right = np.arange(20, dtype=np.float32).reshape(4, 5)
 
@@ -473,7 +474,7 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
 
     # If the full model projection set cannot fit, bypass the LRU entirely and
     # upload through one reusable weight scratch buffer rather than churn VRAM.
-    backend_small = VulkanComputeBackend(weight_cache_bytes=64, max_binding_bytes=4096)
+    backend_small = VulkanComputeBackend(weight_cache_bytes=64, max_binding_bytes=4096, available_device_memory_bytes=512 * 1024 * 1024)
     backend_small.matmul_weighted(
         left, right, cache_key=("large-model", "layer.weight"),
         cache_model_bytes=model_weight_bytes,
@@ -516,7 +517,7 @@ def test_vulkan_cache_budget_distinguishes_discrete_integrated_and_software_adap
 def test_olmo3_standalone_generation_defaults_to_hardware_auto_fallback():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     compact_cli = "".join(cli.split())
-    assert 'generate_olmo3.add_argument("--backend",choices=("auto","cpu","vulkan"),default="auto"' in compact_cli
+    assert 'generate_olmo3.add_argument("--backend",choices=("auto","cpu","vulkan"),default=os.environ.get("SIFO_BACKEND","vulkan")' in compact_cli
 
 
 def test_vulkan_backend_rejects_software_adapter_by_default():
@@ -617,7 +618,7 @@ def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
     )
     monkeypatch.setitem(sys.modules,"wgpu",fake)
 
-    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096)
+    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096,available_device_memory_bytes=512 * 1024 * 1024)
     left=np.array([[1.0,-2.0,0.5,3.0]],dtype=np.float32)
     source=np.arange(20,dtype=np.float32).reshape(4,5)/7.0
     bits=source.view(np.uint32)
@@ -743,7 +744,7 @@ def test_vulkan_bf16_odd_element_tile_packing_preserves_padding_and_values(monke
     )
     monkeypatch.setitem(sys.modules,"wgpu",fake)
 
-    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096)
+    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096,available_device_memory_bytes=512 * 1024 * 1024)
     source=np.array([[1.0,2.0,3.0],[4.0,5.0,6.0],[7.0,8.0,9.0]],dtype=np.float32)
     bits=source.view(np.uint32)
     words=((bits+0x7FFF+((bits>>16)&1))>>16).astype(np.uint16)
@@ -822,7 +823,7 @@ def test_vulkan_bind_group_cache_is_cleared_when_scratch_buffer_grows(monkeypatc
         BufferUsage=types.SimpleNamespace(STORAGE=1,COPY_DST=2,COPY_SRC=4,UNIFORM=8),
     )
     monkeypatch.setitem(sys.modules,"wgpu",fake)
-    backend=VulkanComputeBackend(weight_cache_bytes=0,max_binding_bytes=4096)
+    backend=VulkanComputeBackend(weight_cache_bytes=0,max_binding_bytes=4096,available_device_memory_bytes=512 * 1024 * 1024)
     x=np.ones((1,4),dtype=np.float32)
     w=np.ones((4,4),dtype=np.float32)
     backend.matmul(x,w)
@@ -835,3 +836,340 @@ def test_vulkan_bind_group_cache_is_cleared_when_scratch_buffer_grows(monkeypatc
     assert stats["bind_group_misses"]>=2
     assert stats["bind_group_hits"]>=1
     backend.close()
+
+
+
+def test_int8_cache_tile_keys_respect_matvec_workgroup_dispatch_limit():
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend.safe_binding_bytes = 8 * 1024 * 1024
+    backend._max_workgroups = 2
+    backend._model_cache_policy = {("model", "int8"): (4096, True)}
+    backend._weight_cache = {}
+
+    keys = backend._int8_cache_tile_keys(
+        ("model", "projection"), (4, 2000), left_rows=1
+    )
+    assert keys
+    column_ranges = [(key[-4], key[-3]) for key in keys]
+    assert all(stop - start <= 32 for start, stop in column_ranges)
+    assert column_ranges[0][0] == 0
+    assert column_ranges[-1][1] == 2000
+
+
+def test_int8_cached_matmul_returns_cache_miss_without_reading_dummy_weights():
+    import numpy as np
+    from threading import RLock
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend._lock = RLock()
+    backend._model_cache_policy = {}
+    backend._weight_cache = {}
+
+    result = backend.matmul_int8_cached(
+        np.ones((1, 4), dtype=np.float32),
+        (4, 8),
+        cache_key=("model", "projection"),
+    )
+    assert result is None
+
+
+
+def test_int8_cache_planner_rejects_padded_tile_larger_than_binding_limit():
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend.safe_binding_bytes = 7
+    backend._max_workgroups = 8
+    backend._model_cache_policy = {("model", "int8"): (128, True)}
+    backend._weight_cache = {}
+
+    assert backend._int8_cache_tile_keys(
+        ("model", "projection"), (1, 32), left_rows=1
+    ) == ()
+
+
+def test_int8_matmul_rejects_minimum_padded_weight_tile_before_device_dispatch():
+    import numpy as np
+    import pytest
+    from threading import RLock
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend._lock = RLock()
+    backend._closed = False
+    backend.safe_binding_bytes = 7
+    backend._max_workgroups = 8
+
+    with pytest.raises(VulkanBackendError, match="one output-column weight tile"):
+        backend._matmul(
+            np.ones((1, 1), dtype=np.float32),
+            np.zeros((1, 1), dtype=np.uint16),
+            cache_key=None,
+            weight_format="int8",
+        )
+
+
+
+def test_vulkan_backend_releases_device_when_pipeline_initialization_fails(monkeypatch):
+    import sys
+    import types
+
+    import pytest
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    state = {"destroyed": False}
+
+    class Device:
+        limits = {
+            "max_buffer_size": 1024 * 1024,
+            "max_storage_buffer_binding_size": 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        queue = object()
+
+        def destroy(self):
+            state["destroyed"] = True
+
+    class Adapter:
+        info = {"adapter_type": "DiscreteGpu"}
+        is_software = False
+
+        def request_device_sync(self):
+            return Device()
+
+    fake_wgpu = types.SimpleNamespace(
+        gpu=types.SimpleNamespace(
+            request_adapter_sync=lambda **kwargs: Adapter()
+        ),
+    )
+    monkeypatch.setitem(sys.modules, "wgpu", fake_wgpu)
+
+    def fail_pipeline(_self):
+        raise RuntimeError("simulated shader pipeline compilation failure")
+
+    monkeypatch.setattr(VulkanComputeBackend, "_create_pipeline", fail_pipeline)
+    with pytest.raises(VulkanBackendError, match="Vulkan initialization failed"):
+        VulkanComputeBackend(weight_cache_bytes=0, available_device_memory_bytes=512 * 1024 * 1024)
+    assert state["destroyed"] is True
+
+
+def test_vulkan_device_budget_is_capped_at_2gib_and_keeps_headroom(monkeypatch):
+    import sys
+    import types
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Device:
+        limits = {
+            "max_buffer_size": 4 * 1024 * 1024 * 1024,
+            "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        queue = object()
+        def destroy(self):
+            pass
+
+    class Adapter:
+        info = {"adapter_type": "DiscreteGpu", "vendor": "0x10de"}
+        is_software = False
+        def request_device_sync(self):
+            return Device()
+
+    fake_wgpu = types.SimpleNamespace(
+        gpu=types.SimpleNamespace(
+            request_adapter_sync=lambda **kwargs: Adapter()
+        )
+    )
+    monkeypatch.setitem(sys.modules, "wgpu", fake_wgpu)
+    monkeypatch.setattr(
+        VulkanComputeBackend, "_create_pipeline",
+        lambda self: (None, None, None, None),
+    )
+
+    backend = VulkanComputeBackend(
+        available_device_memory_bytes=8 * 1024 * 1024 * 1024,
+        weight_cache_bytes=4 * 1024 * 1024 * 1024,
+    )
+    try:
+        assert backend.device_memory_budget_bytes == 2 * 1024 * 1024 * 1024
+        assert backend.device_allocation_limit_bytes < backend.device_memory_budget_bytes
+        assert backend.weight_cache_limit_bytes <= int(
+            backend.device_allocation_limit_bytes * 0.80
+        )
+        assert backend.device_memory_reserve_bytes > 0
+    finally:
+        backend.close()
+
+
+def test_vulkan_2gib_available_gpu_uses_only_a_headroom_adjusted_fraction(monkeypatch):
+    import sys
+    import types
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Device:
+        limits = {
+            "max_buffer_size": 2 * 1024 * 1024 * 1024,
+            "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        queue = object()
+        def destroy(self):
+            pass
+
+    class Adapter:
+        info = {"adapter_type": "DiscreteGpu", "vendor": "0x1002"}
+        is_software = False
+        def request_device_sync(self):
+            return Device()
+
+    fake_wgpu = types.SimpleNamespace(
+        gpu=types.SimpleNamespace(
+            request_adapter_sync=lambda **kwargs: Adapter()
+        )
+    )
+    monkeypatch.setitem(sys.modules, "wgpu", fake_wgpu)
+    monkeypatch.setattr(
+        VulkanComputeBackend, "_create_pipeline",
+        lambda self: (None, None, None, None),
+    )
+    available = 2 * 1024 * 1024 * 1024
+    backend = VulkanComputeBackend(available_device_memory_bytes=available)
+    try:
+        assert backend.device_memory_budget_bytes == int(available * 0.70)
+        assert backend.device_memory_budget_bytes < available
+        assert backend.weight_cache_limit_bytes < backend.device_allocation_limit_bytes
+    finally:
+        backend.close()
+
+
+def test_vulkan_allocation_guard_rejects_request_above_aggregate_budget():
+    import pytest
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend.device_allocation_limit_bytes = 1024
+    backend._weight_cache_bytes = 0
+    backend._weight_cache = {}
+    backend._scratch_buffers = {}
+    backend._stats = {"weight_cache_evictions": 0, "device_budget_evictions": 0}
+    backend._bind_group_cache = {}
+    with pytest.raises(VulkanBackendError, match="exceeds the safe device budget"):
+        backend._make_device_room(1025)
+
+
+def test_requested_vulkan_falls_back_to_cpu_when_adapter_initialization_fails(monkeypatch):
+    import sys
+    import types
+    from sifo.cli import _select_olmo3_backend
+
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    class BrokenBackend:
+        def __init__(self):
+            raise RuntimeError("no safe VRAM budget")
+    module.VulkanComputeBackend = BrokenBackend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+
+    selected, report = _select_olmo3_backend(
+        types.SimpleNamespace(), "vulkan", log=lambda _: None
+    )
+    assert selected is None
+    assert report["fallback"] == "cpu"
+    assert report["reason"] == "vulkan_unavailable_or_unsafe"
+
+
+def test_vulkan_scratch_growth_does_not_evict_admitted_full_model_weights():
+    import pytest
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class Buffer:
+        def __init__(self):
+            self.destroyed = False
+        def destroy(self):
+            self.destroyed = True
+
+    cached = Buffer()
+    scratch = Buffer()
+    backend = object.__new__(VulkanComputeBackend)
+    backend.device_allocation_limit_bytes = 100
+    backend._weight_cache_bytes = 70
+    backend._weight_cache = {"model-weight": (cached, 70)}
+    backend._scratch_buffers = {"input": (scratch, 20)}
+    backend._model_cache_policy = {"model": (70, True)}
+    backend._stats = {"weight_cache_evictions": 0, "device_budget_evictions": 0}
+    backend._bind_group_cache = {}
+
+    with pytest.raises(VulkanBackendError, match="guarded device-buffer budget"):
+        backend._make_device_room(11, allow_weight_eviction=False)
+    assert "model-weight" in backend._weight_cache
+    assert backend._weight_cache_bytes == 70
+    assert cached.destroyed is False
+
+
+def test_require_vulkan_diagnostic_mode_fails_closed_instead_of_falling_back(monkeypatch):
+    import sys
+    import types
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    class BrokenBackend:
+        def __init__(self):
+            raise RuntimeError("no safe VRAM budget")
+    module.VulkanComputeBackend = BrokenBackend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+    monkeypatch.setenv("SIFO_REQUIRE_VULKAN", "1")
+
+    with pytest.raises(RuntimeError, match="Vulkan is required"):
+        _select_olmo3_backend(
+            types.SimpleNamespace(), "vulkan", log=lambda _: None
+        )
+
+
+def test_require_vulkan_rejects_explicit_cpu_backend(monkeypatch):
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    monkeypatch.setenv("SIFO_REQUIRE_VULKAN", "1")
+    with pytest.raises(RuntimeError, match="conflicts with --backend cpu"):
+        _select_olmo3_backend(object(), "cpu", log=lambda _: None)
+
+
+def test_require_vulkan_rejects_a_correct_but_too_slow_gpu(monkeypatch):
+    import sys
+    import types
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    class Backend:
+        adapter_info = {"adapter_type": "DiscreteGpu"}
+        capability_info = {"backend": "Vulkan"}
+        weight_cache_limit_bytes = 1024 * 1024
+        closed = False
+
+        def benchmark_batch_one(self, **kwargs):
+            return {
+                "selected": False,
+                "gpu_seconds": 0.20,
+                "cpu_seconds": 0.10,
+                "reason": "Vulkan is more than 5% slower than NumPy",
+            }
+
+        def close(self):
+            self.closed = True
+
+    backend = Backend()
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    module.VulkanComputeBackend = lambda: backend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+    monkeypatch.setenv("SIFO_REQUIRE_VULKAN", "1")
+    model = types.SimpleNamespace(
+        projection_weight_format="int8",
+        device_projection_cache_bytes_int8=512 * 1024,
+        profile=types.SimpleNamespace(hidden_size=2048),
+    )
+
+    with pytest.raises(RuntimeError, match="did not qualify"):
+        _select_olmo3_backend(model, "auto", log=lambda _: None)
+    assert backend.closed is True

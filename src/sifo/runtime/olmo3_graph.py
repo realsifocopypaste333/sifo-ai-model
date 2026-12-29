@@ -896,6 +896,7 @@ class OLMo3CPUReferenceGraph:
             )
             cached_int8 = getattr(self.backend, "has_cached_int8_weight", None) if int8_mode else None
             cached_matmul = getattr(self.backend, "matmul_int8_cached", None) if int8_mode else None
+            tile_logits = None
             if (
                 callable(cached_int8) and callable(cached_matmul)
                 and cached_int8(cache_key, weight_shape, left_rows=hidden32.shape[0])
@@ -903,7 +904,7 @@ class OLMo3CPUReferenceGraph:
                 tile_logits = cached_matmul(
                     hidden32, weight_shape, cache_key=cache_key
                 )
-            else:
+            if tile_logits is None:
                 output_rows = self.model.output_rows(start, end)
                 if output_rows.dtype == np.uint16 and int8_mode:
                     tile_logits = self.backend.matmul_int8_weighted(

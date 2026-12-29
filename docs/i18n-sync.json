@@ -5,7 +5,7 @@
     {
       "source": "README.md",
       "translation": "README.id.md",
-      "source_blob_sha": "2eda8057329c6f449005a50d2689e6e14e3b8cf3"
+      "source_blob_sha": "94d5194ac3d5391802bed919416c2be88ccf0c8e"
     },
     {
       "source": "ROADMAP.md",
@@ -220,7 +220,7 @@
     {
       "source": "docs/VULKAN-SHADER-SPEC.md",
       "translation": "docs/id/VULKAN-SHADER-SPEC.md",
-      "source_blob_sha": "ace1e56ceb1439ad7ff1ce6ab2b94da3abdf35bf"
+      "source_blob_sha": "7b4abfdaed3fda4cbe96c5e3e9518f4be9834ff2"
     },
     {
       "source": "docs/VULKAN-SQLITE-RUNTIME.md",
@@ -315,12 +315,12 @@
     {
       "source": "docs/ANSWER-ORCHESTRATION.md",
       "translation": "docs/id/ANSWER-ORCHESTRATION.md",
-      "source_blob_sha": "3a5d8949b7599e15d500b07ddc6cd240211f149e"
+      "source_blob_sha": "4ec9e9e68ee3126a51f38e510495956e39c50e1e"
     },
     {
       "source": "wiki/22-Answer-Orchestration.md",
       "translation": "wiki/id/22-Orkestrasi-Jawaban.md",
-      "source_blob_sha": "c96f7554de28b2429453473e7a1285506025c268"
+      "source_blob_sha": "08e4996f7eebd340a7a0a7a60a41b375c33e71c4"
     }
   ]
 }

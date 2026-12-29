@@ -190,6 +190,11 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
             "| Field | Details |\n|---|---|\n"
             "| Former professional name | Charice Pempengco |\n"
             "| Occupation | Filipino singer and television personality |\n\n"
+            '<nav align="right">\n'
+            "| Contents | Sections |\n|---|---|\n"
+            "| [Background](#background-and-early-life) | [Career](#career) |\n"
+            "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+            "</nav>\n\n"
             "## Background and early life\n"
             "The retrieved reference connects the queried former professional name with Jake Zyrus.\n\n"
             "## Career\n"
@@ -2204,6 +2209,11 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
             "| Field | Details |\n|---|---|\n"
             "| Occupation | Programmer and free-software activist |\n"
             "| Known for | GNU Project and free-software advocacy |\n\n"
+            '<nav align="right">\n'
+            "| Contents | Sections |\n|---|---|\n"
+            "| [Background](#background-and-early-life) | [Career](#career) |\n"
+            "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+            "</nav>\n\n"
             "## Background and early life\n"
             "His early computing work preceded the GNU Project.\n\n"
             "## Career\n"
@@ -2447,6 +2457,11 @@ def test_post_generation_format_audit_accepts_a_structured_biography():
         "licensing practices.\n\n"
         "| Field | Details |\n|---|---|\n"
         "| Occupation | Programmer and free-software activist |\n\n"
+        '<nav align="right">\n'
+        "| Daftar isi | Bagian |\n|---|---|\n"
+        "| [Latar belakang dan karier](#background-and-career) | [Kontribusi](#major-work-and-contributions) |\n"
+        "| [Pengaruh](#influence-and-legacy) | |\n"
+        "</nav>\n\n"
         "## Background and career\n\n"
         "This section describes his education, early computing work, and the historical "
         "context in which he began the GNU Project. Claims should be tied to the evidence "
@@ -2583,3 +2598,76 @@ def test_compact_orchestration_guidance_keeps_specialist_contracts_concise():
         assert expected.lower() in guidance.lower()
         assert "state evidence gaps" in guidance
         assert len(guidance) < 1_200
+
+
+
+def test_wikipro_format_audit_requires_a_right_side_table_of_contents_and_valid_anchors():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    plan = {
+        "intent": "person",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    }
+    body = (
+        "This article contains enough descriptive content to activate the extended WikiPro "
+        "layout audit. It explains the subject with clear prose, accurate terminology, and "
+        "carefully attributed facts. The contents navigation is expected to be compact and "
+        "useful, and every entry must point to a real heading. The layout should remain "
+        "readable on a wide screen and collapse to a full-width block on narrow screens."
+    )
+    valid = (
+        "# Example Person\n\n"
+        + body + "\n\n"
+        + "| Aspek | Informasi |\n|---|---|\n| Bidang | Contoh |\n\n"
+        + '<nav align="right">\n'
+        + "| Daftar isi | Bagian |\n|---|---|\n"
+        + "| [Latar belakang](#latar-belakang) | [Karier](#karier) |\n"
+        + "| [Kontribusi](#kontribusi) | [Warisan](#warisan) |\n"
+        + "</nav>\n\n"
+        + "## Latar belakang\n\nRiwayat yang didukung sumber.\n\n"
+        + "## Karier\n\nPerjalanan karier yang didukung sumber.\n\n"
+        + "## Kontribusi\n\nKarya dan kontribusi yang relevan.\n\n"
+        + "## Warisan\n\nPengaruh dan batasan penilaian."
+    )
+    result = _verify_answer_format(valid, plan)
+    assert result["status"] == "passed"
+    assert result["table_of_contents_required"] is True
+    assert result["table_of_contents_rows"] == 4
+    assert result["checks"]["wikipro_table_of_contents_links_resolve"] is True
+
+    missing = valid.replace(
+        '<nav align="right">\n| Daftar isi | Bagian |\n|---|---|\n'
+        + "| [Latar belakang](#latar-belakang) | [Karier](#karier) |\n"
+        + "| [Kontribusi](#kontribusi) | [Warisan](#warisan) |\n</nav>\n\n",
+        "",
+    )
+    missing_result = _verify_answer_format(missing, plan)
+    assert missing_result["status"] == "review_required"
+    assert "missing_wikipro_table_of_contents" in missing_result["warnings"]
+
+    broken = valid.replace("#karier", "#karir-tidak-ada")
+    broken_result = _verify_answer_format(broken, plan)
+    assert broken_result["status"] == "review_required"
+    assert "broken_wikipro_table_of_contents_links" in broken_result["warnings"]
+
+
+
+def test_wikipro_retry_requires_contents_links_for_substantial_biography():
+    answer = (
+        "# Example Person\n\n"
+        + "A substantive biography with enough evidence and explanation to be reviewed. " * 12
+        + "\n| Field | Details |\n|---|---|\n| Work | Example |\n\n"
+        + "## Background\nFacts.\n\n## Career\nFacts.\n\n"
+        + "## Contributions\nFacts.\n\n## Legacy\nFacts."
+    )
+    assert _person_answer_needs_retry(answer, require_wikipro=True)
+    answer_with_toc = answer.replace(
+        "## Background",
+        '<nav align="right">\n'
+        "| Contents | Sections |\n|---|---|\n"
+        "| [Background](#background) | [Career](#career) |\n"
+        "| [Contributions](#contributions) | [Legacy](#legacy) |\n"
+        "</nav>\n\n## Background",
+    )
+    assert not _person_answer_needs_retry(answer_with_toc, require_wikipro=True)

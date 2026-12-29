@@ -630,8 +630,11 @@ class SQLiteNativeOLMo3Model:
                 product = int8_backend(
                     flattened, (input_columns, stop - start), cache_key=cache_key
                 )
-                output[:, start:stop] = product
-                continue
+                # A competing request may evict an optimistic hit before the
+                # backend acquires its lock. In that case, reload the source tile.
+                if product is not None:
+                    output[:, start:stop] = product
+                    continue
             tile = self._projection_tile(
                 tensor_name, start, stop, max_read_bytes=max_read_bytes,
             )
@@ -770,10 +773,14 @@ class SQLiteNativeOLMo3Model:
                         np.empty((flattened.shape[0], output_rows), dtype=np.float32)
                         for output_rows, _ in shapes
                     ]
+                    cache_hit = True
                     for start, part_specs, cache_key, weight_shape in planned_tiles:
                         product = backend.matmul_int8_cached(
                             flattened, weight_shape, cache_key=cache_key
                         )
+                        if product is None:
+                            cache_hit = False
+                            break
                         cursor = 0
                         for projection_index, stop in part_specs:
                             count = stop - start
@@ -781,10 +788,11 @@ class SQLiteNativeOLMo3Model:
                                 product[:, cursor:cursor + count]
                             )
                             cursor += count
-                    return tuple(
-                        output.reshape(*values.shape[:-1], output.shape[-1])
-                        for output in cached_outputs
-                    )
+                    if cache_hit:
+                        return tuple(
+                            output.reshape(*values.shape[:-1], output.shape[-1])
+                            for output in cached_outputs
+                        )
         itemsize = int(getattr(
             self, "projection_source_itemsize",
             2 if source_dtype == "bfloat16" else 4,

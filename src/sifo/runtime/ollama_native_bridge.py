@@ -40,7 +40,7 @@ RESPONSE QUALITY AND FORMAT
 - Write polished, well-spaced Markdown. Separate paragraphs with a blank line.
 - Use a clear title and useful section headings for substantial explanations; do not add headings to a one-sentence answer.
 - Use bullets for short enumerations, numbered steps for procedures, and tables only when they improve comparison.
-- For a substantial public-person biography, use the deterministic SIFO WikiPro profile: canonical title, concise lead, a compact facts table, then ordered biography sections and cited sources. Fill table cells only with supported facts; omit unknown fields.
+- For a substantial public-person biography or substantial reference article, use the deterministic SIFO WikiPro format selected by the answer router: canonical/descriptive title, concise lead, supported facts table, compact right-aligned two-column table of contents linking to real section anchors, ordered sections, and cited sources. Keep short answers, translations, copy-ready drafts, code-only responses, and explicit user formats exempt. Fill table cells only with supported facts; omit unknown fields.
 - For a person, organization, technology, or historical topic, identify the subject directly first, then explain the relevant background and contributions in a coherent, factual structure.
 - Benign public-figure biography questions are answerable. Do not apologise or refuse solely because the requested name is an earlier professional name or contains a minor spelling error; resolve the canonical identity from reliable retrieved evidence.
 - Use the person's current publicly used name and pronouns when reliable sources establish them. Mention a former professional/stage name only to connect the identity or explain historical credits.
@@ -1872,12 +1872,31 @@ def _verify_answer_format(
     first_content = next((line.strip() for line in lines if line.strip()), "")
     has_title = bool(re.match(r"^#\s+\S", first_content))
     has_markdown_table = _has_markdown_table(lines)
-    h2_count = sum(1 for line in lines if re.match(r"^##\s+\S", line.strip()))
+    h2_headings = [
+        match.group(1).strip()
+        for line in lines
+        if (match := re.match(r"^##\s+(.+?)\s*#*\s*$", line.strip()))
+    ]
+    h2_count = len(h2_headings)
     wikipro_required = (
         intent == "person"
         and variation.get("depth") != "brief"
         and plan.get("format_profile", "wikipro") == "wikipro"
     )
+    nav_match = re.search(r"<nav\b[^>]*>(.*?)</nav>", text, flags=re.IGNORECASE | re.DOTALL)
+    nav_content = nav_match.group(1) if nav_match else ""
+    toc_targets = re.findall(r"\]\(#([^)]+)\)", nav_content)
+    toc_required = wikipro_required and len(words) >= 80
+    missing_toc = toc_required and (not nav_match or len(toc_targets) < 3)
+    broken_toc_links = False
+    if toc_required and not missing_toc:
+        slugs = set()
+        for heading in h2_headings:
+            slug = re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE)
+            slug = re.sub(r"\s+", "-", slug.strip())
+            slugs.add(slug)
+        broken_toc_links = any(target not in slugs for target in toc_targets)
+
     fence_prefix = re.escape(chr(96) * 3)
     code_fence_count = sum(
         1 for line in lines if re.match(r"^\s*" + fence_prefix, line)
@@ -1910,6 +1929,10 @@ def _verify_answer_format(
             warnings.append("missing_wikipro_facts_table")
         if h2_count < 3:
             warnings.append("missing_wikipro_sections")
+        if missing_toc:
+            warnings.append("missing_wikipro_table_of_contents")
+        elif broken_toc_links:
+            warnings.append("broken_wikipro_table_of_contents_links")
 
     structured_families = {
         "person", "place", "cause", "programming", "troubleshooting",
@@ -1946,6 +1969,8 @@ def _verify_answer_format(
         "has_title": has_title,
         "has_markdown_table": has_markdown_table,
         "format_profile": "wikipro" if wikipro_required else "standard",
+        "table_of_contents_required": bool(toc_required),
+        "table_of_contents_rows": len(toc_targets),
         "code_fence_count": code_fence_count,
         "warnings": list(dict.fromkeys(warnings)),
         "checks": {
@@ -1959,6 +1984,12 @@ def _verify_answer_format(
             ),
             "wikipro_sections_present_when_required": (
                 not wikipro_required or "missing_wikipro_sections" not in warnings
+            ),
+            "wikipro_table_of_contents_present_when_required": (
+                not toc_required or "missing_wikipro_table_of_contents" not in warnings
+            ),
+            "wikipro_table_of_contents_links_resolve": (
+                not toc_required or "broken_wikipro_table_of_contents_links" not in warnings
             ),
         },
         "limitations": (
@@ -1992,7 +2023,18 @@ def _person_answer_needs_retry(
         first_line = next((line.strip() for line in lines if line.strip()), "")
         has_title = bool(re.match(r"^#\s+\S", first_line))
         h2_count = sum(1 for line in lines if re.match(r"^##\s+\S", line.strip()))
-        if not has_title or not _has_markdown_table(lines) or h2_count < 3:
+        toc_matches = re.findall(r"\[([^]]+)\]\(#([^)]+)\)", raw_text)
+        toc_present = len(toc_matches) >= 3
+        if toc_present:
+            headings = {
+                re.sub(r"\s+", "-", re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE).strip())
+                for heading in re.findall(r"(?m)^##\s+(.+?)\s*#*\s*$", raw_text)
+            }
+            toc_present = all(target in headings for _, target in toc_matches)
+        if (
+            not has_title or not _has_markdown_table(lines) or h2_count < 3
+            or (len(words) >= 80 and not toc_present)
+        ):
             return True
     return False
 
@@ -4206,6 +4248,16 @@ def create_native_ollama_server(
                                 detail="Retrying an incomplete biography using retrieved public references",
                             )
                             retry_messages = [dict(message) for message in normalised]
+                            if require_wikipro:
+                                retry_messages.append({
+                                    "role": "system",
+                                    "content": (
+                                        "WIKIPRO RETRY REQUIREMENT: provide the canonical title, lead, facts table, "
+                                        "and a right-aligned two-column table of contents containing at least three "
+                                        "links to real H2 headings. The links must resolve exactly; short form is not "
+                                        "permitted for this substantive biography."
+                                    ),
+                                })
                             system_index = next(
                                 (index for index, message in enumerate(retry_messages)
                                  if message.get("role") == "system"),
