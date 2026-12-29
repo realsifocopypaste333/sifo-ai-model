@@ -453,6 +453,12 @@ def main() -> None:
             backend = None
             cache_plan = model.cache_stats()
             print(f"Rencana cache bobot host/SQLite: {json.dumps(cache_plan, sort_keys=True)}", flush=True)
+            print(
+                "Format proyeksi Vulkan: "
+                f"{model.projection_weight_format}; working set transformer + vocab INT8: "
+                f"{model.device_projection_cache_bytes_int8 / (1024 * 1024):.1f} MiB",
+                flush=True,
+            )
             if not cache_plan["projection_cache_admitted"]:
                 print(
                     "INFO CACHE HOST: seluruh bobot BF16 tidak dipertahankan di RAM. "
