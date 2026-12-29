@@ -2004,6 +2004,8 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         result = json.loads(raw)
         assert status == 200
         assert result["sifo"]["answer_orchestration"]["intent"] == "person"
+        assert len(result["sifo"]["answer_orchestration"]["scenario_id"]) == 20
+        assert len(result["sifo"]["answer_orchestration"]["workflow_blueprint"]) >= 5
         assert result["sifo"]["answer_orchestration"]["label"] == "Person / biography"
         system = "\\n".join(
             message["content"] for message in received[0] if message["role"] == "system"
