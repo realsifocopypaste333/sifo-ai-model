@@ -12,7 +12,7 @@ def test_native_launcher_prefers_vulkan_with_safe_cpu_fallback_by_default():
     assert 'default=os.environ.get("SIFO_BACKEND", "vulkan")' in cli
     assert 'BACKEND="vulkan"' in startup
     assert 'SIFO_BACKEND || true' in startup
-    assert 'GPU policy: Vulkan PREFERRED' in startup
+    assert 'GPU policy: Vulkan REQUIRED' in startup
     assert 'SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"' in installer
     assert 'if [[ "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]' in installer
     assert 'export SIFO_BACKEND' in installer
@@ -1171,3 +1171,9 @@ def test_require_vulkan_rejects_a_correct_but_too_slow_gpu(monkeypatch):
     with pytest.raises(RuntimeError, match="did not qualify"):
         _select_olmo3_backend(model, "auto", log=lambda _: None)
     assert backend.closed is True
+
+def test_explicit_vulkan_mode_disables_runtime_cpu_fallback_but_auto_keeps_it_opt_in():
+    cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
+    assert "graph.auto_fallback_to_cpu = args.backend == \"auto\"" in cli
+    assert 'or args.backend != "auto"' in cli
+    assert 'if mode == "vulkan" or require_vulkan:' in cli
