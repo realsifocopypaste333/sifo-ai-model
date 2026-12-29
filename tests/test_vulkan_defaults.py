@@ -909,3 +909,47 @@ def test_int8_matmul_rejects_minimum_padded_weight_tile_before_device_dispatch()
             cache_key=None,
             weight_format="int8",
         )
+
+
+
+def test_vulkan_backend_releases_device_when_pipeline_initialization_fails(monkeypatch):
+    import sys
+    import types
+
+    import pytest
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    state = {"destroyed": False}
+
+    class Device:
+        limits = {
+            "max_buffer_size": 1024 * 1024,
+            "max_storage_buffer_binding_size": 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        queue = object()
+
+        def destroy(self):
+            state["destroyed"] = True
+
+    class Adapter:
+        info = {"adapter_type": "DiscreteGpu"}
+        is_software = False
+
+        def request_device_sync(self):
+            return Device()
+
+    fake_wgpu = types.SimpleNamespace(
+        gpu=types.SimpleNamespace(
+            request_adapter_sync=lambda **kwargs: Adapter()
+        ),
+    )
+    monkeypatch.setitem(sys.modules, "wgpu", fake_wgpu)
+
+    def fail_pipeline(_self):
+        raise RuntimeError("simulated shader pipeline compilation failure")
+
+    monkeypatch.setattr(VulkanComputeBackend, "_create_pipeline", fail_pipeline)
+    with pytest.raises(VulkanBackendError, match="Vulkan initialization failed"):
+        VulkanComputeBackend(weight_cache_bytes=0)
+    assert state["destroyed"] is True
