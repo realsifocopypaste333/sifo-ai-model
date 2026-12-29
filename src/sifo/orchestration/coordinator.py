@@ -177,7 +177,8 @@ def _evidence_metrics(
             reviewed += 1
         metadata = source.get("metadata")
         metadata = metadata if isinstance(metadata, Mapping) else {}
-        if _clean(metadata.get("published_at"), 100):
+        date_type = str(metadata.get("date_type") or "publication_date")
+        if _clean(metadata.get("published_at"), 100) and date_type == "publication_date":
             dated += 1
         evidence_level = str(metadata.get("evidence_level") or "")
         if evidence_level == "bounded_page_extract":
@@ -201,7 +202,7 @@ def _evidence_metrics(
         "source_count": len(source_rows),
         "domain_count": len(domains),
         "reviewed_source_count": reviewed,
-        "independent_domain_count": len(domains),
+        "distinct_domain_count": len(domains),
         "dated_source_count": dated,
         "undated_source_count": max(0, len(source_rows) - dated),
         "page_extract_count": page_extracts,
@@ -306,7 +307,14 @@ def _normalise_web_result(item: Mapping[str, Any], *, search_kind: str) -> dict[
         return None
     domain = _clean(item.get("domain") or parsed.hostname, 180).casefold()
     source = _clean(item.get("source") or domain, 180)
-    published_at = _clean(item.get("date") or item.get("published_at"), 100)
+    source_date = _clean(item.get("date") or item.get("published_at"), 100)
+    is_wikipedia = domain.endswith("wikipedia.org")
+    requested_date_type = _clean(item.get("date_type"), 50)
+    date_type = requested_date_type or (
+        "last_revision" if is_wikipedia else
+        "publication_date" if source_date else "unknown"
+    )
+    published_at = source_date if date_type == "publication_date" else ""
     provider = _clean(item.get("provider"), 120)
     return {
         "source_type": "news" if search_kind == "news" else "web_search",
@@ -320,6 +328,8 @@ def _normalise_web_result(item: Mapping[str, Any], *, search_kind: str) -> dict[
             "source": source,
             "provider": provider,
             "published_at": published_at,
+            "source_date": source_date,
+            "date_type": date_type,
             "evidence_level": str(item.get("evidence_level") or (
                 "bounded_page_extract" if item.get("content") else "search_result_snippet"
             )),
@@ -372,12 +382,15 @@ def _build_answer_contract(
     else:
         temporal_status = "not_applicable_unless_claims_are_time_sensitive"
 
-    if metrics["independent_domain_count"] >= 2:
-        corroboration = "multiple_domains_available; compare agreement and independence"
+    if metrics["distinct_domain_count"] >= 2:
+        corroboration = (
+            "multiple_distinct_domains_available; domain count does not prove independence; "
+            "check publisher ownership, syndicated text and original sourcing"
+        )
     elif metrics["source_count"] == 1:
         corroboration = "single_source_only; do not claim independent corroboration"
     else:
-        corroboration = "insufficient_independent_sources_for_corroboration"
+        corroboration = "insufficient_distinct_domains_for_corroboration"
 
     gates = [
         "answer the latest user request, not an assumed neighbouring task",
@@ -406,7 +419,7 @@ def _build_answer_contract(
         "evidence_requirement": requirement,
         "evidence_status": evidence_status,
         "source_count": metrics["source_count"],
-        "independent_domain_count": metrics["independent_domain_count"],
+        "distinct_domain_count": metrics["distinct_domain_count"],
         "dated_source_count": metrics["dated_source_count"],
         "temporal_status": temporal_status,
         "corroboration_status": corroboration,
