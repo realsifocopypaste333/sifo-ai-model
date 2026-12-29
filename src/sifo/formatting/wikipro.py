@@ -80,8 +80,8 @@ def render_article(
 ) -> str:
     """Render one article using the stable WikiPro shell and supplied content only."""
     template = get_template(intent, language)
-    title = _clean(title, 500) or ("Artikel tanpa judul" if template.language == "id" else "Untitled article")
-    lead = _clean(lead, 4_000)
+    title = " ".join(_clean(title, 500).split()) or ("Artikel tanpa judul" if template.language == "id" else "Untitled article")
+    lead = " ".join(_clean(lead, 4_000).split())
     lead_sentences = _sentences(lead)
     if len(lead_sentences) < 2:
         lead = (lead + " " if lead else "") + (
@@ -180,7 +180,12 @@ def compose_collection(
             raise ValueError("each collection entry must be a mapping")
         article_id = _clean(item.get("id"), 128)
         article_title = _clean(item.get("title"), 500)
-        body = _clean(item.get("content"), max_characters)
+        raw_body = item.get("content")
+        if not isinstance(raw_body, str):
+            raise ValueError("each collection entry content must be a string")
+        body = raw_body.strip()
+        if len(body) > max_characters:
+            raise ValueError("an article exceeds the configured character limit")
         if not article_id or not body:
             raise ValueError("each collection entry requires a unique id and content")
         if article_id in seen:
@@ -202,7 +207,7 @@ def compose_collection(
             "",
             f'<a id="article-{quote(article_id, safe="")}"></a>',
             "",
-            f"<!-- WikiPro article {index}: {article_id} -->",
+            f"**Article {index}: {article_title}**",
             "",
             body,
         ])
