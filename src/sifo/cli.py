@@ -104,29 +104,23 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
                 + model.output_vocab_projection_bytes_bf16
             )
 
-        # SIFO prefers one complete resident weight set for fast batch-1 decode.
-        # Auto mode may choose CPU when that cannot fit; explicit Vulkan mode is
-        # fail-closed and refuses slow tile streaming or a silent CPU fallback.
+        # Forced Vulkan never rejects a model merely because all projection
+        # weights cannot stay resident. The backend streams bounded weight tiles
+        # through reusable GPU buffers in that case; only unsupported hardware,
+        # insufficient free memory for the active tile, or real Vulkan errors
+        # fail closed. Auto mode may still choose CPU to avoid upload thrashing.
         cache_limit = getattr(backend, "weight_cache_limit_bytes", None)
         full_resident = (
             cache_limit is not None and working_set_bytes <= int(cache_limit)
         )
         force_vulkan = mode == "vulkan" or require_vulkan
-        if not full_resident:
-            required_mib = (working_set_bytes + 1024 * 1024 - 1) // (1024 * 1024)
-            available_mib = int(cache_limit or 0) // (1024 * 1024)
-            reason = (
-                f"Complete Vulkan model-weight residency needs {required_mib} MiB, "
-                f"but the VRAM weight cache allows {available_mib} MiB."
-            )
-            if force_vulkan:
-                backend.close()
-                backend = None
-                raise RuntimeError(
-                    reason
-                    + " Explicit Vulkan mode requires all projection and vocabulary "
-                    "weights resident in VRAM; tile streaming and CPU fallback are disabled."
-                )
+        required_mib = (working_set_bytes + 1024 * 1024 - 1) // (1024 * 1024)
+        available_mib = int(cache_limit or 0) // (1024 * 1024)
+        reason = (
+            f"Complete Vulkan model-weight residency needs {required_mib} MiB, "
+            f"but the VRAM weight cache allows {available_mib} MiB."
+        )
+        if not full_resident and not force_vulkan:
             reason += " Auto mode selects CPU rather than repeatedly uploading model weights."
             backend.close()
             backend = None
@@ -141,14 +135,24 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
             }
 
         if force_vulkan:
-            log(
-                "Vulkan forced; the complete projection + vocabulary weight set "
-                f"will stay resident in VRAM ({working_set_bytes / (1024 * 1024):.1f} MiB)."
-            )
+            if full_resident:
+                log(
+                    "Vulkan forced; the complete projection + vocabulary weight set "
+                    f"fits the resident VRAM cache ({working_set_bytes / (1024 * 1024):.1f} MiB)."
+                )
+            else:
+                log(
+                    reason
+                    + " Forced Vulkan will stream bounded weight tiles through VRAM; "
+                    "matrix computation remains on the Vulkan GPU and CPU fallback is disabled."
+                )
             return backend, {
                 "selected": True,
-                "reason": "vulkan_forced_full_resident_weights",
-                "weight_mode": "resident",
+                "reason": (
+                    "vulkan_forced_full_resident_weights"
+                    if full_resident else "vulkan_forced_streaming_weights"
+                ),
+                "weight_mode": "resident" if full_resident else "streamed",
                 "required_weight_cache_bytes": working_set_bytes,
                 "configured_weight_cache_bytes": int(cache_limit or 0),
             }
@@ -414,7 +418,7 @@ def main() -> None:
     generate_olmo3.add_argument(
         "--backend", choices=("auto", "cpu", "vulkan"),
         default=os.environ.get("SIFO_BACKEND", "vulkan"),
-        help="vulkan: require hardware Vulkan and the complete resident weight cache (default); auto: benchmark and may fall back to CPU; cpu: force CPU",
+        help="vulkan: require hardware Vulkan (resident weights when they fit, otherwise bounded GPU tile streaming; no CPU fallback); auto: benchmark and may fall back to CPU; cpu: force CPU",
     )
 
     ollama_native_serve = sub.add_parser(
