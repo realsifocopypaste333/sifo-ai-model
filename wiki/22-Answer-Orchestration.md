@@ -69,3 +69,6 @@ The coordinator's read-only status endpoint also reports web searches, bounded p
 
 
 The web policy keeps greetings, short conversational messages, assistant self-identity questions, private-location questions, credential-like requests, and personal-memory queries local. These guardrails reduce unnecessary network traffic and avoid sending private context to public search.
+
+
+The coordinator labels Wikipedia revision timestamps as last-revised dates rather than publication dates. Its domain-diversity count does not prove that sources are editorially independent. The Settings review queue can nominate both question families and individual variation choices for human evaluation; it never changes the catalogue or trains the model automatically.
