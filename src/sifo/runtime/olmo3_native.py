@@ -731,16 +731,15 @@ class SQLiteNativeOLMo3Model:
         flattened = values.reshape(-1, input_columns)
         source_dtype = getattr(self, "projection_tile_dtype", "float32")
         if (
-            flattened.shape[0] == 1
-            and backend is not None
+            backend is not None
             and source_dtype == "bfloat16"
             and getattr(self, "projection_weight_format", "bfloat16") == "int8"
             and callable(getattr(backend, "matmul_int8_cached", None))
             and callable(getattr(backend, "has_cached_int8_weight", None))
         ):
-            # Prefill stores fused INT8 tiles under stable per-layer keys. Reuse
-            # those buffers directly during single-token decode, without
-            # reconstructing the fused weights from SQLite or the mmap cache.
+            # Once a fused projection tile has been admitted during the first
+            # prefill chunk, reuse it for later prompt chunks and single-token
+            # decode without rereading SQLite or the mmap-backed source tile.
             tile_rows = int(self.projection_tile_bytes) // max(1, input_columns * 2)
             if tile_rows >= 1:
                 planned_tiles = []
