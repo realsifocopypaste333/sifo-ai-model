@@ -22,9 +22,11 @@ SQLite model store
        v
 Runtime OLMo 3 native SIFO
        |
-       +---- Graf referensi CPU
+       +---- Graf referensi CPU (tes / fallback tanpa GPU Vulkan kompatibel)
        |
-       +---- Perkalian matriks padat Vulkan
+       +---- Jalur komputasi model Vulkan (wajib pada GPU fisik kompatibel)
+       |
+       +---- SQLite → staging RAM host terbatas → buffer Vulkan
        |
        v
 Layanan HTTP lokal SIFO
@@ -60,9 +62,11 @@ Alur penerimaan full-checkpoint menguji impor dan integritas checkpoint. Generas
 
 ## Batas CPU dan Vulkan
 
-Vulkan adalah backend inferensi model produksi yang wajib setiap kali GPU fisik kompatibel Vulkan tersedia. Graf CPU dipertahankan untuk tes referensi/kebenaran dan fallback perangkat keras hanya jika GPU Vulkan kompatibel tidak ada. Operator Vulkan yang belum tersedia adalah error penghambat, bukan alasan fallback CPU. Attention, RoPE/penanganan posisi, normalisasi, operasi KV-cache, dan pekerjaan graf OLMo 3 lainnya belum seluruhnya dijalankan di GPU.
+Vulkan adalah backend inferensi model yang wajib setiap kali GPU fisik kompatibel Vulkan tersedia. Semua operator komputasi model harus dieksekusi melalui Vulkan; shader yang belum tersedia, operator yang tidak didukung, kegagalan alokasi, atau error dispatch harus menghentikan inferensi, bukan menjadi alasan menjalankan operasi tersebut di CPU. Inferensi model melalui CPU hanya diizinkan jika tidak ada GPU fisik kompatibel Vulkan. CPU tetap boleh menangani I/O SQLite/file, staging RAM host terbatas, tokenisasi, alur kontrol permintaan, dan tes referensi CPU.
 
-Karena itu SIFO belum menjadi runtime OLMo 3 full-GPU. Dukungan Vulkan bergantung pada loader dan driver GPU. Cakupan operator Vulkan dan residensi GPU masih harus dilengkapi; operator yang belum didukung tidak boleh diam-diam dijalankan pada CPU. Proyek belum menerbitkan spesifikasi minimum RAM/VRAM universal yang terverifikasi. Perangkat dengan RAM 2 GB + VRAM 2 GB merupakan target rekayasa untuk diuji, bukan jaminan.
+Tensor model dibaca dari SQLite dalam chunk terbatas, ditampung sementara dalam RAM host yang dibatasi, lalu diunggah ke buffer Vulkan yang dapat digunakan ulang. Ini memungkinkan akses bobot out-of-core tanpa mengharuskan seluruh model muat di VRAM. Staging RAM bukan berarti CPU mengerjakan aritmetika model: Vulkan tetap bertanggung jawab atas komputasi model. VRAM rendah harus mengurangi ukuran tile/anggaran cache atau menghasilkan error alokasi Vulkan yang jelas, bukan fallback inferensi CPU.
+
+Graf saat ini belum sepenuhnya GPU-resident. Hidden state dan KV-cache yang resident di perangkat, attention/MLP/logits melalui Vulkan, serta penghapusan readback host rutin antaroperator masih menjadi gerbang implementasi dan acceptance. Jangan menyebut runtime saat ini sebagai transformer Vulkan yang sudah selesai. Belum ada minimum RAM/VRAM universal atau jaminan performa yang terverifikasi.
 
 ## Protokol kompatibel Ollama bukan inferensi Ollama
 
