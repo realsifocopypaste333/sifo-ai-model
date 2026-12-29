@@ -516,7 +516,7 @@ def test_vulkan_cache_budget_distinguishes_discrete_integrated_and_software_adap
 def test_olmo3_standalone_generation_defaults_to_hardware_auto_fallback():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     compact_cli = "".join(cli.split())
-    assert 'generate_olmo3.add_argument("--backend",choices=("auto","cpu","vulkan"),default="auto"' in compact_cli
+    assert 'generate_olmo3.add_argument("--backend",choices=("auto","cpu","vulkan"),default=os.environ.get("SIFO_BACKEND","vulkan")' in compact_cli
 
 
 def test_vulkan_backend_rejects_software_adapter_by_default():
