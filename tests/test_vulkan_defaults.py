@@ -475,7 +475,7 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
 
     # If the full model projection set cannot fit, bypass the LRU entirely and
     # upload through one reusable weight scratch buffer rather than churn VRAM.
-    backend_small = VulkanComputeBackend(weight_cache_bytes=64, max_binding_bytes=4096)
+    backend_small = VulkanComputeBackend(weight_cache_bytes=64, max_binding_bytes=4096, available_device_memory_bytes=512 * 1024 * 1024)
     backend_small.matmul_weighted(
         left, right, cache_key=("large-model", "layer.weight"),
         cache_model_bytes=model_weight_bytes,
@@ -619,7 +619,7 @@ def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
     )
     monkeypatch.setitem(sys.modules,"wgpu",fake)
 
-    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096)
+    backend=VulkanComputeBackend(weight_cache_bytes=4096,max_binding_bytes=4096,available_device_memory_bytes=512 * 1024 * 1024)
     left=np.array([[1.0,-2.0,0.5,3.0]],dtype=np.float32)
     source=np.arange(20,dtype=np.float32).reshape(4,5)/7.0
     bits=source.view(np.uint32)
