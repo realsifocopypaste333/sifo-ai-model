@@ -1887,8 +1887,9 @@ def _verify_answer_format(
         line for line in lines
         if re.search(r"\]\(#[^)]+\)", line) and "|" in line
     ]
+    toc_targets = re.findall(r"\]\(#([^)]+)\)", "\n".join(toc_lines))
     toc_required = wikipro_required and len(words) >= 80
-    missing_toc = toc_required and len(toc_lines) < 2
+    missing_toc = toc_required and len(toc_targets) < 3
     broken_toc_links = False
     if toc_required and not missing_toc:
         slugs = set()
@@ -1896,8 +1897,7 @@ def _verify_answer_format(
             slug = re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE)
             slug = re.sub(r"\s+", "-", slug.strip())
             slugs.add(slug)
-        toc_targets = re.findall(r"\]\(#([^)]+)\)", "\n".join(toc_lines))
-        broken_toc_links = not toc_targets or any(target not in slugs for target in toc_targets)
+        broken_toc_links = any(target not in slugs for target in toc_targets)
 
     fence_prefix = re.escape(chr(96) * 3)
     code_fence_count = sum(
@@ -2025,9 +2025,14 @@ def _person_answer_needs_retry(
         first_line = next((line.strip() for line in lines if line.strip()), "")
         has_title = bool(re.match(r"^#\s+\S", first_line))
         h2_count = sum(1 for line in lines if re.match(r"^##\s+\S", line.strip()))
-        toc_present = sum(
-            1 for line in lines if "|" in line and re.search(r"\]\(#[^)]+\)", line)
-        ) >= 2
+        toc_matches = re.findall(r"\[([^]]+)\]\(#([^)]+)\)", raw_text)
+        toc_present = len(toc_matches) >= 3
+        if toc_present:
+            headings = {
+                re.sub(r"\s+", "-", re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE).strip())
+                for heading in re.findall(r"(?m)^##\s+(.+?)\s*#*\s*$", raw_text)
+            }
+            toc_present = all(target in headings for _, target in toc_matches)
         if (
             not has_title or not _has_markdown_table(lines) or h2_count < 3
             or (len(words) >= 80 and not toc_present)
