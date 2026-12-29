@@ -1879,6 +1879,8 @@ def _verify_answer_format(
     ):
         warnings.append("missing_canonical_title")
     if wikipro_required:
+        if not has_title:
+            warnings.append("missing_canonical_title")
         if not has_markdown_table:
             warnings.append("missing_wikipro_facts_table")
         if h2_count < 3:
