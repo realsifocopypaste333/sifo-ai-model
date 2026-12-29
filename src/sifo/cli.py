@@ -111,7 +111,7 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
         # fail closed. Auto mode may still choose CPU to avoid upload thrashing.
         cache_limit = getattr(backend, "weight_cache_limit_bytes", None)
         full_resident = (
-            cache_limit is not None and working_set_bytes <= int(cache_limit)
+            cache_limit is None or working_set_bytes <= int(cache_limit)
         )
         force_vulkan = mode == "vulkan" or require_vulkan
         required_mib = (working_set_bytes + 1024 * 1024 - 1) // (1024 * 1024)
