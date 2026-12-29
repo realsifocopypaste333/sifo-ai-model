@@ -1,5 +1,7 @@
 # Instalasi dan Operasional
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 Halaman ini mengumpulkan informasi untuk operator yang tidak perlu dimasukkan ke README pengantar.
 
 ## Lingkungan instalasi
@@ -56,15 +58,14 @@ Port HTTP bawaan adalah 11435, alamat bind bawaan 127.0.0.1.
 Contoh konfigurasi:
 
 ~~~bash
-SIFO_BACKEND=cpu sifo-start
 SIFO_BACKEND=auto SIFO_PORT=11436 sifo-start
 SIFO_START_TIMEOUT=180 sifo-start
 ~~~
 
 Pilihan backend:
-- auto: mencoba Vulkan dan beralih ke backend referensi CPU jika Vulkan tidak dapat diinisialisasi.
-- cpu: menggunakan CPU.
-- vulkan: mewajibkan Vulkan; proses gagal jika adapter yang dibutuhkan tidak dapat diinisialisasi.
+- auto (default yang disarankan): wajib memilih Vulkan jika GPU fisik kompatibel tersedia; CPU hanya digunakan jika tidak ada GPU Vulkan kompatibel. Jika GPU terdeteksi tetapi inisialisasi, admission memori, atau operator Vulkan gagal, proses berhenti dengan error—tidak fallback ke CPU.
+- cpu: mode kompatibilitas hardware saja; hanya diizinkan jika tidak ada GPU fisik kompatibel Vulkan. Jika GPU tersebut ada, pilihan ini harus ditolak.
+- vulkan: mewajibkan Vulkan dan gagal jika adapter atau operator wajib tidak tersedia.
 
 Waktu tunggu startup bawaan adalah 120 detik. Pertahankan layanan pada localhost kecuali Anda telah merancang akses jarak jauh yang aman.
 
@@ -77,18 +78,17 @@ Helper layanan terpasang membaca variabel berikut ketika menjalankan atau memeri
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | Alamat bind HTTP |
 | SIFO_PORT | 11435 | Port HTTP |
-| SIFO_BACKEND | auto | auto, cpu, atau vulkan |
+| SIFO_BACKEND | auto | auto (Vulkan wajib; CPU hanya tanpa GPU kompatibel), cpu (hanya tanpa GPU kompatibel), atau vulkan |
 | SIFO_START_TIMEOUT | 120 | Integer positif, detik untuk menunggu kesiapan HTTP |
 | SIFO_REQUIRE_VULKAN | 0 | Hanya preflight installer; isi 1 agar kegagalan pemeriksaan Vulkan perangkat keras menjadi fatal |
 
 ~~~bash
 SIFO_BACKEND=cpu sifo-start
 SIFO_PORT=11436 sifo-start
-SIFO_BACKEND=cpu SIFO_PORT=11436 SIFO_START_TIMEOUT=180 sifo-start
 SIFO_REQUIRE_VULKAN=1 ./install.sh
 ~~~
 
-Secara default layanan bind ke loopback. Jangan bind ke antarmuka yang dapat dijangkau dari luar tanpa rancangan autentikasi, firewall, TLS, atau reverse proxy terlindungi. Hentikan proses lama sebelum mengganti backend atau port.
+Secara default layanan bind ke loopback. Jangan bind ke antarmuka yang dapat dijangkau dari luar tanpa rancangan autentikasi, firewall, TLS, atau reverse proxy terlindungi. Hentikan proses lama sebelum mengganti backend atau port. GPU fisik kompatibel Vulkan membuat Vulkan wajib; mode CPU harus ditolak pada sistem tersebut.
 
 Preferensi browser dijelaskan di [Pengaturan dan Konfigurasi](20-Pengaturan-dan-Konfigurasi.md). Variabel ini mengatur startup layanan, bukan preferensi browser.
 
