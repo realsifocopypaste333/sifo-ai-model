@@ -492,7 +492,7 @@ def test_settings_show_question_families_flagged_for_human_review():
     assert "Question families flagged for human review" in WEB_CHAT_HTML
     assert "Number(item.needs_work||0)+" in WEB_CHAT_HTML
     assert "Number(item.rated||0)+" in WEB_CHAT_HTML
-    assert "Feedback reasons · "+'tagSummary' in WEB_CHAT_HTML
+    assert 'reasonLine.textContent="Feedback reasons · "+tagSummary' in WEB_CHAT_HTML
 
 
 def test_answer_coordinator_sources_feedback_and_decision_are_rendered():
