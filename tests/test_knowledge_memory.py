@@ -290,3 +290,48 @@ def test_concurrent_duplicate_saves_are_serialized_and_audited(tmp_path):
     assert memory.stats()["records"] == 1
     with memory._connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM knowledge_audit").fetchone()[0] == 8
+
+
+
+def test_search_caches_title_vocabulary_and_invalidates_on_record_changes(tmp_path):
+    memory = SQLiteKnowledgeMemory(tmp_path / "knowledge.sqlite3")
+    saved = memory.remember(
+        "Linus Torvalds wrote the Linux kernel.",
+        source_type="test",
+        source_id="linus",
+        title="Linus Torvalds",
+        approved=True,
+    )
+    assert memory.search("who is linux torlvald")
+    first_revision = memory._title_terms_cache[True][0]
+    first_vocabulary = memory._title_terms_cache[True][2]
+    assert "linus" in first_vocabulary
+
+    # A second lookup reuses the in-memory token set.
+    assert memory.search("tell me about linus torvalds")
+    assert memory._title_terms_cache[True][0] == first_revision
+    assert memory._title_terms_cache[True][2] is first_vocabulary
+
+    # Database triggers invalidate the cache for writes from any connection.
+    memory.remember(
+        "Ada Lovelace contributed to early computing.",
+        source_type="test",
+        source_id="ada",
+        title="Ada Lovelace",
+        approved=True,
+    )
+    assert memory._title_terms_cache[True][0] == first_revision
+    assert memory.search("ada lovelace")
+    second_revision = memory._title_terms_cache[True][0]
+    assert second_revision > first_revision
+    assert "ada" in memory._title_terms_cache[True][2]
+
+    record_id = saved["record"]["id"]
+    assert memory.mark_reviewed(record_id, approved=True)
+    assert memory.search("linux torlvald", include_unverified=False)
+    reviewed_revision = memory._title_terms_cache[False][0]
+    assert reviewed_revision > second_revision
+
+    assert memory.forget(record_id, approved=True)
+    assert memory.search("linux torlvald", include_unverified=False) == []
+    assert memory._title_terms_cache[False][0] > reviewed_revision

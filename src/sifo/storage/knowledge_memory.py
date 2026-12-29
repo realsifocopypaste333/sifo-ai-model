@@ -13,11 +13,12 @@ import os
 import re
 import sqlite3
 import unicodedata
+from threading import RLock
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Iterable, Mapping
 
-_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 3
 _MAX_CONTENT_CHARS = 200_000
 _MAX_QUERY_CHARS = 2_000
 _MAX_METADATA_CHARS = 16_000
@@ -67,6 +68,8 @@ class SQLiteKnowledgeMemory:
         self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.timeout = max(0.1, float(timeout))
         self.fts5_available = False
+        self._title_terms_lock = RLock()
+        self._title_terms_cache: dict[bool, tuple[int, frozenset[str], tuple[str, ...]]] = {}
         self._initialize()
         # Knowledge can contain private conversation and document text. Restrict
         # the database file on POSIX without changing permissions on an existing
@@ -103,6 +106,15 @@ class SQLiteKnowledgeMemory:
                 );
                 CREATE INDEX IF NOT EXISTS idx_knowledge_source
                     ON knowledge_records(source_type, source_id);
+                CREATE INDEX IF NOT EXISTS idx_knowledge_title
+                    ON knowledge_records(title);
+                CREATE INDEX IF NOT EXISTS idx_knowledge_trust_title
+                    ON knowledge_records(trust, title);
+                CREATE TABLE IF NOT EXISTS knowledge_meta (
+                    key TEXT PRIMARY KEY,
+                    value INTEGER NOT NULL
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_knowledge_conversation
                     ON knowledge_records(conversation_id);
                 CREATE TABLE IF NOT EXISTS knowledge_audit (
@@ -123,6 +135,25 @@ class SQLiteKnowledgeMemory:
             conn.execute(
                 "INSERT OR IGNORE INTO knowledge_schema(version) VALUES (1)"
             )
+            conn.execute(
+                "INSERT OR IGNORE INTO knowledge_meta(key,value) VALUES('title_terms_revision',1)"
+            )
+            conn.executescript("""
+                CREATE TRIGGER IF NOT EXISTS knowledge_title_revision_ai
+                AFTER INSERT ON knowledge_records BEGIN
+                    UPDATE knowledge_meta SET value=value+1 WHERE key='title_terms_revision';
+                END;
+                CREATE TRIGGER IF NOT EXISTS knowledge_title_revision_ad
+                AFTER DELETE ON knowledge_records BEGIN
+                    UPDATE knowledge_meta SET value=value+1 WHERE key='title_terms_revision';
+                END;
+                CREATE TRIGGER IF NOT EXISTS knowledge_title_revision_au
+                AFTER UPDATE OF title,trust ON knowledge_records
+                WHEN OLD.title IS NOT NEW.title OR OLD.trust IS NOT NEW.trust
+                BEGIN
+                    UPDATE knowledge_meta SET value=value+1 WHERE key='title_terms_revision';
+                END;
+            """)
             fts_preexisting = conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE type='table' AND name='knowledge_fts'"
             ).fetchone() is not None
@@ -309,6 +340,36 @@ class SQLiteKnowledgeMemory:
                 })
         return results
 
+    def _title_vocabulary(
+        self, conn: sqlite3.Connection, *, include_unverified: bool
+    ) -> tuple[frozenset[str], tuple[str, ...]]:
+        """Return cached title tokens, invalidated transactionally by record/trust changes."""
+        revision_row = conn.execute(
+            "SELECT value FROM knowledge_meta WHERE key='title_terms_revision'"
+        ).fetchone()
+        revision = int(revision_row["value"]) if revision_row is not None else 0
+        with self._title_terms_lock:
+            cached = self._title_terms_cache.get(include_unverified)
+            if cached is not None and cached[0] == revision:
+                return cached[1], cached[2]
+
+            trust_sql = "" if include_unverified else " AND trust IN ('reviewed','verified')"
+            title_rows = conn.execute(
+                "SELECT DISTINCT title FROM knowledge_records "
+                "WHERE title <> ''" + trust_sql + " ORDER BY title"
+            ).fetchall()
+            tokens = {
+                token.casefold()
+                for row in title_rows
+                for token in re.findall(r"[\w-]{4,}", str(row["title"]), flags=re.UNICODE)
+            }
+            token_set = frozenset(tokens)
+            vocabulary = tuple(sorted(token_set))
+            self._title_terms_cache[include_unverified] = (
+                revision, token_set, vocabulary
+            )
+            return token_set, vocabulary
+
     def search(
         self, query: str, *, limit: int = 5,
         include_unverified: bool = True,
@@ -325,17 +386,9 @@ class SQLiteKnowledgeMemory:
             # obvious typing errors in named entities. This is deliberately
             # conservative: only add a close title-token match when the query
             # token itself is absent, and never fuzzy-match short/common words.
-            title_trust_sql = "" if include_unverified else " AND trust IN ('reviewed','verified')"
-            title_rows = conn.execute(
-                "SELECT DISTINCT title FROM knowledge_records "
-                "WHERE title <> ''" + title_trust_sql + " LIMIT 5000"
-            ).fetchall()
-            title_terms: set[str] = set()
-            for title_row in title_rows:
-                title_terms.update(
-                    token.casefold()
-                    for token in re.findall(r"[\w-]{4,}", str(title_row["title"]), flags=re.UNICODE)
-                )
+            title_terms, title_vocabulary = self._title_vocabulary(
+                conn, include_unverified=include_unverified
+            )
             aliases: dict[str, str] = {}
             for term in terms:
                 folded = term.casefold()
@@ -345,7 +398,7 @@ class SQLiteKnowledgeMemory:
                 # tolerate one-character substitutions (for example linux -> linus).
                 # Longer tokens retain the stricter threshold to avoid noisy matches.
                 cutoff = 0.78 if len(folded) <= 6 else 0.84
-                matches = difflib.get_close_matches(folded, title_terms, n=1, cutoff=cutoff)
+                matches = difflib.get_close_matches(folded, title_vocabulary, n=1, cutoff=cutoff)
                 if matches:
                     aliases[folded] = matches[0]
             search_terms = list(dict.fromkeys([*terms, *aliases.values()]))[:24]
