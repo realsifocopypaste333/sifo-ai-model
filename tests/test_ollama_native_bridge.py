@@ -152,7 +152,7 @@ def test_native_bridge_lists_only_registered_sifo_models():
         thread.join(timeout=2)
 
 
-def test_native_bridge_retries_apology_only_person_answer_before_streaming(monkeypatch):
+def test_native_bridge_retries_apology_only_person_answer_for_non_streaming(monkeypatch):
     import sifo.runtime.ollama_native_bridge as bridge
 
     monkeypatch.setattr(
@@ -262,6 +262,83 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
         assert result["sifo"]["answer_format_verification"]["format_profile"] == "wikipro"
         assert result["sifo"]["answer_format_verification"]["checks"]["wikipro_facts_table_present_when_required"] is True
     finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+
+def test_wikipro_streaming_emits_tokens_without_waiting_for_format_retry(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    route = {
+        "intent": "person", "format_profile": "wikipro", "route_id": "test",
+        "scenario_id": "test", "workflow_blueprint": {}, "label": "Biography",
+        "confidence": 1.0, "follow_up": False, "variation": {},
+        "combination_space": {},
+    }
+    class Coordinator:
+        def coordinate(self, *args, **kwargs):
+            return {
+                "route": route,
+                "metadata": {"evidence_status": "not_assessed"},
+                "local_sources": [], "web_sources": [], "sources": [],
+            }
+
+    monkeypatch.setattr(bridge, "_get_answer_coordinator", lambda: Coordinator())
+    emitted = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def executor(model, messages, options):
+        calls.append(messages)
+        callback = options.get("_sifo_token_callback")
+        assert callable(callback)
+        callback("first token")
+        emitted.set()
+        assert release.wait(timeout=3)
+        callback(" and remainder")
+        return "first token and remainder"
+
+    executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = None
+    try:
+        host, port = server.server_address
+        connection = http.client.HTTPConnection(host, port, timeout=3)
+        payload = json.dumps({
+            "model": "sifo/fixture",
+            "messages": [{"role": "user", "content": "Who is this person?"}],
+            "memory_enabled": False,
+            "auto_web_search": False,
+            "stream": True,
+        })
+        connection.request("POST", "/api/chat", body=payload,
+                           headers={"Content-Type": "application/json"})
+        response = connection.getresponse()
+        assert response.status == 200
+        assert emitted.wait(timeout=1)
+        first = json.loads(response.readline().decode("utf-8"))
+        assert first["message"]["content"] == "first token"
+        assert len(calls) == 1
+        release.set()
+        remaining = []
+        while True:
+            line = response.readline()
+            if not line:
+                break
+            remaining.append(json.loads(line.decode("utf-8")))
+        assert any(item.get("done") is True for item in remaining)
+    finally:
+        release.set()
+        if connection is not None:
+            connection.close()
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
