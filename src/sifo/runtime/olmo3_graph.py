@@ -348,7 +348,13 @@ def grouped_causal_attention_sequence(
         key_limit = min(
             key_sequence, int(query_positions[-1]) - key_start_position + 1
         )
-        for key_start in range(0, key_limit, key_tile_tokens):
+        key_begin = 0
+        if sliding_window is not None:
+            key_begin = max(
+                0,
+                int(query_positions[0]) - sliding_window + 1 - key_start_position,
+            )
+        for key_start in range(key_begin, key_limit, key_tile_tokens):
             key_stop = min(key_limit, key_start + key_tile_tokens)
             key_positions = key_start_position + np.arange(
                 key_start, key_stop, dtype=np.int64
