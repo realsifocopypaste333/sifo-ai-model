@@ -10,6 +10,7 @@
 - [Branch dan Sinkronisasi Bersih](19-Branch-dan-Sinkronisasi-Bersih.md)
 - [Penyimpanan Model dan Paket](04-Penyimpanan-Model-dan-Paket.md)
 - [Inferensi dan Arsitektur](05-Inferensi-dan-Arsitektur.md)
+- [Inferensi Vulkan GPU-Resident](23-Inferensi-Vulkan-GPU-Resident.md)
 - [Orkestrasi SQLite-Git](15-Orkestrasi-SQLite-Git.md)
 - [Orkestrasi Jawaban](22-Orkestrasi-Jawaban.md)
 - [Lampiran Chat dan Input Multimodal](16-Lampiran-Chat-dan-Input-Multimodal.md)
