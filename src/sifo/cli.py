@@ -510,6 +510,9 @@ def main() -> None:
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
+            # Auto mode may retry on the CPU reference path only when Vulkan fails
+            # before any response text has been emitted. Explicit Vulkan stays fail-closed.
+            graph.auto_fallback_to_cpu = args.backend == "auto"
             manifest_bytes = json.dumps(
                 checkpoint.provenance["manifest"], sort_keys=True
             ).encode("utf-8")
