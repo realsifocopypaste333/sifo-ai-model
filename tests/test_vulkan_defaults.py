@@ -20,6 +20,9 @@ def test_native_launcher_requires_hardware_vulkan_by_default():
     assert 'default_cache_mib = 0 if software else 384 if adapter_key == "integratedgpu" else 1280' in installer
     assert 'model_cache_bypasses' in cli
     assert 'Vulkan selected but the startup smoke test produced no GPU dispatch' in cli
+    backend = (ROOT / "src/sifo/runtime/vulkan_backend.py").read_text(encoding="utf-8")
+    assert 'SIFO_VULKAN_MAX_BINDING_MIB", 128' in backend
+    assert '128 MiB default, capped by hardware limits' in installer
 
 
 def test_native_auto_selects_backend_from_a_correctness_checked_benchmark(monkeypatch):
