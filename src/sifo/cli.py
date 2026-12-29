@@ -15,6 +15,9 @@ from pathlib import Path
 
 DEFAULT_HOME = Path(os.environ.get("SIFO_HOME", Path.home() / ".local" / "share" / "sifo"))
 OLMO3_MODEL_ID = "olmo3-1b-stage4-instruct"
+# Stage 4 was trained at 32K; the checkpoint's YaRN-scaled architecture supports up to 64K.
+OLMO3_DEFAULT_CONTEXT_TOKENS = 32768
+OLMO3_MAX_CONTEXT_TOKENS = 65536
 OLMO3_NATIVE_DB = DEFAULT_HOME / "models" / "olmo3-native.sqlite3"
 OLMO3_DEFAULT_REVISION = "927c7e727f830e647007195de7c3cdb6508b5d87"
 RETIRED_LEGACY_COMMANDS = {
@@ -272,7 +275,11 @@ def main() -> None:
     generate_olmo3.add_argument("--top-k", type=int, default=50)
     generate_olmo3.add_argument("--top-p", type=float, default=0.95)
     generate_olmo3.add_argument("--seed", type=int)
-    generate_olmo3.add_argument("--context-tokens", type=int, default=2048)
+    generate_olmo3.add_argument(
+        "--context-tokens", type=int,
+        default=int(os.environ.get("SIFO_CONTEXT_TOKENS", OLMO3_DEFAULT_CONTEXT_TOKENS)),
+        help="native context capacity (default 32768; checkpoint maximum 65536)",
+    )
     generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=192)
     generate_olmo3.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
 
@@ -285,7 +292,11 @@ def main() -> None:
     ollama_native_serve.add_argument("--name", default="sifo/olmo3:stage4")
     ollama_native_serve.add_argument("--host", default="127.0.0.1")
     ollama_native_serve.add_argument("--port", type=int, default=11435)
-    ollama_native_serve.add_argument("--context-tokens", type=int, default=2048)
+    ollama_native_serve.add_argument(
+        "--context-tokens", type=int,
+        default=int(os.environ.get("SIFO_CONTEXT_TOKENS", OLMO3_DEFAULT_CONTEXT_TOKENS)),
+        help="native server context capacity (default 32768; checkpoint maximum 65536)",
+    )
     ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=192)
     ollama_native_serve.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
 
