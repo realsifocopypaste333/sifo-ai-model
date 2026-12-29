@@ -1,5 +1,7 @@
 # Architecture — OLMo 3 1B Stage 4 Instruct, SQLite-first
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## Source-of-truth split
 
 - Git: source code, schema migrations, pinned OLMo 3 upstream revision, model manifest, import recipes, workflows, policies and skills.
@@ -21,7 +23,7 @@ Importing is not inference. The current `OLMoEngine` is specific to the older OL
 
 ## Execution
 
-The target runtime must read verified chunks for the active layer into bounded host staging, execute the layer, and evict/reuse weights only after compute completion. Activations, attention scratch, KV cache, quantization workspace, SQLite page cache and Vulkan driver allocations need separate budgets.
+The runtime must read verified SQLite chunks into bounded host-RAM staging, upload them to Vulkan, execute model arithmetic on the physical GPU, and evict/reuse device weights only after compute completion. Activations, attention scratch, KV cache, quantization workspace, SQLite page cache and Vulkan driver allocations need separate budgets.
 
 The exact OLMo 3 graph must implement:
 - embeddings and projections matching the pinned model config;
@@ -34,7 +36,7 @@ The exact OLMo 3 graph must implement:
 
 ## Vulkan backend boundary
 
-The existing Vulkan prototype accelerates tiled matrix multiplication only. It is not complete OLMo 3 inference. A production backend must query the actual device and memory heaps, implement every required operator, bound staging/activations/KV cache, synchronize before buffer reuse, and compare operator outputs against a trusted reference. Explicit Vulkan requests must fail clearly if unavailable; never silently route the target path to CPU.
+The current Vulkan implementation is the required production backend on systems with a compatible physical Vulkan GPU. Its currently implemented operator coverage must be reported precisely; missing graph operators are blocking errors, not permission to run those operators on CPU. The CPU graph is a reference/fallback only for systems without a compatible Vulkan GPU. A production backend must query the actual device and memory heaps, implement every required operator, bound staging/activations/KV cache, synchronize before buffer reuse, and compare operator outputs against a trusted reference. Explicit Vulkan requests must fail clearly if unavailable; never silently route the target path to CPU.
 
 ## Resource policy
 
