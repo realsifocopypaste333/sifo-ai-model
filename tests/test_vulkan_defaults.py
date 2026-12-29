@@ -178,7 +178,7 @@ def test_legacy_gguf_gpu_layer_default_is_unchanged():
 def test_installer_probes_real_vulkan_adapter_without_installing_drivers():
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
     assert 'WGPU_BACKEND_TYPE=Vulkan' in installer
-    assert 'power_preference="high-performance"' in installer
+    assert 'from sifo.runtime.vulkan_backend import VulkanComputeBackend' in installer
     assert 'SIFO_REQUIRE_VULKAN' in installer
     assert 'sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools' in installer
     assert 'apt-get install' not in installer
@@ -1234,10 +1234,9 @@ def test_require_vulkan_rejects_explicit_cpu_backend(monkeypatch):
         _select_olmo3_backend(object(), "cpu", log=lambda _: None)
 
 
-def test_require_vulkan_rejects_a_correct_but_too_slow_gpu(monkeypatch):
+def test_require_vulkan_skips_auto_benchmark_and_keeps_forced_gpu(monkeypatch):
     import sys
     import types
-    import pytest
     from sifo.cli import _select_olmo3_backend
 
     class Backend:
@@ -1247,12 +1246,7 @@ def test_require_vulkan_rejects_a_correct_but_too_slow_gpu(monkeypatch):
         closed = False
 
         def benchmark_batch_one(self, **kwargs):
-            return {
-                "selected": False,
-                "gpu_seconds": 0.20,
-                "cpu_seconds": 0.10,
-                "reason": "Vulkan is more than 5% slower than NumPy",
-            }
+            raise AssertionError("SIFO_REQUIRE_VULKAN must not run auto CPU selection")
 
         def close(self):
             self.closed = True
@@ -1265,21 +1259,118 @@ def test_require_vulkan_rejects_a_correct_but_too_slow_gpu(monkeypatch):
     model = types.SimpleNamespace(
         projection_weight_format="int8",
         device_projection_cache_bytes_int8=512 * 1024,
-        profile=types.SimpleNamespace(hidden_size=2048),
     )
 
-    with pytest.raises(RuntimeError, match="did not qualify"):
-        _select_olmo3_backend(model, "auto", log=lambda _: None)
-    assert backend.closed is True
+    selected, report = _select_olmo3_backend(
+        model, "auto", log=lambda _: None
+    )
+    assert selected is backend
+    assert report["reason"] == "vulkan_forced_full_resident_weights"
+    assert backend.closed is False
 
 def test_explicit_vulkan_mode_disables_runtime_cpu_fallback_but_auto_keeps_it_opt_in():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     assert "graph.auto_fallback_to_cpu = args.backend == \"auto\"" in cli
     assert 'or args.backend != "auto"' in cli
     assert 'if mode == "vulkan" or require_vulkan:' in cli
-    assert "tile streaming and CPU fallback are disabled" in cli
+    assert "bounded weight tiles through VRAM" in cli
 
 
+
+
+
+def test_vulkan_resident_cache_allocation_pressure_retries_on_gpu_tiles():
+    import numpy as np
+    from collections import OrderedDict
+    from threading import RLock
+
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend._lock = RLock()
+    backend.weight_cache_limit_bytes = 1024
+    backend._model_cache_policy = {}
+    backend._weight_cache = OrderedDict()
+    backend._weight_cache_bytes = 0
+    backend._bind_group_cache = {}
+    backend._stats = {
+        "model_cache_admissions": 0,
+        "model_cache_bypasses": 0,
+        "model_cache_runtime_fallbacks": 0,
+        "weight_cache_evictions": 0,
+        "device_budget_evictions": 0,
+    }
+    calls = []
+
+    def fake_matmul(left, right, *, cache_key, weight_format):
+        calls.append(cache_key)
+        if cache_key is not None:
+            raise VulkanBackendError(
+                "Vulkan could not allocate cached BF16 weights (simulated OOM)"
+            )
+        return np.asarray([[7.0]], dtype=np.float32)
+
+    backend._matmul = fake_matmul
+    result = backend._matmul_weighted(
+        np.ones((1, 1), dtype=np.float32),
+        np.ones((1, 1), dtype=np.uint16),
+        cache_key=("model-a", "layer.weight"),
+        cache_model_bytes=512,
+        weight_format="bfloat16",
+    )
+    np.testing.assert_array_equal(result, np.array([[7.0]], dtype=np.float32))
+    assert calls == [("model-a", "layer.weight"), None]
+    assert backend._model_cache_policy[("model-a", "bfloat16")] == (512, False)
+    assert backend._stats["model_cache_runtime_fallbacks"] == 1
+    assert backend._stats["model_cache_bypasses"] == 1
+
+
+def test_vulkan_resident_cache_budget_keeps_space_for_three_live_tiles(monkeypatch):
+    import sys
+    import types
+
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Device:
+        limits = {
+            "max_buffer_size": 4 * 1024**3,
+            "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
+            "max_compute_workgroups_per_dimension": 65535,
+        }
+        queue = object()
+        def destroy(self):
+            pass
+
+    class Adapter:
+        info = {"adapter_type": "DiscreteGpu", "vendor": "0x10de"}
+        is_software = False
+        def request_device_sync(self):
+            return Device()
+
+    monkeypatch.setitem(
+        sys.modules, "wgpu",
+        types.SimpleNamespace(gpu=types.SimpleNamespace(
+            request_adapter_sync=lambda **kwargs: Adapter()
+        )),
+    )
+    monkeypatch.setattr(
+        "sifo.runtime.vulkan_backend._probe_linux_vulkan_memory",
+        lambda _info: (8 * 1024**3, 256 * 1024**2, "test-live-vram"),
+    )
+    monkeypatch.setattr(
+        VulkanComputeBackend, "_create_pipeline",
+        lambda self: (None, None, None, None),
+    )
+
+    backend = VulkanComputeBackend()
+    try:
+        assert backend.safe_binding_bytes <= backend.device_allocation_limit_bytes // 16
+        assert backend.weight_cache_limit_bytes <= int(
+            backend.device_allocation_limit_bytes * 0.75
+        )
+        assert backend.safe_binding_bytes < 128 * 1024**2
+    finally:
+        backend.close()
 
 def test_vulkan_integrated_gpu_keeps_a_conservative_shared_memory_budget(monkeypatch):
     import sys
