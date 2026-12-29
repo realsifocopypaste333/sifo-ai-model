@@ -76,21 +76,25 @@ def _fit_prompt_to_context(
         )
 
     removed_messages = 0
-    for index, message in enumerate(working):
-        if index == latest_index:
-            continue
-        if message.get("role") == "system":
-            continue
-        working[index] = None
+    while len(prompt_ids) > prompt_budget:
+        removable_index = next(
+            (
+                index for index, message in enumerate(working)
+                if index != latest_index and message.get("role") != "system"
+            ),
+            None,
+        )
+        if removable_index is None:
+            break
+        working.pop(removable_index)
         removed_messages += 1
-        working = [item for item in working if item is not None]
         latest_index = max(
             index for index, item in enumerate(working)
             if item.get("role") != "system"
         )
         prompt, prompt_ids = render_and_encode()
-        if len(prompt_ids) <= prompt_budget:
-            return prompt, prompt_ids, removed_messages, 0
+    if len(prompt_ids) <= prompt_budget:
+        return prompt, prompt_ids, removed_messages, 0
 
     # The latest user/assistant message is larger than the remaining prompt
     # budget. Preserve its newest suffix, which is most likely to contain the
