@@ -833,7 +833,7 @@ class SQLiteNativeOLMo3Model:
             self,
             (
                 "device_projection_cache_bytes_int8" if int8_mode else
-                "device_projection_bytes_bf16" if source_dtype == "bfloat16" else
+                "device_projection_cache_bytes_bf16" if source_dtype == "bfloat16" else
                 "device_projection_bytes"
             ),
             0,
