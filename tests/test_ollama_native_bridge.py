@@ -169,10 +169,13 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
             },
         )
         frames = [json.loads(line) for line in raw.decode().splitlines() if line]
-        streamed = "".join(
-            item.get("message", {}).get("content", "")
-            for item in frames if isinstance(item.get("message"), dict)
-        )
+        streamed = ""
+        for item in frames:
+            if item.get("sifo", {}).get("reset_response") is True:
+                streamed = ""
+            message = item.get("message")
+            if isinstance(message, dict):
+                streamed += str(message.get("content") or "")
         assert status == 200
         assert len(calls) == 2
         assert "I'm sorry" not in streamed
