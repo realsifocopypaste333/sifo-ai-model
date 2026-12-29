@@ -34,8 +34,8 @@ def test_collection_composes_many_articles_in_input_order():
         {"id": "a-002", "title": "Dua", "content": "# Dua\nIsi dua."},
     ], title="Kompilasi")
     assert collection.index("Satu") < collection.index("Dua")
-    assert "<!-- WikiPro article 1: a-001 -->" in collection
-    assert "<!-- WikiPro article 2: a-002 -->" in collection
+    assert "**Article 1: Satu**" in collection
+    assert "**Article 2: Dua**" in collection
 
 
 def test_collection_rejects_duplicate_ids_and_oversized_batches():
@@ -58,3 +58,43 @@ def test_collection_rejects_duplicate_ids_and_oversized_batches():
         assert "character limit" in str(exc)
     else:
         raise AssertionError("oversized collection must be rejected")
+
+
+
+def test_rendered_article_passes_native_wikipro_format_audit():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    long_text = (
+        "Topik ini memiliki konteks historis dan teknis yang dijelaskan dari "
+        "bahan yang tersedia. Rincian berikut membedakan fakta terverifikasi "
+        "dari hal yang belum dapat dipastikan. "
+    ) * 3
+    article = render_article(
+        title="Contoh Referensi",
+        lead="Ini adalah kalimat pengenal pertama. Ini adalah kalimat pengenal kedua.",
+        facts={"Jenis": "Referensi", "Status": "Berdasarkan sumber"},
+        sections={
+            "overview": long_text,
+            "background": long_text,
+            "details": long_text,
+        },
+        sources=[{"title": "Dokumentasi", "url": "https://example.org/docs"}],
+        intent="factual",
+        language="id",
+    )
+    audit = _verify_answer_format(article, {
+        "intent": "factual",
+        "format_profile": "wikipro",
+    })
+    assert audit["status"] == "passed", audit["warnings"]
+
+
+def test_collection_rejects_single_article_over_limit_without_truncation():
+    try:
+        compose_collection(
+            [{"id": "one", "content": "12345"}], max_characters=4
+        )
+    except ValueError as exc:
+        assert "article exceeds" in str(exc)
+    else:
+        raise AssertionError("oversized article must be rejected")
