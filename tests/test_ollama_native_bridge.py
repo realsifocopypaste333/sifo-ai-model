@@ -2591,7 +2591,7 @@ def test_compact_orchestration_guidance_cannot_downgrade_brief_person_requests()
     )
     assert "WIKIPRO BIOGRAPHY FORMAT" in guidance
     assert "two-column facts table" in guidance
-    assert "final H2 Sources and limitations" in guidance
+    assert "final H2 Sources and information limitations" in guidance
     assert "Resolve references using the conversation history" in guidance
     assert "No relevant evidence was retrieved" in guidance
 
