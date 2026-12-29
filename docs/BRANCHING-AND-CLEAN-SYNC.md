@@ -7,51 +7,51 @@ This guide defines the branch used for the current SIFO integration work, how to
 Repository: https://github.com/realsifocopypaste333/sifo-ai-model  
 Remote name: **origin**  
 Remote URL: https://github.com/realsifocopypaste333/sifo-ai-model.git  
-Integration branch: **sifo-native-ai-004**
+Integration branch: **sifo-ai-native-004**
 
-GitHub identifies **master** as the repository default branch. The implementation and verification described here use **sifo-native-ai-004**. These are separate Git branches.
+GitHub identifies **master** as the repository default branch. The implementation and verification described here use **sifo-ai-native-004**. These are separate Git branches.
 
 Snapshot verified on **29 December 2026**:
 
 | Item | Value |
 |---|---|
 | Default branch | master |
-| Integration branch | sifo-native-ai-004 |
-| Integration branch commit | f7b3596bf8bfc49515998093f42b8e487f2b8700 |
-| master commit at that snapshot | 05141a0a691ea5d8e953ea966f589b057617b356 |
-| Branch comparison at that time | 35 commits ahead, 0 behind |
-| Recorded CI run | 52366202382 |
+| Integration branch | sifo-ai-native-004 |
+| Integration branch commit | 43e0e80b32d8142a6c3b84385e33f28cae4848ca |
+| master commit at that snapshot | cbf0bb5c799b0c32931e9fbbe27f4d040bfdcccc |
+| Branch comparison at that time | 185 commits ahead, 0 behind |
+| Recorded CI run | 52418197207 |
 | Recorded CI result | python and olmo3-reference-parity succeeded |
 
 This is a dated record, not a permanent promise that the branch will never move. Always fetch before making a new claim that a local checkout is current.
 
-- [Integration branch](https://github.com/realsifocopypaste333/sifo-ai-model/tree/sifo-native-ai-004)
-- [Recorded commit](https://github.com/realsifocopypaste333/sifo-ai-model/commit/f7b3596bf8bfc49515998093f42b8e487f2b8700)
-- [Recorded CI run](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52366202382)
+- [Integration branch](https://github.com/realsifocopypaste333/sifo-ai-model/tree/sifo-ai-native-004)
+- [Recorded commit](https://github.com/realsifocopypaste333/sifo-ai-model/commit/43e0e80b32d8142a6c3b84385e33f28cae4848ca)
+- [Recorded CI run](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52418197207)
 
-## 2. master versus sifo-native-ai-004
+## 2. master versus sifo-ai-native-004
 
 A branch is a movable Git reference to a commit.
 
 - **master** is the configured default branch. GitHub displays it by default.
-- **sifo-native-ai-004** is the integration branch used by this guide.
-- **origin/sifo-native-ai-004** is the local remote-tracking reference, updated by fetch.
+- **sifo-ai-native-004** is the integration branch used by this guide.
+- **origin/sifo-ai-native-004** is the local remote-tracking reference, updated by fetch.
 - **HEAD** identifies the commit currently checked out locally.
 
-Switching to sifo-native-ai-004 does not merge it into master. Fetching does not modify master. Resetting the selected local branch to origin/sifo-native-ai-004 moves that local branch only; it does not update the GitHub branch and does not move master.
+Switching to sifo-ai-native-004 does not merge it into master. Fetching does not modify master. Resetting the selected local branch to origin/sifo-ai-native-004 moves that local branch only; it does not update the GitHub branch and does not move master.
 
-Do not merge sifo-native-ai-004 into master as part of ordinary local installation. Merge/release decisions must be reviewed separately.
+Do not merge sifo-ai-native-004 into master as part of ordinary local installation. Merge/release decisions must be reviewed separately.
 
 ## 3. What proves a local checkout is MATCH
 
 Use all four conditions:
 
 1. **Repository identity:** origin points to the expected GitHub repository.
-2. **Branch identity:** the active branch is sifo-native-ai-004.
-3. **Commit identity:** local HEAD equals the fetched origin/sifo-native-ai-004 SHA.
+2. **Branch identity:** the active branch is sifo-ai-native-004.
+3. **Commit identity:** local HEAD equals the fetched origin/sifo-ai-native-004 SHA.
 4. **Working-tree state:** git status reports no staged, unstaged, or untracked non-ignored changes.
 
-Fetch first, compare second. Without fetch, origin/sifo-native-ai-004 may be an old local snapshot.
+Fetch first, compare second. Without fetch, origin/sifo-ai-native-004 may be an old local snapshot.
 
 A matching commit plus a clean working tree proves that Git-tracked source at that commit matches. It does not compare ignored files, Python virtual environments, model databases, caches, local configuration, or other machine-specific data. Those are outside ordinary Git tracking.
 
@@ -118,31 +118,31 @@ git fetch origin --prune
 Switch to the integration branch:
 
 ~~~bash
-git switch sifo-native-ai-004
+git switch sifo-ai-native-004
 ~~~
 
 If the branch does not exist locally but does exist remotely:
 
 ~~~bash
-git switch --track -c sifo-native-ai-004 origin/sifo-native-ai-004
+git switch --track -c sifo-ai-native-004 origin/sifo-ai-native-004
 ~~~
 
 Set upstream if needed:
 
 ~~~bash
-git branch --set-upstream-to=origin/sifo-native-ai-004 sifo-native-ai-004
+git branch --set-upstream-to=origin/sifo-ai-native-004 sifo-ai-native-004
 ~~~
 
 Inspect divergence:
 
 ~~~bash
-git rev-list --left-right --count HEAD...origin/sifo-native-ai-004
+git rev-list --left-right --count HEAD...origin/sifo-ai-native-004
 ~~~
 
 The first number is local-only commits; the second is remote-only commits. A normal fast-forward update should have zero local-only commits. If the working tree is clean and the local branch is only behind, update without creating a merge commit:
 
 ~~~bash
-git pull --ff-only origin sifo-native-ai-004
+git pull --ff-only origin sifo-ai-native-004
 ~~~
 
 If local-only commits exist, stop and review them. Do not reset or force-push just to make the numbers zero.
@@ -154,7 +154,7 @@ Run after a successful fetch:
 ~~~bash
 cd "$HOME/project/sifo-ai-model"
 
-EXPECTED_BRANCH="sifo-native-ai-004"
+EXPECTED_BRANCH="sifo-ai-native-004"
 EXPECTED_REMOTE="https://github.com/realsifocopypaste333/sifo-ai-model.git"
 BRANCH="$(git branch --show-current)"
 REMOTE_URL="$(git remote get-url origin)"
@@ -201,7 +201,7 @@ Do not remove ignored data automatically. Virtual environments, model databases,
 These are not routine update commands:
 
 ~~~bash
-git reset --hard origin/sifo-native-ai-004
+git reset --hard origin/sifo-ai-native-004
 git clean -fd
 git clean -fdx
 ~~~
@@ -261,7 +261,7 @@ The root install.sh delegates to packaging/install.sh. The installer checks that
 
 ### Source branch and model release are separate
 
-The source code comes from the checked-out sifo-native-ai-004 commit. The model database is not stored in Git: the installer reads the repository's latest GitHub Release metadata and downloads the numbered SQLite model parts from that release.
+The source code comes from the checked-out sifo-ai-native-004 commit. The model database is not stored in Git: the installer reads the repository's latest GitHub Release metadata and downloads the numbered SQLite model parts from that release.
 
 At the 29 December 2026 snapshot, the latest inspected release was **sifo-olmo3-linux-x86_64-56**. It contained 49 numbered OLMo SQLite parts totaling approximately 3.04 GiB. The installer estimated approximately 8.69 GiB of free workspace for a fresh install using those assets. These are dated observations, not fixed requirements. The installer calculates exact needs from the release it actually finds; its preflight is authoritative.
 
@@ -344,7 +344,7 @@ If the installer stops before the service starts, installation is not complete e
 |---|---|---|
 | Directory does not exist | Checkout is elsewhere or has a backup-style name | Find .git directories and inspect origin for each candidate. |
 | fatal: not a git repository | Commands ran from a parent or unrelated directory | Enter the repository and check git rev-parse --show-toplevel. |
-| Wrong branch | Local checkout is on master or another branch | Fetch and switch to sifo-native-ai-004; do not merge. |
+| Wrong branch | Local checkout is on master or another branch | Fetch and switch to sifo-ai-native-004; do not merge. |
 | Local and remote SHAs differ | Checkout is behind, ahead, or divergent | Inspect rev-list --left-right --count first. |
 | pull --ff-only refuses | Local branch has unique commits or divergence | Stop and review local commits. |
 | Python is too old | Python below 3.11 | Install supported Python and its venv package. |
@@ -359,9 +359,9 @@ When requesting help, include OS version, Python version, exact command, branch,
 
 ## 12. CI scope
 
-The SIFO checks workflow runs for sifo-native-ai-004 and other configured project branches.
+The SIFO checks workflow runs for sifo-ai-native-004 and other configured project branches.
 
-The recorded CI run for commit f7b3596bf8bfc49515998093f42b8e487f2b8700 completed both jobs:
+The recorded CI run for commit 43e0e80b32d8142a6c3b84385e33f28cae4848ca completed both jobs:
 
 - **python:** shell syntax checks, installer safety-preflight smoke tests, Python compilation, documentation synchronization, lint, knowledge-memory tests, and the full suite;
 - **olmo3-reference-parity:** comparison of the native CPU graph against the Transformers OLMo 3 reference.
@@ -376,8 +376,8 @@ For an existing checkout:
 cd "$HOME/project/sifo-ai-model"
 git status --short --branch
 git fetch origin --prune
-git switch sifo-native-ai-004
-git pull --ff-only origin sifo-native-ai-004
+git switch sifo-ai-native-004
+git pull --ff-only origin sifo-ai-native-004
 git status --short --branch
 ~~~
 
@@ -393,4 +393,4 @@ Do not clone an existing checkout again, reset a branch merely to make it appear
 
 ## 14. Operational rule
 
-For this integration work, use **sifo-native-ai-004** explicitly and verify it after synchronization. Keep **master** separate unless a separately reviewed merge or release process says otherwise. Treat Git source synchronization, model database installation, and service startup as three independent states, each requiring its own verification.
+For this integration work, use **sifo-ai-native-004** explicitly and verify it after synchronization. Keep **master** separate unless a separately reviewed merge or release process says otherwise. Treat Git source synchronization, model database installation, and service startup as three independent states, each requiring its own verification.
