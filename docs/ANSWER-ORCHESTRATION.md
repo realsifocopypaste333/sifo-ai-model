@@ -168,3 +168,8 @@ Route feedback alone does not retrain model weights, rewrite policies or promote
 
 The coordinator is intentionally best-effort: if its database or search service fails, Native Chat falls back to the base answer strategy and local-memory path where available. No coordinator action grants shell, Git-write, SQL-write or unrestricted filesystem authority.
 These bounds limit ordinary traffic and prompt size; they do not guarantee a fixed end-to-end latency because public search providers and the network can still be slow. The recorded coordinator latency covers routing, local retrieval and any selected research step **before model generation**; it does not include OLMo inference time. Average and p95 coordinator latency are exposed in the local statistics endpoint so future changes can be benchmarked against a baseline.
+
+
+### Additional local-only query guardrails
+
+The web policy also keeps assistant-identity and private-location questions local (for example, “Who are you?” or “Where am I?”), as well as personal-context questions such as saved preferences. Very short conversational/factual messages do not initiate web search merely because the classifier falls back to the general factual family. Explicit freshness or source requests can still trigger search when they are not sensitive or personal. These guards prevent greetings and private-memory lookups from causing unnecessary public network traffic.
