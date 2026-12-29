@@ -445,6 +445,31 @@ def test_direct_secret_material_is_not_sent_to_public_search():
     assert reason == "sensitive_content_not_sent_to_web"
 
 
+def test_wikipedia_revision_timestamp_is_not_counted_as_publication_date(tmp_path):
+    _router, manager = _stack(tmp_path)
+    result = manager.coordinate(
+        "Who is Ada Lovelace today?",
+        memory_search=lambda query, **kwargs: [],
+        web_search=lambda query, kind, intent: {
+            "provider": "Wikipedia API",
+            "results": [{
+                "title": "Ada Lovelace",
+                "url": "https://en.wikipedia.org/wiki/Ada_Lovelace",
+                "domain": "en.wikipedia.org",
+                "source": "Wikipedia",
+                "snippet": "Ada Lovelace was an English mathematician and writer.",
+                "date": "2025-10-01T12:00:00Z",
+            }],
+        },
+    )
+    source = result["web_sources"][0]
+    assert source["metadata"]["date_type"] == "last_revision"
+    assert source["metadata"]["source_date"] == "2025-10-01T12:00:00Z"
+    assert source["metadata"]["published_at"] == ""
+    assert result["metadata"]["answer_contract"]["dated_source_count"] == 0
+    assert result["metadata"]["answer_contract"]["temporal_status"] == "no_publication_dates_in_retrieved_sources"
+
+
 def test_answer_contract_exposes_date_and_corroboration_gaps(tmp_path):
     _router, manager = _stack(tmp_path)
     result = manager.coordinate(
@@ -464,7 +489,7 @@ def test_answer_contract_exposes_date_and_corroboration_gaps(tmp_path):
     assert contract["request_mode"] == "time_sensitive_research"
     assert contract["routing_confidence_is_factual_probability"] is False
     assert contract["temporal_status"] == "no_publication_dates_in_retrieved_sources"
-    assert contract["independent_domain_count"] == 1
+    assert contract["distinct_domain_count"] == 1
     assert result["metadata"]["plan_steps"][-2]["step"] == "answer_quality_gate"
     assert result["metadata"]["plan_steps"][-1]["step"] == "native_inference"
     assert "no_publication_dates" in result["guidance"]
