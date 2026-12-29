@@ -112,7 +112,7 @@ def _compact_orchestration_guidance(
                 "a 2–3 sentence identifying lead; a two-column facts table; then <nav align=\"right\"> "
                 "with a two-column Markdown TOC linking every H2; all four H2 sections in order "
                 "Background and early life, Career, Major work and contributions, Influence and legacy; "
-                "and a final H2 Sources and information limitations. Do not omit sections when evidence is missing: "
+                "and a final H2 Sources and information limitations. The final heading must explicitly cover sources and information limitations. Do not omit sections when evidence is missing: "
                 "state the limitation. Never switch to compact/plain chat."
             )
         else:
@@ -2090,6 +2090,7 @@ def _wikipro_article_fallback(
     sources: Iterable[Mapping[str, Any]] = (),
 ) -> str:
     """Render a safe, evidence-limited WikiPro article when model repair still misses the schema."""
+    sources = tuple(sources)
     raw = re.sub(r"<nav\b[^>]*>.*?</nav>", "", str(answer or ""), flags=re.I | re.S)
     title_match = re.search(r"(?m)^#\s+(.+?)\s*$", raw)
     title = title_match.group(1).strip() if title_match else ""
