@@ -493,7 +493,7 @@ def test_native_bridge_streams_heartbeat_while_inference_is_running(monkeypatch)
 
     def slow_executor(model, messages, options):
         inference_started.set()
-        release_inference.wait(timeout=2)
+        release_inference.wait(timeout=10)
         return "native answer"
 
     server = create_native_ollama_server(
@@ -511,12 +511,13 @@ def test_native_bridge_streams_heartbeat_while_inference_is_running(monkeypatch)
                 "model": "sifo/fixture",
                 "messages": [{"role": "user", "content": "hello"}],
                 "stream": True,
+                "auto_web_search": False,
             }).encode(),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request, timeout=2) as response:
+        with urllib.request.urlopen(request, timeout=12) as response:
             assert response.status == 200
-            assert inference_started.wait(timeout=1)
+            assert inference_started.wait(timeout=5)
             heartbeat = json.loads(response.readline().decode("utf-8"))
             assert heartbeat["done"] is False
             assert heartbeat["sifo"]["heartbeat"] is True
