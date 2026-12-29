@@ -27,11 +27,18 @@ class GenerationCancelledError(RuntimeError):
     """Raised when a caller asks an active generation to stop."""
 
 
-def rms_norm(x: np.ndarray, weight: np.ndarray, eps: float) -> np.ndarray:
+def rms_norm(
+    x: np.ndarray, weight: np.ndarray, eps: float, backend: Any | None = None
+) -> np.ndarray:
     x32 = np.asarray(x, dtype=np.float32)
     w32 = np.asarray(weight, dtype=np.float32)
-    if x32.shape[-1] != w32.shape[-1] or eps <= 0:
+    if x32.ndim < 1 or x32.shape[-1] != w32.shape[-1] or eps <= 0:
         raise OLMo3OperatorError("RMSNorm input/weight dimensions or epsilon are invalid")
+    if backend is not None:
+        operation = getattr(backend, "rms_norm", None)
+        if not callable(operation):
+            raise OLMo3OperatorError("selected Vulkan backend does not implement RMSNorm")
+        return operation(x32, w32, eps)
     variance = np.mean(x32 * x32, axis=-1, keepdims=True)
     return (x32 * (1.0 / np.sqrt(variance + eps))) * w32
 
@@ -110,10 +117,20 @@ def rope_parameters(config: Mapping[str, Any], layer_type: str) -> tuple[np.ndar
     return inv_freq.astype(np.float32), attention_factor
 
 
-def apply_rope(q: np.ndarray, k: np.ndarray, position: int,
-               inv_freq: np.ndarray, attention_factor: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+def apply_rope(
+    q: np.ndarray, k: np.ndarray, position: int, inv_freq: np.ndarray,
+    attention_factor: float = 1.0, backend: Any | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
     if position < 0 or q.shape[-1] != k.shape[-1] or q.shape[-1] != 2 * len(inv_freq):
         raise OLMo3OperatorError("RoPE position or tensor dimensions are invalid")
+    if backend is not None:
+        operation = getattr(backend, "apply_rope", None)
+        if not callable(operation):
+            raise OLMo3OperatorError("selected Vulkan backend does not implement RoPE")
+        return operation(
+            q, k, inv_freq, start_position=position,
+            attention_factor=attention_factor,
+        )
     angles = np.asarray(inv_freq, dtype=np.float32) * position
     phase = np.concatenate((angles, angles), axis=0)
     cos = np.cos(phase) * attention_factor
@@ -132,6 +149,7 @@ def apply_rope_sequence(
     attention_factor: float = 1.0,
     *,
     start_position: int = 0,
+    backend: Any | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Apply checkpoint RoPE to all positions in a prompt batch."""
     if (
@@ -140,6 +158,14 @@ def apply_rope_sequence(
         or start_position < 0
     ):
         raise OLMo3OperatorError("batched RoPE position or tensor dimensions are invalid")
+    if backend is not None:
+        operation = getattr(backend, "apply_rope", None)
+        if not callable(operation):
+            raise OLMo3OperatorError("selected Vulkan backend does not implement RoPE")
+        return operation(
+            q, k, inv_freq, start_position=start_position,
+            attention_factor=attention_factor,
+        )
     positions = np.arange(
         start_position, start_position + q.shape[0], dtype=np.float32
     )
@@ -153,8 +179,13 @@ def apply_rope_sequence(
     )
 
 
-def silu(x: np.ndarray) -> np.ndarray:
+def silu(x: np.ndarray, backend: Any | None = None) -> np.ndarray:
     x32 = np.asarray(x, dtype=np.float32)
+    if backend is not None:
+        operation = getattr(backend, "silu", None)
+        if not callable(operation):
+            raise OLMo3OperatorError("selected Vulkan backend does not implement SiLU")
+        return operation(x32)
     return x32 / (1.0 + np.exp(-np.clip(x32, -80.0, 80.0)))
 
 
@@ -175,12 +206,18 @@ def grouped_causal_attention(
     *,
     num_query_heads: int,
     sliding_window: int | None = None,
+    backend: Any | None = None,
+    query_position: int | None = None,
+    key_start_position: int = 0,
 ) -> np.ndarray:
     """Single-token GQA attention over one contiguous K/V span."""
     return grouped_causal_attention_parts(
         query, ((keys, values),),
         num_query_heads=num_query_heads,
         sliding_window=sliding_window,
+        backend=backend,
+        query_position=query_position,
+        key_start_position=key_start_position,
     )
 
 
@@ -190,6 +227,9 @@ def grouped_causal_attention_parts(
     *,
     num_query_heads: int,
     sliding_window: int | None = None,
+    backend: Any | None = None,
+    query_position: int | None = None,
+    key_start_position: int = 0,
 ) -> np.ndarray:
     """GQA attention over chronological K/V spans without concatenating cache data.
 
@@ -221,6 +261,51 @@ def grouped_causal_attention_parts(
             total_length += int(keys.shape[1])
     if total_length < 1:
         raise OLMo3OperatorError("attention requires at least one cached token")
+
+    # The KV ring may expose two chronological spans. Keep the ring data
+    # unchanged for the CPU reference; the Vulkan kernel consumes one packed
+    # chronological upload and performs all score/softmax/value math on GPU.
+    if backend is not None:
+        excess = max(0, total_length - sliding_window) if sliding_window is not None else 0
+        selected_parts = []
+        drop = excess
+        for keys_part, values_part in validated:
+            length = int(keys_part.shape[1])
+            if drop >= length:
+                drop -= length
+                continue
+            if drop:
+                keys_part = keys_part[:, drop:, :]
+                values_part = values_part[:, drop:, :]
+                drop = 0
+            selected_parts.append((keys_part, values_part))
+        if not selected_parts:
+            raise OLMo3OperatorError("attention KV window contains no usable tokens")
+        if len(selected_parts) == 1:
+            gpu_keys, gpu_values = selected_parts[0]
+        else:
+            gpu_keys = np.concatenate([part[0] for part in selected_parts], axis=1)
+            gpu_values = np.concatenate([part[1] for part in selected_parts], axis=1)
+        absolute_key_start = int(key_start_position) + excess
+        absolute_query = (
+            int(query_position)
+            if query_position is not None
+            else absolute_key_start + int(gpu_keys.shape[1]) - 1
+        )
+        operation = getattr(backend, "grouped_attention", None)
+        if not callable(operation):
+            raise OLMo3OperatorError(
+                "selected Vulkan backend does not implement grouped causal attention"
+            )
+        attended = operation(
+            np.asarray(query, dtype=np.float32)[None, ...],
+            gpu_keys, gpu_values,
+            num_query_heads=num_query_heads,
+            query_start_position=absolute_query,
+            key_start_position=absolute_key_start,
+            sliding_window=sliding_window,
+        )
+        return np.asarray(attended, dtype=np.float32)[0]
 
     # Trim the oldest entries across spans while retaining chronological order.
     if sliding_window is not None:
@@ -292,6 +377,7 @@ def grouped_causal_attention_sequence(
     cancel_event: Any | None = None,
     query_start_position: int = 0,
     key_start_position: int = 0,
+    backend: Any | None = None,
 ) -> np.ndarray:
     """Causal GQA attention for a query block against a longer prefix.
 
@@ -320,6 +406,22 @@ def grouped_causal_attention_sequence(
         raise OLMo3OperatorError("sliding window must be positive")
     if query_tile_tokens < 1 or key_tile_tokens < 1:
         raise ValueError("attention tile sizes must be positive")
+
+    if backend is not None:
+        operation = getattr(backend, "grouped_attention", None)
+        if not callable(operation):
+            raise OLMo3OperatorError(
+                "selected Vulkan backend does not implement grouped causal attention"
+            )
+        return operation(
+            query,
+            np.ascontiguousarray(np.transpose(keys, (1, 0, 2))),
+            np.ascontiguousarray(np.transpose(values, (1, 0, 2))),
+            num_query_heads=num_query_heads,
+            query_start_position=query_start_position,
+            key_start_position=key_start_position,
+            sliding_window=sliding_window,
+        )
 
     repeats = query_heads // kv_heads
     grouped_query = np.asarray(query, dtype=np.float32).reshape(
