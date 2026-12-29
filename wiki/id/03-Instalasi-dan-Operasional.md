@@ -58,12 +58,12 @@ Port HTTP bawaan adalah 11435, alamat bind bawaan 127.0.0.1.
 Contoh konfigurasi:
 
 ~~~bash
-SIFO_BACKEND=auto SIFO_PORT=11436 sifo-start
+SIFO_BACKEND=vulkan SIFO_PORT=11436 sifo-start
 SIFO_START_TIMEOUT=180 sifo-start
 ~~~
 
 Pilihan backend:
-- auto (default yang disarankan): wajib memilih Vulkan jika GPU fisik kompatibel tersedia; CPU hanya digunakan jika tidak ada GPU Vulkan kompatibel. Jika GPU terdeteksi tetapi inisialisasi, admission memori, atau operator Vulkan gagal, proses berhenti dengan error—tidak fallback ke CPU.
+- vulkan (default): wajib menggunakan Vulkan untuk inferensi; gagal dengan jelas jika GPU fisik kompatibel Vulkan atau operator wajib tidak tersedia. Gunakan mode CPU hanya pada mesin tanpa GPU Vulkan kompatibel.
 - cpu: mode kompatibilitas hardware saja; hanya diizinkan jika tidak ada GPU fisik kompatibel Vulkan. Jika GPU tersebut ada, pilihan ini harus ditolak.
 - vulkan: mewajibkan Vulkan dan gagal jika adapter atau operator wajib tidak tersedia.
 
@@ -78,7 +78,7 @@ Helper layanan terpasang membaca variabel berikut ketika menjalankan atau memeri
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | Alamat bind HTTP |
 | SIFO_PORT | 11435 | Port HTTP |
-| SIFO_BACKEND | auto | auto (Vulkan wajib; CPU hanya tanpa GPU kompatibel), cpu (hanya tanpa GPU kompatibel), atau vulkan |
+| SIFO_BACKEND | vulkan | vulkan (default/wajib), atau cpu hanya jika GPU fisik kompatibel Vulkan tidak tersedia |
 | SIFO_START_TIMEOUT | 120 | Integer positif, detik untuk menunggu kesiapan HTTP |
 | SIFO_REQUIRE_VULKAN | 0 | Hanya preflight installer; isi 1 agar kegagalan pemeriksaan Vulkan perangkat keras menjadi fatal |
 
