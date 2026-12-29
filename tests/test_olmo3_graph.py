@@ -255,7 +255,7 @@ def test_incremental_prefill_matches_one_shot_prefill_and_keeps_absolute_positio
 
 
 def test_incremental_prefill_after_rollback_matches_fresh_prefill():
-    prefix = [1, 2, 3, 4]
+    prefix = [1, 2, 3]
     suffix = [5, 6]
     reused = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
     reused.prefill_tokens(prefix)
