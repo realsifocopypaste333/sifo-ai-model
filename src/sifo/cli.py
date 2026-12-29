@@ -20,6 +20,18 @@ OLMO3_DEFAULT_CONTEXT_TOKENS = 32768
 OLMO3_MAX_CONTEXT_TOKENS = 65536
 OLMO3_NATIVE_DB = DEFAULT_HOME / "models" / "olmo3-native.sqlite3"
 OLMO3_DEFAULT_REVISION = "927c7e727f830e647007195de7c3cdb6508b5d87"
+def _parse_native_context_tokens(value: str) -> int:
+    try:
+        tokens = int(value)
+    except (TypeError, ValueError) as exc:
+        raise argparse.ArgumentTypeError("context tokens must be an integer") from exc
+    if not 1 <= tokens <= OLMO3_MAX_CONTEXT_TOKENS:
+        raise argparse.ArgumentTypeError(
+            f"context tokens must be between 1 and {OLMO3_MAX_CONTEXT_TOKENS}"
+        )
+    return tokens
+
+
 RETIRED_LEGACY_COMMANDS = {
     "model-import-gguf",
     "model-verify-gguf",
@@ -276,9 +288,9 @@ def main() -> None:
     generate_olmo3.add_argument("--top-p", type=float, default=0.95)
     generate_olmo3.add_argument("--seed", type=int)
     generate_olmo3.add_argument(
-        "--context-tokens", type=int,
-        default=int(os.environ.get("SIFO_CONTEXT_TOKENS", OLMO3_DEFAULT_CONTEXT_TOKENS)),
-        help="native context capacity (default 32768; checkpoint maximum 65536)",
+        "--context-tokens", type=_parse_native_context_tokens,
+        default=os.environ.get("SIFO_CONTEXT_TOKENS", str(OLMO3_DEFAULT_CONTEXT_TOKENS)),
+        help=f"native context capacity (default 32768; checkpoint maximum {OLMO3_MAX_CONTEXT_TOKENS})",
     )
     generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=192)
     generate_olmo3.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
@@ -293,9 +305,9 @@ def main() -> None:
     ollama_native_serve.add_argument("--host", default="127.0.0.1")
     ollama_native_serve.add_argument("--port", type=int, default=11435)
     ollama_native_serve.add_argument(
-        "--context-tokens", type=int,
-        default=int(os.environ.get("SIFO_CONTEXT_TOKENS", OLMO3_DEFAULT_CONTEXT_TOKENS)),
-        help="native server context capacity (default 32768; checkpoint maximum 65536)",
+        "--context-tokens", type=_parse_native_context_tokens,
+        default=os.environ.get("SIFO_CONTEXT_TOKENS", str(OLMO3_DEFAULT_CONTEXT_TOKENS)),
+        help=f"native server context capacity (default 32768; checkpoint maximum {OLMO3_MAX_CONTEXT_TOKENS})",
     )
     ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=192)
     ollama_native_serve.add_argument("--backend", choices=("auto", "cpu", "vulkan"), default="auto")
