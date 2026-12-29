@@ -85,6 +85,8 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
         "1", "true", "yes"
     }
     if mode == "cpu":
+        if require_vulkan:
+            raise RuntimeError("SIFO_REQUIRE_VULKAN=1 conflicts with --backend cpu")
         log("Using CPU reference backend (requested).")
         return None, {"selected": False, "reason": "cpu_requested"}
 
@@ -157,6 +159,11 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
         if not benchmark["selected"]:
             backend.close()
             backend = None
+            if require_vulkan:
+                raise RuntimeError(
+                    "SIFO_REQUIRE_VULKAN=1 but the correctness-checked benchmark "
+                    "did not qualify this Vulkan device for the workload"
+                )
             log("Vulkan is not faster enough for this device/workload; using CPU reference backend.")
         return backend, benchmark
     except Exception as exc:
