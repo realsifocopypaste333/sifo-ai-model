@@ -45,3 +45,9 @@ Benchmark desain utama adalah RAM sistem 4 GB + VRAM diskret 2 GB; RAM 2 GB + VR
 ## Generasi OLMo-1 legacy
 
 Jalur generasi CLI lama tetap tersedia hanya untuk checkpoint hf_olmo legacy yang diimpor sesuai format tersebut. Jalur ini bukan model terpilih dan bukan fallback untuk OLMo 3.
+
+## Anggaran konteks native dan default server
+
+Manifest model Stage 4 yang dipatok mencatat panjang sequence pelatihan 32.768 token dan kapasitas konteks maksimum 65.536 token. CLI native dan server kompatibel Ollama milik SIFO sekarang menggunakan default **32.768 token context**, bukan 2.048. Ini menaikkan kapasitas graph/KV-cache yang sesungguhnya, bukan hanya memotong prompt atau mengubah metadata di sisi klien.
+
+Gunakan `--context-tokens 65536` untuk meminta batas arsitektur penuh checkpoint, atau setel `SIFO_CONTEXT_TOKENS=65536` saat menjalankan `sifo-start`. Restart proses server setelah mengubah pengaturan. Graph tetap menolak nilai yang melampaui maksimum konfigurasi checkpoint. Context yang lebih besar membutuhkan memori KV-cache lebih besar; 32K adalah default yang direkomendasikan, sedangkan 64K hanya dipilih bila RAM/VRAM perangkat mencukupi. Opsi `num_ctx` dari klien boleh menurunkan context untuk satu request, tetapi tidak dapat menaikkan kapasitas graph di atas nilai saat server dijalankan.
