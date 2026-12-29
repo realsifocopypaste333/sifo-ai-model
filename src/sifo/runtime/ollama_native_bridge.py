@@ -4553,9 +4553,9 @@ def create_native_ollama_server(
                         answer_plan = None
 
                 if re.search(r"\\b(?:gnu|linux)\\b", latest_user_query, re.IGNORECASE):
-                    _append_turn_context(
+                if re.search(r"\b(?:gnu|linux)\b", latest_user_query, re.IGNORECASE):
                         "\\n\\n[GNU/LINUX TERMINOLOGY] GNU is the operating-system project "
-                        "announced by Richard Stallman in 1983. Linux is the kernel created by "
+                        "\n\n[GNU/LINUX TERMINOLOGY] GNU is the operating-system project "
                         "Linus Torvalds in 1991. A complete system combining GNU components with "
                         "the Linux kernel is commonly called GNU/Linux. The GNU Project and the "
                         "Linux Foundation are distinct organizations; do not conflate them."
