@@ -171,6 +171,61 @@ def test_coordinator_resolves_misspelled_public_person_name_from_retrieved_refer
     assert "do not answer with" in result["guidance"].casefold()
 
 
+def test_person_search_retries_with_given_name_when_full_name_search_is_weak(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+
+    def search(query, kind, intent):
+        calls.append((query, kind, intent))
+        if query == "Charice Papengco":
+            return {
+                "provider": "test search",
+                "results": [{
+                    "title": "Charice music",
+                    "url": "https://example.org/charice-music",
+                    "domain": "example.org",
+                    "snippet": "Charice is a singer who performed internationally.",
+                }],
+            }
+        return {
+            "provider": "test Wikipedia fallback",
+            "results": [{
+                "title": "Jake Zyrus",
+                "url": "https://en.wikipedia.org/wiki/Jake_Zyrus",
+                "domain": "en.wikipedia.org",
+                "source": "English Wikipedia",
+                "snippet": (
+                    "Jake Zyrus, formerly known professionally as Charice Pempengco, "
+                    "is a Filipino singer and television personality."
+                ),
+            }],
+        }
+
+    result = manager.coordinate(
+        "Who is Charice Papengco?",
+        memory_search=lambda query, **kwargs: [],
+        web_search=search,
+        page_fetch=lambda url: {
+            "title": "Jake Zyrus",
+            "url": url,
+            "domain": "en.wikipedia.org",
+            "content": (
+                "Jake Zyrus, formerly known professionally as Charice Pempengco, is a Filipino "
+                "singer and television personality. He gained international recognition after "
+                "performances on The Ellen DeGeneres Show and The Oprah Winfrey Show."
+            ),
+        },
+    )
+
+    assert calls == [
+        ("Charice Papengco", "web", "person"),
+        ("Charice", "web", "person"),
+    ]
+    assert result["metadata"]["person_fallback_attempted"] is True
+    assert result["metadata"]["person_fallback_query"] == "Charice"
+    assert result["web_sources"][0]["title"] == "Jake Zyrus"
+
+
 def test_current_information_searches_even_when_local_memory_has_sources(tmp_path):
     _router, manager = _stack(tmp_path)
     calls = []

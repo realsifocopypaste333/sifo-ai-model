@@ -762,6 +762,61 @@ class SIFOCoordinator:
         elif web_planned:
             web_error = "SearchUnavailable"
 
+        person_fallback_attempted = False
+        person_fallback_query = ""
+        if (
+            web_planned and safe_query and web_search is not None
+            and routed_intent == "person"
+        ):
+            initial_metrics = _evidence_metrics(
+                query, web_sources, typo_tolerant=True
+            )
+            # If an exact full-name search is weak, make one bounded broader lookup
+            # using the given name. Keep it only if its returned evidence better
+            # connects the original full name to a canonical person.
+            name_terms = _terms(safe_query)
+            if initial_metrics["coverage"] < 0.75 and len(name_terms) >= 2:
+                person_fallback_query = (
+                    " ".join(name_terms[:-1]) if len(name_terms) >= 3
+                    else name_terms[0]
+                )
+                if person_fallback_query and person_fallback_query.casefold() != safe_query.casefold():
+                    person_fallback_attempted = True
+                    try:
+                        fallback_raw = web_search(
+                            person_fallback_query, search_kind, routed_intent
+                        )
+                        fallback_provider = ""
+                        if isinstance(fallback_raw, Mapping):
+                            fallback_provider = _clean(fallback_raw.get("provider"), 120)
+                            fallback_items = fallback_raw.get("results")
+                        else:
+                            fallback_items = fallback_raw
+                        fallback_sources: list[dict[str, Any]] = []
+                        if isinstance(fallback_items, list):
+                            for item in fallback_items[:_MAX_WEB_SOURCES * 2]:
+                                if not isinstance(item, Mapping):
+                                    continue
+                                source = _normalise_web_result(item, search_kind=search_kind)
+                                if source:
+                                    source["metadata"]["provider"] = fallback_provider
+                                    fallback_sources.append(source)
+                                if len(fallback_sources) >= _MAX_WEB_SOURCES:
+                                    break
+                        fallback_metrics = _evidence_metrics(
+                            query, fallback_sources, typo_tolerant=True
+                        )
+                        if fallback_sources and (
+                            fallback_metrics["coverage"] > initial_metrics["coverage"]
+                        ):
+                            web_sources = fallback_sources
+                            provider = fallback_provider or provider
+                            web_error = ""
+                    except Exception as exc:
+                        # A failed expansion must not discard the first search result
+                        # or interrupt the user's conversation.
+                        web_error = web_error or exc.__class__.__name__
+
         # Fetch original pages only if search snippets leave a measurable gap.
         # At most two bounded reads run in parallel; adequate snippets skip this work.
         page_read_count = 0
@@ -911,6 +966,8 @@ class SIFOCoordinator:
                 ),
                 "reason": reason,
                 "source_count": len(web_sources),
+                "fallback_attempted": person_fallback_attempted,
+                "fallback_query_used": bool(person_fallback_query and person_fallback_attempted),
                 "search_kind": search_kind if web_attempted else "",
             },
             {
@@ -990,6 +1047,8 @@ class SIFOCoordinator:
                 "evidence_score": combined_metrics["score"],
                 "search_kind": search_kind if web_attempted else "",
                 "provider": provider,
+                "person_fallback_attempted": person_fallback_attempted,
+                "person_fallback_query": person_fallback_query if person_fallback_attempted else "",
                 "search_error": web_error,
                 "answer_contract": answer_contract,
                 "scenario_id": route.get("scenario_id"),
