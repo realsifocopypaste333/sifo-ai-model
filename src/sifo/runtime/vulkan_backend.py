@@ -54,7 +54,8 @@ def _probe_linux_vulkan_memory(adapter_info: dict[str, Any]):
     wgpu does not expose VK_EXT_memory_budget. On Linux, use a unique DRM
     device's VRAM counters, or nvidia-smi for a single/matched NVIDIA adapter.
     UMA adapters use MemAvailable with a deliberately small shared-memory cap.
-    Unknown or ambiguous devices fail closed to the CPU path.
+    Unknown or ambiguous devices are rejected; auto mode may choose CPU, while
+    forced Vulkan reports the admission failure instead of silently switching.
     """
     if not sys.platform.startswith("linux"):
         return None
@@ -209,11 +210,12 @@ class VulkanComputeBackend:
 
     wgpu exposes device limits, not a portable live VRAM-budget API. On Linux,
     the backend matches the selected adapter to DRM or nvidia-smi memory data.
-    Dedicated GPUs use physical VRAM capacity minus a small runtime reserve so
-    the complete supported model-weight set can stay resident. UMA uses a
-    conservative fraction of currently free shared RAM, capped at 2 GiB.
-    Actual Vulkan allocations remain authoritative and may fail when other
-    processes already occupy the physical VRAM.
+    Dedicated GPUs use the measured currently-free VRAM snapshot, not nominal
+    capacity, minus a small runtime reserve. Persistent weights use at most 75%
+    of that budget; oversized models stream bounded tiles through Vulkan.
+    UMA uses a conservative fraction of currently free shared RAM, capped at
+    2 GiB. Actual Vulkan allocations remain authoritative because other
+    processes may allocate memory after the startup snapshot.
     """
 
     def __init__(
@@ -291,7 +293,8 @@ class VulkanComputeBackend:
             if memory_profile is None:
                 raise VulkanBackendError(
                     "cannot verify free memory for the selected Vulkan adapter; "
-                    "using CPU is safer than risking a GPU hang or out-of-memory failure"
+                    "auto mode may choose CPU, while forced Vulkan fails closed rather "
+                    "than guessing or overcommitting device memory"
                 )
             self.device_memory_total_bytes, self.device_memory_available_bytes, memory_source = memory_profile
             if self.device_memory_total_bytes <= 0:
