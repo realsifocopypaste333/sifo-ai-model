@@ -56,7 +56,9 @@ def test_wikipedia_biography_fallback_requires_a_retrieved_wikipedia_extract_and
             "source_url": "https://en.wikipedia.org/wiki/Jake_Zyrus",
         },
     }
-    answer = _wikipedia_biography_fallback([source])
+    answer = _wikipedia_biography_fallback(
+        [source], "Who is Charice Papengco?"
+    )
     assert answer.startswith("# Jake Zyrus")
     assert "Charice Pempengco" in answer
     assert "[Jake Zyrus](https://en.wikipedia.org/wiki/Jake_Zyrus)" in answer

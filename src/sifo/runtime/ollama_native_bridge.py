@@ -1763,7 +1763,7 @@ def _person_answer_needs_retry(answer: str, *, brief: bool = False) -> bool:
     )
     if apology and len(words) < 100:
         return True
-    return len(words) < (12 if brief else 45)
+    return len(words) < (12 if brief else 35)
 
 
 def _wikipedia_biography_fallback(
