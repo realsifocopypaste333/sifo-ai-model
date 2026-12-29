@@ -1,5 +1,7 @@
 # Server SIFO Kompatibel Ollama — Antarmuka Klien
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 ## Tujuan
 
 SIFO menyediakan paket model native .sifomodel dan berperilaku seperti server Ollama bagi klien Ollama, sambil tetap menjadi mesin inferensi independen. CLI Ollama dan aplikasi kompatibel berbicara protokol HTTP Ollama ke layanan bridge SIFO melalui sifo ollama-native-serve.
@@ -56,7 +58,7 @@ Adapter protokol + validasi skema
           v
 Runtime inferensi native SIFO
           |
-       CPU / Vulkan
+       referensi CPU / backend Vulkan wajib (inferensi CPU hanya tanpa GPU Vulkan kompatibel)
           |
           v
 Chunk tensor SQLite + cache terbatas
@@ -94,12 +96,12 @@ Fondasi yang tersedia:
 - Impor/ekspor .sifomodel dengan shard tensor SQLite, inventaris checksum, validasi jalur aman, streaming chunk, staging, dan promosi.
 - Server HTTP kompatibel Ollama milik SIFO dengan /api/version, /api/tags, /api/ps, /api/show, /api/chat, dan /api/generate.
 - Perintah sifo ollama-native-serve, default localhost port 11435. Tidak menjalankan atau mengubah daemon Ollama standar.
-- Graf referensi CPU OLMo 3 Stage 4 eksperimental dengan akselerasi perkalian matriks padat Vulkan opsional; template chat dirender dalam sandbox Jinja.
+- Graf referensi CPU OLMo 3 Stage 4 untuk tes kebenaran; inferensi produksi wajib Vulkan pada GPU kompatibel, dan CPU hanya fallback tanpa GPU tersebut; template chat dirender dalam sandbox Jinja.
 - CI memeriksa fixture graf sintetis dan perilaku protokol.
 
 Belum terkualifikasi produksi:
 - Parity logits dan prompt-output checkpoint OLMo 3 nyata terhadap Transformers resmi masih belum diverifikasi.
-- Vulkan hanya mempercepat perkalian matriks padat; attention, RoPE, RMSNorm, dan manajemen KV masih host-side.
+- Cakupan operator Vulkan masih dikembangkan; operator yang belum tersedia harus gagal secara eksplisit dan tidak boleh dialihkan ke komputasi model CPU saat GPU Vulkan tersedia.
 - Streaming mengirim respons selesai sebagai satu chunk, bukan token inkremental; pembatalan belum tersedia.
 - Embedding, pull, create, copy, delete, dan endpoint Ollama lain belum diterapkan.
 - Tes end-to-end CLI resmi dan coexistence Vulkan nyata masih belum tuntas.
