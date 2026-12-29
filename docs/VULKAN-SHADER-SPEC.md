@@ -22,54 +22,79 @@ Initial operator contracts: matmul A[M,K] x B[K,N] -> C[M,N]; residual/add with 
 
 Query device features/extensions and support capability-based paths. Compile GLSL reproducibly to SPIR-V, record compiler version/source hash, validate SPIR-V, and compare against CPU reference. Never assume device 0, queue family 0, or optional features.
 
-## Runtime GPU memory admission and CPU safety fallback
+## Runtime GPU memory admission, resident cache, and tile streaming
 
-The native launcher prefers Vulkan, but Vulkan is not mandatory when the selected
-device cannot safely hold the complete active working set. On supported Linux
-hardware, runtime admission uses a live free-memory counter matched to the selected
-adapter (DRM VRAM counters or `nvidia-smi`; UMA uses host `MemAvailable`). If the
-adapter cannot be matched unambiguously or free memory cannot be verified, the
-runtime chooses the CPU reference path rather than guessing from nominal VRAM.
+The native OLMo 3 launcher defaults to forced Vulkan. A real hardware Vulkan
+adapter is required; software/CPU Vulkan adapters are rejected by default.
 
-The current SIFO device-memory policy is:
+### Minimum GPU memory
 
-- On a dedicated/discrete GPU, reserve 30% of measured currently free VRAM for
-  the desktop, driver and other processes. Do not impose a separate fixed 2 GiB
-  SIFO cap; the live free-memory snapshot is the admission ceiling.
-- On an integrated GPU/UMA adapter, retain a stricter shared-memory limit:
-  at most 50% of currently available system memory and no more than 2 GiB.
-- Keep a further runtime reserve (up to 128 MiB) for pipeline/driver resources.
-- Limit the persistent weight cache to at most 80% of the remaining allocation
-  budget; cached weights and all reusable scratch buffers share one aggregate
-  allocation ceiling.
-- In `auto` mode, reject a model for Vulkan selection if its complete
-  projection plus vocabulary working set does not fit; the CPU reference path
-  avoids predictable per-token upload thrashing.
-- In explicitly forced `vulkan` mode, do not fall back to CPU solely because
-  the persistent weight cache is smaller than the model. Stream bounded
-  projection tiles through reusable Vulkan scratch buffers and keep the
-  allocation budget enforced. This guarantees a Vulkan dispatch attempt, not
-  that the whole model fits in VRAM or that streaming is fast. Real device
-  allocation failures remain fatal in forced mode; never overcommit memory
-  or hide an out-of-memory error.
-- Convert device allocation failures to a Vulkan backend error. Retry on CPU only
-  before response text has been emitted; never duplicate already-streamed output.
+- Dedicated/discrete GPUs must report at least **2,048 MiB of physical VRAM**
+  (\`SIFO_VULKAN_MIN_VRAM_MIB\`, default \`2048\`). This is a device eligibility
+  threshold, not a promise that all 2 GiB can be allocated to one process.
+- The 2 GiB threshold is checked against physical/total VRAM. It is not inferred
+  from system RAM, a device name, or a guessed GPU specification.
+- Integrated/UMA GPUs are handled separately because they share host memory;
+  their budget uses measured \`MemAvailable\` with a 50% limit and a 2 GiB ceiling.
+- A dedicated GPU with at least 2 GiB total VRAM remains eligible when the model
+  does not fit entirely in currently free VRAM. In forced Vulkan mode, that case
+  uses bounded GPU weight tiles rather than switching to CPU.
 
-For a discrete GPU with 8 GiB currently free, SIFO budgets up to 70% of that
-free snapshot, then reserves runtime memory; the persistent weight cache is
-limited to 80% of the remaining aggregate allocation budget. On UMA, the
-separate 2 GiB / 50%-of-free guard prevents the GPU path from claiming a large
-fraction of shared system RAM. A free-memory counter is a startup snapshot,
-not a guarantee against another process allocating memory later; allocation
-failures still trigger the CPU recovery path.
+### Live allocation budget
 
-These rules currently cover Vulkan projection weights and Vulkan scratch buffers.
-Forced streaming still reads bounded projection tiles from SQLite/host memory
-and uploads them to Vulkan as needed; it can be substantially slower than a
-fully resident weight set. It does not make the full transformer GPU-resident:
-attention, KV cache, normalization, RoPE, activations, residuals, embeddings
-and sampling remain on CPU in the current graph. Those operators must be
-ported and parity-tested before claiming full Vulkan inference.
+On supported Linux NVIDIA/AMD hardware, the runtime matches the selected Vulkan
+adapter to \`nvidia-smi\` or DRM memory counters. It records both total and
+currently-free memory. **Total VRAM is used only for the 2 GiB eligibility
+check; all allocation budgets are derived from the currently-free snapshot.**
+Unknown or ambiguous adapters fail closed instead of borrowing another GPU's
+memory numbers.
+
+- Dedicated GPU: start from currently free VRAM, reserve 5% for concurrent
+  driver/desktop activity (bounded to 32–128 MiB), and never allocate beyond
+  the remaining safe budget.
+- UMA: use at most 50% of currently available shared memory and no more than
+  2 GiB, with a separate runtime reserve.
+- The default persistent weight-cache ceiling is 75% of the safe allocation
+  budget. The remaining 25% is reserved for active input/weight/output tiles,
+  staging, and transient compute buffers. \`SIFO_VULKAN_WEIGHT_CACHE_MIB\` can
+  explicitly lower the cache; it cannot raise it above the safe 75% ceiling.
+- The default storage-binding ceiling is 128 MiB, further limited by Vulkan/
+  WebGPU device limits and by one-sixteenth of the current safe allocation
+  budget. Upload tiles therefore shrink automatically when free VRAM shrinks.
+  \`SIFO_VULKAN_MAX_BINDING_MIB\` can explicitly lower this ceiling.
+
+A memory counter is a startup snapshot, not a reservation against other GPU
+processes. Every Vulkan buffer still has to allocate successfully. If persistent
+weight allocation or scratch pressure makes a resident cache unsafe, the runtime
+releases the affected model's cached weights and retries that matrix using the
+reusable streaming buffer. This retry keeps matrix computation on Vulkan; it
+changes only the weight-residency strategy. It does not overcommit VRAM.
+
+### Forced Vulkan versus auto mode
+
+- In explicitly forced \`vulkan\` mode (the default), the runtime does not reject
+  a model merely because its complete projection + vocabulary weight set exceeds
+  the resident cache. It uploads bounded tiles from the SQLite/host-memory path
+  into reusable Vulkan buffers and dispatches the projection on the GPU.
+- If the full working set fits the safe cache, weights are retained in VRAM to
+  avoid repeated transfers. If it does not fit, weights are streamed by tile.
+- If a live allocation fails after startup, the runtime demotes persistent
+  weights and retries via tile streaming. If even one active tile cannot be
+  allocated, forced mode returns a clear Vulkan error; it never silently runs
+  the matrix on CPU.
+- \`auto\` mode may choose CPU before generation when full weight residency
+  does not fit or the correctness/performance benchmark does not qualify the
+  adapter. CPU fallback is not used to disguise a failure in forced Vulkan mode.
+- \`SIFO_REQUIRE_VULKAN=1\` makes a Vulkan request fail closed when hardware,
+  memory admission, shader initialization, or dispatch validation fails.
+
+These rules cover the current Vulkan dense matrix and batch-one matrix-vector
+projection backend. They do **not** make the full OLMo transformer GPU-resident:
+each current projection reads its result back to the host, while RMSNorm,
+Q/K normalization, RoPE, attention, KV-cache updates, MLP elementwise
+operations, residuals, embeddings, and sampling still run on CPU. Tile streaming
+prevents the entire projection weight set from needing to fit in VRAM, but it
+can be slower than a resident cache due to repeated SQLite reads and uploads.
 
 ## End-to-end OLMo 3 GPU-resident execution gate
 
