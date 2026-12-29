@@ -8,7 +8,7 @@ Implemented: src/sifo/runtime/tiling.py estimates A/B/C scratch buffers for matr
 
 Linux host RAM is read from /proc/meminfo. Vulkan device budget/usage and UMA classification must come from real Vulkan queries supplied by a future adapter. This code does not install/configure Vulkan or modify Ollama.
 
-Not implemented: OLMo CPU inference, Vulkan kernels/device manager, KV cache runtime, prefill/decode, HTTP serving. Backend adapters must supply verified model dimensions and conservative workspace estimates.
+This document originally preceded the native OLMo CPU reference graph and Vulkan operator work. The CPU graph is now a correctness reference/hardware fallback only; production inference must use Vulkan whenever a compatible physical GPU exists. Backend adapters must supply verified model dimensions and conservative workspace estimates.
 
 
 ## Mandatory backend selection
