@@ -1809,6 +1809,101 @@ class NativeBridgeError(RuntimeError):
     """The native SIFO bridge cannot safely serve the requested model."""
 
 
+def _verify_answer_format(
+    answer: str,
+    answer_plan: Mapping[str, Any] | None = None,
+    *,
+    complete: bool = True,
+) -> dict[str, Any]:
+    """Run a lightweight post-generation Markdown and structure audit."""
+    text = str(answer or "").strip()
+    plan = answer_plan if isinstance(answer_plan, Mapping) else {}
+    intent = str(plan.get("intent") or "general")
+    variation = plan.get("variation")
+    variation = variation if isinstance(variation, Mapping) else {}
+    words = re.findall(r"[\w'-]+", text, flags=re.UNICODE)
+    lines = text.splitlines()
+    heading_rows = [
+        (index, len(match.group(1)))
+        for index, line in enumerate(lines)
+        if (match := re.match(r"^(#{1,6})\s+\S", line.strip()))
+    ]
+    first_content = next((line.strip() for line in lines if line.strip()), "")
+    has_title = bool(re.match(r"^#\s+\S", first_content))
+    fence_prefix = re.escape(chr(96) * 3)
+    code_fence_count = sum(
+        1 for line in lines if re.match(r"^\s*" + fence_prefix, line)
+    )
+    warnings: list[str] = []
+
+    if not text:
+        warnings.append("empty_answer")
+    if code_fence_count % 2:
+        warnings.append("unclosed_code_fence")
+
+    previous_level = 0
+    for _, level in heading_rows:
+        if previous_level and level > previous_level + 1:
+            warnings.append("heading_level_skip")
+            break
+        previous_level = level
+
+    if (
+        intent == "person"
+        and variation.get("depth") != "brief"
+        and len(words) >= 35
+        and not has_title
+    ):
+        warnings.append("missing_canonical_title")
+
+    structured_families = {
+        "person", "place", "cause", "programming", "troubleshooting",
+        "how_to", "comparison", "recommendation", "definition", "summary",
+        "analysis", "factual",
+    }
+    if len(words) >= 120 and intent in structured_families and not heading_rows:
+        warnings.append("missing_section_headings")
+
+    if len(words) >= 160:
+        paragraphs = [
+            paragraph.strip()
+            for paragraph in re.split(r"\n\s*\n", text)
+            if paragraph.strip()
+            and not all(line.lstrip().startswith("#") for line in paragraph.splitlines())
+        ]
+        if any(len(paragraph) > 1_800 for paragraph in paragraphs):
+            warnings.append("overlong_paragraph")
+
+    if not complete:
+        status = "incomplete"
+    elif warnings:
+        status = "review_required"
+    else:
+        status = "passed"
+
+    return {
+        "version": "markdown-format-audit-v1",
+        "status": status,
+        "intent": intent,
+        "word_count": len(words),
+        "heading_count": len(heading_rows),
+        "has_title": has_title,
+        "code_fence_count": code_fence_count,
+        "warnings": list(dict.fromkeys(warnings)),
+        "checks": {
+            "nonempty": bool(text),
+            "code_fences_balanced": code_fence_count % 2 == 0,
+            "heading_hierarchy_valid": "heading_level_skip" not in warnings,
+            "canonical_title_present_when_required": "missing_canonical_title" not in warnings,
+            "section_headings_present_when_required": "missing_section_headings" not in warnings,
+        },
+        "limitations": (
+            "This is a structural Markdown audit, not a factuality, citation-support, or semantic-quality "
+            "proof. It reports issues but does not rewrite the generated answer."
+        ),
+    }
+
+
 def _person_answer_needs_retry(answer: str, *, brief: bool = False) -> bool:
     """Detect apology-only or clearly incomplete public-person answers before streaming them."""
     text = re.sub(r"\s+", " ", str(answer or "")).strip()
@@ -4054,12 +4149,18 @@ def create_native_ollama_server(
                                 "".join(answer_fragments),
                                 complete=not cancel_event.is_set() and not stream_disconnected.is_set(),
                             )
+                            answer_format_verification = _verify_answer_format(
+                                "".join(answer_fragments),
+                                answer_plan,
+                                complete=not cancel_event.is_set() and not stream_disconnected.is_set(),
+                            )
                             final = {"model": public["name"], "created_at": public["modified_at"],
                                      "done": True, "cancelled": cancel_event.is_set(),
                                      "total_duration": int((time.monotonic()-started)*1e9),
                                      "sifo": {
                                          "memory_enabled": payload.get("memory_enabled") is True,
                                          "answer_verification": answer_verification,
+                                         "answer_format_verification": answer_format_verification,
                                          "answer_orchestration": ({
                                              "route_id": answer_plan["route_id"],
                                              "scenario_id": answer_plan["scenario_id"],
@@ -4105,6 +4206,11 @@ def create_native_ollama_server(
                         answer_verification = _answer_reference_check(
                             text, complete=not cancel_event.is_set()
                         )
+                        answer_format_verification = _verify_answer_format(
+                            text,
+                            answer_plan,
+                            complete=not cancel_event.is_set(),
+                        )
                         if self.path == "/api/generate":
                             output = {"model": public["name"], "created_at": public["modified_at"],
                                       "response": text, "done": True,
@@ -4118,6 +4224,7 @@ def create_native_ollama_server(
                                       "sifo": {
                                           "memory_enabled": payload.get("memory_enabled") is True,
                                            "answer_verification": answer_verification,
+                                           "answer_format_verification": answer_format_verification,
                                            "answer_orchestration": ({
                                               "route_id": answer_plan["route_id"],
                                               "scenario_id": answer_plan["scenario_id"],
