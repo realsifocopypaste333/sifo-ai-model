@@ -399,7 +399,7 @@ class VulkanComputeBackend:
             self._max_workgroups * 16, 512,
         ))
         row_count = min(left_rows, row_tile)
-        max_by_weight = max(1, self.safe_binding_bytes // (k + 4))
+        max_by_weight = max(1, (self.safe_binding_bytes - 3) // (k + 4))
         max_by_output = self.safe_binding_bytes // (row_count * 4)
         max_by_dispatch = self._max_workgroups * (256 if row_count == 1 else 16)
         max_cols = max(1, min(n, max_by_weight, max_by_output, max_by_dispatch))
@@ -532,7 +532,7 @@ class VulkanComputeBackend:
                 if weight_format == "float32":
                     max_by_weight = self.safe_binding_bytes // input_row_bytes
                 elif weight_format == "int8":
-                    max_by_weight = max(1, self.safe_binding_bytes // (k + 4))
+                    max_by_weight = max(1, (self.safe_binding_bytes - 3) // (k + 4))
                 else:
                     max_by_weight = max(1, (self.safe_binding_bytes // 4) * 2 // k)
                 max_by_output = self.safe_binding_bytes // (row_count * 4)
