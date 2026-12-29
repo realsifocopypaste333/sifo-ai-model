@@ -510,6 +510,11 @@ def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
     dequantized = quantized * scales[None, :]
     np.testing.assert_allclose(quantized_first, left @ dequantized, rtol=1e-6, atol=1e-6)
     np.testing.assert_allclose(quantized_second, (left * 2) @ dequantized, rtol=1e-6, atol=1e-6)
+    # INT8 is an approximate accelerator path; compare against source BF16
+    # outputs as well as the dequantized reference.
+    np.testing.assert_allclose(
+        quantized_first, left @ expected, rtol=2e-2, atol=5e-2
+    )
     assert backend.has_cached_int8_weight(
         ("int8-model", "layer.weight"), (4, 5), left_rows=1
     )
