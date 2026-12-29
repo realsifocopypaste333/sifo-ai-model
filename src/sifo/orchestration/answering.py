@@ -17,7 +17,7 @@ from typing import Any, Iterable, Mapping
 
 SCHEMA_VERSION = 3
 _MAX_ROUTE_EVENTS = 10_000
-CATALOGUE_VERSION = "2026.12.8"
+CATALOGUE_VERSION = "2026.12.29"
 _MAX_QUESTION_CHARS = 5_000
 _MAX_HISTORY_ITEMS = 12
 _WIKIPRO_ARTICLE_INTENTS = frozenset({
@@ -702,15 +702,29 @@ class AnswerOrchestrator:
         )
         workflow_blueprint = list(_WORKFLOW_BLUEPRINTS.get(intent, _WORKFLOW_BLUEPRINTS["factual"]))
         factual_article_request = bool(re.search(
-            r"\b(?:explain|describe|history|overview|tell me about|what is|what are|why does|why is|"
-            r"how does|how do|who is|who was|where is|jelaskan|sejarah|apa itu|mengapa|bagaimana|"
-            r"siapa|uraikan|ceritakan|gambaran umum)\b",
+            r"\b(?:explain|explainer|describe|description|history|historical|overview|"
+            r"tell me about|what is|what are|why does|why is|how does|how do|"
+            r"who is|who was|where is|in detail|deep dive|full guide|"
+            r"article|essay|biography|profile|wikipedia|write[- ]?up|"
+            r"jelaskan|sejarah|historis|apa itu|mengapa|bagaimana|"
+            r"siapa|uraikan|ceritakan|bahas|artikel|biografi|profil|gambaran umum)\b",
+            query,
+            flags=re.IGNORECASE,
+        ))
+        explicit_article_request = bool(re.search(
+            r"\b(?:write|draft|create|prepare|buat|tulis|susun)\b.{0,80}"
+            r"\b(?:an?\s+)?(?:substantive\s+)?(?:article|essay|biography|profile|artikel|biografi|profil)\b"
+            r"|\b(?:article|essay|biography|profile|artikel|biografi|profil)\s+"
+            r"(?:about|on|tentang|mengenai)\b",
             query,
             flags=re.IGNORECASE,
         ))
         uses_wikipro = (
-            intent in _WIKIPRO_ARTICLE_INTENTS
-            and (intent != "factual" or factual_article_request)
+            (
+                intent in _WIKIPRO_ARTICLE_INTENTS
+                and (intent != "factual" or factual_article_request)
+            )
+            or (intent == "writing" and explicit_article_request)
         )
         format_profile = "wikipro" if uses_wikipro else "compact"
         scenario_payload = json.dumps(
