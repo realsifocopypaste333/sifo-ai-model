@@ -99,7 +99,8 @@ def _compact_orchestration_guidance(
     if intent == "person":
         if plan.get("format_profile", "wikipro") == "wikipro" and depth != "brief":
             lines.append(
-                "WIKIPRO: use one H1 canonical name; a 2–3 sentence identifying lead; immediately follow with a "
+                "WIKIPRO: Identify the person and canonical name first. Do not refuse a benign public biography. "
+                "Use one H1 canonical name; a 2–3 sentence identifying lead; immediately follow with a "
                 "two-column facts table containing supported values only (omit unknowns); then H2 sections in this "
                 "order: Background and early life, Career, Major work and contributions, Influence and legacy; "
                 "finish with sources and information limitations. Localise labels/headings. Keep attribution exact."
