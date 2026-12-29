@@ -63,6 +63,10 @@ SAVED KNOWLEDGE AND SOURCES
 
 
 
+_WIKIPRO_ARTICLE_INTENTS = frozenset({
+    "person", "place", "cause", "troubleshooting", "how_to",
+    "comparison", "recommendation", "definition", "summary", "analysis", "factual",
+})
 _MAX_PLANNER_GUIDANCE_CHARS = 10_000
 
 
@@ -97,20 +101,24 @@ def _compact_orchestration_guidance(
             lines.append(planner_guidance[marker_index:marker_index + 256])
     if plan.get("follow_up") is True:
         lines.append("Resolve references using the conversation history; do not change the established subject.")
-    if intent == "person":
-        if plan.get("format_profile", "wikipro") == "wikipro" and depth != "brief":
+    if intent in _WIKIPRO_ARTICLE_INTENTS:
+        if intent == "person":
             lines.append(
-                "WIKIPRO BIOGRAPHY FORMAT: Identify the person and canonical name first. Do not refuse a benign public biography. "
-                "Use one H1 canonical name; a 2–3 sentence identifying lead; immediately follow with a "
-                "two-column facts table containing supported values only (omit unknowns); then H2 sections in this "
-                "order: Background and early life, Career, Major work and contributions, Influence and legacy. "
-                "Aim for 250–450 words when evidence supports that depth; do not pad. Finish with sources and "
-                "information limitations. Localise labels/headings. Keep attribution exact."
+                "WIKIPRO BIOGRAPHY FORMAT — MANDATORY, INCLUDING BRIEF REQUESTS: one H1 canonical name; "
+                "a 2–3 sentence identifying lead; a two-column facts table; then <nav align=\"right\"> "
+                "with a two-column Markdown TOC linking every H2; all four H2 sections in order "
+                "Background and early life, Career, Major work and contributions, Influence and legacy; "
+                "and a final H2 Sources and limitations. Do not omit sections when evidence is missing: "
+                "state the limitation. Never switch to compact/plain chat."
             )
         else:
             lines.append(
-                "Biography: identify the canonical person, give the most important supported work and significance; "
-                "keep it brief when requested. Do not refuse a benign public biography."
+                "WIKIPRO ARTICLE FORMAT — MANDATORY, INCLUDING BRIEF REQUESTS: one H1 subject title; "
+                "a 2–3 sentence direct lead; a two-column overview/facts table; <nav align=\"right\"> "
+                "containing a two-column Markdown TOC linking every H2; at least three substantive H2 "
+                "sections following the selected question-family contract; and a final H2 Sources and "
+                "limitations. Keep the complete structure even for short requests. Do not guess missing "
+                "facts or omit a section; state evidence gaps. Never switch to compact/plain chat."
             )
     elif intent == "programming":
         lines.append("For substantial code tasks, provide runnable code, usage, edge cases, and focused tests.")
@@ -1878,28 +1886,37 @@ def _verify_answer_format(
         if (match := re.match(r"^##\s+(.+?)\s*#*\s*$", line.strip()))
     ]
     h2_count = len(h2_headings)
-    wikipro_required = (
-        intent == "person"
-        and variation.get("depth") != "brief"
-        and plan.get("format_profile", "wikipro") == "wikipro"
+    wikipro_required = intent in _WIKIPRO_ARTICLE_INTENTS
+    nav_match = re.search(
+        r'<nav\\s+align\\s*=\\s*"right"\\s*>(.*?)</nav>',
+        text, flags=re.IGNORECASE | re.DOTALL,
     )
-    nav_match = re.search(r"<nav\b[^>]*>(.*?)</nav>", text, flags=re.IGNORECASE | re.DOTALL)
     nav_content = nav_match.group(1) if nav_match else ""
-    toc_targets = re.findall(r"\]\(#([^)]+)\)", nav_content)
-    toc_required = wikipro_required and len(words) >= 80
-    missing_toc = toc_required and (not nav_match or len(toc_targets) < 3)
+    toc_targets = re.findall(r"\\]\\(#([^)]+)\\)", nav_content)
+    required_toc_rows = 5 if intent == "person" else 4
+    nav_table_present = _has_markdown_table(nav_content.splitlines())
+    toc_required = wikipro_required
+    missing_toc = bool(
+        toc_required and (
+            not nav_match or not nav_table_present or len(toc_targets) < required_toc_rows
+        )
+    )
     broken_toc_links = False
     if toc_required and not missing_toc:
         slugs = set()
         for heading in h2_headings:
-            slug = re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE)
-            slug = re.sub(r"\s+", "-", slug.strip())
+            slug = re.sub(r"[^\\w -]", "", heading.casefold(), flags=re.UNICODE)
+            slug = re.sub(r"\\s+", "-", slug.strip())
             slugs.add(slug)
-        broken_toc_links = any(target not in slugs for target in toc_targets)
+        linked_slugs = set(toc_targets)
+        broken_toc_links = (
+            any(target not in slugs for target in toc_targets)
+            or any(slug not in linked_slugs for slug in slugs)
+        )
 
     fence_prefix = re.escape(chr(96) * 3)
     code_fence_count = sum(
-        1 for line in lines if re.match(r"^\s*" + fence_prefix, line)
+        1 for line in lines if re.match(r"^\\s*" + fence_prefix, line)
     )
     warnings: list[str] = []
 
@@ -1915,24 +1932,42 @@ def _verify_answer_format(
             break
         previous_level = level
 
-    if (
-        intent == "person"
-        and variation.get("depth") != "brief"
-        and len(words) >= 35
-        and not has_title
-    ):
+    if wikipro_required and len(words) < 80:
+        warnings.append("wikipro_article_too_short")
+    if wikipro_required and not has_title:
         warnings.append("missing_canonical_title")
-    if wikipro_required:
-        if not has_title:
-            warnings.append("missing_canonical_title")
-        if not has_markdown_table:
-            warnings.append("missing_wikipro_facts_table")
-        if h2_count < 3:
-            warnings.append("missing_wikipro_sections")
-        if missing_toc:
-            warnings.append("missing_wikipro_table_of_contents")
-        elif broken_toc_links:
-            warnings.append("broken_wikipro_table_of_contents_links")
+    if wikipro_required and not has_markdown_table:
+        warnings.append("missing_wikipro_facts_table")
+    if wikipro_required and h2_count < (5 if intent == "person" else 4):
+        warnings.append("missing_wikipro_sections")
+
+    source_heading_present = bool(
+        h2_headings and re.search(
+            r"\\b(sources?|references?|sumber|referensi)\\b",
+            h2_headings[-1], flags=re.IGNORECASE,
+        )
+    )
+    if wikipro_required and not source_heading_present:
+        warnings.append("missing_wikipro_sources_section")
+
+    if intent == "person" and wikipro_required:
+        normalized_headings = [heading.casefold() for heading in h2_headings]
+        required_biography_groups = (
+            r"background|latar belakang",
+            r"career|karier|karir",
+            r"major work|karya utama|contributions?|kontribusi",
+            r"influence|legacy|pengaruh|warisan",
+        )
+        if any(
+            not any(re.search(pattern, heading, flags=re.IGNORECASE) for heading in normalized_headings)
+            for pattern in required_biography_groups
+        ):
+            warnings.append("missing_wikipro_biography_section_categories")
+
+    if missing_toc:
+        warnings.append("missing_wikipro_table_of_contents")
+    elif broken_toc_links:
+        warnings.append("broken_wikipro_table_of_contents_links")
 
     structured_families = {
         "person", "place", "cause", "programming", "troubleshooting",
@@ -1983,7 +2018,16 @@ def _verify_answer_format(
                 not wikipro_required or "missing_wikipro_facts_table" not in warnings
             ),
             "wikipro_sections_present_when_required": (
-                not wikipro_required or "missing_wikipro_sections" not in warnings
+                not wikipro_required or (
+                    "missing_wikipro_sections" not in warnings
+                    and "missing_wikipro_biography_section_categories" not in warnings
+                )
+            ),
+            "wikipro_sources_section_present_when_required": (
+                not wikipro_required or "missing_wikipro_sources_section" not in warnings
+            ),
+            "wikipro_toc_two_column_table_present_when_required": (
+                not wikipro_required or nav_table_present
             ),
             "wikipro_table_of_contents_present_when_required": (
                 not toc_required or "missing_wikipro_table_of_contents" not in warnings
