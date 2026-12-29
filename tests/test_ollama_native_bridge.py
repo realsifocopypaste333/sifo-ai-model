@@ -2324,3 +2324,20 @@ def test_native_chat_coordinator_keeps_private_code_diagnostics_off_web(
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+
+def test_compact_orchestration_guidance_stays_bounded_and_preserves_biography_contract():
+    from sifo.runtime.ollama_native_bridge import _compact_orchestration_guidance
+
+    guidance = _compact_orchestration_guidance(
+        {"intent": "person", "follow_up": True, "guidance": "x" * 100_000},
+        {"evidence_status": "partial", "guidance": "y" * 100_000},
+    )
+
+    assert len(guidance) < 1_500
+    assert "benign public biography" in guidance
+    assert "Resolve references using the conversation history" in guidance
+    assert "state evidence gaps" in guidance
+    assert "x" * 100 not in guidance
+    assert "y" * 100 not in guidance
