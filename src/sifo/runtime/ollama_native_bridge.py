@@ -4487,6 +4487,7 @@ def create_native_ollama_server(
                                 "Use only supplied evidence and the user's language. Keep all required headings and "
                                 "TOC anchors valid; put the Sources and limitations section last."
                             )
+                            reset_streamed_answer()
                             wikipro_token_buffer.clear()
                             try:
                                 retry_result = executor(model_id, retry_messages, dict(options))
