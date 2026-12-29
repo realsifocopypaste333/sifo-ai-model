@@ -3723,6 +3723,8 @@ def create_native_ollama_server(
                                          "memory_enabled": payload.get("memory_enabled") is True,
                                          "answer_orchestration": ({
                                              "route_id": answer_plan["route_id"],
+                                             "scenario_id": answer_plan["scenario_id"],
+                                             "workflow_blueprint": answer_plan["workflow_blueprint"],
                                              "intent": answer_plan["intent"],
                                              "label": answer_plan["label"],
                                              "confidence": answer_plan["confidence"],
@@ -3773,6 +3775,8 @@ def create_native_ollama_server(
                                           "memory_enabled": payload.get("memory_enabled") is True,
                                            "answer_orchestration": ({
                                               "route_id": answer_plan["route_id"],
+                                              "scenario_id": answer_plan["scenario_id"],
+                                              "workflow_blueprint": answer_plan["workflow_blueprint"],
                                               "intent": answer_plan["intent"],
                                               "label": answer_plan["label"],
                                               "confidence": answer_plan["confidence"],
