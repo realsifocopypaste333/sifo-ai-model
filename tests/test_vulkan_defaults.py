@@ -19,18 +19,74 @@ def test_native_launcher_defaults_to_gpu_first_auto_backend():
     assert 'default_cache_mib = 0 if software else 384 if adapter_key == "integratedgpu" else 1280' in installer
 
 
-def test_native_auto_always_uses_initialized_hardware_vulkan_before_cpu_fallback():
-    cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
-    start = cli.index('if args.command == "ollama-native-serve":')
-    auto_start = cli.index('if args.backend == "auto":', start)
-    auto_end = cli.index('except Exception as exc:', auto_start)
-    auto_block = cli[auto_start:auto_end]
-    assert "GPU-first auto: Vulkan hardware adapter aktif" in auto_block
-    assert "benchmark_batch_one" not in auto_block
-    assert 'if args.backend != "cpu":' in cli
-    assert 'graph.auto_fallback_to_cpu = args.backend == "auto"' in cli
-    assert "Vulkan hardware unavailable; using CPU reference backend" in cli
-    assert "Vulkan backend requested but unavailable" in cli
+def test_native_auto_selects_backend_from_a_correctness_checked_benchmark(monkeypatch):
+    import sys
+    import types
+    from sifo.cli import _select_olmo3_backend
+
+    class FakeBackend:
+        adapter_info = {"adapter_type": "DiscreteGpu", "name": "test"}
+        capability_info = {"backend": "Vulkan"}
+        closed = False
+        seen = None
+
+        def benchmark_batch_one(self, **kwargs):
+            self.seen = kwargs
+            return {
+                "selected": False,
+                "gpu_seconds": 0.20,
+                "cpu_seconds": 0.10,
+                "reason": "CPU faster",
+            }
+
+        def close(self):
+            self.closed = True
+
+    backend = FakeBackend()
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    module.VulkanComputeBackend = lambda: backend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+    model = types.SimpleNamespace(
+        projection_weight_format="int8",
+        device_projection_cache_bytes_int8=123456,
+        profile=types.SimpleNamespace(hidden_size=2048),
+    )
+    logs = []
+    selected, report = _select_olmo3_backend(model, "auto", log=logs.append)
+    assert selected is None
+    assert report["selected"] is False
+    assert backend.closed is True
+    assert backend.seen == {
+        "hidden_size": 2048,
+        "model_projection_bytes": 123456,
+        "repeats": 5,
+        "weight_format": "int8",
+    }
+    assert any("using CPU reference backend" in line for line in logs)
+
+
+def test_forced_vulkan_skips_auto_benchmark(monkeypatch):
+    import sys
+    import types
+    from sifo.cli import _select_olmo3_backend
+
+    class FakeBackend:
+        adapter_info = {"adapter_type": "DiscreteGpu"}
+        capability_info = {"backend": "Vulkan"}
+        def benchmark_batch_one(self, **kwargs):
+            raise AssertionError("forced Vulkan must not run auto benchmark")
+        def close(self):
+            pass
+
+    backend = FakeBackend()
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    module.VulkanComputeBackend = lambda: backend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+    selected, report = _select_olmo3_backend(
+        types.SimpleNamespace(), "vulkan", log=lambda _: None
+    )
+    assert selected is backend
+    assert report["reason"] == "vulkan_forced"
 
 
 def test_legacy_gguf_gpu_layer_default_is_unchanged():

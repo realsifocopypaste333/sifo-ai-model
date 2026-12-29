@@ -742,7 +742,7 @@ class VulkanComputeBackend:
 
         gpu_seconds = float(median(gpu_samples))
         cpu_seconds = float(median(cpu_samples))
-        selected = gpu_seconds <= cpu_seconds * 1.15
+        selected = gpu_seconds <= cpu_seconds * 1.05
 
         # The benchmark's matrix is temporary. Do not leave it occupying
         # device memory for the actual model session.

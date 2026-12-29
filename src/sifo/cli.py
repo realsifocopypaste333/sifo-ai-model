@@ -473,32 +473,12 @@ def main() -> None:
                     "Verifikasi indikator cache GPU setelah startup.",
                     flush=True,
                 )
-            if args.backend != "cpu":
-                try:
-                    from sifo.runtime.vulkan_backend import VulkanComputeBackend
-                    backend = VulkanComputeBackend()
-                    print(f"Vulkan adapter: {backend.adapter_info}", flush=True)
-                    print(f"Vulkan capabilities: {backend.capability_info}", flush=True)
-                    if args.backend == "auto":
-                        print(
-                            "GPU-first auto: Vulkan hardware adapter aktif; "
-                            "CPU hanya menjadi fallback jika Vulkan tidak tersedia "
-                            "atau gagal diinisialisasi.",
-                            flush=True,
-                        )
-                except Exception as exc:
-                    if backend is not None:
-                        backend.close()
-                        backend = None
-                    if args.backend == "vulkan":
-                        raise SystemExit(f"Vulkan backend requested but unavailable: {exc}") from exc
-                    print(
-                        f"Vulkan hardware tidak tersedia/tidak dapat diinisialisasi; "
-                        f"menggunakan backend CPU: {exc}",
-                        flush=True,
-                    )
-            else:
-                print("Using CPU reference backend (requested).", flush=True)
+            try:
+                backend, backend_probe = _select_olmo3_backend(
+                    model, args.backend, log=lambda message: print(message, flush=True)
+                )
+            except Exception as exc:
+                raise SystemExit(str(exc)) from exc
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
@@ -575,25 +555,35 @@ def main() -> None:
         )
         try:
             backend = None
-            if args.backend != "cpu":
-                try:
-                    from sifo.runtime.vulkan_backend import VulkanComputeBackend
-                    backend = VulkanComputeBackend()
-                    print(f"Using Vulkan adapter: {backend.adapter_info}", flush=True)
-                except Exception as exc:
-                    if args.backend == "vulkan":
-                        raise SystemExit(f"Vulkan backend requested but unavailable: {exc}") from exc
-                    print(f"Vulkan hardware unavailable; using CPU reference backend: {exc}", flush=True)
-            else:
-                print("Using CPU reference backend.", flush=True)
+            try:
+                backend, backend_probe = _select_olmo3_backend(
+                    model, args.backend, log=lambda message: print(message, flush=True)
+                )
+            except Exception as exc:
+                raise SystemExit(str(exc)) from exc
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
-            result = graph.generate(
-                args.prompt, max_new_tokens=args.max_tokens,
-                temperature=args.temperature, top_k=args.top_k,
-                top_p=args.top_p, seed=args.seed,
-            )
+            try:
+                result = graph.generate(
+                    args.prompt, max_new_tokens=args.max_tokens,
+                    temperature=args.temperature, top_k=args.top_k,
+                    top_p=args.top_p, seed=args.seed,
+                )
+            except Exception as exc:
+                from sifo.runtime.vulkan_backend import VulkanBackendError
+                if args.backend != "auto" or backend is None or not isinstance(exc, VulkanBackendError):
+                    raise
+                print(f"Vulkan failed before a response was produced; retrying on CPU: {exc}", flush=True)
+                backend.close()
+                backend = None
+                graph.backend = None
+                graph.reset()
+                result = graph.generate(
+                    args.prompt, max_new_tokens=args.max_tokens,
+                    temperature=args.temperature, top_k=args.top_k,
+                    top_p=args.top_p, seed=args.seed,
+                )
             print(result)
         finally:
             if backend is not None:
