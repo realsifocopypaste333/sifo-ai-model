@@ -2696,10 +2696,6 @@ def test_wikipro_retry_requires_contents_links_for_substantial_biography():
         + "A substantive biography with enough evidence and explanation to be reviewed. " * 12
         + "\n| Field | Details |\n|---|---|\n| Work | Example |\n\n"
         + "## Background\nFacts.\n\n## Career\nFacts.\n\n"
-        + '<nav align="right">\n| Contents | Sections |\n|---|---|\n'
-        + '| [Background](#background) | [Career](#career) |\n'
-        + '| [Contributions](#contributions) | [Legacy](#legacy) |\n'
-        + '| [Sources](#sources-and-limitations) | — |\n</nav>\n\n'
         + "## Contributions\nFacts.\n\n## Legacy\nFacts.\n\n"
         + "## Sources and limitations\nSource evidence is limited."
     )
@@ -2710,6 +2706,8 @@ def test_wikipro_retry_requires_contents_links_for_substantial_biography():
         "| Contents | Sections |\n|---|---|\n"
         "| [Background](#background) | [Career](#career) |\n"
         "| [Contributions](#contributions) | [Legacy](#legacy) |\n"
+        "| [Sources](#sources-and-limitations) | — |\n"
         "</nav>\n\n## Background",
     )
     assert not _person_answer_needs_retry(answer_with_toc, require_wikipro=True)
+
