@@ -2465,27 +2465,30 @@ def test_post_generation_format_audit_accepts_a_structured_biography():
     answer = (
         "# Richard Stallman\n\n"
         "Richard Stallman is a programmer and free-software activist known for initiating "
-        "the GNU Project and founding the Free Software Foundation. His work shaped the "
-        "free-software movement and influenced the development of widely used software "
-        "licensing practices.\n\n"
+        "the GNU Project and helping establish the Free Software Foundation. His work shaped "
+        "the free-software movement and influenced software licensing practices.\n\n"
         "| Field | Details |\n|---|---|\n"
-        "| Occupation | Programmer and free-software activist |\n\n"
+        "| Occupation | Programmer and free-software activist |\n"
+        "| Known for | GNU Project and free-software advocacy |\n\n"
         '<nav align="right">\n'
-        "| Daftar isi | Bagian |\n|---|---|\n"
-        "| [Latar belakang dan karier](#background-and-career) | [Kontribusi](#major-work-and-contributions) |\n"
-        "| [Pengaruh](#influence-and-legacy) | |\n"
+        "| Contents | Sections |\n|---|---|\n"
+        "| [Background](#background-and-early-life) | [Career](#career) |\n"
+        "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+        "| [Sources](#sources-and-limitations) | — |\n"
         "</nav>\n\n"
-        "## Background and career\n\n"
+        "## Background and early life\n\n"
         "This section describes his education, early computing work, and the historical "
-        "context in which he began the GNU Project. Claims should be tied to the evidence "
-        "available to the model and dates should not be invented.\n\n"
+        "context in which he began the GNU Project. Claims should be tied to evidence.\n\n"
+        "## Career\n\n"
+        "This section explains his software development and advocacy work over time.\n\n"
         "## Major work and contributions\n\n"
         "This section explains the GNU system, the GNU General Public License, and the "
-        "institutional role of the Free Software Foundation, while distinguishing the "
-        "different contributions of projects and collaborators.\n\n"
+        "institutional role of the Free Software Foundation, distinguishing each contribution.\n\n"
         "## Influence and legacy\n\n"
-        "This section discusses the lasting influence of the free-software philosophy "
-        "and makes clear which assessments are interpretations rather than direct facts."
+        "This section discusses the lasting influence of free-software philosophy and "
+        "distinguishes interpretation from directly documented facts.\n\n"
+        "## Sources and limitations\n\n"
+        "Only supplied references are cited; unresolved facts remain qualified."
     )
     result = _verify_answer_format(
         answer,
@@ -2494,8 +2497,9 @@ def test_post_generation_format_audit_accepts_a_structured_biography():
 
     assert result["status"] == "passed"
     assert result["has_title"] is True
-    assert result["heading_count"] == 4
+    assert result["heading_count"] == 6
     assert result["warnings"] == []
+
 
 
 def test_post_generation_format_audit_flags_missing_biography_structure():
