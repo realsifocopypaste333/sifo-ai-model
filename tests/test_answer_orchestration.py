@@ -283,3 +283,27 @@ def test_variation_is_stable_for_identical_question_and_catalogue(tmp_path):
     assert first["variation"] == second["variation"]
     assert first["scenario_id"] == second["scenario_id"]
     assert first["guidance"] == second["guidance"]
+
+
+def test_route_catalogue_cache_preserves_complete_audit_rows(tmp_path):
+    router = AnswerOrchestrator(tmp_path / "orchestration.sqlite3")
+    first = router.route("Who is Richard Stallman?")
+    assert router._catalogue_cache is not None
+    assert router._variation_cache is not None
+    second = router.route("Who is Grace Hopper?")
+    assert first["format_profile"] == second["format_profile"] == "wikipro"
+    with sqlite3.connect(router.db_path) as connection:
+        rows = connection.execute(
+            "SELECT scenario_id,variation_json,workflow_json FROM answer_route_events ORDER BY id"
+        ).fetchall()
+    assert len(rows) == 2
+    assert all(row[0] and json.loads(row[1]) and json.loads(row[2]) for row in rows)
+
+
+def test_route_variations_are_repeatable_for_same_question(tmp_path):
+    router = AnswerOrchestrator(tmp_path / "orchestration.sqlite3")
+    first = router.route("Who is Richard Stallman?")
+    second = router.route("Who is Richard Stallman?")
+    assert first["variation"] == second["variation"]
+    assert first["scenario_id"] == second["scenario_id"]
+    assert first["guidance"] == second["guidance"]

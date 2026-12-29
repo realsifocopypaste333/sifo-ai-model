@@ -391,6 +391,8 @@ class AnswerOrchestrator:
         self.db_path = Path(db_path).expanduser()
         self.db_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.timeout = max(0.1, float(timeout))
+        self._catalogue_cache: dict[str, tuple[str, str, tuple[str, ...]]] | None = None
+        self._variation_cache: dict[str, tuple[str, ...]] | None = None
         self._initialize()
         self._combination_space: int | None = None
         if os.name == "posix":
@@ -573,6 +575,38 @@ class AnswerOrchestrator:
         ).digest()
         return values[int.from_bytes(digest[:8], "big") % len(values)]
 
+    def _cached_catalogue(self) -> tuple[dict[str, tuple[str, str, tuple[str, ...]]], dict[str, tuple[str, ...]]]:
+        """Load immutable catalogue snapshots once; persist only request audit records."""
+        if self._catalogue_cache is None or self._variation_cache is None:
+            with self._connect() as connection:
+                rows = connection.execute(
+                    "SELECT intent,label,blueprint,structures_json FROM answer_intents WHERE enabled=1"
+                ).fetchall()
+                axis_rows = connection.execute(
+                    "SELECT axis,value FROM answer_variation_axes "
+                    "WHERE catalogue_version=? ORDER BY axis,ordinal",
+                    (CATALOGUE_VERSION,),
+                ).fetchall()
+            self._catalogue_cache = {
+                str(row["intent"]): (
+                    str(row["label"]), str(row["blueprint"]),
+                    tuple(json.loads(row["structures_json"])),
+                )
+                for row in rows
+            }
+            grouped: dict[str, list[str]] = {}
+            for row in axis_rows:
+                grouped.setdefault(str(row["axis"]), []).append(str(row["value"]))
+            self._variation_cache = {name: tuple(values) for name, values in grouped.items()}
+        return self._catalogue_cache, self._variation_cache
+
+    @staticmethod
+    def _stable_pick(query_hash: str, key: str, values: tuple[str, ...]) -> str:
+        if not values:
+            return ""
+        digest = hashlib.sha256(f"{query_hash}:{key}".encode("utf-8")).digest()
+        return values[int.from_bytes(digest[:8], "big") % len(values)]
+
     def combination_count(self) -> int:
         """Return the compositional upper bound without a request-time SQL query."""
         if self._combination_space is None:
@@ -589,7 +623,7 @@ class AnswerOrchestrator:
         *,
         history: Iterable[Mapping[str, Any]] = (),
     ) -> dict[str, Any]:
-        """Route with cached read-only catalogue and one transactional audit write."""
+        """Route using cached catalogues and one transactional audit write."""
         query = _question_text(question) or "Please clarify the request."
         previous_users = self._history_users(history)
         if previous_users and previous_users[-1].casefold() == query.casefold():
@@ -610,25 +644,21 @@ class AnswerOrchestrator:
             intent, confidence = self._classify(query)
 
         catalogue, axis_values = self._cached_catalogue()
-        selected = catalogue.get(intent) or catalogue.get("factual")
+        selected = catalogue.get(intent)
+        if selected is None:
+            intent = "factual"
+            selected = catalogue.get(intent)
         if selected is None:
             raise RuntimeError("answer intent catalogue is unavailable")
-        if intent not in catalogue:
-            intent = "factual"
         label, blueprint, structures = selected
         query_hash = hashlib.sha256(query.casefold().encode("utf-8")).hexdigest()
         language = _detect_language(query)
-
-        # Derive all route variation data before opening a write transaction.
         variation: dict[str, str] = {
-            axis: self._stable_pick(query_hash, 0, axis + ":" + intent, values)
+            axis: self._stable_pick(query_hash, axis + ":" + intent, values)
             for axis, values in axis_values.items() if values
         }
         if structures:
-            variation["structure"] = self._stable_pick(
-                query_hash, 0, "structure", structures
-            )
-
+            variation["structure"] = self._stable_pick(query_hash, "structure", structures)
         lowered = query.casefold()
         explicit_brief = any(
             word in lowered for word in ("brief", "short", "quick", "singkat", "ringkas")
@@ -664,7 +694,7 @@ class AnswerOrchestrator:
             variation["tone"] = "empathetic"
         reasoning_options = _REASONING_LENSES_BY_INTENT.get(intent, _REASONING_LENSES_BY_INTENT["factual"])
         variation["reasoning_lens"] = self._stable_pick(
-            query_hash, 0, "reasoning-lens:" + intent, reasoning_options
+            query_hash, "reasoning-lens:" + intent, reasoning_options
         )
         workflow_blueprint = list(_WORKFLOW_BLUEPRINTS.get(intent, _WORKFLOW_BLUEPRINTS["factual"]))
         format_profile = "wikipro" if intent == "person" and variation.get("depth") != "brief" else "compact"
@@ -677,8 +707,6 @@ class AnswerOrchestrator:
         scenario_id = hashlib.sha256(scenario_payload.encode("utf-8")).hexdigest()[:20]
         variation_json = json.dumps(variation, ensure_ascii=False, sort_keys=True)
         workflow_json = json.dumps(workflow_blueprint, ensure_ascii=False)
-
-        # Single short transaction; avoid a second connection/update per request.
         with self._connect() as connection:
             cursor = connection.execute(
                 "INSERT INTO answer_route_events("
