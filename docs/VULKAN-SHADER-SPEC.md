@@ -2,19 +2,25 @@
 
 ## Current implementation scope
 
-The current SIFO runtime uses **wgpu + WGSL** to compile and execute real Vulkan
-compute pipelines for dense matrix multiplication and batch-one matrix-vector
-projection. BF16 and per-output-channel INT8 weight paths, persistent device
-weight caching, reusable scratch buffers, bounds-checked dispatch, and CPU
-reference comparisons are implemented and exercised by the Vulkan smoke test.
+The current SIFO runtime uses **wgpu + WGSL on Vulkan** for dense matrix
+multiplication, batch-one matrix-vector projection, RMSNorm, SiLU, residual and
+other elementwise operations, RoPE, grouped-query causal attention, and token
+sampling. The default weight path keeps source BF16 words lossless and decodes
+them in the projection shader. Persistent weight caching, bounded GPU tile
+streaming, reusable scratch buffers, device-limit checks, per-operator dispatch
+telemetry, and CPU-reference comparisons are implemented.
 
-This is **not yet a full GPU-resident OLMo transformer**. Each dense projection
-currently reads its result back to the host; RMSNorm, Q/K normalization, RoPE,
-attention, KV-cache updates, MLP elementwise operations, residuals, embeddings,
-and sampling remain on CPU. The rest of this document defines the additional
-operator and acceptance gates; it must not be read as a claim that those stages
-are already implemented. The current runtime compiles WGSL through wgpu rather
-than shipping a separately maintained GLSL/SPIR-V shader bundle.
+When forced Vulkan is selected, the native OLMo graph routes its model arithmetic
+through these Vulkan compute pipelines and fails closed when a mandatory
+operator cannot dispatch. CPU remains responsible for SQLite/checkpoint I/O,
+reading and staging source tensor tiles, embedding-row retrieval, host KV-cache
+storage/ordering, tokenizer work, random-number generation, and HTTP/control
+flow. Each operator currently crosses a host boundary: inputs are staged to
+Vulkan and results are read back before the next graph operation. This is
+**Vulkan-compute-only, not yet a fully GPU-resident tensor graph**. It must not
+be described as eliminating host transfers or keeping the entire KV/activation
+state on the device. The runtime compiles WGSL through wgpu rather than
+shipping a separately maintained GLSL/SPIR-V shader bundle.
 
 Every kernel must declare bindings, scalar parameters, tensor layout/dtype, alignment, push constants, workgroup dimensions and required device features. Runtime dimensions and bounds checks are mandatory. Check dispatch dimensions against queried device limits.
 
@@ -88,13 +94,17 @@ changes only the weight-residency strategy. It does not overcommit VRAM.
 - \`SIFO_REQUIRE_VULKAN=1\` makes a Vulkan request fail closed when hardware,
   memory admission, shader initialization, or dispatch validation fails.
 
-These rules cover the current Vulkan dense matrix and batch-one matrix-vector
-projection backend. They do **not** make the full OLMo transformer GPU-resident:
-each current projection reads its result back to the host, while RMSNorm,
-Q/K normalization, RoPE, attention, KV-cache updates, MLP elementwise
-operations, residuals, embeddings, and sampling still run on CPU. Tile streaming
-prevents the entire projection weight set from needing to fit in VRAM, but it
-can be slower than a resident cache due to repeated SQLite reads and uploads.
+These rules cover the Vulkan projection and non-projection compute
+pipelines used by the native OLMo graph. All arithmetic in the supported
+transformer operators is dispatched to Vulkan in forced mode; a missing shader
+or dispatch failure is an error, not permission to run that operator on CPU.
+SQLite reads, embedding-row retrieval, KV-cache storage and packing, host
+staging, tokenization, and HTTP orchestration remain host work. Operator
+boundaries currently perform synchronous host readback before the next operator,
+so the graph is not yet GPU-resident and can incur substantial transfer overhead.
+Tile streaming avoids requiring the complete projection + vocabulary working
+set to fit in VRAM, but can be slower than a resident cache because it may need
+repeated SQLite reads and uploads.
 
 ## End-to-end OLMo 3 GPU-resident execution gate
 
