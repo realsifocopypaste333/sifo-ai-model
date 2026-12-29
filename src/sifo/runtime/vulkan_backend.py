@@ -670,6 +670,7 @@ class VulkanComputeBackend:
         hidden_size: int,
         model_projection_bytes: int,
         repeats: int = 3,
+        weight_format: str = "bfloat16",
     ) -> dict[str, float | bool | str]:
         """Compare real batch-1 Vulkan and NumPy matvec costs before auto-selecting.
 
@@ -682,6 +683,8 @@ class VulkanComputeBackend:
         """
         if hidden_size < 1 or model_projection_bytes < 0 or repeats < 1:
             raise ValueError("benchmark dimensions, model bytes and repeats are invalid")
+        if weight_format not in {"bfloat16", "int8"}:
+            raise ValueError("benchmark weight_format must be bfloat16 or int8")
 
         output_size = min(8192, max(hidden_size, hidden_size * 4))
         rng = np.random.default_rng(20261228)
@@ -699,7 +702,11 @@ class VulkanComputeBackend:
         cache_key = ("__sifo_startup_benchmark__", hidden_size, output_size)
 
         def run_gpu():
-            return self.matmul_bf16_weighted(
+            method = (
+                self.matmul_int8_weighted if weight_format == "int8"
+                else self.matmul_bf16_weighted
+            )
+            return method(
                 left, bf16,
                 cache_key=cache_key,
                 cache_model_bytes=model_projection_bytes,
@@ -708,9 +715,10 @@ class VulkanComputeBackend:
         # Compile the pipeline, populate a possible persistent weight entry,
         # and reject a broken/incorrect adapter before choosing it.
         warm_output = run_gpu()
-        if not np.allclose(warm_output, expected, rtol=5e-3, atol=5e-3):
+        tolerance = (2e-2, 5e-2) if weight_format == "int8" else (5e-3, 5e-3)
+        if not np.allclose(warm_output, expected, rtol=tolerance[0], atol=tolerance[1]):
             raise VulkanBackendError(
-                "Vulkan batch-1 benchmark failed numerical comparison with NumPy"
+                f"Vulkan {weight_format} batch-1 benchmark failed numerical comparison with NumPy"
             )
 
         gpu_samples = []
@@ -718,9 +726,9 @@ class VulkanComputeBackend:
             started = perf_counter()
             actual = run_gpu()
             gpu_samples.append(perf_counter() - started)
-            if not np.allclose(actual, expected, rtol=5e-3, atol=5e-3):
+            if not np.allclose(actual, expected, rtol=tolerance[0], atol=tolerance[1]):
                 raise VulkanBackendError(
-                    "Vulkan batch-1 benchmark produced inconsistent numerical output"
+                    f"Vulkan {weight_format} batch-1 benchmark produced inconsistent numerical output"
                 )
 
         # Warm NumPy's BLAS path separately, then compare medians rather than
