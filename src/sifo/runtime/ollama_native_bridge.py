@@ -59,6 +59,24 @@ def _plan_requires_wikipro(plan: Mapping[str, Any] | None) -> bool:
     return intent in _WIKIPRO_ARTICLE_INTENTS and intent != "factual"
 
 
+def _wikipro_auto_retry_enabled(
+    path: str,
+    payload: Mapping[str, Any],
+    answer_plan: Mapping[str, Any] | None,
+    *,
+    cancelled_before_planning: bool = False,
+) -> bool:
+    """Allow expensive WikiPro recovery only by explicit opt-in on non-streaming calls."""
+    enabled = os.environ.get("SIFO_WIKIPRO_AUTO_RETRY", "0").strip().casefold()
+    return bool(
+        path in {"/api/chat", "/api/generate"}
+        and _plan_requires_wikipro(answer_plan)
+        and not cancelled_before_planning
+        and payload.get("stream", True) is False
+        and enabled in {"1", "true", "yes", "on"}
+    )
+
+
 def _domain_accuracy_guidance(query: str) -> str:
     """Return tiny domain facts only when the current question needs them."""
     if re.search(r"\b(?:gnu|linux)\b", str(query), re.IGNORECASE):
@@ -4571,13 +4589,11 @@ def create_native_ollama_server(
                 # Retrying doubles inference time and cannot repair text already sent
                 # to a streaming client. Stream every token immediately; retries are
                 # opt-in and restricted to non-streaming requests.
-                wikipro_retry_enabled = bool(
-                    self.path in {"/api/chat", "/api/generate"}
-                    and _plan_requires_wikipro(answer_plan)
-                    and not cancelled_before_planning
-                    and payload.get("stream", True) is False
-                    and os.environ.get("SIFO_WIKIPRO_AUTO_RETRY", "0").strip().casefold()
-                    in {"1", "true", "yes", "on"}
+                wikipro_retry_enabled = _wikipro_auto_retry_enabled(
+                    self.path,
+                    payload,
+                    answer_plan,
+                    cancelled_before_planning=cancelled_before_planning,
                 )
                 options = payload.get("options") or {}
                 if not isinstance(options, dict):
