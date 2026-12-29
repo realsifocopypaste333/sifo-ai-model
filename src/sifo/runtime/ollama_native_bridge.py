@@ -2227,6 +2227,9 @@ def _wikipro_article_fallback(
             continue
         metadata = source.get("metadata")
         metadata = metadata if isinstance(metadata, Mapping) else {}
+        evidence_level = str(metadata.get("evidence_level") or "")
+        if evidence_level not in {"bounded_page_extract", "full_page_review", "verified_full_page"}:
+            continue
         url = str(metadata.get("source_url") or "").strip()
         parsed = urlsplit(url)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
@@ -2236,7 +2239,15 @@ def _wikipro_article_fallback(
     source_text = (
         "\n".join(source_items)
         if source_items else
-        "No source URL was supplied with the current response. Additional factual detail is therefore left unclaimed."
+        (
+            "Search snippets were retrieved but no full source page was validated; they are not presented "
+            "as verified citations. Additional factual detail is therefore left unclaimed."
+            if any(
+                isinstance(source, Mapping)
+                for source in sources
+            )
+            else "No source URL was supplied with the current response. Additional factual detail is therefore left unclaimed."
+        )
     )
     body_sections.append(
         f"## {headings[-1]}\n\n{source_text}\n\n"
@@ -2381,7 +2392,7 @@ def _wikipedia_biography_fallback(
         [{
             "title": title,
             "content": body,
-            "metadata": {"source_url": url},
+            "metadata": {"source_url": url, "evidence_level": "bounded_page_extract"},
         }],
     )
 
