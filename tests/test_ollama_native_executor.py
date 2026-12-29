@@ -160,3 +160,148 @@ def test_native_ollama_executor_rejects_unsupported_options():
         execute("fixture", [{"role": "user", "content": "hi"}], {
             "_sifo_api_mode": "generate", "mirostat": 1,
         })
+
+
+def test_native_executor_compacts_old_history_when_prompt_exceeds_num_ctx():
+    store = _Store({
+        "chat_template.jinja": (
+            "{% for message in messages %}{{ message['role'] }}:{{ message['content'] }}\n"
+            "{% endfor %}assistant:"
+        ).encode(),
+    })
+
+    class Checkpoint:
+        def __init__(self):
+            self.store = store
+
+        def encode(self, text):
+            return [ord(character) for character in text]
+
+        def decode(self, token_ids, *, skip_special_tokens=True):
+            return "".join(chr(token_id) for token_id in token_ids)
+
+    class Model:
+        checkpoint = Checkpoint()
+
+    class Graph:
+        context_tokens = 2048
+
+        def __init__(self):
+            self.calls = []
+
+        def generate(self, prompt, **options):
+            self.calls.append((prompt, options))
+            assert len(options["prompt_token_ids"]) + options["max_new_tokens"] <= self.context_tokens
+            return "answer"
+
+    graph = Graph()
+    execute = create_olmo3_native_executor(Model(), graph, "fixture")
+    messages = [
+        {"role": "user", "content": "A" * 1400},
+        {"role": "assistant", "content": "B" * 600},
+        {"role": "user", "content": "C" * 305},
+    ]
+    original_prompt = render_model_chat_template(store, "fixture", messages)
+    assert len(Model.checkpoint.encode(original_prompt)) > 2300
+
+    progress = []
+    result = execute("fixture", messages, {
+        "_sifo_api_mode": "chat",
+        "num_ctx": 2048,
+        "num_predict": 128,
+        "_sifo_progress_callback": progress.append,
+    })
+
+    assert result == "answer"
+    assert len(graph.calls) == 1
+    prompt, options = graph.calls[0]
+    assert "A" * 100 not in prompt
+    assert "C" * 100 in prompt
+    assert len(options["prompt_token_ids"]) <= 1920
+    assert options["max_new_tokens"] == 128
+    assert "removed 1 older message" in progress[-1]["detail"]
+    assert len(messages) == 3  # Caller-owned history is never mutated.
+
+
+def test_native_executor_truncates_an_oversized_latest_message_without_context_error():
+    store = _Store({
+        "chat_template.jinja": (
+            "{% for message in messages %}{{ message['role'] }}:{{ message['content'] }}\n"
+            "{% endfor %}assistant:"
+        ).encode(),
+    })
+
+    class Checkpoint:
+        def __init__(self):
+            self.store = store
+
+        def encode(self, text):
+            return [ord(character) for character in text]
+
+        def decode(self, token_ids, *, skip_special_tokens=True):
+            return "".join(chr(token_id) for token_id in token_ids)
+
+    class Model:
+        checkpoint = Checkpoint()
+
+    class Graph:
+        context_tokens = 64
+
+        def __init__(self):
+            self.calls = []
+
+        def generate(self, prompt, **options):
+            self.calls.append((prompt, options))
+            assert len(options["prompt_token_ids"]) + options["max_new_tokens"] <= self.context_tokens
+            return "answer"
+
+    graph = Graph()
+    execute = create_olmo3_native_executor(Model(), graph, "fixture")
+    latest = "begin-" + ("middle-" * 30) + "KEEP-THIS-END"
+    result = execute("fixture", [{"role": "user", "content": latest}], {
+        "_sifo_api_mode": "chat",
+        "num_ctx": 64,
+        "num_predict": 8,
+    })
+
+    assert result == "answer"
+    prompt, options = graph.calls[0]
+    assert len(options["prompt_token_ids"]) <= 56
+    assert options["max_new_tokens"] == 8
+    assert "KEEP-THIS-END" in prompt
+    assert "begin-" not in prompt
+
+
+def test_native_executor_reports_when_system_template_cannot_fit_context():
+    store = _Store({
+        "chat_template.jinja": (
+            "{% for message in messages %}{{ message['role'] }}:{{ message['content'] }}\n"
+            "{% endfor %}assistant:"
+        ).encode(),
+    })
+
+    class Checkpoint:
+        def __init__(self):
+            self.store = store
+
+        def encode(self, text):
+            return [ord(character) for character in text]
+
+        def decode(self, token_ids, *, skip_special_tokens=True):
+            return "".join(chr(token_id) for token_id in token_ids)
+
+    class Model:
+        checkpoint = Checkpoint()
+
+    class Graph:
+        context_tokens = 32
+
+        def generate(self, *_args, **_kwargs):
+            raise AssertionError("an impossible system prompt must fail before graph execution")
+
+    execute = create_olmo3_native_executor(Model(), Graph(), "fixture")
+    with pytest.raises(Exception, match="system prompt and chat template require at least"):
+        execute("fixture", [
+            {"role": "system", "content": "S" * 80},
+            {"role": "user", "content": "hello"},
+        ], {"_sifo_api_mode": "chat", "num_ctx": 32, "num_predict": 4})

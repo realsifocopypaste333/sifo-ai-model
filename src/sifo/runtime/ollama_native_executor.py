@@ -8,15 +8,164 @@ from sifo.runtime.chat_template import render_model_chat_template
 from sifo.runtime.ollama_native_bridge import NativeBridgeError
 
 
-_SUPPORTED_OPTIONS = {"temperature", "top_k", "top_p", "num_predict", "seed", "num_ctx", "repeat_penalty", "repeat_last_n", "stop"}
+_SUPPORTED_OPTIONS = {
+    "temperature", "top_k", "top_p", "num_predict", "seed", "num_ctx",
+    "repeat_penalty", "repeat_last_n", "stop",
+}
+
+
+def _render_prompt(
+    model: Any, model_id: str, mode: str, messages: list[dict[str, str]]
+) -> str:
+    if mode == "chat":
+        return render_model_chat_template(model.checkpoint.store, model_id, messages)
+    if mode == "generate":
+        system = [item["content"] for item in messages if item["role"] == "system"]
+        user = [item["content"] for item in messages if item["role"] == "user"]
+        if not user:
+            raise NativeBridgeError("generate request is missing a user prompt")
+        return "\n\n".join(system + user)
+    raise NativeBridgeError(f"unknown SIFO API mode: {mode}")
+
+
+def _fit_prompt_to_context(
+    model: Any,
+    model_id: str,
+    mode: str,
+    messages: list[dict[str, str]],
+    context_limit: int,
+    requested_max_new_tokens: int,
+) -> tuple[str, list[int], int, int]:
+    """Compact old conversation turns, then shorten an oversized latest message.
+
+    System messages and the newest non-system message are always retained.
+    When the latest message alone is too large, only its oldest token prefix is
+    removed. The rendered prompt is re-tokenized after each change so accounting
+    includes the exact model-owned chat template.
+    """
+    working = [dict(message) for message in messages]
+
+    def render_and_encode() -> tuple[str, list[int]]:
+        prompt_text = _render_prompt(model, model_id, mode, working)
+        return prompt_text, list(model.checkpoint.encode(prompt_text))
+
+    prompt, prompt_ids = render_and_encode()
+    if len(prompt_ids) <= context_limit:
+        return prompt, prompt_ids, 0, 0
+
+    if requested_max_new_tokens == 0:
+        response_reserve = 0
+    elif requested_max_new_tokens < 0:
+        response_reserve = min(128, max(1, context_limit // 4))
+    else:
+        response_reserve = min(
+            requested_max_new_tokens, 256, max(1, context_limit // 4)
+        )
+    prompt_budget = max(1, context_limit - response_reserve)
+
+    latest_index = max(
+        (index for index, message in enumerate(working)
+         if message.get("role") != "system"),
+        default=-1,
+    )
+    if latest_index < 0:
+        raise NativeBridgeError(
+            f"system prompt and chat template require {len(prompt_ids)} tokens, "
+            f"exceeding the {context_limit}-token context; no conversation history "
+            "can be compacted"
+        )
+
+    removed_messages = 0
+    for index, message in enumerate(working):
+        if index == latest_index:
+            continue
+        if message.get("role") == "system":
+            continue
+        working[index] = None
+        removed_messages += 1
+        working = [item for item in working if item is not None]
+        latest_index = max(
+            index for index, item in enumerate(working)
+            if item.get("role") != "system"
+        )
+        prompt, prompt_ids = render_and_encode()
+        if len(prompt_ids) <= prompt_budget:
+            return prompt, prompt_ids, removed_messages, 0
+
+    # The latest user/assistant message is larger than the remaining prompt
+    # budget. Preserve its newest suffix, which is most likely to contain the
+    # immediate question or continuation, and always account for template text.
+    latest_index = max(
+        index for index, message in enumerate(working)
+        if message.get("role") != "system"
+    )
+    latest_message = working[latest_index]
+    original_content = latest_message.get("content")
+    if not isinstance(original_content, str):
+        raise NativeBridgeError("latest conversation message must contain text")
+    content_token_ids = list(model.checkpoint.encode(original_content))
+    decode = getattr(model.checkpoint, "decode", None)
+    if not callable(decode) or not content_token_ids:
+        raise NativeBridgeError(
+            f"prompt has {len(prompt_ids)} tokens but request num_ctx is {context_limit}; "
+            "the oversized latest message cannot be safely shortened by this tokenizer"
+        )
+
+    low, high = 1, len(content_token_ids)
+    best_prompt: str | None = None
+    best_ids: list[int] | None = None
+    best_keep = 0
+    while low <= high:
+        keep = (low + high) // 2
+        try:
+            suffix = decode(content_token_ids[-keep:], skip_special_tokens=True)
+        except TypeError:
+            suffix = decode(content_token_ids[-keep:])
+        latest_message["content"] = suffix
+        candidate_prompt, candidate_ids = render_and_encode()
+        if len(candidate_ids) <= prompt_budget:
+            best_prompt, best_ids, best_keep = candidate_prompt, candidate_ids, keep
+            low = keep + 1
+        else:
+            high = keep - 1
+
+    if best_prompt is None or best_ids is None:
+        latest_message["content"] = ""
+        _, empty_content_ids = render_and_encode()
+        raise NativeBridgeError(
+            f"system prompt and chat template require at least {len(empty_content_ids)} "
+            f"tokens, leaving no room for the latest message within num_ctx={context_limit}; "
+            "reduce the system prompt or increase the server context budget"
+        )
+
+    latest_message["content"] = decode(
+        content_token_ids[-best_keep:], skip_special_tokens=True
+    )
+    prompt, prompt_ids = render_and_encode()
+    if len(prompt_ids) > prompt_budget:
+        # Defensive guard for tokenizers whose decode/encode boundary is not
+        # perfectly monotonic; never hand an over-budget prompt to the graph.
+        raise NativeBridgeError(
+            "could not compact the latest message to a verified token-safe prompt "
+            f"within num_ctx={context_limit}"
+        )
+    return (
+        prompt,
+        prompt_ids,
+        removed_messages,
+        len(content_token_ids) - best_keep,
+    )
 
 
 def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
     """Build a serialized executor closure for one already-loaded SIFO model."""
     lock = threading.Lock()
 
-    def execute(requested_model_id: str, messages: list[dict[str, str]],
-                options: Mapping[str, Any]) -> str:
+    def execute(
+        requested_model_id: str,
+        messages: list[dict[str, str]],
+        options: Mapping[str, Any],
+    ) -> str:
         if requested_model_id != model_id:
             raise NativeBridgeError("requested model is not the loaded SIFO model")
         if not messages:
@@ -51,38 +200,53 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
         if not isinstance(stop, list) or any(not isinstance(item, str) for item in stop):
             raise NativeBridgeError("stop must be a string or an array of strings")
         if callable(progress_callback):
-            progress_callback({"phase": "preparing", "detail": "Preparing the conversation template",
-                               "prompt_tokens": 0, "processed_prompt_tokens": 0, "generated_tokens": 0})
-        if mode == "chat":
-            try:
-                prompt = render_model_chat_template(
-                    model.checkpoint.store, model_id, messages
+            progress_callback({
+                "phase": "preparing",
+                "detail": "Preparing the conversation template",
+                "prompt_tokens": 0,
+                "processed_prompt_tokens": 0,
+                "generated_tokens": 0,
+            })
+        try:
+            prompt, prompt_token_ids, removed_messages, shortened_tokens = (
+                _fit_prompt_to_context(
+                    model,
+                    model_id,
+                    mode,
+                    messages,
+                    context_limit,
+                    max_new_tokens,
                 )
-            except Exception as exc:
-                raise NativeBridgeError(str(exc)) from exc
-        elif mode == "generate":
-            system = [item["content"] for item in messages if item["role"] == "system"]
-            user = [item["content"] for item in messages if item["role"] == "user"]
-            if not user:
-                raise NativeBridgeError("generate request is missing a user prompt")
-            prompt = "\n\n".join(system + user)
-        else:
-            raise NativeBridgeError(f"unknown SIFO API mode: {mode}")
-        prompt_token_ids = model.checkpoint.encode(prompt)
+            )
+        except NativeBridgeError:
+            raise
+        except Exception as exc:
+            raise NativeBridgeError(str(exc)) from exc
+
         prompt_tokens = len(prompt_token_ids)
         remaining = context_limit - prompt_tokens
-        if remaining < 0:
-            raise NativeBridgeError(
-                f"prompt has {prompt_tokens} tokens but request num_ctx is {context_limit}"
-            )
         if max_new_tokens < 0:
             max_new_tokens = remaining
         else:
             max_new_tokens = min(max_new_tokens, remaining)
+        detail = "Prompt fits the configured model context"
+        if removed_messages or shortened_tokens:
+            detail = (
+                f"Context compacted safely: removed {removed_messages} older message(s)"
+                + (
+                    f", shortened the oldest part of the latest message by "
+                    f"{shortened_tokens} token(s)"
+                    if shortened_tokens else ""
+                )
+            )
         if callable(progress_callback):
-            progress_callback({"phase": "tokenizing", "detail": "Calculating prompt length",
-                               "prompt_tokens": prompt_tokens, "processed_prompt_tokens": 0,
-                               "generated_tokens": 0})
+            progress_callback({
+                "phase": "tokenizing",
+                "detail": detail,
+                "prompt_tokens": prompt_tokens,
+                "processed_prompt_tokens": 0,
+                "generated_tokens": 0,
+            })
         with lock:
             try:
                 generation_options = {
@@ -107,7 +271,9 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                 from sifo.runtime.olmo3_graph import GenerationCancelledError
                 if isinstance(exc, GenerationCancelledError):
                     return ""
-                raise NativeBridgeError(f"SIFO native OLMo 3 generation failed: {exc}") from exc
+                raise NativeBridgeError(
+                    f"SIFO native OLMo 3 generation failed: {exc}"
+                ) from exc
 
     execute.supports_sifo_control = True
     return execute
@@ -149,4 +315,3 @@ def validate_native_chat_path(executor: Any, model_id: str, graph: Any) -> dict[
         reset = getattr(graph, "reset", None)
         if callable(reset):
             reset()
-
