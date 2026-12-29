@@ -16,6 +16,7 @@ import numpy as np
 
 _ATTENTION_KV_TILE_TOKENS = 256
 _STREAM_DECODE_INTERVAL = 4
+_PREFILL_CHUNK_TOKENS = 128
 
 
 class OLMo3OperatorError(RuntimeError):
@@ -289,18 +290,30 @@ def grouped_causal_attention_sequence(
     query_tile_tokens: int = 16,
     key_tile_tokens: int = 256,
     cancel_event: Any | None = None,
+    query_start_position: int = 0,
+    key_start_position: int = 0,
 ) -> np.ndarray:
-    """Causal GQA attention for a prompt using bounded online-softmax tiles."""
+    """Causal GQA attention for a query block against a longer prefix.
+
+    The query may represent one prefill chunk while keys/values contain all
+    preceding prompt tokens. Absolute positions preserve the causal and
+    sliding-window masks across chunk boundaries.
+    """
     if (
         query.ndim != 3 or keys.ndim != 3 or values.shape != keys.shape
-        or query.shape[0] != keys.shape[0]
         or query.shape[2] != keys.shape[2]
     ):
         raise OLMo3OperatorError("batched attention requires [seq,heads,dim] tensors")
     sequence, query_heads, head_dim = query.shape
+    key_sequence = int(keys.shape[0])
     kv_heads = keys.shape[1]
-    if sequence < 1 or kv_heads < 1 or query_heads != num_query_heads:
-        raise OLMo3OperatorError("batched attention sequence or head dimensions are invalid")
+    if (
+        sequence < 1 or key_sequence < 1 or kv_heads < 1
+        or query_heads != num_query_heads
+        or query_start_position < 0 or key_start_position < 0
+        or query_start_position + sequence > key_start_position + key_sequence
+    ):
+        raise OLMo3OperatorError("batched attention sequence or absolute positions are invalid")
     if query_heads % kv_heads:
         raise OLMo3OperatorError("query heads must be divisible by key/value heads")
     if sliding_window is not None and sliding_window < 1:
@@ -319,7 +332,11 @@ def grouped_causal_attention_sequence(
         if cancel_event is not None and cancel_event.is_set():
             raise GenerationCancelledError("prefill cancelled during attention")
         query_stop = min(sequence, query_start + query_tile_tokens)
-        query_positions = np.arange(query_start, query_stop, dtype=np.int64)
+        query_positions = np.arange(
+            query_start_position + query_start,
+            query_start_position + query_stop,
+            dtype=np.int64,
+        )
         q_block = grouped_query[query_start:query_stop]
         block_count = query_stop - query_start
         running_max = np.full((block_count, kv_heads, repeats), -np.inf, dtype=np.float32)
@@ -328,9 +345,14 @@ def grouped_causal_attention_sequence(
             (block_count, kv_heads, repeats, head_dim), dtype=np.float32
         )
 
-        for key_start in range(0, query_stop, key_tile_tokens):
-            key_stop = min(query_stop, key_start + key_tile_tokens)
-            key_positions = np.arange(key_start, key_stop, dtype=np.int64)
+        key_limit = min(
+            key_sequence, int(query_positions[-1]) - key_start_position + 1
+        )
+        for key_start in range(0, key_limit, key_tile_tokens):
+            key_stop = min(key_limit, key_start + key_tile_tokens)
+            key_positions = key_start_position + np.arange(
+                key_start, key_stop, dtype=np.int64
+            )
             key_tile = keys[key_start:key_stop]
             value_tile = values[key_start:key_stop]
             scores = np.einsum(
