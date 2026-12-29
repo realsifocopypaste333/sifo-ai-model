@@ -14,7 +14,7 @@ def test_native_launcher_prefers_vulkan_with_safe_cpu_fallback_by_default():
     assert 'SIFO_BACKEND || true' in startup
     assert 'GPU policy: Vulkan PREFERRED' in startup
     assert 'SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"' in installer
-    assert 'if [[ "$SIFO_BACKEND" == "vulkan"' in installer
+    assert 'if [[ "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]' in installer
     assert 'export SIFO_BACKEND' in installer
     assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
     assert 'free VRAM' in installer
