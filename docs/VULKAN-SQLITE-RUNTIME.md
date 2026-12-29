@@ -328,7 +328,7 @@ not a safe implementation and must not replace the existing SQLite chunk store.
   buffers on every layer/token. Destruction immediately after queue submission
   is unsafe without completion synchronization. Implement explicit ownership,
   barriers, fences/timeline semaphores, and cleanup paths.
-- Keep the Vulkan backend optional. CPU import, storage inspection, and reference/correctness tests must work without PyVulkan or a Vulkan-capable device; this does not authorize CPU model inference on a machine that has a compatible Vulkan GPU.
+- CPU import, storage inspection, and reference/correctness tests must work without Vulkan installed. Production model inference on a machine with a compatible physical Vulkan GPU must use Vulkan; CPU model inference is allowed only when no such GPU exists.
 
 ### Ollama boundary and runner protocol
 
