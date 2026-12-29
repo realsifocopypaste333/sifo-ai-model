@@ -790,3 +790,20 @@ def test_default_logits_vocabulary_tile_reduces_per_token_dispatch_count():
 
     assert logits.shape == (17000,)
     assert [width for width, _ in calls] == [8192, 8192, 616]
+
+
+def test_chunked_sliding_attention_matches_full_sequence_absolute_positions():
+    rng = np.random.default_rng(741)
+    query = rng.normal(size=(12, 4, 8)).astype(np.float32)
+    keys = rng.normal(size=(12, 2, 8)).astype(np.float16)
+    values = rng.normal(size=(12, 2, 8)).astype(np.float16)
+
+    full = grouped_causal_attention_sequence(
+        query, keys, values, num_query_heads=4, sliding_window=4,
+    )
+    chunk = grouped_causal_attention_sequence(
+        query[5:8], keys, values, num_query_heads=4, sliding_window=4,
+        query_start_position=5, key_start_position=0,
+    )
+
+    np.testing.assert_allclose(chunk, full[5:8], rtol=1e-6, atol=1e-6)
