@@ -17,7 +17,7 @@ from typing import Any, Iterable, Mapping
 
 SCHEMA_VERSION = 3
 _MAX_ROUTE_EVENTS = 10_000
-CATALOGUE_VERSION = "2026.12.6"
+CATALOGUE_VERSION = "2026.12.7"
 _MAX_QUESTION_CHARS = 5_000
 _MAX_HISTORY_ITEMS = 12
 
@@ -688,8 +688,14 @@ class AnswerOrchestrator:
         ]
 
         workflow_blueprint = list(_WORKFLOW_BLUEPRINTS.get(intent, _WORKFLOW_BLUEPRINTS["factual"]))
+        # WikiPro is a stable editorial schema, not a random presentation variation.
+        format_profile = (
+            "wikipro" if intent == "person" and variation.get("depth") != "brief"
+            else "compact"
+        )
         scenario_payload = json.dumps(
             {"catalogue": CATALOGUE_VERSION, "intent": intent,
+             "format_profile": format_profile,
              "variation": variation, "workflow": workflow_blueprint},
             ensure_ascii=False, sort_keys=True,
         )
@@ -726,6 +732,7 @@ class AnswerOrchestrator:
             "follow_up": follow_up,
             "variation": variation,
             "workflow_blueprint": workflow_blueprint,
+            "format_profile": format_profile,
             "combination_space": self.combination_count(),
             "guidance": prompt,
         }
@@ -855,25 +862,34 @@ class AnswerOrchestrator:
                 )
             else:
                 profile_guidance = (
-                    "ENCYCLOPEDIC BIOGRAPHICAL FORMAT — REQUIRED unless the user requests another format:\n"
-                    "1. Begin with a level-one heading containing the person's canonical name.\n"
-                    "2. Write a substantive lead paragraph (2–3 sentences) identifying who the person is, "
-                    "their field, and why they are notable.\n"
-                    "3. Use clear sections: 'Background and career', 'Major work and contributions', "
-                    "and 'Influence and legacy'. Omit a section only when reliable information is unavailable "
-                    "or it is irrelevant to the specific question.\n"
-                    "4. Aim for 250–450 words when the evidence supports that depth; prefer complete, "
-                    "well-developed prose over a short list of generic claims. Do not pad.\n"
-                    "5. Attribute projects, organisations, software, publications, and ideas precisely. "
-                    "Distinguish related but non-identical movements or terms; do not flatten a person's "
-                    "role into an inaccurate claim of sole authorship.\n"
-                    "6. Separate established facts from disputed or time-sensitive claims. Include source "
-                    "citations when actual source IDs or URLs were supplied. Never fabricate them.\n"
-                    "7. If the requested name contains a likely spelling variant, resolve it only when a retrieved "
-                    "source clearly connects that spelling to one canonical person; state the canonical name first.\n"
-                    "8. A benign public biography must be answered when supported references are present; do not "
-                    "return an apology-only or generic refusal.\n"
-                    "Write as an independent, professional encyclopedic reference entry, not as casual chat."
+                    "WIKIPRO BIOGRAPHY FORMAT — DETERMINISTIC DEFAULT unless the user explicitly requests "
+                    "a different format:\n"
+                    "1. Start with exactly one level-one Markdown title containing the canonical name.\n"
+                    "2. Follow with a 2–3 sentence lead: identity, field/occupation, and the strongest supported "
+                    "reason the person is notable.\n"
+                    "3. Immediately after the lead, include a compact two-column Markdown facts table. Use "
+                    "'Field | Details' in English or 'Aspek | Informasi' in Indonesian. Include only supported "
+                    "rows such as Full name/Nama lengkap, Former or professional name/Nama profesional, "
+                    "Born/Lahir, Nationality/Kebangsaan, Occupation/Profesi, Known for/Dikenal karena, and "
+                    "Years active/Tahun aktif. Omit unknown fields; never use guesses, placeholders, or invented "
+                    "dates. A facts table is required for every non-brief WikiPro biography.\n"
+                    "4. Use this fixed section order, localised naturally to the user's language: Background "
+                    "and early life; Career; Major work and contributions; Influence and legacy. Keep each "
+                    "section focused and omit only a section for which the available evidence is genuinely "
+                    "insufficient.\n"
+                    "5. Aim for 250–450 words when evidence supports that depth. Prefer complete, precise prose; "
+                    "do not pad or repeat the facts table verbatim.\n"
+                    "6. Attribute projects, organisations, software, publications, awards, and ideas precisely. "
+                    "Distinguish related but non-identical movements and avoid overstating sole authorship.\n"
+                    "7. Separate established facts from disputed or time-sensitive claims. Cite only source IDs "
+                    "or URLs actually supplied in context; never fabricate references or publication dates.\n"
+                    "8. Resolve spelling variants only when the retrieved evidence links the query to one "
+                    "canonical identity. State the canonical name first and mention a former professional name "
+                    "only as an identity link.\n"
+                    "9. A benign public biography supported by retrieved references must be answered directly; "
+                    "never replace it with an apology-only or generic refusal.\n"
+                    "Write as an independent reference article, not casual chat. This format controls presentation, "
+                    "not factual certainty: omit unsupported facts and disclose source limitations."
                 )
 
         return (

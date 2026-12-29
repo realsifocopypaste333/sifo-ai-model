@@ -8,7 +8,9 @@ import urllib.request
 from types import SimpleNamespace
 
 from sifo.runtime.ollama_native_bridge import (
+    _has_markdown_table,
     _person_answer_needs_retry,
+    _verify_answer_format,
     _wikipedia_biography_fallback,
     create_native_ollama_server,
 )
@@ -46,6 +48,48 @@ def test_person_answer_quality_gate_catches_apology_only_responses():
     ) is False
 
 
+def test_wikipro_retry_requires_title_facts_table_and_ordered_sections():
+    plain_biography = (
+        "Jake Zyrus is a Filipino singer and television personality. "
+        "The artist became known internationally through television performances. "
+        "The career includes music and television appearances, with later work across "
+        "several entertainment formats and public performances."
+    )
+    assert _person_answer_needs_retry(plain_biography, require_wikipro=True)
+
+    formatted_biography = (
+        "# Jake Zyrus\\n\\n"
+        "Jake Zyrus is a Filipino singer and television personality known internationally "
+        "through music and television appearances.\\n\\n"
+        "| Field | Details |\\n|---|---|\\n| Occupation | Singer and television personality |\\n\\n"
+        "## Background and early life\\nRelevant supported background.\\n\\n"
+        "## Career\\nRelevant supported career.\\n\\n"
+        "## Major work and contributions\\nRelevant supported work.\\n\\n"
+        "## Influence and legacy\\nRelevant supported influence."
+    )
+    assert _has_markdown_table(formatted_biography.splitlines())
+    assert not _person_answer_needs_retry(formatted_biography, require_wikipro=True)
+
+
+def test_wikipro_format_audit_reports_table_and_section_gaps():
+    answer = (
+        "# Example Person\\n\\n"
+        "A sufficiently substantial biography with enough words to trigger the WikiPro "
+        "format audit and verify the profile layout requirements for a reference article.\\n\\n"
+        "## Background\\nMore background.\\n\\n"
+        "## Career\\nCareer details.\\n\\n"
+        "## Legacy\\nInfluence details."
+    )
+    result = _verify_answer_format(answer, {
+        "intent": "person",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["status"] == "review_required"
+    assert "missing_wikipro_facts_table" in result["warnings"]
+    assert result["checks"]["wikipro_facts_table_present_when_required"] is False
+
+
 def test_wikipedia_biography_fallback_requires_a_retrieved_wikipedia_extract_and_cites_it():
     source = {
         "title": "Jake Zyrus",
@@ -66,6 +110,8 @@ def test_wikipedia_biography_fallback_requires_a_retrieved_wikipedia_extract_and
     )
     assert answer.startswith("# Jake Zyrus")
     assert "Charice Pempengco" in answer
+    assert "| Field | Details |" in answer
+    assert "## Career and major work" in answer
     assert "[Jake Zyrus](https://en.wikipedia.org/wiki/Jake_Zyrus)" in answer
     assert _wikipedia_biography_fallback([{
         **source,
@@ -138,10 +184,20 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
         assert "BIOGRAPHY RECOVERY RETRY" in messages[0]["content"]
         answer = (
             "# Jake Zyrus\n\nJake Zyrus, formerly known professionally as Charice Pempengco, "
-            "is a Filipino singer and television personality. He gained international recognition "
-            "through television performances and later appeared in Glee as Sunshine Corazon. "
-            "He also served as a judge on The X Factor Philippines. His recorded work includes "
-            "international releases and performances that introduced him to audiences around the world."
+            "is a Filipino singer and television personality known internationally through music "
+            "and television appearances.\n\n"
+            "| Field | Details |\n|---|---|\n"
+            "| Former professional name | Charice Pempengco |\n"
+            "| Occupation | Filipino singer and television personality |\n\n"
+            "## Background and early life\n"
+            "The retrieved reference connects the queried former professional name with Jake Zyrus.\n\n"
+            "## Career\n"
+            "The artist gained international recognition through television performances and later appeared "
+            "in Glee as Sunshine Corazon.\n\n"
+            "## Major work and contributions\n"
+            "The source also records a judging role on The X Factor Philippines.\n\n"
+            "## Influence and legacy\n"
+            "These appearances are part of the public career documented in the supplied reference."
         )
         options["_sifo_token_callback"](answer)
         return answer
@@ -184,6 +240,8 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
         assert frames[-1]["sifo"]["coordinator"]["evidence_status"] == "web_page_extracts_available"
         assert frames[-1]["sifo"]["coordinator"]["biography_recovery"]["attempted"] is True
         assert frames[-1]["sifo"]["coordinator"]["biography_recovery"]["succeeded"] is True
+        assert frames[-1]["sifo"]["answer_format_verification"]["format_profile"] == "wikipro"
+        assert frames[-1]["sifo"]["answer_format_verification"]["checks"]["wikipro_facts_table_present_when_required"] is True
     finally:
         server.shutdown()
         server.server_close()

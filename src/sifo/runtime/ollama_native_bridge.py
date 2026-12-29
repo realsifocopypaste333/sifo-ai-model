@@ -40,6 +40,7 @@ RESPONSE QUALITY AND FORMAT
 - Write polished, well-spaced Markdown. Separate paragraphs with a blank line.
 - Use a clear title and useful section headings for substantial explanations; do not add headings to a one-sentence answer.
 - Use bullets for short enumerations, numbered steps for procedures, and tables only when they improve comparison.
+- For a substantial public-person biography, use the deterministic SIFO WikiPro profile: canonical title, concise lead, a compact facts table, then ordered biography sections and cited sources. Fill table cells only with supported facts; omit unknown fields.
 - For a person, organization, technology, or historical topic, identify the subject directly first, then explain the relevant background and contributions in a coherent, factual structure.
 - Benign public-figure biography questions are answerable. Do not apologise or refuse solely because the requested name is an earlier professional name or contains a minor spelling error; resolve the canonical identity from reliable retrieved evidence.
 - Use the person's current publicly used name and pronouns when reliable sources establish them. Mention a former professional/stage name only to connect the identity or explain historical credits.
@@ -1809,6 +1810,21 @@ class NativeBridgeError(RuntimeError):
     """The native SIFO bridge cannot safely serve the requested model."""
 
 
+def _has_markdown_table(lines: Iterable[str]) -> bool:
+    """Return True only for a Markdown table with a header, separator, and data row."""
+    material = list(lines)
+    for index in range(len(material) - 2):
+        header = material[index].strip()
+        separator = material[index + 1].strip()
+        data = material[index + 2].strip()
+        if "|" not in header or "|" not in data:
+            continue
+        cells = [cell.strip() for cell in separator.strip("|").split("|")]
+        if len(cells) >= 2 and all(re.fullmatch(r":?-{3,}:?", cell) for cell in cells):
+            return True
+    return False
+
+
 def _verify_answer_format(
     answer: str,
     answer_plan: Mapping[str, Any] | None = None,
@@ -1830,6 +1846,13 @@ def _verify_answer_format(
     ]
     first_content = next((line.strip() for line in lines if line.strip()), "")
     has_title = bool(re.match(r"^#\s+\S", first_content))
+    has_markdown_table = _has_markdown_table(lines)
+    h2_count = sum(1 for line in lines if re.match(r"^##\s+\S", line.strip()))
+    wikipro_required = (
+        intent == "person"
+        and variation.get("depth") != "brief"
+        and plan.get("format_profile", "wikipro") == "wikipro"
+    )
     fence_prefix = re.escape(chr(96) * 3)
     code_fence_count = sum(
         1 for line in lines if re.match(r"^\s*" + fence_prefix, line)
@@ -1855,6 +1878,11 @@ def _verify_answer_format(
         and not has_title
     ):
         warnings.append("missing_canonical_title")
+    if wikipro_required and len(words) >= 35:
+        if not has_markdown_table:
+            warnings.append("missing_wikipro_facts_table")
+        if h2_count < 3:
+            warnings.append("missing_wikipro_sections")
 
     structured_families = {
         "person", "place", "cause", "programming", "troubleshooting",
@@ -1889,6 +1917,8 @@ def _verify_answer_format(
         "word_count": len(words),
         "heading_count": len(heading_rows),
         "has_title": has_title,
+        "has_markdown_table": has_markdown_table,
+        "format_profile": "wikipro" if wikipro_required else "standard",
         "code_fence_count": code_fence_count,
         "warnings": list(dict.fromkeys(warnings)),
         "checks": {
@@ -1897,6 +1927,12 @@ def _verify_answer_format(
             "heading_hierarchy_valid": "heading_level_skip" not in warnings,
             "canonical_title_present_when_required": "missing_canonical_title" not in warnings,
             "section_headings_present_when_required": "missing_section_headings" not in warnings,
+            "wikipro_facts_table_present_when_required": (
+                not wikipro_required or "missing_wikipro_facts_table" not in warnings
+            ),
+            "wikipro_sections_present_when_required": (
+                not wikipro_required or "missing_wikipro_sections" not in warnings
+            ),
         },
         "limitations": (
             "This is a structural Markdown audit, not a factuality, citation-support, or semantic-quality "
@@ -1905,8 +1941,10 @@ def _verify_answer_format(
     }
 
 
-def _person_answer_needs_retry(answer: str, *, brief: bool = False) -> bool:
-    """Detect apology-only or clearly incomplete public-person answers before streaming them."""
+def _person_answer_needs_retry(
+    answer: str, *, brief: bool = False, require_wikipro: bool = False
+) -> bool:
+    """Detect refusal-only, incomplete, or structurally non-WikiPro biographies."""
     text = re.sub(r"\s+", " ", str(answer or "")).strip()
     if not text:
         return True
@@ -1919,7 +1957,16 @@ def _person_answer_needs_retry(answer: str, *, brief: bool = False) -> bool:
     )
     if apology:
         return True
-    return len(words) < (12 if brief else 35)
+    if len(words) < (12 if brief else 35):
+        return True
+    if require_wikipro:
+        lines = text.splitlines()
+        first_line = next((line.strip() for line in lines if line.strip()), "")
+        has_title = bool(re.match(r"^#\s+\S", first_line))
+        h2_count = sum(1 for line in lines if re.match(r"^##\s+\S", line.strip()))
+        if not has_title or not _has_markdown_table(lines) or h2_count < 3:
+            return True
+    return False
 
 
 def _biography_result_text(value: Any, buffered: Iterable[str]) -> str:
@@ -1992,34 +2039,79 @@ def _wikipedia_biography_fallback(
         r"\bis\s+(?:a|an)\s+([^.!?]{3,110})", body, re.IGNORECASE
     )
     role = re.sub(r"\s+", " ", role_match.group(1)).strip(" ,;:") if role_match else ""
-    facts: list[str] = []
-    if alias and alias.casefold() != title.casefold():
-        facts.append(
-            f"The article links {title} with the earlier professional name {alias}."
-        )
-    if role:
-        facts.append(f"It describes the artist as {role}.")
     folded = body.casefold()
+    facts: list[str] = []
+    table_rows = ["| Field | Details |", "|---|---|"]
+    lead_parts: list[str] = []
+    career_parts: list[str] = []
+    recognition_parts: list[str] = []
+    if role:
+        table_rows.append(f"| Occupation | {role} |")
+        lead_parts.append(f"{title} is described as {role}.")
+    if alias and alias.casefold() != title.casefold():
+        table_rows.append(f"| Former professional name | {alias} |")
+        lead_parts.append(
+            f"The retrieved article connects {title} with the earlier professional name {alias}."
+        )
+        facts.append(f"The article links {title} with the earlier professional name {alias}.")
     if "glee" in folded and "sunshine corazon" in folded:
-        facts.append("It also records an appearance in the television series Glee as Sunshine Corazon.")
+        table_rows.append("| Notable television role | Sunshine Corazon in Glee |")
+        career_parts.append(
+            "The retrieved extract records an appearance in the television series Glee as Sunshine Corazon."
+        )
     if "the x factor philippines" in folded and "judge" in folded:
-        facts.append("The article also notes a judging role on The X Factor Philippines.")
+        table_rows.append("| Television work | Judge on The X Factor Philippines |")
+        career_parts.append(
+            "The extract also records a judging role on The X Factor Philippines."
+        )
     if "ellen degeneres" in folded and "oprah winfrey" in folded:
-        facts.append(
-            "It connects the artist's international recognition with appearances on "
+        recognition_parts.append(
+            "The extract connects the artist's international recognition with appearances on "
             "The Ellen DeGeneres Show and The Oprah Winfrey Show."
         )
-    if not facts:
+    if not facts and not role and not career_parts and not recognition_parts:
         return ""
     qualification = (
-        "This summary is based on a retrieved Wikipedia page extract."
+        "This concise profile is based on a retrieved Wikipedia page extract."
         if full_page else
         "This is a limited summary of a Wikipedia search extract, not a full-page review."
     )
+    indonesian = bool(re.search(
+        r"\b(siapa|apa|jelaskan|ceritakan|biografi|riwayat)\b",
+        str(query or ""), re.IGNORECASE
+    ))
+    if indonesian:
+        table_rows[0] = "| Aspek | Informasi |"
+        lead = " ".join(lead_parts) or f"{title} merupakan tokoh yang dibahas dalam sumber Wikipedia yang ditemukan."
+        sections = [
+            "## Latar belakang dan identitas",
+            " ".join(lead_parts) or f"Sumber yang ditemukan mengidentifikasi subjek sebagai {title}.",
+            "## Karier dan karya utama",
+            " ".join(career_parts) or "Rincian karier tambahan tidak tersedia dalam cuplikan yang diperoleh.",
+            "## Pengakuan dan pengaruh",
+            " ".join(recognition_parts) or "Cuplikan yang diperoleh tidak memberikan rincian tambahan yang cukup untuk bagian ini.",
+        ]
+        source_heading = "## Sumber dan batasan"
+        qualifier = "Profil ringkas ini disusun dari ekstrak Wikipedia yang berhasil diambil."
+        if not full_page:
+            qualifier = "Ini ringkasan terbatas dari cuplikan hasil pencarian Wikipedia, bukan telaah seluruh halaman."
+    else:
+        lead = " ".join(lead_parts) or f"{title} is the person identified in the retrieved Wikipedia reference."
+        sections = [
+            "## Background and identity",
+            " ".join(lead_parts) or f"The retrieved source identifies the subject as {title}.",
+            "## Career and major work",
+            " ".join(career_parts) or "The retrieved extract does not provide enough additional career detail for this section.",
+            "## Recognition and influence",
+            " ".join(recognition_parts) or "The retrieved extract does not provide enough additional detail for this section.",
+        ]
+        source_heading = "## Sources and limitations"
+        qualifier = qualification
     return (
-        f"# {title}\n\n"
-        + " ".join(facts)
-        + f"\n\n## Source\n- [{title}]({url})\n\n_{qualification}_"
+        f"# {title}\n\n{lead}\n\n"
+        + "\n".join(table_rows)
+        + "\n\n" + "\n\n".join(sections)
+        + f"\n\n{source_heading}\n- [{title}]({url})\n\n_{qualifier}_"
     )
 
 
@@ -4070,7 +4162,13 @@ def create_native_ollama_server(
                             isinstance(variation, Mapping)
                             and variation.get("depth") == "brief"
                         )
-                        if _person_answer_needs_retry(first_answer, brief=brief_biography):
+                        require_wikipro = bool(
+            isinstance(answer_plan, Mapping)
+            and answer_plan.get("format_profile") == "wikipro"
+        )
+        if _person_answer_needs_retry(
+            first_answer, brief=brief_biography, require_wikipro=require_wikipro
+        ):
                             biography_recovery["attempted"] = True
                             _set_state(
                                 request_id,
@@ -4091,10 +4189,14 @@ def create_native_ollama_server(
                                 "Your previous answer did not answer the question. This is a benign request "
                                 "for a public person's biography; do not apologise or refuse. Use the retrieved "
                                 "reference block already present in the conversation. Resolve the queried name "
-                                "to the canonical person only when the evidence connects them. Start with the "
-                                "canonical name, then write a substantive, well-structured biography with a "
-                                "lead, background/career, major work, and influence. Cite only supplied sources. "
-                                "If a fact is unavailable, omit or qualify it rather than refusing the request."
+                                "to the canonical person only when the evidence connects them. Produce the fixed "
+                                "WikiPro biography schema: one H1 canonical title; a 2–3 sentence lead; a compact "
+                                "two-column Markdown facts table containing only supported values; then at least "
+                                "three H2 sections in stable order covering background, career, major work or "
+                                "contributions, and influence or legacy; finish with cited sources and limitations. "
+                                "Localise table labels and section headings to the user's language. Do not invent "
+                                "dates, identities, affiliations, achievements, or table values. Cite only supplied "
+                                "sources. If a fact is unavailable, omit or qualify it rather than refusing the request."
                             )
                             reset_streamed_answer()
                             biography_token_buffer.clear()
@@ -4106,7 +4208,11 @@ def create_native_ollama_server(
                             except Exception as retry_exc:
                                 retry_answer = ""
                                 biography_recovery["retry_error"] = retry_exc.__class__.__name__
-                            if _person_answer_needs_retry(retry_answer, brief=brief_biography):
+                            if _person_answer_needs_retry(
+                                retry_answer,
+                                brief=brief_biography,
+                                require_wikipro=require_wikipro,
+                            ):
                                 fallback_answer = _wikipedia_biography_fallback(evidence_sources, latest_user_query)
                                 if fallback_answer:
                                     reset_streamed_answer()

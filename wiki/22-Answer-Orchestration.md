@@ -72,3 +72,10 @@ The web policy keeps greetings, short conversational messages, assistant self-id
 
 
 The coordinator labels Wikipedia revision timestamps as last-revised dates rather than publication dates. Its domain-diversity count does not prove that sources are editorially independent. The Settings review queue can nominate both question families and individual variation choices for human evaluation; it never changes the catalogue or trains the model automatically.
+
+
+## WikiPro biographical profile
+
+Substantial public-person biographies use a stable WikiPro layout by default: canonical title, a concise identifying lead, a compact facts table, then ordered sections for background, career, major work or contributions, and influence or legacy. The table includes only facts supported by retrieved references; missing dates, affiliations, awards, and other unknown fields are omitted rather than guessed. Brief answers and explicit user-requested formats take precedence.
+
+A post-generation format audit checks the title, Markdown table, section structure, and code fences. When a sourced biography misses the required WikiPro structure or is only an apology/incomplete response, the bridge performs one controlled retry. If that still fails, a conservative extractive fallback is available only when a relevant Wikipedia extract was actually retrieved. This makes the layout repeatable without pretending the format audit proves factual accuracy.

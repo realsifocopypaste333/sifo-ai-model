@@ -72,3 +72,10 @@ Kebijakan web mempertahankan sapaan, pesan percakapan singkat, pertanyaan identi
 
 
 Koordinator memberi label timestamp revisi Wikipedia sebagai tanggal terakhir diperbarui, bukan tanggal publikasi. Jumlah keragaman domain tidak membuktikan bahwa sumber independen secara editorial. Antrean review di Settings dapat merekomendasikan keluarga pertanyaan maupun pilihan variasi tertentu untuk evaluasi manusia; sistem tidak pernah mengubah katalog atau melatih model secara otomatis.
+
+
+## Profil biografi WikiPro
+
+Biografi tokoh publik yang substantif menggunakan tata letak WikiPro yang stabil: judul dengan nama kanonis, lead singkat yang menjelaskan identitas, tabel fakta ringkas, lalu bagian berurutan tentang latar belakang, karier, karya atau kontribusi utama, serta pengaruh atau warisan. Tabel hanya memuat fakta yang didukung referensi yang benar-benar diambil. Tanggal, afiliasi, penghargaan, atau informasi lain yang tidak diketahui dihilangkan, bukan ditebak. Jawaban singkat dan format khusus yang diminta pengguna tetap diprioritaskan.
+
+Audit format setelah generasi memeriksa judul, tabel Markdown, struktur bagian, dan code fence. Jika biografi dengan sumber tidak mengikuti struktur WikiPro atau hanya berisi permintaan maaf/jawaban tidak lengkap, bridge melakukan satu retry terkontrol. Jika retry tetap gagal, fallback ekstraktif yang konservatif hanya tersedia ketika ekstrak Wikipedia yang relevan benar-benar berhasil diambil. Dengan demikian tata letak menjadi konsisten tanpa mengklaim bahwa audit format membuktikan kebenaran faktual.
