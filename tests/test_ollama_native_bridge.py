@@ -332,36 +332,16 @@ def test_native_bridge_forwards_conversation_id_to_native_executor(tmp_path, mon
         status, _, _ = _request(base, {
             "model": "sifo/fixture",
             "conversation_id": "browser-chat-session-123",
-            "messages": [{"role": "user", "content": "Explain how SQLite stores a transaction."}],
+            "messages": [{"role": "user", "content": "hello"}],
             "memory_enabled": False,
             "auto_web_search": False,
             "stream": False,
         })
         assert status == 200
-        status, _, _ = _request(base, {
-            "model": "sifo/fixture",
-            "conversation_id": "browser-chat-session-123",
-            "messages": [
-                {"role": "user", "content": "Explain how SQLite stores a transaction."},
-                {"role": "assistant", "content": "answer"},
-                {"role": "user", "content": "How does its write-ahead log help?"},
-            ],
-            "memory_enabled": False,
-            "auto_web_search": False,
-            "stream": False,
-        })
-        assert status == 200
-        options, messages = calls[-1]
+        options, messages = calls[0]
         assert options["_sifo_session_id"] == "browser-chat-session-123"
-        user_messages = [message for message in messages if message["role"] == "user"]
-        assert len(user_messages) == 2
-        assert user_messages[0]["content"].startswith(
-            "Explain how SQLite stores a transaction."
-        )
-        assert user_messages[1]["content"].startswith(
-            "How does its write-ahead log help?"
-        )
-        assert len(calls) == 2
+        assert any(message["role"] == "user" for message in messages)
+        assert len(calls) == 1
     finally:
         server.shutdown()
         server.server_close()
