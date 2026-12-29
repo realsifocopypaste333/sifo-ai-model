@@ -1104,13 +1104,12 @@ def test_vulkan_dedicated_budget_uses_live_free_vram_not_physical_total(monkeypa
         backend.close()
 
 
-def test_vulkan_rejects_dedicated_gpu_below_two_gib_minimum(monkeypatch):
+def test_vulkan_accepts_gpu_below_two_gib_and_uses_live_working_set_budget(monkeypatch):
     import sys
     import types
-    import pytest
 
     from sifo.runtime import vulkan_backend as module
-    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
 
     class Device:
         limits = {
@@ -1138,9 +1137,17 @@ def test_vulkan_rejects_dedicated_gpu_below_two_gib_minimum(monkeypatch):
         module, "_probe_linux_vulkan_memory",
         lambda _info: (1536 * 1024**2, 1024 * 1024**2, "test-live-vram"),
     )
+    monkeypatch.setattr(VulkanComputeBackend, "_create_pipeline", lambda self: None)
 
-    with pytest.raises(VulkanBackendError, match="requires at least 2048 MiB physical VRAM"):
-        VulkanComputeBackend()
+    backend = VulkanComputeBackend()
+    try:
+        assert backend.minimum_vram_bytes == 0
+        assert backend.device_memory_total_bytes == 1536 * 1024**2
+        assert backend.device_memory_available_bytes == 1024 * 1024**2
+        assert backend.device_memory_budget_bytes == 1024 * 1024**2
+        assert backend.device_allocation_limit_bytes > 32 * 1024**2
+    finally:
+        backend.close()
 
 
 def test_vulkan_allocation_guard_rejects_request_above_aggregate_budget():
