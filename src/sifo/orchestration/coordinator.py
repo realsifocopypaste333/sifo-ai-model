@@ -387,6 +387,8 @@ def _build_answer_contract(
         "version": "answer-contract-v1",
         "request_mode": mode,
         "intent": intent,
+        "scenario_id": route.get("scenario_id"),
+        "workflow_stage_count": len(route.get("workflow_blueprint") or []),
         "routing_confidence": round(confidence, 2),
         "routing_confidence_is_factual_probability": False,
         "routing_note": routing_note,
@@ -685,7 +687,13 @@ class SIFOCoordinator:
         )
         route_id = int(route["route_id"])
         plan_steps = [
-            {"step": "question_routing", "status": "completed", "intent": route.get("intent")},
+            {
+                "step": "question_routing",
+                "status": "completed",
+                "intent": route.get("intent"),
+                "scenario_id": route.get("scenario_id"),
+                "workflow_stage_count": len(route.get("workflow_blueprint") or []),
+            },
             {
                 "step": "local_memory_retrieval",
                 "status": (
@@ -844,7 +852,9 @@ class SIFOCoordinator:
             )
         return (
             "[SIFO COORDINATOR — EVIDENCE AND EXECUTION PLAN]\n"
-            f"Intent: {route.get('intent')} | Decision: {decision} | Reason: {reason}\n"
+            f"Intent: {route.get('intent')} | Scenario: {route.get('scenario_id')} | "
+            f"Stages: {len(route.get('workflow_blueprint') or [])} | "
+            f"Decision: {decision} | Reason: {reason}\n"
             f"Local sources: {local_metrics.get('source_count', 0)}; "
             f"local lexical coverage: {local_metrics.get('coverage', 0.0):.2f}\n"
             f"Web planned: {web_planned}; attempted: {web_attempted}; "
