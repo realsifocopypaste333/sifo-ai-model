@@ -310,11 +310,7 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                     if (
                         not isinstance(exc, NativeBridgeError)
                         and not emitted_output
-                        and cancel_event is None or (
-                            not isinstance(exc, NativeBridgeError)
-                            and not emitted_output
-                            and (cancel_event is None or not cancel_event.is_set())
-                        )
+                        and (cancel_event is None or not cancel_event.is_set())
                     ):
                         from sifo.runtime.vulkan_backend import VulkanBackendError
                         backend = getattr(graph, "backend", None)
