@@ -103,30 +103,31 @@ def _compact_orchestration_guidance(
     depth = str(variation.get("depth") or "balanced")[:24]
 
     lines = [
-        f"[SIFO ROUTE] intent={intent}; depth={depth}; evidence={evidence}.",
-        "Answer directly in the user's language. Use only supplied evidence and cite only supplied "
-        "[S#]/URLs; never invent facts or sources. State uncertainty.",
+        f"[SIFO ROUTE] Intent={intent}; depth={depth}; evidence={evidence}.",
+        "Answer directly in the user's language. Use well-spaced Markdown. Use supplied evidence only; "
+        "cite supplied [S#]/URLs; never invent facts or sources. State evidence gaps and uncertainty.",
     ]
     planner_guidance = plan.get("guidance")
     if isinstance(planner_guidance, str):
         family_marker = "[GIT-VERSIONED FAMILY FORMAT]"
         marker_index = planner_guidance.find(family_marker)
         if marker_index >= 0:
-            # Preserve a small trusted format-contract excerpt for downstream
-            # integrations without passing the complete planner prompt.
+            # Keep only a bounded excerpt of the versioned format contract.
             lines.append(planner_guidance[marker_index:marker_index + 256])
     if plan.get("follow_up") is True:
         lines.append("Resolve references using the conversation history; do not change the established subject.")
     if _plan_requires_wikipro(plan):
         if intent == "person":
             lines.append(
-                "WikiPro biography: H1, 2–3 sentence lead, facts table, two-column TOC, then Background, "
-                "Career, Major work, Influence and legacy, and final Sources and limitations. Use only supported facts."
+                "WIKIPRO BIOGRAPHY FORMAT: one H1, 2–3 sentence lead, two-column facts table and TOC; "
+                "sections Background and early life, Career, Major work and contributions, Influence and legacy; "
+                "final H2 Sources and information limitations. Answer benign public biographies directly; "
+                "do not refuse for former names or typos. Use supported facts and state evidence gaps."
             )
         else:
             lines.append(
-                "WikiPro article: H1, brief direct lead, facts table, two-column TOC, at least three useful "
-                "H2 sections, and final Sources and limitations. Keep it factual; mark evidence gaps."
+                "WIKIPRO ARTICLE FORMAT: H1, brief lead, facts table, two-column TOC, at least three useful "
+                "H2 sections, and final H2 Sources and information limitations. Keep it factual; state evidence gaps."
             )
     if intent == "programming":
         lines.append("For substantial code tasks, provide runnable code, usage, edge cases, and focused tests.")
@@ -4584,7 +4585,16 @@ def create_native_ollama_server(
 
                 domain_guidance = _domain_accuracy_guidance(latest_user_query)
                 if domain_guidance:
-                    _append_turn_context("\n\n" + domain_guidance)
+                    if self.path == "/api/chat":
+                        _append_turn_context("\n\n" + domain_guidance)
+                    else:
+                        domain_target = max(
+                            (index for index, message in enumerate(normalised)
+                             if message.get("role") == "user"),
+                            default=-1,
+                        )
+                        if domain_target >= 0:
+                            normalised[domain_target]["content"] += "\n\n" + domain_guidance
 
                 # Retrying doubles inference time and cannot repair text already sent
                 # to a streaming client. Stream every token immediately; retries are
