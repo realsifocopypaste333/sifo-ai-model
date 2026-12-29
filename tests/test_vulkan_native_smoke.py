@@ -28,6 +28,7 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         allow_software_adapter=True,
         weight_cache_bytes=32 * 1024 * 1024,
         max_binding_bytes=8 * 1024 * 1024,
+        available_device_memory_bytes=512 * 1024 * 1024,
     )
     try:
         rng = np.random.default_rng(20261229)
