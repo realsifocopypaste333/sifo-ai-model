@@ -4,7 +4,7 @@ REPO="realsifocopypaste333/sifo-ai-model"
 SIFO_HOME="$HOME/.local/share/sifo"
 BIN_DIR="$HOME/.local/bin"
 DB="$SIFO_HOME/models/olmo3-native.sqlite3"
-SIFO_BACKEND="${SIFO_BACKEND:-auto}"
+SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"
 case "$SIFO_BACKEND" in
   auto|cpu|vulkan) ;;
   *) printf "Unsupported SIFO_BACKEND: %s (use auto, cpu or vulkan).\n" "$SIFO_BACKEND" >&2; exit 2 ;;
@@ -211,8 +211,8 @@ else
   printf '  Debian/Ubuntu AMD/Intel: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
   printf '  NVIDIA: install the matching vendor driver for this kernel, then reboot.\n'
   printf '  Check with: vulkaninfo --summary\n'
-  if [[ "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
-    die "SIFO_REQUIRE_VULKAN=1 but a hardware Vulkan adapter could not be initialized."
+  if [[ "$SIFO_BACKEND" == "vulkan" || "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
+    die "A hardware Vulkan adapter is required by the selected backend, but it could not be initialized."
   fi
 fi
 
