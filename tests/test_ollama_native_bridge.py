@@ -2417,7 +2417,7 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         )
         assert "well-spaced Markdown" in system
         assert "[SIFO ROUTE] Intent=person" in turn_context
-        assert "Identify the person and canonical name first" in turn_context
+        assert "Answer blueprint:" in turn_context
         assert "Composition choices:" in turn_context
         assert "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT" in turn_context
         assert "WIKIPRO BIOGRAPHY FORMAT" in turn_context
