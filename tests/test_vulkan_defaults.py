@@ -100,10 +100,9 @@ def test_forced_vulkan_skips_auto_benchmark(monkeypatch):
     assert report["reason"] == "vulkan_forced_full_resident_weights"
 
 
-def test_forced_vulkan_fails_closed_if_the_full_model_does_not_fit(monkeypatch):
+def test_forced_vulkan_streams_weights_when_full_model_does_not_fit(monkeypatch):
     import sys
     import types
-    import pytest
 
     from sifo.cli import _select_olmo3_backend
 
@@ -117,7 +116,7 @@ def test_forced_vulkan_fails_closed_if_the_full_model_does_not_fit(monkeypatch):
             self.closed = True
 
         def benchmark_batch_one(self, **kwargs):
-            raise AssertionError("forced Vulkan must fail before running the benchmark")
+            raise AssertionError("forced Vulkan must not auto-select CPU")
 
     backend = FakeBackend()
     module = types.ModuleType("sifo.runtime.vulkan_backend")
@@ -128,9 +127,14 @@ def test_forced_vulkan_fails_closed_if_the_full_model_does_not_fit(monkeypatch):
         projection_weight_format="int8",
         device_projection_cache_bytes_int8=101,
     )
-    with pytest.raises(RuntimeError, match="Explicit Vulkan mode is fail-closed"):
-        _select_olmo3_backend(model, "vulkan", log=lambda _: None)
-    assert backend.closed is True
+    logs = []
+    selected, report = _select_olmo3_backend(model, "vulkan", log=logs.append)
+    assert selected is backend
+    assert backend.closed is False
+    assert report["selected"] is True
+    assert report["reason"] == "vulkan_forced_streamed_weights"
+    assert report["weight_mode"] == "streamed"
+    assert any("bounded tile-by-tile GPU uploads" in line for line in logs)
 
 
 def test_auto_uses_cpu_instead_of_streaming_weights_when_gpu_cache_is_too_small(monkeypatch):
