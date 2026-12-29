@@ -19,7 +19,7 @@ The current implementation is an experimental OLMo 3 reference path. The long-te
 - [Building SIFO from Scratch](17-Building-SIFO-from-Scratch.md) — a detailed, code-oriented walkthrough from a clean checkout through SQLite storage, model import, native inference, orchestration, chat, tests, and packaging.
 - [Continuous Learning and Knowledge Memory](18-Continuous-Learning-and-Knowledge-Memory.md) — opt-in, reviewed SQLite knowledge available across Native Chat conversations.
 - [Installation and Operations](03-Installation-and-Operations.md) — prerequisites, disk checks, lifecycle commands and uninstall.
-- [Branching and Clean Synchronization](19-Branching-and-Clean-Synchronization.md) — master versus sifo-native-ai-004, local MATCH verification, safe updates, and installation from an existing checkout.
+- [Branching and Clean Synchronization](19-Branching-and-Clean-Synchronization.md) — the active integration branch `sifo-ai-native-004`, local MATCH verification, safe updates, and installation from an existing checkout.
 
 ## How SIFO works
 
@@ -42,7 +42,7 @@ The current implementation is an experimental OLMo 3 reference path. The long-te
 
 ## What is current, and what is future?
 
-The current native reference is OLMo 3 1B Stage 4 Instruct, stored in SQLite and executed by SIFO's native runtime. The SQLite-Git orchestration engine has deterministic no-model actions and a separate optional Ollama-compatible planner connector. Native OLMo inference does not require the stock Ollama daemon or llama.cpp.
+The current native reference is OLMo 3 1B Stage 4 Instruct, stored in SQLite and executed by SIFO's native runtime. On a compatible physical Vulkan GPU, Vulkan is mandatory for all model computation; CPU model inference is allowed only when no compatible physical Vulkan GPU exists. SQLite tensor reads and bounded host-RAM staging may use CPU, but RAM staging is only the transfer path into Vulkan, not CPU inference. Full device-resident tensors/KV-cache and end-to-end Vulkan attention/MLP/logits are still unfinished acceptance work. The SQLite-Git orchestration engine has deterministic no-model actions and a separate optional Ollama-compatible planner connector. Native OLMo inference does not require the stock Ollama daemon or llama.cpp.
 
 The ambition to convert and run a broad range of language, vision, audio and multimodal models is a long-term architecture goal. Each model family requires its own importer, processor/tokenizer support, native operators and compatibility tests. The chat now supports multi-file uploads, SQLite-backed storage, document extraction and media previews. Full image, audio and video understanding still requires local processors and compatible native models.
 
