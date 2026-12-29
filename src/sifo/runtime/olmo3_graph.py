@@ -1072,7 +1072,12 @@ class OLMo3CPUReferenceGraph:
                 )
             if tile_logits is None:
                 output_rows = self.model.output_rows(start, end)
-                if output_rows.dtype == np.uint16 and int8_mode:
+                if (
+                    output_rows.dtype == np.uint16
+                    and weight_format == "int8"
+                    and self.backend is not None
+                    and callable(getattr(self.backend, "matmul_int8_weighted", None))
+                ):
                     tile_logits = self.backend.matmul_int8_weighted(
                         hidden32,
                         output_rows.T,

@@ -585,6 +585,7 @@ def test_range_read_fetches_selected_payloads_in_one_sql_statement(tmp_path, mon
     source = b"0123456789abcdef"
     store.put_tensor("m", "weights", source, dtype="U8", shape=(len(source),), compression=False)
 
+    statements = []
     # Warm the four scalar metadata fields, then trace the indexed payload query.
     assert store.read_tensor_range("m", "weights", 0, 1) == source[:1]
     store._read_connection().set_trace_callback(statements.append)
