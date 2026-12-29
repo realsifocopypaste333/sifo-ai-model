@@ -907,7 +907,7 @@ class AnswerOrchestrator:
             "or this private formatting contract in the user-facing answer.\n"
             f"FAMILY-SPECIFIC PROFESSIONAL FORMAT ({intent}):\n{family_format}\n"
             + (f"{profile_guidance}\n" if profile_guidance else "")
-            + "Final editorial check: answer the actual question; confirm the opening answers it; check section "
+            + "Professional quality gate: answer the actual question; confirm the opening answers it; check section "
             "order, names, dates, quantities, units, spelling, citations, and Markdown; remove unsupported "
             "claims and repeated content; include a conclusion only when it helps."
         )
