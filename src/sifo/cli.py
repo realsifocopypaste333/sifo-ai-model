@@ -109,7 +109,7 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
             reason = (
                 f"Vulkan weight cache is too small for the complete model: "
                 f"need {required_mib} MiB, configured {available_mib} MiB. "
-                "Increase SIFO_VULKAN_WEIGHT_CACHE_MIB or use --backend cpu explicitly."
+                "This model will use the CPU reference backend on this GPU."
             )
             backend.close()
             backend = None
