@@ -112,17 +112,21 @@ def test_kv_cache_uses_ring_window_for_swa_and_full_context_for_global_layers():
     np.testing.assert_array_equal(full[0, :, 0], [0, 1, 2, 3, 4])
 
 
-def test_kv_cache_truncate_rolls_back_absolute_lengths_and_releases_empty_cache():
+def test_kv_cache_allocates_capacity_on_demand_and_bounds_rollback_after_ring_wrap():
     profile = OLMo3Profile.from_config(_config())
     cache = OLMo3KVCache(profile, context_tokens=8)
-    for position in range(6):
+    first = np.ones((1, 2), dtype=np.float32)
+    cache.append(3, 0, first, first)
+    assert cache._layers[3].keys.shape[1] == 1
+    assert cache.nbytes < 8 * 1 * 2 * 2 * np.dtype(np.float16).itemsize
+
+    for position in range(1, 6):
         key = np.full((1, 2), position, dtype=np.float32)
         cache.append(0, position, key, key)
         cache.append(3, position, key, key)
-    assert cache.nbytes > 0
-    cache.truncate(3)
-    assert cache.length(0) == 3
-    assert cache.length(3) == 3
+    assert cache._layers[0].keys.shape[1] == 3
+    assert not cache.can_truncate(3)
+    assert cache.can_truncate(6)
     cache.truncate(0)
     assert cache.nbytes == 0
     assert cache.length(0) == 0

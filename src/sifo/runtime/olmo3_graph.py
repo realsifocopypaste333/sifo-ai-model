@@ -569,38 +569,87 @@ class OLMo3KVCache:
 
     @property
     def nbytes(self) -> int:
-        """Bytes currently allocated for K/V payloads (not reserved array capacity)."""
+        """Bytes allocated by the current K/V arrays, including their growth headroom."""
         return sum(
             int(layer.keys.nbytes + layer.values.nbytes)
             for layer in self._layers.values()
         )
 
+    def can_truncate(self, length: int) -> bool:
+        """Whether every layer still physically contains the requested prefix."""
+        if not isinstance(length, int) or isinstance(length, bool) or length < 0:
+            return False
+        if length == 0:
+            return True
+        if set(self._layers) != set(range(self.profile.layers)):
+            return False
+        for layer_index, layer in self._layers.items():
+            if length > layer.length:
+                return False
+            kind = self.profile.layer_types[layer_index]
+            allocated = int(layer.keys.shape[1])
+            # A wrapped sliding-window ring has overwritten the beginning of
+            # its current prefix. It can only be reused without rollback.
+            if kind == "sliding_attention" and layer.length > allocated and length < layer.length:
+                return False
+        return True
+
     def truncate(self, length: int) -> None:
-        """Roll every layer back to an already-computed absolute token prefix."""
+        """Roll every layer back only when all required K/V tokens remain present."""
         if not isinstance(length, int) or isinstance(length, bool) or length < 0:
             raise ValueError("KV cache rollback length must be a non-negative integer")
+        if not self.can_truncate(length):
+            raise OLMo3OperatorError(
+                "requested KV prefix is no longer available in the sliding-window cache"
+            )
         if length == 0:
             self._layers.clear()
             return
-        if set(self._layers) != set(range(self.profile.layers)):
-            raise OLMo3OperatorError("cannot reuse an incomplete transformer KV cache")
-        for layer_index, layer in self._layers.items():
-            if length > layer.length:
-                raise OLMo3OperatorError("KV cache rollback cannot move beyond computed tokens")
+        for layer in self._layers.values():
             layer.length = length
+
+    def _max_layer_capacity(self, layer_index: int) -> int:
+        kind = self.profile.layer_types[layer_index]
+        return (
+            min(self.context_tokens, self.profile.sliding_window)
+            if kind == "sliding_attention" else self.context_tokens
+        )
+
+    def _grow_layer(self, layer_index: int, cache: _LayerKV | None, end_position: int) -> _LayerKV:
+        maximum = self._max_layer_capacity(layer_index)
+        required = min(maximum, max(1, end_position))
+        if cache is None:
+            shape = (self.profile.kv_heads, required, self.profile.head_dim)
+            return _LayerKV(
+                np.empty(shape, dtype=self.dtype),
+                np.empty(shape, dtype=self.dtype),
+            )
+        allocated = int(cache.keys.shape[1])
+        if required <= allocated:
+            return cache
+        if cache.length > allocated:
+            raise OLMo3OperatorError("cannot grow a wrapped KV ring buffer")
+        new_capacity = min(maximum, max(required, allocated * 2))
+        shape = (self.profile.kv_heads, new_capacity, self.profile.head_dim)
+        keys = np.empty(shape, dtype=self.dtype)
+        values = np.empty(shape, dtype=self.dtype)
+        if cache.length:
+            keys[:, :cache.length, :] = cache.keys[:, :cache.length, :]
+            values[:, :cache.length, :] = cache.values[:, :cache.length, :]
+        cache.keys = keys
+        cache.values = values
+        return cache
 
     def append(self, layer_index: int, position: int, key: np.ndarray, value: np.ndarray):
         if not 0 <= layer_index < self.profile.layers or position != self.length(layer_index):
             raise OLMo3OperatorError("KV cache writes must be sequential and target a valid layer")
-        kind = self.profile.layer_types[layer_index]
-        capacity = min(self.context_tokens, self.profile.sliding_window) if kind == "sliding_attention" else self.context_tokens
         if position >= self.context_tokens:
             raise OLMo3OperatorError("KV cache context capacity exceeded")
-        cache = self._layers.get(layer_index)
-        if cache is None:
-            shape = (self.profile.kv_heads, capacity, self.profile.head_dim)
-            cache = _LayerKV(np.empty(shape, dtype=self.dtype), np.empty(shape, dtype=self.dtype))
-            self._layers[layer_index] = cache
+        cache = self._grow_layer(
+            layer_index, self._layers.get(layer_index), position + 1
+        )
+        self._layers[layer_index] = cache
+        capacity = int(cache.keys.shape[1])
         slot = position % capacity
         cache.keys[:, slot, :] = key.astype(self.dtype, copy=False)
         cache.values[:, slot, :] = value.astype(self.dtype, copy=False)
@@ -633,19 +682,11 @@ class OLMo3KVCache:
         if token_count == 0:
             return
 
-        kind = self.profile.layer_types[layer_index]
-        capacity = (
-            min(self.context_tokens, self.profile.sliding_window)
-            if kind == "sliding_attention" else self.context_tokens
+        cache = self._grow_layer(
+            layer_index, self._layers.get(layer_index), end_position
         )
-        cache = self._layers.get(layer_index)
-        if cache is None:
-            shape = (self.profile.kv_heads, capacity, self.profile.head_dim)
-            cache = _LayerKV(
-                np.empty(shape, dtype=self.dtype),
-                np.empty(shape, dtype=self.dtype),
-            )
-            self._layers[layer_index] = cache
+        self._layers[layer_index] = cache
+        capacity = int(cache.keys.shape[1])
 
         write_start = max(start_position, end_position - capacity)
         source_start = write_start - start_position
@@ -1345,6 +1386,7 @@ class OLMo3CPUReferenceGraph:
             reuse_prefix_tokens > 0
             and reuse_prefix_tokens < len(prompt_ids)
             and reuse_prefix_tokens <= self._position
+            and self.kv.can_truncate(reuse_prefix_tokens)
         ):
             self.kv.truncate(reuse_prefix_tokens)
             self._position = reuse_prefix_tokens
