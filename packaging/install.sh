@@ -204,7 +204,7 @@ then
   ok "Default inference policy: Vulkan preferred; CPU fallback when the GPU memory/capability budget is insufficient."
 else
   VULKAN_AVAILABLE=0
-  printf '  %sVulkan GPU not ready. SIFO will automatically use CPU in GPU-first auto mode.%s\n' "$Y" "$N"
+  printf '  %sVulkan GPU not ready or safe memory could not be verified. SIFO will automatically use CPU.%s\n' "$Y" "$N"
   printf '  Debian/Ubuntu AMD/Intel: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
   printf '  NVIDIA: install the matching vendor driver for this kernel, then reboot.\n'
   printf '  Check with: vulkaninfo --summary\n'
