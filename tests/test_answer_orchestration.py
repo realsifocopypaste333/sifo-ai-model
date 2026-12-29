@@ -44,7 +44,7 @@ def test_person_questions_default_to_a_balanced_encyclopedic_profile(tmp_path):
     assert result["intent"] == "person"
     assert result["variation"]["depth"] == "balanced"
     assert result["variation"]["structure"] == "profile"
-    assert "ENCYCLOPEDIC BIOGRAPHICAL FORMAT" in result["guidance"]
+    assert "WIKIPRO BIOGRAPHY FORMAT" in result["guidance"]
     assert "Background and career" in result["guidance"]
     assert "Major work and contributions" in result["guidance"]
     assert "Influence and legacy" in result["guidance"]
@@ -221,7 +221,7 @@ def test_route_returns_family_workflow_and_virtual_scenario_identity(tmp_path):
 @pytest.mark.parametrize(
     ("question", "expected_intent", "format_marker"),
     [
-        ("Who is Richard Stallman?", "person", "ENCYCLOPEDIC BIOGRAPHICAL FORMAT"),
+        ("Who is Richard Stallman?", "person", "WIKIPRO BIOGRAPHY FORMAT"),
         ("Where is Mount Fuji?", "place", "Geography and setting"),
         ("Why does Linux use a monolithic kernel?", "cause", "Primary causes"),
         ("How do I install SIFO?", "how_to", "Prerequisites"),
