@@ -120,7 +120,7 @@ def _compact_orchestration_guidance(
                 "limitations. Keep the complete structure even for short requests. Do not guess missing "
                 "facts or omit a section; state evidence gaps. Never switch to compact/plain chat."
             )
-    elif intent == "programming":
+    if intent == "programming":
         lines.append("For substantial code tasks, provide runnable code, usage, edge cases, and focused tests.")
     elif intent == "troubleshooting":
         lines.append("Separate observed symptoms from hypotheses; prefer reversible checks and include verification.")
