@@ -277,6 +277,7 @@ def test_native_bridge_streams_valid_ndjson_with_terminal_chunk():
         assert lines[0]["message"]["content"] == "streamed answer"
         assert lines[0]["done"] is False
         assert lines[1]["done"] is True
+        assert lines[1]["sifo"]["answer_verification"]["status"] == "not_applicable"
     finally:
         server.shutdown()
         server.server_close()
