@@ -68,10 +68,13 @@ def _fit_prompt_to_context(
     if requested_max_new_tokens == 0:
         response_reserve = 0
     elif requested_max_new_tokens < 0:
-        response_reserve = min(128, max(1, context_limit // 4))
+        response_reserve = min(512, max(1, context_limit // 3))
     else:
+        # Honour the caller's requested answer budget when compacting an
+        # oversized prompt. The previous 256-token ceiling could silently
+        # truncate a requested 512–1024-token answer after context compaction.
         response_reserve = min(
-            requested_max_new_tokens, 256, max(1, context_limit // 4)
+            requested_max_new_tokens, max(1, context_limit // 2)
         )
     prompt_budget = max(1, context_limit - response_reserve)
 

@@ -37,6 +37,30 @@ def test_answer_router_classifies_common_question_families(tmp_path, question, e
     assert "Professional quality gate" in result["guidance"]
 
 
+def test_person_questions_default_to_a_balanced_encyclopedic_profile(tmp_path):
+    router = AnswerOrchestrator(tmp_path / "orchestration.sqlite3")
+    result = router.route("Who is Richard Stallman?")
+
+    assert result["intent"] == "person"
+    assert result["variation"]["depth"] == "balanced"
+    assert result["variation"]["structure"] == "profile"
+    assert "ENCYCLOPEDIC BIOGRAPHICAL FORMAT" in result["guidance"]
+    assert "Background and career" in result["guidance"]
+    assert "Major work and contributions" in result["guidance"]
+    assert "Influence and legacy" in result["guidance"]
+    assert "250–450 words" in result["guidance"]
+
+
+def test_explicitly_brief_person_request_stays_brief(tmp_path):
+    router = AnswerOrchestrator(tmp_path / "orchestration.sqlite3")
+    result = router.route("Who is Richard Stallman? Keep it brief.")
+
+    assert result["intent"] == "person"
+    assert result["variation"]["depth"] == "brief"
+    assert result["variation"]["structure"] == "quick-profile"
+    assert "because the user requested brevity" in result["guidance"]
+
+
 def test_answer_router_reuses_prior_intent_for_follow_up(tmp_path):
     router = AnswerOrchestrator(tmp_path / "orchestration.sqlite3")
     result = router.route(

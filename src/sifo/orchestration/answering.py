@@ -17,7 +17,7 @@ from typing import Any, Iterable, Mapping
 
 SCHEMA_VERSION = 3
 _MAX_ROUTE_EVENTS = 10_000
-CATALOGUE_VERSION = "2026.12.4"
+CATALOGUE_VERSION = "2026.12.5"
 _MAX_QUESTION_CHARS = 5_000
 _MAX_HISTORY_ITEMS = 12
 
@@ -641,10 +641,34 @@ class AnswerOrchestrator:
         language = _detect_language(query)
         # Honor explicit audience/depth signals, while keeping other axes compositional.
         lowered = query.casefold()
-        if any(word in lowered for word in ("brief", "short", "quick", "singkat", "ringkas")):
+        explicit_brief = any(
+            word in lowered for word in ("brief", "short", "quick", "singkat", "ringkas")
+        )
+        explicit_deep = any(
+            word in lowered
+            for word in ("detailed", "deep", "comprehensive", "lengkap", "mendalam", "rinci")
+        )
+        if explicit_brief:
             variation["depth"] = "brief"
-        elif any(word in lowered for word in ("detailed", "deep", "comprehensive", "lengkap", "mendalam", "rinci")):
+        elif explicit_deep:
             variation["depth"] = "deep-dive"
+        if intent == "person":
+            # Biographies should default to a stable, balanced reference profile.
+            # Random composition must not silently turn an ordinary "Who is...?"
+            # request into a brief/quick profile.
+            if not explicit_brief and not explicit_deep:
+                variation["depth"] = "balanced"
+            if re.search(r"\b(timeline|chronology|chronological|kronologi|linimasa)\b", lowered):
+                variation["structure"] = "timeline"
+            elif re.search(r"\b(contributions|contribution|karya|kontribusi)\b", lowered):
+                variation["structure"] = "contributions"
+            elif explicit_brief:
+                variation["structure"] = "quick-profile"
+            else:
+                variation["structure"] = "profile"
+            variation["audience"] = "general"
+            variation["tone"] = "clear-neutral"
+            variation["evidence"] = "facts-and-caveats"
         if any(word in lowered for word in ("beginner", "pemula", "simple terms", "explain like")):
             variation["audience"] = "beginner"
         elif any(word in lowered for word in ("expert", "advanced", "specialist", "ahli", "lanjutan")):
@@ -727,6 +751,31 @@ class AnswerOrchestrator:
             "do not restart as an unrelated question."
             if follow_up else "Treat this as a new question unless the conversation clearly links it to earlier context."
         )
+        profile_guidance = ""
+        if intent == "person":
+            if variation.get("depth") == "brief":
+                profile_guidance = (
+                    "Biographical format: give a concise factual profile with the person's identity, "
+                    "most important work, and significance. Keep it brief because the user requested brevity."
+                )
+            else:
+                profile_guidance = (
+                    "ENCYCLOPEDIC BIOGRAPHICAL FORMAT — REQUIRED unless the user requests another format:\n"
+                    "1. Begin with a level-one heading containing the person's canonical name.\n"
+                    "2. Write a substantive lead paragraph (2–3 sentences) identifying who the person is, "
+                    "their field, and why they are notable.\n"
+                    "3. Use clear sections: 'Background and career', 'Major work and contributions', "
+                    "and 'Influence and legacy'. Omit a section only when reliable information is unavailable "
+                    "or it is irrelevant to the specific question.\n"
+                    "4. Aim for 250–450 words when the evidence supports that depth; prefer complete, "
+                    "well-developed prose over a short list of generic claims. Do not pad.\n"
+                    "5. Attribute projects, organisations, software, publications, and ideas precisely. "
+                    "Distinguish related but non-identical movements or terms; do not flatten a person's "
+                    "role into an inaccurate claim of sole authorship.\n"
+                    "6. Separate established facts from disputed or time-sensitive claims. Include source "
+                    "citations when actual source IDs or URLs were supplied. Never fabricate them.\n"
+                    "Write as an independent, professional encyclopedic reference entry, not as casual chat."
+                )
         return (
             "[SIFO ANSWER ORCHESTRATION — GIT-VERSIONED STRATEGY / SQLITE ROUTE]\n"
             f"Question family: {label} ({intent})\n"
@@ -737,7 +786,8 @@ class AnswerOrchestrator:
             f"Context rule: {followup_note}\n"
             "Adaptive answer workflow (planned stages; do not claim unperformed actions):\n"
             f"{workflow_steps}\n"
-            "Professional quality gate: answer the actual question first; match depth to the request; "
+            + (f"{profile_guidance}\n" if profile_guidance else "")
+            + "Professional quality gate: answer the actual question first; match depth to the request; "
             "separate facts, assumptions, and uncertainty; use headings only when helpful; keep "
             "paragraphs readable; treat composition choices as adaptive defaults and discard any "
             "that conflict with the request, user level, or factual integrity; include examples, code, "

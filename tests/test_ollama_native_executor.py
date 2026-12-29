@@ -208,7 +208,7 @@ def test_native_executor_compacts_old_history_when_prompt_exceeds_num_ctx():
     result = execute("fixture", messages, {
         "_sifo_api_mode": "chat",
         "num_ctx": 2048,
-        "num_predict": 128,
+        "num_predict": 512,
         "_sifo_progress_callback": progress.append,
     })
 
@@ -217,8 +217,8 @@ def test_native_executor_compacts_old_history_when_prompt_exceeds_num_ctx():
     prompt, options = graph.calls[0]
     assert "A" * 100 not in prompt
     assert "C" * 100 in prompt
-    assert len(options["prompt_token_ids"]) <= 1920
-    assert options["max_new_tokens"] == 128
+    assert len(options["prompt_token_ids"]) <= 1536
+    assert options["max_new_tokens"] == 512
     assert "removed 1 older message" in progress[-1]["detail"]
     assert len(messages) == 3  # Caller-owned history is never mutated.
 
