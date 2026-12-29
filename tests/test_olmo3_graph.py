@@ -234,6 +234,40 @@ def test_olmo3_graph_dispatches_dense_products_to_optional_backend():
             self.calls += 1
             return np.matmul(left, right)
 
+        def rms_norm(self, values, weight, eps):
+            x = np.asarray(values, dtype=np.float32)
+            w = np.asarray(weight, dtype=np.float32)
+            return x * (1.0 / np.sqrt(np.mean(x * x, axis=-1, keepdims=True) + eps)) * w
+
+        def silu(self, values):
+            x = np.asarray(values, dtype=np.float32)
+            return x / (1.0 + np.exp(-np.clip(x, -80.0, 80.0)))
+
+        def add(self, left, right):
+            return np.asarray(left, dtype=np.float32) + np.asarray(right, dtype=np.float32)
+
+        def multiply(self, left, right):
+            return np.asarray(left, dtype=np.float32) * np.asarray(right, dtype=np.float32)
+
+        def apply_rope(self, query, key, inv_freq, *, start_position, attention_factor=1.0):
+            return apply_rope(
+                query, key, start_position, inv_freq, attention_factor, backend=None
+            )
+
+        def grouped_attention(
+            self, query, keys, values, *, num_query_heads,
+            query_start_position=0, key_start_position=0, sliding_window=None,
+        ):
+            return grouped_causal_attention_sequence(
+                query, np.transpose(keys, (1, 0, 2)),
+                np.transpose(values, (1, 0, 2)),
+                num_query_heads=num_query_heads,
+                query_start_position=query_start_position,
+                key_start_position=key_start_position,
+                sliding_window=sliding_window,
+                backend=None,
+            )
+
     backend = RecordingBackend()
     graph = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8, backend=backend)
     hidden = graph.forward_token(1, 0)
