@@ -9,6 +9,7 @@ from sifo.orchestration.answering import AnswerOrchestrator
 from sifo.orchestration.coordinator import (
     SIFOCoordinator,
     _safe_search_query,
+    _evidence_metrics,
     _web_policy,
     verify_answer_references,
 )
@@ -99,6 +100,75 @@ def test_missing_person_evidence_triggers_one_bounded_web_search(tmp_path):
     assert result["metadata"]["evidence_status"] == "web_snippets_available"
     assert result["web_sources"][0]["metadata"]["evidence_level"] == "search_result_snippet"
     assert "not a full-page verification" in result["guidance"]
+
+
+def test_person_search_query_removes_question_wrapper_and_keeps_subject(tmp_path):
+    query = _safe_search_query(
+        "Who is Charice Papengco?",
+        follow_up=False,
+        history=[],
+        intent="person",
+    )
+    assert query == "Charice Papengco"
+
+
+def test_person_evidence_matching_tolerates_a_minor_surname_typo():
+    source = _source(
+        "Jake Zyrus",
+        "Jake Zyrus, formerly known professionally as Charice Pempengco, is a Filipino singer.",
+        trust="unverified",
+    )
+    metrics = _evidence_metrics(
+        "Who is Charice Papengco?", [source], typo_tolerant=True
+    )
+    assert metrics["coverage"] == 1.0
+    assert metrics["matched_terms"] == 2
+
+
+def test_coordinator_resolves_misspelled_public_person_name_from_retrieved_reference(tmp_path):
+    _router, manager = _stack(tmp_path)
+    calls = []
+
+    def search(query, kind, intent):
+        calls.append((query, kind, intent))
+        return {
+            "provider": "test Wikipedia search",
+            "results": [{
+                "title": "Jake Zyrus",
+                "url": "https://en.wikipedia.org/wiki/Jake_Zyrus",
+                "domain": "en.wikipedia.org",
+                "source": "English Wikipedia",
+                "snippet": (
+                    "Jake Zyrus, formerly known professionally as Charice Pempengco, "
+                    "is a Filipino singer and television personality."
+                ),
+            }],
+        }
+
+    result = manager.coordinate(
+        "Who is Charice Papengco?",
+        memory_search=lambda query, **kwargs: [],
+        web_search=search,
+        page_fetch=lambda url: {
+            "title": "Jake Zyrus",
+            "url": url,
+            "domain": "en.wikipedia.org",
+            "content": (
+                "Jake Zyrus, formerly known professionally as Charice Pempengco, "
+                "is a Filipino singer and television personality. He gained international "
+                "recognition after performances on The Ellen DeGeneres Show and The Oprah "
+                "Winfrey Show. He later appeared in the television series Glee as Sunshine "
+                "Corazon and served as a judge on The X Factor Philippines."
+            ),
+            "retrieved_at": "2026-12-29T00:00:00+00:00",
+        },
+    )
+
+    assert calls == [("Charice Papengco", "web", "person")]
+    assert result["metadata"]["evidence_status"] == "web_page_extracts_available"
+    assert result["sources"][0]["title"] == "Jake Zyrus"
+    assert result["metadata"]["answer_contract"]["request_mode"] == "evidence_guided_biography"
+    assert "do not answer with 'I'm sorry'" in result["guidance"]
 
 
 def test_current_information_searches_even_when_local_memory_has_sources(tmp_path):

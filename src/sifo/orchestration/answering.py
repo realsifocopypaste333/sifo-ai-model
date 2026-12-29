@@ -17,7 +17,7 @@ from typing import Any, Iterable, Mapping
 
 SCHEMA_VERSION = 3
 _MAX_ROUTE_EVENTS = 10_000
-CATALOGUE_VERSION = "2026.12.5"
+CATALOGUE_VERSION = "2026.12.6"
 _MAX_QUESTION_CHARS = 5_000
 _MAX_HISTORY_ITEMS = 12
 
@@ -774,6 +774,10 @@ class AnswerOrchestrator:
                     "role into an inaccurate claim of sole authorship.\n"
                     "6. Separate established facts from disputed or time-sensitive claims. Include source "
                     "citations when actual source IDs or URLs were supplied. Never fabricate them.\n"
+                    "7. If the requested name contains a likely spelling variant, resolve it only when a retrieved "
+                    "source clearly connects that spelling to one canonical person; state the canonical name first.\n"
+                    "8. A benign public biography must be answered when supported references are present; do not "
+                    "return an apology-only or generic refusal.\n"
                     "Write as an independent, professional encyclopedic reference entry, not as casual chat."
                 )
         return (

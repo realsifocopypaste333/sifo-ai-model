@@ -7,7 +7,11 @@ import urllib.error
 import urllib.request
 from types import SimpleNamespace
 
-from sifo.runtime.ollama_native_bridge import create_native_ollama_server
+from sifo.runtime.ollama_native_bridge import (
+    _person_answer_needs_retry,
+    _wikipedia_biography_fallback,
+    create_native_ollama_server,
+)
 
 
 def _request(url: str, payload: dict | None = None, extra_headers: dict | None = None):
@@ -19,6 +23,47 @@ def _request(url: str, payload: dict | None = None, extra_headers: dict | None =
     with urllib.request.urlopen(request, timeout=3) as response:
         raw = response.read()
         return response.status, response.headers.get("Content-Type", ""), raw
+
+
+def test_person_answer_quality_gate_catches_apology_only_responses():
+    assert _person_answer_needs_retry("I'm sorry")
+    assert _person_answer_needs_retry("I cannot help with that request.")
+    assert _person_answer_needs_retry("Jake Zyrus is a Filipino singer.", brief=False) is True
+    assert _person_answer_needs_retry(
+        "Jake Zyrus is a Filipino singer who first became known internationally as Charice Pempengco. "
+        "He appeared on Glee as Sunshine Corazon and released several albums. "
+        "He also served as a judge on The X Factor Philippines and later continued making music.",
+        brief=False,
+    ) is False
+    assert _person_answer_needs_retry(
+        "Jake Zyrus is a Filipino singer who first became known as Charice Pempengco.",
+        brief=True,
+    ) is False
+
+
+def test_wikipedia_biography_fallback_requires_a_retrieved_wikipedia_extract_and_cites_it():
+    source = {
+        "title": "Jake Zyrus",
+        "content": (
+            "Jake Zyrus, formerly known professionally as Charice Pempengco, is a Filipino singer "
+            "and television personality. He gained international recognition after performances "
+            "on The Ellen DeGeneres Show and The Oprah Winfrey Show. He later appeared in Glee "
+            "as Sunshine Corazon and served as a judge on The X Factor Philippines."
+        ),
+        "metadata": {
+            "domain": "en.wikipedia.org",
+            "evidence_level": "bounded_page_extract",
+            "source_url": "https://en.wikipedia.org/wiki/Jake_Zyrus",
+        },
+    }
+    answer = _wikipedia_biography_fallback([source])
+    assert answer.startswith("# Jake Zyrus")
+    assert "Charice Pempengco" in answer
+    assert "[Jake Zyrus](https://en.wikipedia.org/wiki/Jake_Zyrus)" in answer
+    assert _wikipedia_biography_fallback([{
+        **source,
+        "metadata": {**source["metadata"], "evidence_level": "other"},
+    }]) == ""
 
 
 def test_native_bridge_lists_only_registered_sifo_models():
@@ -36,6 +81,99 @@ def test_native_bridge_lists_only_registered_sifo_models():
         models = json.loads(raw)["models"]
         assert [item["name"] for item in models] == ["sifo/olmo3:stage4"]
         assert models[0]["details"]["format"] == "sifo"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_bridge_retries_apology_only_person_answer_before_streaming(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setattr(
+        bridge, "_search_wikipedia_api",
+        lambda query, language: [{
+            "title": "Jake Zyrus",
+            "url": "https://en.wikipedia.org/wiki/Jake_Zyrus",
+            "domain": "en.wikipedia.org",
+            "source": "English Wikipedia",
+            "snippet": (
+                "Jake Zyrus, formerly known professionally as Charice Pempengco, "
+                "is a Filipino singer and television personality."
+            ),
+            "date": "",
+        }],
+    )
+    monkeypatch.setattr(bridge, "_search_duckduckgo", lambda query, search_type: [])
+    monkeypatch.setattr(
+        bridge, "_fetch_public_web_page",
+        lambda url, **kwargs: {
+            "title": "Jake Zyrus",
+            "url": url,
+            "domain": "en.wikipedia.org",
+            "content": (
+                "Jake Zyrus, formerly known professionally as Charice Pempengco, is a Filipino "
+                "singer and television personality. He gained international recognition after "
+                "performances on The Ellen DeGeneres Show and The Oprah Winfrey Show. He later "
+                "appeared in Glee as Sunshine Corazon and served as a judge on The X Factor Philippines."
+            ),
+            "retrieved_at": "2026-12-29T00:00:00+00:00",
+        },
+    )
+
+    calls = []
+
+    def executor(model, messages, options):
+        calls.append(messages[0]["content"])
+        if len(calls) == 1:
+            options["_sifo_token_callback"]("I'm sorry")
+            return "I'm sorry"
+        assert "BIOGRAPHY RECOVERY RETRY" in messages[0]["content"]
+        answer = (
+            "# Jake Zyrus\n\nJake Zyrus, formerly known professionally as Charice Pempengco, "
+            "is a Filipino singer and television personality. He gained international recognition "
+            "through television performances and later appeared in Glee as Sunshine Corazon. "
+            "He also served as a judge on The X Factor Philippines. His recorded work includes "
+            "international releases and performances that introduced him to audiences around the world."
+        )
+        options["_sifo_token_callback"](answer)
+        return answer
+
+    executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/chat",
+            {
+                "request_id": "bio-retry-001",
+                "model": "sifo/fixture",
+                "messages": [{"role": "user", "content": "Who is Charice Papengco?"}],
+                "memory_enabled": False,
+                "auto_web_search": True,
+                "stream": True,
+                "options": {"num_predict": 768},
+            },
+        )
+        frames = [json.loads(line) for line in raw.decode().splitlines() if line]
+        streamed = "".join(
+            item.get("message", {}).get("content", "")
+            for item in frames if isinstance(item.get("message"), dict)
+        )
+        assert status == 200
+        assert len(calls) == 2
+        assert "I'm sorry" not in streamed
+        assert streamed.startswith("# Jake Zyrus")
+        assert frames[-1]["done"] is True
+        assert frames[-1]["sifo"]["coordinator"]["evidence_status"] == "web_page_extracts_available"
+        assert frames[-1]["sifo"]["coordinator"]["biography_recovery"]["attempted"] is True
+        assert frames[-1]["sifo"]["coordinator"]["biography_recovery"]["succeeded"] is True
     finally:
         server.shutdown()
         server.server_close()

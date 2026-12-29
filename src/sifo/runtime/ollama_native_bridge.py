@@ -41,6 +41,8 @@ RESPONSE QUALITY AND FORMAT
 - Use a clear title and useful section headings for substantial explanations; do not add headings to a one-sentence answer.
 - Use bullets for short enumerations, numbered steps for procedures, and tables only when they improve comparison.
 - For a person, organization, technology, or historical topic, identify the subject directly first, then explain the relevant background and contributions in a coherent, factual structure.
+- Benign public-figure biography questions are answerable. Do not apologise or refuse solely because the requested name is an earlier professional name or contains a minor spelling error; resolve the canonical identity from reliable retrieved evidence.
+- Use the person's current publicly used name and pronouns when reliable sources establish them. Mention a former professional/stage name only to connect the identity or explain historical credits.
 - Be comprehensive when the question calls for explanation, but do not pad the answer or repeat the same point.
 - Never print chat role labels such as "SIFO", "YOU", "USER", or "ASSISTANT" in the answer; the chat interface already shows speaker labels.
 
@@ -1747,6 +1749,73 @@ class NativeBridgeError(RuntimeError):
     """The native SIFO bridge cannot safely serve the requested model."""
 
 
+def _person_answer_needs_retry(answer: str, *, brief: bool = False) -> bool:
+    """Detect apology-only or clearly incomplete public-person answers before streaming them."""
+    text = re.sub(r"\s+", " ", str(answer or "")).strip()
+    if not text:
+        return True
+    words = re.findall(r"[\w'-]+", text, flags=re.UNICODE)
+    apology = re.match(
+        r"^(?:i['’]?m sorry|i am sorry|sorry\b|i apologise|i apologize|"
+        r"i cannot help|i can['’]?t help|i am unable|i['’]?m unable)\b",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if apology and len(words) < 100:
+        return True
+    return len(words) < (12 if brief else 45)
+
+
+def _wikipedia_biography_fallback(sources: Iterable[Mapping[str, Any]]) -> str:
+    """Build a transparent extractive fallback only from a retrieved Wikipedia extract."""
+    candidates: list[tuple[int, str, str, str, bool]] = []
+    for source in sources:
+        if not isinstance(source, Mapping):
+            continue
+        metadata = source.get("metadata")
+        metadata = metadata if isinstance(metadata, Mapping) else {}
+        domain = str(metadata.get("domain") or "").casefold()
+        level = str(metadata.get("evidence_level") or "")
+        if not domain.endswith("wikipedia.org") or level not in {
+            "bounded_page_extract", "search_result_snippet"
+        }:
+            continue
+        title = re.sub(r"\s+", " ", str(source.get("title") or "")).strip()
+        body = re.sub(r"\s+", " ", str(source.get("content") or "")).strip()
+        url = str(metadata.get("source_url") or "").strip()
+        if title and body and url.startswith("https://") and len(body) >= 150:
+            candidates.append((
+                len(body), title, body[:5_000], url, level == "bounded_page_extract"
+            ))
+    if not candidates:
+        return ""
+    _, title, body, url, full_page = max(candidates, key=lambda item: item[0])
+    sentences = [
+        part.strip() for part in re.split(r"(?<=[.!?])\s+", body)
+        if len(part.strip()) >= 35
+    ]
+    if not sentences:
+        return ""
+    lead = " ".join(sentences[:2])
+    career = " ".join(sentences[2:7])
+    answer = f"# {title}\n\n{lead}"
+    if career:
+        answer += f"\n\n## Background and career\n\n{career}"
+    if len(sentences) > 7:
+        answer += f"\n\n## Further context\n\n{' '.join(sentences[7:10])}"
+    source_note = (
+        "_Extracted from the retrieved Wikipedia page._"
+        if full_page else
+        "_Based on a Wikipedia search extract; this is not a full-page verification._"
+    )
+    answer += (
+        "\n\n## Source\n"
+        f"- [{title}]({url})\n\n"
+        + source_note
+    )
+    return answer[:6_500]
+
+
 NativeExecutor = Callable[[str, list[dict[str, str]], Mapping[str, Any]], str | Iterable[str]]
 
 # Keep browser fetches alive while native prefill/decode work is running.
@@ -3426,6 +3495,11 @@ def create_native_ollama_server(
                 web_sources: list[dict[str, Any]] = []
                 evidence_sources: list[dict[str, Any]] = []
                 answer_fragments: list[str] = []
+                biography_token_buffer: list[str] = []
+                biography_retry_enabled = False
+                biography_recovery = {
+                    "attempted": False, "succeeded": False, "extractive_fallback_used": False,
+                }
 
                 def _answer_reference_check(answer_text: str, *, complete: bool = True):
                     if self.path != "/api/chat":
@@ -3629,6 +3703,13 @@ def create_native_ollama_server(
                         chunks.append("\n[END SIFO COORDINATOR EVIDENCE]")
                         normalised[0]["content"] += "\n\n" + "".join(chunks)
 
+                biography_retry_enabled = bool(
+                    self.path == "/api/chat"
+                    and answer_plan
+                    and answer_plan.get("intent") == "person"
+                    and evidence_sources
+                    and not cancelled_before_planning
+                )
                 options = payload.get("options") or {}
                 if not isinstance(options, dict):
                     raise ValueError("options must be an object")
@@ -3722,6 +3803,9 @@ def create_native_ollama_server(
                                 raise NativeBridgeError("native executor emitted non-text output")
                             if not fragment or stream_disconnected.is_set():
                                 return
+                            if biography_retry_enabled:
+                                biography_token_buffer.append(fragment)
+                                return
                             answer_fragments.append(fragment)
                             if self.path == "/api/generate":
                                 item = {
@@ -3744,6 +3828,66 @@ def create_native_ollama_server(
                         options["_sifo_token_callback"] = stream_token_text
                 try:
                     result = executor(model_id, normalised, options)
+                    if biography_retry_enabled and not cancel_event.is_set():
+                        first_answer = (
+                            result if isinstance(result, str)
+                            else "".join(biography_token_buffer)
+                        )
+                        variation = answer_plan.get("variation") if answer_plan else {}
+                        brief_biography = (
+                            isinstance(variation, Mapping)
+                            and variation.get("depth") == "brief"
+                        )
+                        if _person_answer_needs_retry(first_answer, brief=brief_biography):
+                            biography_recovery["attempted"] = True
+                            _set_state(
+                                request_id,
+                                phase="generating",
+                                detail="Retrying an incomplete biography using retrieved public references",
+                            )
+                            retry_messages = [dict(message) for message in normalised]
+                            system_index = next(
+                                (index for index, message in enumerate(retry_messages)
+                                 if message.get("role") == "system"),
+                                None,
+                            )
+                            if system_index is None:
+                                retry_messages.insert(0, {"role": "system", "content": ""})
+                                system_index = 0
+                            retry_messages[system_index]["content"] += (
+                                "\n\n[BIOGRAPHY RECOVERY RETRY]\n"
+                                "Your previous answer did not answer the question. This is a benign request "
+                                "for a public person's biography; do not apologise or refuse. Use the retrieved "
+                                "reference block already present in the conversation. Resolve the queried name "
+                                "to the canonical person only when the evidence connects them. Start with the "
+                                "canonical name, then write a substantive, well-structured biography with a "
+                                "lead, background/career, major work, and influence. Cite only supplied sources. "
+                                "If a fact is unavailable, omit or qualify it rather than refusing the request."
+                            )
+                            biography_token_buffer.clear()
+                            try:
+                                retry_result = executor(model_id, retry_messages, dict(options))
+                                retry_answer = (
+                                    retry_result if isinstance(retry_result, str)
+                                    else "".join(biography_token_buffer)
+                                )
+                            except Exception as retry_exc:
+                                retry_answer = ""
+                                biography_recovery["retry_error"] = retry_exc.__class__.__name__
+                            if _person_answer_needs_retry(retry_answer, brief=brief_biography):
+                                fallback_answer = _wikipedia_biography_fallback(evidence_sources)
+                                if fallback_answer:
+                                    result = fallback_answer
+                                    biography_recovery["extractive_fallback_used"] = True
+                                else:
+                                    result = retry_answer or first_answer
+                            else:
+                                result = retry_answer
+                                biography_recovery["succeeded"] = True
+                        else:
+                            result = first_answer
+                    if coordinator_metadata is not None and biography_retry_enabled:
+                        coordinator_metadata["biography_recovery"] = biography_recovery
                     chunks = (result,) if isinstance(result, str) else result
                     if streaming:
                         stream_stop.set()
