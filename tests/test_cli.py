@@ -95,7 +95,10 @@ def test_native_olmo3_commands_default_to_32k_context(monkeypatch, command):
         raise StopAfterParse
 
     monkeypatch.setattr(argparse.ArgumentParser, "parse_args", capture_parse_args)
-    monkeypatch.setattr(sys, "argv", ["sifo", command])
+    argv = ["sifo", command]
+    if command == "model-generate-olmo3":
+        argv.extend(["--prompt", "hello"])
+    monkeypatch.setattr(sys, "argv", argv)
     with pytest.raises(StopAfterParse):
         main()
 
