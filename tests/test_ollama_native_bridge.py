@@ -298,7 +298,9 @@ def test_native_bridge_calls_injected_executor_and_returns_ollama_chat_shape():
         assert len(calls) == 1
         model, messages, options = calls[0]
         assert model == "olmo3-stage4"
-        assert messages[-1] == {"role": "user", "content": "hello"}
+        assert messages[-1]["role"] == "user"
+        assert messages[-1]["content"].startswith("hello")
+        assert "Intent=" in messages[-1]["content"]
         assert messages[0]["role"] == "system"
         assert "well-spaced Markdown" in messages[0]["content"]
         assert options == {"temperature": 0.2, "_sifo_api_mode": "chat"}
@@ -325,7 +327,8 @@ def test_native_bridge_forwards_conversation_id_to_native_executor():
     thread.start()
     try:
         host, port = server.server_address
-        status, _, _ = _request(f"http://{host}:{port}/api/chat", {
+        base = f"http://{host}:{port}/api/chat"
+        status, _, _ = _request(base, {
             "model": "sifo/fixture",
             "conversation_id": "browser-chat-session-123",
             "messages": [{"role": "user", "content": "hello"}],
@@ -334,10 +337,25 @@ def test_native_bridge_forwards_conversation_id_to_native_executor():
             "stream": False,
         })
         assert status == 200
+        status, _, _ = _request(base, {
+            "model": "sifo/fixture",
+            "conversation_id": "browser-chat-session-123",
+            "messages": [
+                {"role": "user", "content": "hello"},
+                {"role": "assistant", "content": "answer"},
+                {"role": "user", "content": "follow up"},
+            ],
+            "memory_enabled": False,
+            "auto_web_search": False,
+            "stream": False,
+        })
+        assert status == 200
         options, messages = calls[0]
         assert options["_sifo_session_id"] == "browser-chat-session-123"
         assert "Intent=" not in messages[0]["content"]
+        assert "Intent=" in messages[-2]["content"]
         assert "Intent=" in messages[-1]["content"]
+        assert len(calls) == 2
     finally:
         server.shutdown()
         server.server_close()
@@ -1793,10 +1811,10 @@ def test_knowledge_memory_save_retrieve_and_forget_through_native_api(tmp_path, 
         answer = json.loads(raw)
         assert status == 200
         assert answer["sifo"]["memory_sources_used"] >= 1
-        memory_messages = [item for item in received[0] if item["role"] == "system"]
+        memory_messages = [item for item in received[0] if item["role"] == "user"]
         assert memory_messages
-        assert "jasmine tea" in memory_messages[0]["content"]
-        assert "UNTRUSTED DATA" in memory_messages[0]["content"]
+        assert "jasmine tea" in memory_messages[-1]["content"]
+        assert "UNTRUSTED DATA" in memory_messages[-1]["content"]
 
         status, _, raw = _request(base + "/api/memory/search?q=jasmine%20tea")
         results = json.loads(raw)["results"]
@@ -2238,9 +2256,12 @@ def test_native_chat_uses_reviewed_wikipedia_knowledge_for_typoed_name(tmp_path,
         system = "\n".join(
             item["content"] for item in received[0] if item["role"] == "system"
         )
+        turn_context = "\n".join(
+            item["content"] for item in received[0] if item["role"] == "user"
+        )
         assert "well-spaced Markdown" in system
-        assert "Linus Torvalds" in system
-        assert "https://en.wikipedia.org/wiki/Linus_Torvalds" in system
+        assert "Linus Torvalds" in turn_context
+        assert "https://en.wikipedia.org/wiki/Linus_Torvalds" in turn_context
     finally:
         server.shutdown()
         server.server_close()
@@ -2299,12 +2320,16 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         system = "\n".join(
             message["content"] for message in received[0] if message["role"] == "system"
         )
-        assert "[SIFO ANSWER ORCHESTRATION" in system
-        assert "Identify the person and canonical name first" in system
-        assert "Composition choices:" in system
-        assert "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT" in system
-        assert "WIKIPRO BIOGRAPHY FORMAT" in system
-        assert "250–450 words" in system
+        turn_context = "\n".join(
+            message["content"] for message in received[0] if message["role"] == "user"
+        )
+        assert "well-spaced Markdown" in system
+        assert "[SIFO ANSWER ORCHESTRATION" in turn_context
+        assert "Identify the person and canonical name first" in turn_context
+        assert "Composition choices:" in turn_context
+        assert "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT" in turn_context
+        assert "WIKIPRO BIOGRAPHY FORMAT" in turn_context
+        assert "250–450 words" in turn_context
         assert result["sifo"]["answer_format_verification"]["version"] == "markdown-format-audit-v1"
         assert result["sifo"]["answer_format_verification"]["status"] == "passed"
 
@@ -2387,11 +2412,11 @@ def test_native_chat_coordinator_searches_web_for_missing_person_evidence_and_ac
         assert len(result["sifo"]["web_sources"]) >= 1
         assert {call[0] for call in calls} == {"web", "wikipedia"}
 
-        system = "\n".join(
-            message["content"] for message in received[0] if message["role"] == "system"
+        turn_context = "\n".join(
+            message["content"] for message in received[0] if message["role"] == "user"
         )
-        assert "[SIFO COORDINATOR EVIDENCE" in system
-        assert "Search snippets are not full-page verification" in system
+        assert "[SIFO COORDINATOR EVIDENCE" in turn_context
+        assert "Search snippets are not full-page verification" in turn_context
 
         route_id = result["sifo"]["answer_orchestration"]["route_id"]
         status, _, raw = _request(

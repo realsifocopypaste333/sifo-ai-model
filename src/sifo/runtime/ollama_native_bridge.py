@@ -3057,6 +3057,9 @@ def create_native_ollama_server(
     request_events: dict[str, threading.Event] = {}
     pending_cancel_expiry: dict[str, float] = {}
     request_lock = threading.Lock()
+    conversation_turn_contexts: dict[str, list[dict[str, str]]] = {}
+    conversation_context_lock = threading.Lock()
+    conversation_context_limit_bytes = 8 * 1024 * 1024
     attachment_store_instance = None
     attachment_store_lock = threading.Lock()
     knowledge_memory_instance = None
@@ -3065,6 +3068,41 @@ def create_native_ollama_server(
     answer_orchestrator_lock = threading.Lock()
     answer_coordinator_instance = None
     answer_coordinator_lock = threading.Lock()
+
+    def _conversation_context_size() -> int:
+        return sum(
+            len(turn.get("original_content", "").encode("utf-8"))
+            + len(turn.get("context", "").encode("utf-8"))
+            for turns in conversation_turn_contexts.values()
+            for turn in turns
+        )
+
+    def _load_conversation_turn_contexts(conversation_id: str) -> list[dict[str, str]]:
+        with conversation_context_lock:
+            turns = conversation_turn_contexts.pop(conversation_id, None)
+            if turns is None:
+                return []
+            conversation_turn_contexts[conversation_id] = turns
+            return [dict(turn) for turn in turns]
+
+    def _store_conversation_turn_contexts(
+        conversation_id: str, turns: list[dict[str, str]]
+    ) -> None:
+        with conversation_context_lock:
+            conversation_turn_contexts.pop(conversation_id, None)
+            conversation_turn_contexts[conversation_id] = [
+                {
+                    "original_content": str(turn.get("original_content") or ""),
+                    "context": str(turn.get("context") or ""),
+                }
+                for turn in turns[-256:]
+            ]
+            while conversation_turn_contexts and (
+                len(conversation_turn_contexts) > 64
+                or _conversation_context_size() > conversation_context_limit_bytes
+            ):
+                oldest_id = next(iter(conversation_turn_contexts))
+                conversation_turn_contexts.pop(oldest_id, None)
 
     def _get_attachment_store():
         nonlocal attachment_store_instance
@@ -4230,6 +4268,45 @@ def create_native_ollama_server(
                             "error_class": exc.__class__.__name__,
                         }
 
+                conversation_id = payload.get("conversation_id")
+                if not (
+                    isinstance(conversation_id, str)
+                    and conversation_id.strip()
+                    and len(conversation_id) <= 128
+                ):
+                    conversation_id = None
+                prior_turn_contexts = (
+                    _load_conversation_turn_contexts(conversation_id)
+                    if self.path == "/api/chat" and conversation_id else []
+                )
+                normalized_user_messages = [
+                    message for message in normalised if message.get("role") == "user"
+                ]
+                active_turn_contexts: list[dict[str, str]] = []
+                for index, message in enumerate(normalized_user_messages):
+                    original_content = message["content"]
+                    previous = (
+                        prior_turn_contexts[index]
+                        if index < len(prior_turn_contexts) else None
+                    )
+                    if (
+                        previous is not None
+                        and previous.get("original_content") == original_content
+                    ):
+                        previous_context = previous.get("context", "")
+                        message["content"] += previous_context
+                        active_turn_contexts.append({
+                            "original_content": original_content,
+                            "context": previous_context,
+                        })
+                    else:
+                        # Edited/removed/reordered turns invalidate their own
+                        # hidden context; exact-prefix matching then stops safely.
+                        active_turn_contexts.append({
+                            "original_content": original_content,
+                            "context": "",
+                        })
+
                 if self.path == "/api/chat":
                     if normalised and normalised[0]["role"] == "system":
                         normalised[0]["content"] = (
@@ -4246,6 +4323,11 @@ def create_native_ollama_server(
                         ),
                         default=-1,
                     )
+                    latest_user_original_content = (
+                        normalised[latest_user_message_index]["content"]
+                        if latest_user_message_index >= 0 else ""
+                    )
+                    current_turn_context: list[str] = []
 
                     def _append_turn_context(context: str) -> None:
                         # Keep the system prompt stable between turns. Dynamic
@@ -4253,6 +4335,7 @@ def create_native_ollama_server(
                         # exact-prefix KV reuse can retain earlier conversation.
                         if latest_user_message_index >= 0:
                             normalised[latest_user_message_index]["content"] += context
+                            current_turn_context.append(context)
 
                     def _coordinator_web_search(search_query: str, search_kind: str, intent: str):
                         if search_kind == "news":
@@ -4591,6 +4674,18 @@ def create_native_ollama_server(
                         options["_sifo_token_callback"] = stream_token_text
                 try:
                     result = executor(model_id, normalised, options)
+                    if (
+                        self.path == "/api/chat"
+                        and conversation_id
+                        and latest_user_message_index >= 0
+                    ):
+                        active_turn_contexts.append({
+                            "original_content": latest_user_original_content,
+                            "context": "".join(current_turn_context),
+                        })
+                        _store_conversation_turn_contexts(
+                            conversation_id, active_turn_contexts
+                        )
                     if wikipro_retry_enabled and not cancel_event.is_set():
                         first_answer = _biography_result_text(
                             result, wikipro_token_buffer

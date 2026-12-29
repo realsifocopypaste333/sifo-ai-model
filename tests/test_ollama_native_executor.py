@@ -91,6 +91,7 @@ def test_native_ollama_executor_uses_chat_template_and_serialized_graph():
         "top_p": 0.9, "seed": 4, "repeat_penalty": 1.0,
         "repeat_last_n": 64, "stop": [], "prompt_token_ids": [1, 2],
         "reuse_prefix_tokens": 0,
+        "reuse_prefix_tokens": 0,
     }
     assert callable(generation_options["token_callback"])
     generation_options["token_callback"]("wrapped callback")

@@ -420,8 +420,9 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                 except Exception as exc:
                     from sifo.runtime.olmo3_graph import GenerationCancelledError
                     if isinstance(exc, GenerationCancelledError):
-                        graph.reset()
                         active_processed_tokens = ()
+                        if not emitted_output:
+                            graph.reset()
                         if session_id is not None:
                             inactive_sessions.pop(session_id, None)
                         return ""
@@ -468,8 +469,13 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                                     "SIFO Vulkan failed and CPU fallback also failed: "
                                     f"{fallback_exc}"
                                 ) from fallback_exc
-                    graph.reset()
-                    active_processed_tokens = ()
+                    if emitted_output:
+                        # Do not mutate a graph after visible partial output.
+                        # The next request will see an invalidated token key and reset.
+                        active_processed_tokens = ()
+                    else:
+                        graph.reset()
+                        active_processed_tokens = ()
                     if session_id is not None:
                         inactive_sessions.pop(session_id, None)
                     raise NativeBridgeError(
