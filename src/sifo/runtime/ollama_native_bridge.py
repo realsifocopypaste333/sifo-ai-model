@@ -1761,9 +1761,24 @@ def _person_answer_needs_retry(answer: str, *, brief: bool = False) -> bool:
         text,
         flags=re.IGNORECASE,
     )
-    if apology and len(words) < 100:
+    if apology:
         return True
     return len(words) < (12 if brief else 35)
+
+
+def _biography_result_text(value: Any, buffered: Iterable[str]) -> str:
+    """Collect one answer from either a string result, callback fragments, or text chunks."""
+    if isinstance(value, str):
+        return value
+    buffered_text = "".join(buffered)
+    if buffered_text:
+        return buffered_text
+    if value is None:
+        return ""
+    try:
+        return "".join(part for part in value if isinstance(part, str))
+    except TypeError:
+        return ""
 
 
 def _wikipedia_biography_fallback(
@@ -3865,9 +3880,8 @@ def create_native_ollama_server(
                 try:
                     result = executor(model_id, normalised, options)
                     if biography_retry_enabled and not cancel_event.is_set():
-                        first_answer = (
-                            result if isinstance(result, str)
-                            else "".join(biography_token_buffer)
+                        first_answer = _biography_result_text(
+                            result, biography_token_buffer
                         )
                         variation = answer_plan.get("variation") if answer_plan else {}
                         brief_biography = (
@@ -3903,9 +3917,8 @@ def create_native_ollama_server(
                             biography_token_buffer.clear()
                             try:
                                 retry_result = executor(model_id, retry_messages, dict(options))
-                                retry_answer = (
-                                    retry_result if isinstance(retry_result, str)
-                                    else "".join(biography_token_buffer)
+                                retry_answer = _biography_result_text(
+                                    retry_result, biography_token_buffer
                                 )
                             except Exception as retry_exc:
                                 retry_answer = ""

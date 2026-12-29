@@ -27,6 +27,11 @@ def _request(url: str, payload: dict | None = None, extra_headers: dict | None =
 
 def test_person_answer_quality_gate_catches_apology_only_responses():
     assert _person_answer_needs_retry("I'm sorry")
+    assert _person_answer_needs_retry(
+        "I'm sorry, but here's a long answer that still starts with an unnecessary refusal. "
+        "This sentence deliberately continues so the apology detector must reject it regardless "
+        "of the total word count and trigger one controlled biography retry."
+    )
     assert _person_answer_needs_retry("I cannot help with that request.")
     assert _person_answer_needs_retry("Jake Zyrus is a Filipino singer.", brief=False) is True
     assert _person_answer_needs_retry(

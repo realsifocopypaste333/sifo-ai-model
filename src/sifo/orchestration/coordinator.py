@@ -774,7 +774,10 @@ class SIFOCoordinator:
             # If an exact full-name search is weak, make one bounded broader lookup
             # using the given name. Keep it only if its returned evidence better
             # connects the original full name to a canonical person.
-            name_terms = _terms(safe_query)
+            name_terms = [
+                token for token in re.findall(r"[\\w'-]{3,}", safe_query, flags=re.UNICODE)
+                if token.casefold() not in _STOPWORDS and not token.isdigit()
+            ]
             if initial_metrics["coverage"] < 0.75 and len(name_terms) >= 2:
                 person_fallback_query = (
                     " ".join(name_terms[:-1]) if len(name_terms) >= 3
