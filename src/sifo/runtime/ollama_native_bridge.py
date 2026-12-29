@@ -3894,7 +3894,7 @@ def create_native_ollama_server(
                     else:
                         reset_item["message"] = {"role": "assistant", "content": ""}
                     try:
-                        self._write_chunk(_json_bytes(reset_item) + b"\\n")
+                        self._write_chunk(_json_bytes(reset_item) + b"\n")
                         answer_fragments.clear()
                         streamed_output[0] = False
                     except OSError:
