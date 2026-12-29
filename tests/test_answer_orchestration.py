@@ -363,3 +363,23 @@ def test_route_variations_are_repeatable_for_same_question(tmp_path):
     assert first["variation"] == second["variation"]
     assert first["scenario_id"] == second["scenario_id"]
     assert first["guidance"] == second["guidance"]
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Write an article about Vulkan compute",
+        "Create an article about Vulkan compute",
+        "Buat artikel tentang arsitektur Vulkan",
+        "Draft a biography about Ada Lovelace",
+    ],
+)
+def test_explicit_article_requests_always_select_wikipro_even_when_router_uses_writing_intent(
+    tmp_path, question
+):
+    router = AnswerOrchestrator(tmp_path / "explicit-wikipro.sqlite3")
+    result = router.route(question)
+    assert result["format_profile"] == "wikipro"
+    assert "WIKIPRO ARTICLE FORMAT" in result["guidance"]
+    assert "two-column Markdown facts table" in result["guidance"]
+    assert "two-column Markdown table of contents" in result["guidance"]
+    assert "Sources and limitations" in result["guidance"]
