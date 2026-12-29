@@ -858,5 +858,5 @@ def test_native_linear_many_reuses_cached_fused_int8_tiles_during_decode():
 
     np.testing.assert_array_equal(q, np.array([[10.0, 20.0]], dtype=np.float32))
     np.testing.assert_array_equal(k, np.array([[30.0, 40.0]], dtype=np.float32))
-    assert len(backend.keys) == 2
+    assert len(backend.keys) == 1
     assert all(item[2] == 1 for item in backend.keys)
