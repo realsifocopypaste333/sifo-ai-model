@@ -190,11 +190,11 @@ def test_native_bridge_retries_apology_only_person_answer_before_streaming(monke
             "| Field | Details |\n|---|---|\n"
             "| Former professional name | Charice Pempengco |\n"
             "| Occupation | Filipino singer and television personality |\n\n"
-            '<nav align="right">\\n'
-            "| Contents | Sections |\\n|---|---|\\n"
-            "| [Background](#background-and-early-life) | [Career](#career) |\\n"
-            "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\\n"
-            "</nav>\\n\\n"
+            '<nav align="right">\n'
+            "| Contents | Sections |\n|---|---|\n"
+            "| [Background](#background-and-early-life) | [Career](#career) |\n"
+            "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+            "</nav>\n\n"
             "## Background and early life\n"
             "The retrieved reference connects the queried former professional name with Jake Zyrus.\n\n"
             "## Career\n"
@@ -2209,11 +2209,11 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
             "| Field | Details |\n|---|---|\n"
             "| Occupation | Programmer and free-software activist |\n"
             "| Known for | GNU Project and free-software advocacy |\n\n"
-            '<nav align="right">\\n'
-            "| Contents | Sections |\\n|---|---|\\n"
-            "| [Background](#background-and-early-life) | [Career](#career) |\\n"
-            "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\\n"
-            "</nav>\\n\\n"
+            '<nav align="right">\n'
+            "| Contents | Sections |\n|---|---|\n"
+            "| [Background](#background-and-early-life) | [Career](#career) |\n"
+            "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+            "</nav>\n\n"
             "## Background and early life\n"
             "His early computing work preceded the GNU Project.\n\n"
             "## Career\n"
