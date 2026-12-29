@@ -216,3 +216,38 @@ def test_route_returns_family_workflow_and_virtual_scenario_identity(tmp_path):
     assert "acceptance criteria" in " ".join(result["workflow_blueprint"])
     assert "Adaptive answer workflow" in result["guidance"]
     assert router.combination_count() >= 1_000_000_000
+
+
+@pytest.mark.parametrize(
+    ("question", "expected_intent", "format_marker"),
+    [
+        ("Who is Richard Stallman?", "person", "ENCYCLOPEDIC BIOGRAPHICAL FORMAT"),
+        ("Where is Mount Fuji?", "place", "Geography and setting"),
+        ("Why does Linux use a monolithic kernel?", "cause", "Primary causes"),
+        ("How do I install SIFO?", "how_to", "Prerequisites"),
+        ("Write a Python function to sort a list", "programming", "Requirements or approach"),
+        ("Fix this traceback in the Python script", "troubleshooting", "Confirmed facts"),
+        ("Compare GNU/Linux and BSD", "comparison", "like-for-like comparison"),
+        ("Which option do you recommend?", "recommendation", "decision criteria"),
+        ("What is SQL?", "definition", "plain-language definition"),
+        ("Summarize the main points", "summary", "Key points"),
+        ("Analyze the risks and implications", "analysis", "Evidence and assumptions"),
+        ("Calculate 17 percent of 250", "math", "Formula, Substitution, Calculation"),
+        ("Translate this paragraph into Indonesian", "translation", "translation itself"),
+        ("Write a formal email to the team", "writing", "copy-ready draft"),
+        ("Brainstorm a science-fiction story", "creative", "creative artifact"),
+        ("Jelaskan sejarah GNU dan Linux", "factual", "descriptive title"),
+    ],
+)
+def test_every_question_family_gets_a_professional_format_contract(
+    tmp_path, question, expected_intent, format_marker
+):
+    router = AnswerOrchestrator(tmp_path / "orchestration.sqlite3")
+    result = router.route(question)
+
+    assert result["intent"] == expected_intent
+    assert "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT" in result["guidance"]
+    assert "FAMILY-SPECIFIC PROFESSIONAL FORMAT" in result["guidance"]
+    assert format_marker in result["guidance"]
+    assert "Precedence: follow the user's explicit format" in result["guidance"]
+    assert "Never print internal route IDs" in result["guidance"]
