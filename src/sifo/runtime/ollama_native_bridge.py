@@ -1990,8 +1990,10 @@ def _verify_answer_format(
 
     if wikipro_required and len(words) < 80:
         warnings.append("wikipro_article_too_short")
-    if wikipro_required and not has_single_title:
-        warnings.append("missing_single_canonical_title")
+    if wikipro_required and not has_title:
+        warnings.append("missing_canonical_title")
+    elif wikipro_required and h1_count != 1:
+        warnings.append("multiple_canonical_titles")
     if wikipro_required and not has_markdown_table:
         warnings.append("missing_wikipro_facts_table")
     elif wikipro_required and not facts_table_present:
@@ -2083,7 +2085,10 @@ def _verify_answer_format(
             "nonempty": bool(text),
             "code_fences_balanced": code_fence_count % 2 == 0,
             "heading_hierarchy_valid": "heading_level_skip" not in warnings,
-            "canonical_title_present_when_required": "missing_single_canonical_title" not in warnings,
+            "canonical_title_present_when_required": (
+                "missing_canonical_title" not in warnings
+                and "multiple_canonical_titles" not in warnings
+            ),
             "section_headings_present_when_required": "missing_section_headings" not in warnings,
             "wikipro_facts_table_present_when_required": (
                 not wikipro_required or (
