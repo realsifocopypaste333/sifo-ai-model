@@ -37,7 +37,7 @@ Runtime native dapat membaca potongan tensor dan ubin matriks tertentu dari SQLi
 
 ### 2. Inferensi native—bukan pembungkus Ollama atau llama.cpp
 
-Jalur OLMo 3 saat ini dijalankan oleh runtime native milik SIFO. Runtime membaca checkpoint dari SQLite dan mengeksekusi model melalui graf CPU SIFO, dengan akselerasi Vulkan terbatas untuk perkalian matriks padat.
+Jalur OLMo 3 dijalankan oleh runtime native SIFO. Launcher secara default mewajibkan adapter hardware Vulkan dan kapasitas cache bobot GPU yang cukup untuk menahan seluruh bobot proyeksi padat beserta vocabulary secara resident. Perkalian matriks padat dikirim ke Vulkan; RMSNorm, RoPE, attention, pembaruan KV-cache, aktivasi, embedding, dan sampling masih memakai operator CPU. Gunakan `--backend auto` hanya jika fallback CPU memang dapat diterima.
 
 **Jalur inferensi native ini tidak membutuhkan daemon Ollama standar, perintah ollama serve, llama.cpp, atau llama-server.** SIFO juga menyediakan antarmuka HTTP yang kompatibel dengan sebagian protokol Ollama agar aplikasi klien yang sesuai dapat terhubung. Adapter protokol itu hanyalah pintu komunikasi ke SIFO, bukan mesin yang menjalankan model.
 
@@ -69,8 +69,8 @@ Pemisahan ini disengaja: bobot model tidak disimpan di Git, dan runtime native t
 
 - **Chat AI lokal** melalui antarmuka browser SIFO.
 - **Kontrol generasi yang dapat diatur**, termasuk temperature, top-p, dan panjang jawaban hingga 1.024 token baru per respons.
-- **Inferensi OLMo 3 berbasis SQLite** melalui jalur eksekusi CPU native SIFO.
-- **Akselerasi Vulkan terbatas** untuk perkalian matriks padat pada sistem yang didukung.
+- **Inferensi OLMo 3 berbasis SQLite** melalui runtime native SIFO.
+- **Proyeksi padat wajib Vulkan secara default** dengan pemeriksaan kapasitas cache bobot GPU resident penuh pada sistem yang didukung.
 - **Pencarian langsung** untuk web, berita, dan Wikipedia dari antarmuka chat.
 - **Penelusuran gambar, video, musik, dan audio** dengan tampilan hasil serta paginasi terpisah.
 - **Layanan HTTP milik SIFO** dengan subset kompatibilitas Ollama eksperimental untuk aplikasi klien.
@@ -120,7 +120,7 @@ Mulailah dari [Panduan Memulai](wiki/id/02-Mulai-Menggunakan-SIFO.md), lalu baca
 
 Target referensi native SIFO saat ini adalah **OLMo 3 1B Stage 4 Instruct**. Jalur generasi CPU native membaca checkpoint yang disimpan di SQLite. Alur penerimaan full-checkpoint menguji jalur impor, integritas, dan generasi yang dikonfigurasi.
 
-Vulkan saat ini hanya mempercepat perkalian matriks padat. Attention, positional encoding, normalisasi, operasi KV-cache, dan pekerjaan graf model lainnya belum seluruhnya dijalankan di GPU. Proyek belum menerbitkan persyaratan minimum RAM/VRAM universal yang telah diverifikasi atau jaminan performa umum.
+Vulkan saat ini hanya mempercepat perkalian matriks padat. Attention, positional encoding, normalisasi, operasi KV-cache, aktivasi, embedding, dan sampling masih berjalan di CPU. Hasil proyeksi disalin kembali secara sinkron ke memori host di antara operator, sehingga ini belum merupakan transformer yang seluruh state-nya resident di perangkat GPU; sinkronisasi host/GPU masih menjadi bottleneck. Launcher default sekarang mewajibkan hardware Vulkan dan menolak cache GPU yang tidak cukup untuk seluruh bobot proyeksi + vocabulary; pilih `--backend auto` secara eksplisit untuk mengizinkan fallback CPU atau `--backend cpu` untuk memaksa CPU. Proyek belum menerbitkan persyaratan minimum VRAM yang telah diverifikasi atau jaminan performa umum.
 
 Mesin orkestrasi SQLite-Git menyimpan dan memvalidasi tindakan alur kerja. Jalur perencanaan deterministik tidak membutuhkan model eksternal; adapter perencanaan model opsional yang terpisah dapat menggunakan endpoint kompatibel Ollama jika dipilih secara eksplisit. Integrasi opsional itu berbeda dari dan tidak diperlukan oleh inferensi OLMo native SIFO.
 
