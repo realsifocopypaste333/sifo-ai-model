@@ -545,13 +545,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      flushAll();codeLines=[];continue;
     }
     if(!line.trim()){flushAll();continue}
-    const navOpen=line.match(/^<nav\\s+align=(["'])right\\1\\s*>$/i);
+    const navOpen=line.match(/^<nav\s+align=(["'])right\1\s*>$/i);
     if(navOpen){
      flushAll();
      let closeIndex=i+1;
-     while(closeIndex<lines.length&&!/^<\\/nav>\\s*$/i.test(lines[closeIndex]))closeIndex++;
+     while(closeIndex<lines.length&&!/^<\/nav>\s*$/i.test(lines[closeIndex]))closeIndex++;
      if(closeIndex<lines.length){
-      const navBody=lines.slice(i+1,closeIndex).join("\\n");
+      const navBody=lines.slice(i+1,closeIndex).join("\n");
       output.push('<nav class="wikipro-toc" aria-label="Table of contents">'+md(navBody)+'</nav>');
       i=closeIndex;continue;
      }
