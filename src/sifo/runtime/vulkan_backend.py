@@ -135,7 +135,7 @@ class VulkanComputeBackend:
             configured_binding = (
                 int(max_binding_bytes)
                 if max_binding_bytes is not None
-                else _env_mib("SIFO_VULKAN_MAX_BINDING_MIB", 32) * _MIB
+                else _env_mib("SIFO_VULKAN_MAX_BINDING_MIB", 128) * _MIB
             )
             self.safe_binding_bytes = min(
                 configured_binding, self._max_buffer_size, self._max_storage_binding
