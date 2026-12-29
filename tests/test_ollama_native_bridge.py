@@ -2416,7 +2416,7 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
             message["content"] for message in received[0] if message["role"] == "user"
         )
         assert "well-spaced Markdown" in system
-        assert "[SIFO ANSWER ORCHESTRATION" in turn_context
+        assert "[SIFO ROUTE] Intent=person" in turn_context
         assert "Identify the person and canonical name first" in turn_context
         assert "Composition choices:" in turn_context
         assert "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT" in turn_context
