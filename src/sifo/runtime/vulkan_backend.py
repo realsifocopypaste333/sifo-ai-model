@@ -1659,7 +1659,7 @@ fn main(
         y[base + i] = x[base + i] * inv * w[i];
     }
 }
-""";
+"""
 
 _SILU_WGSL = r"""
 struct Params { count: u32, pad: u32 };
@@ -1673,7 +1673,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let v = clamp(x[i], -80.0, 80.0);
     y[i] = x[i] / (1.0 + exp(-v));
 }
-""";
+"""
 
 _BINARY_WGSL = r"""
 struct Params { count: u32, broadcast: u32, right_count: u32, operation: u32 };
@@ -1692,7 +1692,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         y[i] = a[i] * b[j];
     }
 }
-""";
+"""
 
 _ROPE_WGSL = r"""
 struct Params {
@@ -1724,7 +1724,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (i < p.q_count) { q_out[i] = rope_value(&q, i, p.q_heads); }
     if (i < p.k_count) { k_out[i] = rope_value(&k, i, p.k_heads); }
 }
-""";
+"""
 
 _ATTENTION_WGSL = r"""
 struct Params {
@@ -1779,7 +1779,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     out[index] = running_value / max(running_sum, 1.0e-30);
 }
-""";
+"""
 
 
 _SAMPLE_WGSL = r"""
@@ -1890,7 +1890,7 @@ fn main() {
     }
     out[0] = f32(top_ids[selected]);
 }
-""";
+"""
 
 _MATMUL_WGSL = r"""
 struct Params { m: u32, n: u32, k: u32, weight_format: u32 };
