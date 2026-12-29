@@ -2165,6 +2165,8 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         assert "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT" in system
         assert "ENCYCLOPEDIC BIOGRAPHICAL FORMAT" in system
         assert "250–450 words" in system
+        assert result["sifo"]["answer_format_verification"]["version"] == "markdown-format-audit-v1"
+        assert result["sifo"]["answer_format_verification"]["status"] == "passed"
 
         status, _, raw = _request(base + "/api/answer-orchestration")
         stats = json.loads(raw)["answer_orchestration"]
@@ -2357,3 +2359,89 @@ def test_orchestration_guidance_passes_the_full_planner_contract_with_a_hard_cap
     assert "Resolve references using the conversation history" in guidance
     assert "state evidence gaps" in guidance
     assert "y" * 100 not in guidance
+
+
+def test_post_generation_format_audit_accepts_a_structured_biography():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    answer = (
+        "# Richard Stallman\n\n"
+        "Richard Stallman is a programmer and free-software activist known for initiating "
+        "the GNU Project and founding the Free Software Foundation. His work shaped the "
+        "free-software movement and influenced the development of widely used software "
+        "licensing practices.\n\n"
+        "## Background and career\n\n"
+        "This section describes his education, early computing work, and the historical "
+        "context in which he began the GNU Project. Claims should be tied to the evidence "
+        "available to the model and dates should not be invented.\n\n"
+        "## Major work and contributions\n\n"
+        "This section explains the GNU system, the GNU General Public License, and the "
+        "institutional role of the Free Software Foundation, while distinguishing the "
+        "different contributions of projects and collaborators.\n\n"
+        "## Influence and legacy\n\n"
+        "This section discusses the lasting influence of the free-software philosophy "
+        "and makes clear which assessments are interpretations rather than direct facts."
+    )
+    result = _verify_answer_format(
+        answer,
+        {"intent": "person", "variation": {"depth": "balanced"}},
+    )
+
+    assert result["status"] == "passed"
+    assert result["has_title"] is True
+    assert result["heading_count"] == 4
+    assert result["warnings"] == []
+
+
+def test_post_generation_format_audit_flags_missing_biography_structure():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    answer = " ".join(
+        ["Richard Stallman is a programmer and free-software activist."] * 8
+    )
+    result = _verify_answer_format(
+        answer,
+        {"intent": "person", "variation": {"depth": "balanced"}},
+    )
+
+    assert result["status"] == "review_required"
+    assert "missing_canonical_title" in result["warnings"]
+    assert "missing_section_headings" in result["warnings"]
+
+
+def test_post_generation_format_audit_detects_unclosed_code_and_heading_skips():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    fence = chr(96) * 3
+    result = _verify_answer_format(
+        "# Example\n\n### Skipped level\n\n" + fence + "python\nprint('hello')",
+        {"intent": "programming"},
+    )
+
+    assert result["status"] == "review_required"
+    assert "heading_level_skip" in result["warnings"]
+    assert "unclosed_code_fence" in result["warnings"]
+
+
+def test_post_generation_format_audit_does_not_wrap_translation_in_article_rules():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    result = _verify_answer_format(
+        "Ini adalah terjemahan yang mempertahankan makna dan susunan teks sumber.",
+        {"intent": "translation"},
+    )
+
+    assert result["status"] == "passed"
+    assert result["warnings"] == []
+
+
+def test_post_generation_format_audit_marks_cancelled_output_incomplete():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    result = _verify_answer_format(
+        "A partial answer that was interrupted.",
+        {"intent": "factual"},
+        complete=False,
+    )
+
+    assert result["status"] == "incomplete"
