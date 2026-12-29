@@ -1501,7 +1501,8 @@ function safeExternalUrl(value){
      " pages read · avg "+(Number(coordinator.average_latency_ms)||0)+
      " ms / p95 "+(Number(coordinator.p95_latency_ms)||0)+
      " ms · avg lexical coverage "+
-     Math.round((Number(coordinator.average_evidence_coverage)||0)*100)+"% · catalogue "+
+     Math.round((Number(coordinator.average_evidence_coverage)||0)*100)+"% lexical coverage · "+
+     (Number(feedbackStats.needs_work)||0)+" needs-work ratings · catalogue "+
      String(info.catalogue_version||"unknown");
     const reviewPanel=$("answerOrchestrationReview");
     reviewPanel.replaceChildren();
