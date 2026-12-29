@@ -135,7 +135,7 @@ def test_programming_and_diagnostics_are_not_sent_to_web_by_default(tmp_path):
     _router, manager = _stack(tmp_path)
     calls = []
     result = manager.coordinate(
-        "Fix this Python traceback in my local project",
+        "Fix this Python traceback in the local project",
         memory_search=lambda query, **kwargs: [],
         web_search=lambda query, kind, intent: calls.append(query) or [],
     )
