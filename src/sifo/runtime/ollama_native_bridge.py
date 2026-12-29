@@ -1908,7 +1908,6 @@ def _verify_answer_format(
     first_content = next((line.strip() for line in lines if line.strip()), "")
     has_title = bool(re.match(r"^#\s+\S", first_content))
     h1_count = sum(1 for line in lines if re.match(r"^#\s+\S", line.strip()))
-    has_single_title = has_title and h1_count == 1
     has_markdown_table = _has_markdown_table(lines)
     h2_headings = [
         match.group(1).strip()
