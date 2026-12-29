@@ -4621,7 +4621,8 @@ def create_native_ollama_server(
                         and len(conversation_id) <= 128
                     ):
                         options["_sifo_session_id"] = conversation_id.strip()
-                cancel_event = threading.Event()
+                # Keep the event registered before planning: /api/cancel may already have set it.
+                # Replacing it here loses cancellations requested during coordination.
                 started = time.monotonic()
                 state = {
                     "active": True, "phase": "starting", "detail": "Preparing inference",
