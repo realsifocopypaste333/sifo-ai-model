@@ -329,6 +329,8 @@ def test_native_bridge_forwards_conversation_id_to_native_executor():
             "model": "sifo/fixture",
             "conversation_id": "browser-chat-session-123",
             "messages": [{"role": "user", "content": "hello"}],
+            "memory_enabled": False,
+            "auto_web_search": False,
             "stream": False,
         })
         assert status == 200
