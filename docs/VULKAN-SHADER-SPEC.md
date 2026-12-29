@@ -8,6 +8,41 @@ Initial operator contracts: matmul A[M,K] x B[K,N] -> C[M,N]; residual/add with 
 
 Query device features/extensions and support capability-based paths. Compile GLSL reproducibly to SPIR-V, record compiler version/source hash, validate SPIR-V, and compare against CPU reference. Never assume device 0, queue family 0, or optional features.
 
+## Runtime GPU memory admission and CPU safety fallback
+
+The native launcher prefers Vulkan, but Vulkan is not mandatory when the selected
+device cannot safely hold the complete active working set. On supported Linux
+hardware, runtime admission uses a live free-memory counter matched to the selected
+adapter (DRM VRAM counters or `nvidia-smi`; UMA uses host `MemAvailable`). If the
+adapter cannot be matched unambiguously or free memory cannot be verified, the
+runtime chooses the CPU reference path rather than guessing from nominal VRAM.
+
+The current SIFO device-memory policy is:
+
+- Reserve 30% of currently free device memory for the desktop, driver and other
+  processes.
+- Cap SIFO's device-memory budget at 2 GiB, regardless of how much VRAM is installed.
+- Keep a further runtime reserve (up to 128 MiB) for pipeline/driver resources.
+- Limit the persistent weight cache to at most 80% of the remaining allocation
+  budget; cached weights and all reusable scratch buffers share one aggregate
+  allocation ceiling.
+- Reject a model if its complete projection plus vocabulary weight working set
+  does not fit. Do not stream/re-upload a partial weight LRU on every decode token.
+- Convert device allocation failures to a Vulkan backend error. Retry on CPU only
+  before response text has been emitted; never duplicate already-streamed output.
+
+For a 2 GiB card, SIFO therefore does **not** attempt to occupy all 2 GiB. It
+budgets only 70% of currently free VRAM, then reserves part of that again for
+runtime resources. A free-memory counter is a startup snapshot, not a guarantee
+against another process allocating VRAM later; allocation failures still trigger
+the CPU recovery path.
+
+These rules currently cover Vulkan projection weights and Vulkan scratch buffers.
+They do not mean the full transformer is GPU-resident: attention, KV cache,
+normalization, RoPE, activations, residuals, embeddings and sampling remain on
+CPU in the current graph. Those operators must be ported and parity-tested before
+claiming that all heavy model work runs on the GPU.
+
 ## End-to-end OLMo 3 GPU-resident execution gate
 
 This specification is not an implementation claim. The current backend has a synchronous host readback after every dense projection; the decoder graph still executes RMSNorm, Q/K normalization, RoPE, grouped-query attention, KV-cache updates, SiLU-gated activation, residuals, embeddings and sampling on CPU. A Vulkan adapter being selected is therefore not equivalent to full GPU inference.
