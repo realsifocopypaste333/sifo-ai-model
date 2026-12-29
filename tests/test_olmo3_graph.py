@@ -123,8 +123,8 @@ def test_kv_cache_allocates_capacity_on_demand_and_bounds_rollback_after_ring_wr
 
     for position in range(1, 6):
         key = np.full((1, 2), position, dtype=np.float32)
-        cache.append(0, position, key, key)
-        cache.append(3, position, key, key)
+        for layer_index in range(profile.layers):
+            cache.append(layer_index, position, key, key)
     assert cache._layers[0].keys.shape[1] == 3
     assert not cache.can_truncate(3)
     assert cache.can_truncate(6)
