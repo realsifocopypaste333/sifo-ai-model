@@ -716,3 +716,42 @@ def test_fallback_stream_decoder_reduces_full_prefix_decode_work():
 
     assert decode_lengths == [1, 4, 8, 9]
     assert "".join(fragments) == result
+
+
+def test_graph_logits_uses_resident_int8_vocab_without_loading_host_tiles():
+    seen = []
+
+    class Checkpoint:
+        model_id = "fixture"
+        config = {"vocab_size": 5}
+
+    class Model:
+        checkpoint = Checkpoint()
+        projection_weight_format = "int8"
+        output_vocab_tensor_name = "lm_head.weight"
+        output_vocab_projection_bytes_int8 = 1024
+
+        @property
+        def output_vocab_size(self):
+            return 5
+
+        def output_rows(self, start, stop):
+            raise AssertionError("resident output-head weights must not be reread from host")
+
+    class Backend:
+        def has_cached_int8_weight(self, cache_key, weight_shape, *, left_rows=1):
+            seen.append(("check", cache_key, weight_shape, left_rows))
+            return True
+
+        def matmul_int8_cached(self, left, weight_shape, *, cache_key):
+            start = int(cache_key[2])
+            return np.full((left.shape[0], weight_shape[1]), float(start), dtype=np.float32)
+
+    graph = object.__new__(OLMo3CPUReferenceGraph)
+    graph.model = Model()
+    graph.backend = Backend()
+    logits = graph.logits(np.ones((1, 4), dtype=np.float32), vocab_tile=2)
+
+    np.testing.assert_array_equal(logits, np.array([0, 0, 2, 2, 4], dtype=np.float32))
+    assert len(seen) == 3
+    assert all(item[0] == "check" for item in seen)
