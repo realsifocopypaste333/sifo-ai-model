@@ -352,9 +352,11 @@ def test_native_bridge_forwards_conversation_id_to_native_executor():
         assert status == 200
         options, messages = calls[0]
         assert options["_sifo_session_id"] == "browser-chat-session-123"
+        user_messages = [message for message in messages if message["role"] == "user"]
         assert "Intent=" not in messages[0]["content"]
-        assert "Intent=" in messages[-2]["content"]
-        assert "Intent=" in messages[-1]["content"]
+        assert len(user_messages) == 2
+        assert "Intent=" in user_messages[0]["content"]
+        assert "Intent=" in user_messages[1]["content"]
         assert len(calls) == 2
     finally:
         server.shutdown()
