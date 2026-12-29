@@ -1043,17 +1043,29 @@ class OLMo3CPUReferenceGraph:
             # Share one full-model cache admission policy with transformer layers.
             cache_key = (model_id, tensor_name, start, end)
             weight_shape = (int(hidden32.shape[-1]), end - start)
-            int8_mode = (
-                self.backend is not None
-                and getattr(self.model, "projection_weight_format", "bfloat16") == "int8"
-                and callable(getattr(self.backend, "matmul_int8_weighted", None))
+            weight_format = getattr(self.model, "projection_weight_format", "bfloat16")
+            cache_has_name = (
+                "has_cached_int8_weight" if weight_format == "int8"
+                else "has_cached_bf16_weight" if weight_format == "bfloat16"
+                else ""
             )
-            cached_int8 = getattr(self.backend, "has_cached_int8_weight", None) if int8_mode else None
-            cached_matmul = getattr(self.backend, "matmul_int8_cached", None) if int8_mode else None
+            cache_matmul_name = (
+                "matmul_int8_cached" if weight_format == "int8"
+                else "matmul_bf16_cached" if weight_format == "bfloat16"
+                else ""
+            )
+            cached_has = (
+                getattr(self.backend, cache_has_name, None)
+                if self.backend is not None and cache_has_name else None
+            )
+            cached_matmul = (
+                getattr(self.backend, cache_matmul_name, None)
+                if self.backend is not None and cache_matmul_name else None
+            )
             tile_logits = None
             if (
-                callable(cached_int8) and callable(cached_matmul)
-                and cached_int8(cache_key, weight_shape, left_rows=hidden32.shape[0])
+                callable(cached_has) and callable(cached_matmul)
+                and cached_has(cache_key, weight_shape, left_rows=hidden32.shape[0])
             ):
                 tile_logits = cached_matmul(
                     hidden32, weight_shape, cache_key=cache_key

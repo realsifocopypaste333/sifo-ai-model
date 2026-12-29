@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import zlib
-from bisect import bisect_right
+from threading import RLock, local
 from collections import OrderedDict
 from threading import RLock
 from pathlib import Path, PurePosixPath
@@ -53,50 +53,62 @@ class SQLiteModelStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.chunk_bytes = chunk_bytes
         self._read_cache_lock = RLock()
-        self._tensor_storage_cache: OrderedDict[tuple[str, str], tuple[int, int, int]] = OrderedDict()
-        self._chunk_layout_cache: OrderedDict[
-            tuple[str, str],
-            tuple[tuple[tuple[int, int, int, int], ...], tuple[int, ...]],
+        # Cache four scalar geometry values per tensor, never all chunk rows.
+        self._tensor_storage_cache: OrderedDict[
+            tuple[str, str], tuple[int, int, int, int]
         ] = OrderedDict()
         self._read_cache_limit = 4096
+        self._read_connections = local()
         self._initialize()
 
     def _connect(self) -> sqlite3.Connection:
-        conn = sqlite3.connect(self.path, timeout=30)
+        """Open a transactional connection for writes and schema operations."""
+        conn = sqlite3.connect(self.path, timeout=30, cached_statements=512)
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("PRAGMA busy_timeout=30000")
+        return conn
+
+    def _read_connection(self) -> sqlite3.Connection:
+        """Reuse one read-only SQLite connection per worker thread.
+
+        SQLite's page cache and mmap are bounded/OS-managed. Application code
+        retains only requested result buffers, never a full model payload copy.
+        """
+        conn = getattr(self._read_connections, "connection", None)
+        if conn is None:
+            conn = sqlite3.connect(
+                self.path, timeout=30, cached_statements=512,
+                isolation_level=None,
+            )
+            conn.execute("PRAGMA busy_timeout=30000")
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("PRAGMA cache_size=-8192")
+            conn.execute("PRAGMA mmap_size=268435456")
+            self._read_connections.connection = conn
         return conn
 
     def _cache_read_metadata(
         self,
         key: tuple[str, str],
         *,
-        storage: tuple[int, int, int] | None = None,
-        layout: tuple[
-            tuple[tuple[int, int, int, int], ...], tuple[int, ...]
-        ] | None = None,
+        storage: tuple[int, int, int, int] | None = None,
     ) -> None:
-        """Cache immutable tensor/chunk layout metadata, never payload bytes."""
+        """Cache immutable tensor geometry only; never payload/index arrays."""
+        if storage is None:
+            return
         with self._read_cache_lock:
-            if storage is not None:
-                self._tensor_storage_cache.pop(key, None)
-                self._tensor_storage_cache[key] = storage
-                while len(self._tensor_storage_cache) > self._read_cache_limit:
-                    self._tensor_storage_cache.popitem(last=False)
-            if layout is not None:
-                self._chunk_layout_cache.pop(key, None)
-                self._chunk_layout_cache[key] = layout
-                while len(self._chunk_layout_cache) > self._read_cache_limit:
-                    self._chunk_layout_cache.popitem(last=False)
+            self._tensor_storage_cache.pop(key, None)
+            self._tensor_storage_cache[key] = storage
+            while len(self._tensor_storage_cache) > self._read_cache_limit:
+                self._tensor_storage_cache.popitem(last=False)
 
     def _invalidate_read_metadata(
         self, *, model_id: str | None = None, tensor_name: str | None = None
     ) -> None:
-        """Invalidate cached offsets after a model/tensor write or deletion."""
+        """Invalidate scalar tensor geometry after replacement or deletion."""
         with self._read_cache_lock:
             if model_id is None:
                 self._tensor_storage_cache.clear()
-                self._chunk_layout_cache.clear()
                 return
             keys = [
                 key for key in self._tensor_storage_cache
@@ -104,65 +116,61 @@ class SQLiteModelStore:
             ]
             for key in keys:
                 self._tensor_storage_cache.pop(key, None)
-                self._chunk_layout_cache.pop(key, None)
 
-    def _read_layout(
+    def _read_storage(
         self, model_id: str, tensor_name: str
-    ) -> tuple[
-        tuple[int, int, int],
-        tuple[tuple[tuple[int, int, int, int], ...], tuple[int, ...]],
-    ]:
+    ) -> tuple[int, int, int, int]:
+        """Return tensor id, byte size, chunk count and fixed chunk stride.
+
+        put_tensor_stream stores exact-size chunks and one final partial chunk.
+        The (tensor_id, chunk_index) primary key then addresses any requested
+        byte range without copying every chunk offset into Python memory.
+        """
         key = (model_id, tensor_name)
         with self._read_cache_lock:
-            storage = self._tensor_storage_cache.get(key)
-            layout = self._chunk_layout_cache.get(key)
-            if storage is not None:
+            cached = self._tensor_storage_cache.get(key)
+            if cached is not None:
                 self._tensor_storage_cache.move_to_end(key)
-            if layout is not None:
-                self._chunk_layout_cache.move_to_end(key)
+                return cached
+        row = self._read_connection().execute(
+            """
+            SELECT t.tensor_id, t.byte_length, t.chunk_count,
+                   COALESCE((
+                       SELECT c.raw_size FROM tensor_chunks AS c
+                       WHERE c.tensor_id=t.tensor_id AND c.chunk_index=0
+                   ), 0)
+            FROM tensors AS t
+            WHERE t.model_id=? AND t.tensor_name=?
+            """,
+            key,
+        ).fetchone()
+        if row is None:
+            raise KeyError(f"tensor not found: {model_id}/{tensor_name}")
+        storage = tuple(map(int, row))
+        _, byte_length, chunk_count, stride = storage
+        if byte_length < 0 or chunk_count < 0:
+            raise ModelStoreError(f"invalid tensor metadata: {tensor_name}")
+        if chunk_count == 0:
+            if byte_length != 0 or stride != 0:
+                raise ModelStoreError(f"empty tensor has inconsistent metadata: {tensor_name}")
+        else:
+            if stride <= 0:
+                raise ModelStoreError(f"first tensor chunk is empty: {tensor_name}")
+            expected_count = (byte_length + stride - 1) // stride
+            if expected_count != chunk_count:
+                raise ModelStoreError(
+                    f"tensor chunk layout is not fixed-size: {tensor_name}"
+                )
+        self._cache_read_metadata(key, storage=storage)
+        return storage
 
-        if storage is not None and layout is not None:
-            return storage, layout
+    def close(self) -> None:
+        """Close this thread's persistent read-only SQLite connection."""
+        conn = getattr(self._read_connections, "connection", None)
+        if conn is not None:
+            conn.close()
+            self._read_connections.connection = None
 
-        with self._connect() as conn:
-            if storage is None:
-                row = conn.execute(
-                    "SELECT tensor_id, byte_length, chunk_count FROM tensors "
-                    "WHERE model_id=? AND tensor_name=?",
-                    key,
-                ).fetchone()
-                if row is None:
-                    raise KeyError(f"tensor not found: {model_id}/{tensor_name}")
-                storage = tuple(map(int, row))
-            tensor_id, byte_length, chunk_count = storage
-
-            if layout is None:
-                rows = conn.execute(
-                    "SELECT chunk_index, raw_size FROM tensor_chunks "
-                    "WHERE tensor_id=? ORDER BY chunk_index",
-                    (tensor_id,),
-                ).fetchall()
-                if len(rows) != chunk_count:
-                    raise ModelStoreError(f"chunk inventory mismatch: {tensor_name}")
-                entries: list[tuple[int, int, int, int]] = []
-                ends: list[int] = []
-                cursor = 0
-                for expected, row in enumerate(rows):
-                    index, raw_size = map(int, row)
-                    if index != expected or raw_size < 0:
-                        raise ModelStoreError(f"invalid chunk inventory: {tensor_name}[{index}]")
-                    end = cursor + raw_size
-                    entries.append((index, cursor, end, raw_size))
-                    ends.append(end)
-                    cursor = end
-                if cursor != byte_length:
-                    raise ModelStoreError(
-                        f"tensor chunk sizes do not match metadata: {tensor_name}"
-                    )
-                layout = (tuple(entries), tuple(ends))
-
-        self._cache_read_metadata(key, storage=storage, layout=layout)
-        return storage, layout
 
     @staticmethod
     def _validate_schema(conn: sqlite3.Connection) -> bool:
@@ -475,13 +483,7 @@ class SQLiteModelStore:
         max_read_bytes: int = 16 * 1024 * 1024,
         max_chunk_bytes: int = 64 * 1024 * 1024,
     ) -> bytes:
-        """Read a bounded range using cached chunk offsets and one payload query.
-
-        Chunk indexes and byte offsets are immutable during inference, so they
-        are computed once per tensor and reused across projection tiles. Each
-        range fetch then selects only intersecting chunk payloads by primary
-        key. Payloads are still decompressed and SHA-256 verified on every read.
-        """
+        """Read only chunks intersecting a tensor byte range using indexed keys."""
         if offset < 0 or length < 0:
             raise ValueError("offset and length must be non-negative")
         if max_read_bytes < 1 or max_chunk_bytes < 1:
@@ -490,10 +492,9 @@ class SQLiteModelStore:
             raise ModelStoreError(
                 f"requested range exceeds max_read_bytes ({length} > {max_read_bytes})"
             )
-
-        storage, layout = self._read_layout(model_id, tensor_name)
-        tensor_id, byte_length, _ = storage
-        entries, ends = layout
+        tensor_id, byte_length, chunk_count, stride = self._read_storage(
+            model_id, tensor_name
+        )
         request_end = offset + length
         if offset > byte_length or request_end > byte_length:
             raise ValueError(
@@ -501,44 +502,38 @@ class SQLiteModelStore:
             )
         if length == 0:
             return b""
+        if stride <= 0 or chunk_count <= 0:
+            raise ModelStoreError(f"tensor chunk inventory is empty: {tensor_name}")
 
-        first = bisect_right(ends, offset)
-        selected = []
-        for entry in entries[first:]:
-            index, chunk_start, chunk_end, raw_size = entry
-            if chunk_start >= request_end:
-                break
-            if chunk_end > offset:
-                if raw_size > max_chunk_bytes:
-                    raise ModelStoreError(
-                        f"chunk exceeds decompression limit: {tensor_name}[{index}]"
-                    )
-                selected.append(entry)
-        if not selected:
-            raise ModelStoreError(f"chunk inventory mismatch or empty range for {tensor_name}")
+        first_chunk = offset // stride
+        last_chunk = (request_end - 1) // stride
+        if last_chunk >= chunk_count:
+            raise ModelStoreError(f"requested range maps outside chunk inventory: {tensor_name}")
+        selected_ids = list(range(first_chunk, last_chunk + 1))
+        placeholders = ",".join("?" for _ in selected_ids)
+        rows = self._read_connection().execute(
+            "SELECT chunk_index, raw_size, codec, checksum, payload "
+            f"FROM tensor_chunks WHERE tensor_id=? AND chunk_index IN ({placeholders}) "
+            "ORDER BY chunk_index",
+            (tensor_id, *selected_ids),
+        ).fetchall()
+        if len(rows) != len(selected_ids):
+            raise ModelStoreError(f"chunk inventory mismatch: {tensor_name}")
 
-        placeholders = ",".join("?" for _ in selected)
-        indices = [entry[0] for entry in selected]
-        with self._connect() as conn:
-            rows = conn.execute(
-                "SELECT chunk_index, raw_size, codec, checksum, payload "
-                f"FROM tensor_chunks WHERE tensor_id=? AND chunk_index IN ({placeholders}) "
-                "ORDER BY chunk_index",
-                (tensor_id, *indices),
-            ).fetchall()
-
-        if len(rows) != len(selected):
-            raise ModelStoreError(f"missing selected chunk payload: {tensor_name}")
         output = bytearray(length)
         written = 0
-        for row, entry in zip(rows, selected):
+        for row, expected_index in zip(rows, selected_ids):
             index, raw_size, codec, checksum, payload = row
-            expected_index, chunk_start, chunk_end, expected_size = entry
-            index = int(index)
-            raw_size = int(raw_size)
+            index, raw_size = int(index), int(raw_size)
+            chunk_start = index * stride
+            expected_size = min(stride, byte_length - chunk_start)
+            chunk_end = chunk_start + expected_size
             if index != expected_index or raw_size != expected_size:
-                raise ModelStoreError(f"chunk layout changed during read: {tensor_name}[{index}]")
-
+                raise ModelStoreError(f"invalid chunk inventory: {tensor_name}[{index}]")
+            if raw_size > max_chunk_bytes:
+                raise ModelStoreError(
+                    f"chunk exceeds decompression limit: {tensor_name}[{index}]"
+                )
             if codec == "none":
                 raw = bytes(payload)
             elif codec == "zlib":
@@ -552,10 +547,8 @@ class SQLiteModelStore:
                 )
             else:
                 raise ModelStoreError(f"unsupported chunk codec: {codec}")
-
             if len(raw) != raw_size or sha256_hex(raw) != checksum:
                 raise ModelStoreError(f"chunk integrity failure: {tensor_name}[{index}]")
-
             left = max(offset, chunk_start)
             right = min(request_end, chunk_end)
             piece = raw[left - chunk_start:right - chunk_start]
@@ -565,162 +558,11 @@ class SQLiteModelStore:
                 raise ModelStoreError(f"invalid range slice: {tensor_name}[{index}]")
             output[target_start:target_end] = piece
             written += len(piece)
-
         if written != length:
             raise ModelStoreError(f"range read returned an incomplete result: {tensor_name}")
         return bytes(output)
 
-    def read_tensor_rows(
-        self,
-        model_id: str,
-        tensor_name: str,
-        row_indices: Iterable[int],
-        row_bytes: int,
-        *,
-        max_read_bytes: int = 64 * 1024 * 1024,
-        max_chunk_bytes: int = 64 * 1024 * 1024,
-        max_chunks_per_query: int = 512,
-    ) -> bytes:
-        """Fetch arbitrary rows while decoding each intersecting SQLite chunk once.
 
-        Row order and duplicate row IDs are preserved. Selected chunk payloads
-        are fetched in bounded batches, integrity-checked once per chunk, and
-        sliced into the compact output buffer. This is intended for embedding
-        lookups during batched prompt prefill.
-        """
-        indices = [int(index) for index in row_indices]
-        if row_bytes < 1 or max_read_bytes < 1 or max_chunk_bytes < 1:
-            raise ValueError("row and read/chunk limits must be positive")
-        if max_chunks_per_query < 1 or max_chunks_per_query > 900:
-            raise ValueError("max_chunks_per_query must be between 1 and 900")
-        output_bytes = len(indices) * row_bytes
-        if output_bytes > max_read_bytes:
-            raise ModelStoreError(
-                f"requested rows exceed max_read_bytes ({output_bytes} > {max_read_bytes})"
-            )
-        if not indices:
-            return b""
-
-        storage, layout = self._read_layout(model_id, tensor_name)
-        tensor_id, byte_length, _ = storage
-        if byte_length % row_bytes:
-            raise ModelStoreError(f"tensor byte length is not divisible by row size: {tensor_name}")
-        row_count = byte_length // row_bytes
-        invalid = [index for index in indices if index < 0 or index >= row_count]
-        if invalid:
-            raise ValueError(
-                f"row index {invalid[0]} is outside tensor {tensor_name} with {row_count} rows"
-            )
-
-        entries, ends = layout
-        # Map a chunk to every output row that intersects it. Duplicated input
-        # token IDs intentionally create separate output-row destinations.
-        rows_by_chunk: dict[
-            int, list[tuple[int, int, int]]
-        ] = {}
-        for output_index, row_index in enumerate(indices):
-            start = row_index * row_bytes
-            stop = start + row_bytes
-            first = bisect_right(ends, start)
-            for entry in entries[first:]:
-                chunk_index, chunk_start, chunk_end, _ = entry
-                if chunk_start >= stop:
-                    break
-                if chunk_end > start:
-                    rows_by_chunk.setdefault(chunk_index, []).append(
-                        (output_index, start, stop)
-                    )
-
-        selected = [entry for entry in entries if entry[0] in rows_by_chunk]
-        if not selected:
-            raise ModelStoreError(f"no chunks selected for tensor rows: {tensor_name}")
-
-        batches: list[list[tuple[int, int, int, int]]] = []
-        current: list[tuple[int, int, int, int]] = []
-        current_bytes = 0
-        for entry in selected:
-            chunk_index, _, _, raw_size = entry
-            if raw_size > max_chunk_bytes:
-                raise ModelStoreError(
-                    f"chunk exceeds decompression limit: {tensor_name}[{chunk_index}]"
-                )
-            if raw_size > max_read_bytes:
-                raise ModelStoreError(
-                    f"chunk exceeds row-read memory budget: {tensor_name}[{chunk_index}]"
-                )
-            if current and (
-                current_bytes + raw_size > max_read_bytes
-                or len(current) >= max_chunks_per_query
-            ):
-                batches.append(current)
-                current = []
-                current_bytes = 0
-            current.append(entry)
-            current_bytes += raw_size
-        if current:
-            batches.append(current)
-
-        output = bytearray(output_bytes)
-        written = [0] * len(indices)
-        for batch in batches:
-            chunk_ids = [entry[0] for entry in batch]
-            placeholders = ",".join("?" for _ in chunk_ids)
-            with self._connect() as conn:
-                rows = conn.execute(
-                    "SELECT chunk_index, raw_size, codec, checksum, payload "
-                    f"FROM tensor_chunks WHERE tensor_id=? AND chunk_index IN ({placeholders}) "
-                    "ORDER BY chunk_index",
-                    (tensor_id, *chunk_ids),
-                ).fetchall()
-            if len(rows) != len(batch):
-                raise ModelStoreError(f"missing selected chunk payload: {tensor_name}")
-
-            for row, entry in zip(rows, batch):
-                index, raw_size, codec, checksum, payload = row
-                expected_index, chunk_start, chunk_end, expected_size = entry
-                index = int(index)
-                raw_size = int(raw_size)
-                if index != expected_index or raw_size != expected_size:
-                    raise ModelStoreError(
-                        f"chunk layout changed during row read: {tensor_name}[{index}]"
-                    )
-
-                if codec == "none":
-                    raw = bytes(payload)
-                elif codec == "zlib":
-                    decoder = zlib.decompressobj()
-                    raw = decoder.decompress(payload, raw_size + 1)
-                    if decoder.unconsumed_tail or not decoder.eof or decoder.unused_data:
-                        raise ModelStoreError(
-                            f"invalid compressed chunk: {tensor_name}[{index}]"
-                        )
-                elif codec == "zstd":
-                    raw = _decompress_zstd_chunk(
-                        payload, tensor_name=tensor_name, index=index, raw_size=raw_size
-                    )
-                else:
-                    raise ModelStoreError(f"unsupported chunk codec: {codec}")
-
-                if len(raw) != raw_size or sha256_hex(raw) != checksum:
-                    raise ModelStoreError(f"chunk integrity failure: {tensor_name}[{index}]")
-
-                for output_index, row_start, row_stop in rows_by_chunk[index]:
-                    left = max(row_start, chunk_start)
-                    right = min(row_stop, chunk_end)
-                    if right <= left:
-                        continue
-                    piece = raw[left - chunk_start:right - chunk_start]
-                    target_start = output_index * row_bytes + left - row_start
-                    target_stop = target_start + len(piece)
-                    output[target_start:target_stop] = piece
-                    written[output_index] += len(piece)
-
-        incomplete = [index for index, amount in enumerate(written) if amount != row_bytes]
-        if incomplete:
-            raise ModelStoreError(
-                f"row read returned an incomplete result for {tensor_name}: output row {incomplete[0]}"
-            )
-        return bytes(output)
 
     def read_tensor_rows(
         self,
@@ -733,13 +575,7 @@ class SQLiteModelStore:
         max_chunk_bytes: int = 64 * 1024 * 1024,
         max_chunks_per_query: int = 512,
     ) -> bytes:
-        """Fetch arbitrary rows, decoding each intersecting SQLite chunk once.
-
-        Row order and duplicate row IDs are preserved. Selected chunk payloads
-        are fetched in bounded batches, integrity-checked once per chunk, and
-        sliced into the compact output buffer. This is used by batched prompt
-        prefill to gather only the requested embedding rows.
-        """
+        """Gather requested rows while fetching each intersecting DB chunk once."""
         indices = [int(index) for index in row_indices]
         if row_bytes < 1 or max_read_bytes < 1 or max_chunk_bytes < 1:
             raise ValueError("row and read/chunk limits must be positive")
@@ -752,9 +588,9 @@ class SQLiteModelStore:
             )
         if not indices:
             return b""
-
-        storage, layout = self._read_layout(model_id, tensor_name)
-        tensor_id, byte_length, _ = storage
+        tensor_id, byte_length, chunk_count, stride = self._read_storage(
+            model_id, tensor_name
+        )
         if byte_length % row_bytes:
             raise ModelStoreError(f"tensor byte length is not divisible by row size: {tensor_name}")
         row_count = byte_length // row_bytes
@@ -763,76 +599,62 @@ class SQLiteModelStore:
             raise ValueError(
                 f"row index {invalid[0]} is outside tensor {tensor_name} with {row_count} rows"
             )
+        if stride <= 0 or chunk_count <= 0:
+            raise ModelStoreError(f"tensor chunk inventory is empty: {tensor_name}")
 
-        entries, ends = layout
         rows_by_chunk: dict[int, list[tuple[int, int, int]]] = {}
         for output_index, row_index in enumerate(indices):
             start = row_index * row_bytes
             stop = start + row_bytes
-            first = bisect_right(ends, start)
-            for entry in entries[first:]:
-                chunk_index, chunk_start, chunk_end, _ = entry
-                if chunk_start >= stop:
-                    break
-                if chunk_end > start:
-                    rows_by_chunk.setdefault(chunk_index, []).append(
-                        (output_index, start, stop)
-                    )
-
-        selected = [entry for entry in entries if entry[0] in rows_by_chunk]
-        if not selected:
-            raise ModelStoreError(f"no chunks selected for tensor rows: {tensor_name}")
-
-        batches: list[list[tuple[int, int, int, int]]] = []
-        current: list[tuple[int, int, int, int]] = []
-        current_bytes = 0
-        for entry in selected:
-            chunk_index, _, _, raw_size = entry
-            if raw_size > max_chunk_bytes:
-                raise ModelStoreError(
-                    f"chunk exceeds decompression limit: {tensor_name}[{chunk_index}]"
+            for chunk_index in range(start // stride, (stop - 1) // stride + 1):
+                rows_by_chunk.setdefault(chunk_index, []).append(
+                    (output_index, start, stop)
                 )
-            if raw_size > max_read_bytes:
+        selected_ids = sorted(rows_by_chunk)
+        if not selected_ids or selected_ids[-1] >= chunk_count:
+            raise ModelStoreError(f"row selection maps outside chunk inventory: {tensor_name}")
+
+        batches: list[list[int]] = []
+        current: list[int] = []
+        current_bytes = 0
+        for chunk_index in selected_ids:
+            chunk_size = min(stride, byte_length - chunk_index * stride)
+            if chunk_size > max_chunk_bytes or chunk_size > max_read_bytes:
                 raise ModelStoreError(
                     f"chunk exceeds row-read memory budget: {tensor_name}[{chunk_index}]"
                 )
             if current and (
-                current_bytes + raw_size > max_read_bytes
+                current_bytes + chunk_size > max_read_bytes
                 or len(current) >= max_chunks_per_query
             ):
                 batches.append(current)
-                current = []
-                current_bytes = 0
-            current.append(entry)
-            current_bytes += raw_size
+                current, current_bytes = [], 0
+            current.append(chunk_index)
+            current_bytes += chunk_size
         if current:
             batches.append(current)
 
         output = bytearray(output_bytes)
         written = [0] * len(indices)
+        conn = self._read_connection()
         for batch in batches:
-            chunk_ids = [entry[0] for entry in batch]
-            placeholders = ",".join("?" for _ in chunk_ids)
-            with self._connect() as conn:
-                rows = conn.execute(
-                    "SELECT chunk_index, raw_size, codec, checksum, payload "
-                    f"FROM tensor_chunks WHERE tensor_id=? AND chunk_index IN ({placeholders}) "
-                    "ORDER BY chunk_index",
-                    (tensor_id, *chunk_ids),
-                ).fetchall()
+            placeholders = ",".join("?" for _ in batch)
+            rows = conn.execute(
+                "SELECT chunk_index, raw_size, codec, checksum, payload "
+                f"FROM tensor_chunks WHERE tensor_id=? AND chunk_index IN ({placeholders}) "
+                "ORDER BY chunk_index",
+                (tensor_id, *batch),
+            ).fetchall()
             if len(rows) != len(batch):
-                raise ModelStoreError(f"missing selected chunk payload: {tensor_name}")
-
-            for row, entry in zip(rows, batch):
+                raise ModelStoreError(f"chunk inventory mismatch: {tensor_name}")
+            for row, expected_index in zip(rows, batch):
                 index, raw_size, codec, checksum, payload = row
-                expected_index, chunk_start, chunk_end, expected_size = entry
-                index = int(index)
-                raw_size = int(raw_size)
+                index, raw_size = int(index), int(raw_size)
+                chunk_start = index * stride
+                expected_size = min(stride, byte_length - chunk_start)
+                chunk_end = chunk_start + expected_size
                 if index != expected_index or raw_size != expected_size:
-                    raise ModelStoreError(
-                        f"chunk layout changed during row read: {tensor_name}[{index}]"
-                    )
-
+                    raise ModelStoreError(f"invalid chunk inventory: {tensor_name}[{index}]")
                 if codec == "none":
                     raw = bytes(payload)
                 elif codec == "zlib":
@@ -848,27 +670,25 @@ class SQLiteModelStore:
                     )
                 else:
                     raise ModelStoreError(f"unsupported chunk codec: {codec}")
-
                 if len(raw) != raw_size or sha256_hex(raw) != checksum:
                     raise ModelStoreError(f"chunk integrity failure: {tensor_name}[{index}]")
-
                 for output_index, row_start, row_stop in rows_by_chunk[index]:
                     left = max(row_start, chunk_start)
                     right = min(row_stop, chunk_end)
                     if right <= left:
                         continue
                     piece = raw[left - chunk_start:right - chunk_start]
-                    target_start = output_index * row_bytes + left - row_start
-                    target_stop = target_start + len(piece)
-                    output[target_start:target_stop] = piece
+                    target_start = output_index * row_bytes + (left - row_start)
+                    output[target_start:target_start + len(piece)] = piece
                     written[output_index] += len(piece)
-
-        incomplete = [index for index, amount in enumerate(written) if amount != row_bytes]
+        incomplete = [idx for idx, count in enumerate(written) if count != row_bytes]
         if incomplete:
             raise ModelStoreError(
                 f"row read returned an incomplete result for {tensor_name}: output row {incomplete[0]}"
             )
         return bytes(output)
+
+
 
     def tensor_info(self, model_id: str, tensor_name: str) -> dict[str, Any]:
         with self._connect() as conn:

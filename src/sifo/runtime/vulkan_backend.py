@@ -1160,6 +1160,93 @@ class VulkanComputeBackend:
             for start in range(0, n, max_cols)
         )
 
+    def _resident_bf16_tiles(
+        self, cache_key: tuple[Any, ...], weight_shape: tuple[int, int]
+    ) -> tuple[tuple[int, int, Any, int], ...]:
+        """Find contiguous cached BF16 device tiles, independent of batch row count."""
+        k, n = map(int, weight_shape)
+        if not cache_key or k < 1 or n < 1:
+            return ()
+        prefix = tuple(cache_key)
+        found: list[tuple[int, int, Any, int]] = []
+        for stored_key, (buffer, size) in self._weight_cache.items():
+            if (
+                len(stored_key) != len(prefix) + 5
+                or stored_key[:len(prefix)] != prefix
+                or stored_key[-1] != "bfloat16"
+            ):
+                continue
+            start, stop = stored_key[len(prefix)], stored_key[len(prefix) + 1]
+            shape = stored_key[-2]
+            if (
+                not isinstance(start, int) or not isinstance(stop, int)
+                or not isinstance(shape, tuple) or len(shape) != 2
+                or shape[0] != k or shape[1] != stop - start
+                or start < 0 or stop <= start or stop > n
+            ):
+                continue
+            found.append((start, stop, buffer, int(size)))
+        found.sort(key=lambda item: item[0])
+        cursor = 0
+        for start, stop, _, _ in found:
+            if start != cursor:
+                return ()
+            cursor = stop
+        return tuple(found) if cursor == n else ()
+
+    def has_cached_bf16_weight(
+        self,
+        cache_key: tuple[Any, ...],
+        weight_shape: tuple[int, int],
+        *,
+        left_rows: int = 1,
+    ) -> bool:
+        """Check whether all requested BF16 columns are already resident on Vulkan."""
+        if not isinstance(cache_key, tuple) or not cache_key:
+            return False
+        with self._lock:
+            policy = self._model_cache_policy.get((cache_key[0], "bfloat16"))
+            if policy is None or not policy[1]:
+                return False
+            return bool(self._resident_bf16_tiles(cache_key, weight_shape))
+
+    def matmul_bf16_cached(
+        self,
+        left: np.ndarray,
+        weight_shape: tuple[int, int],
+        *,
+        cache_key: tuple[Any, ...],
+    ) -> np.ndarray | None:
+        """Dispatch using resident BF16 buffers, without reading weights from SQLite."""
+        with self._lock:
+            tiles = self._resident_bf16_tiles(cache_key, weight_shape)
+            if not tiles:
+                return None
+            a = np.ascontiguousarray(left, dtype=np.float32)
+            if a.ndim != 2 or a.shape[1] != int(weight_shape[0]):
+                raise ValueError("cached BF16 projection input shape mismatch")
+            max_cols = max(stop - start for start, stop, _, _ in tiles)
+            row_tile = min(
+                a.shape[0],
+                self.safe_binding_bytes // max(1, a.shape[1] * 4),
+                self.safe_binding_bytes // max(1, max_cols * 4),
+                self._max_workgroups * 16,
+            )
+            if row_tile < 1:
+                raise VulkanBackendError("Vulkan cached BF16 output cannot fit one row")
+            output = np.empty((a.shape[0], int(weight_shape[1])), dtype=np.float32)
+            for row_start in range(0, a.shape[0], row_tile):
+                row_end = min(a.shape[0], row_start + row_tile)
+                a_tile = np.ascontiguousarray(a[row_start:row_end])
+                for col_start, col_end, buffer, size in tiles:
+                    result = self._dispatch_tile(
+                        a_tile, buffer, col_end - col_start, size,
+                        weight_data=None, weight_format="bfloat16",
+                    )
+                    output[row_start:row_end, col_start:col_end] = result
+            self._stats["weight_cache_hits"] += len(tiles)
+            return output
+
     def has_cached_int8_weight(
         self,
         cache_key: tuple[Any, ...],

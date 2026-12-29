@@ -18,37 +18,18 @@ _MIB = 1024 * 1024
 
 
 def _recommended_cache_budgets() -> tuple[int, int]:
-    """Choose cache budgets while preserving a conservative host-RAM reserve."""
+    """Bound small vector staging; keep dense weights solely in SQLite."""
     try:
         from sifo.runtime.adaptive import read_linux_ram
         _, available = read_linux_ram()
     except Exception:
         available = 0
     if available <= 0:
-        return 8 * _MIB, 64 * _MIB
+        return 8 * _MIB, 0
     tensor_cache = min(32 * _MIB, max(1 * _MIB, available // 96))
-    reserve = max(768 * _MIB, min(1280 * _MIB, available // 5 + 256 * _MIB))
-    try:
-        host_projection_limit_mib = int(
-            os.environ.get("SIFO_HOST_PROJECTION_CACHE_MIB", "128")
-        )
-    except ValueError as exc:
-        raise NativeRuntimeError(
-            "SIFO_HOST_PROJECTION_CACHE_MIB must be a non-negative integer"
-        ) from exc
-    if host_projection_limit_mib < 0:
-        raise NativeRuntimeError(
-            "SIFO_HOST_PROJECTION_CACHE_MIB must be a non-negative integer"
-        )
-    # Keep the decoded host LRU deliberately small by default. The native GPU
-    # path now retains quantized INT8 projection and vocabulary tiles in VRAM;
-    # spending up to 2 GiB on a second host copy would starve KV cache/prefill
-    # activations on 4 GiB machines. The BF16 source stays in SQLite/mmap.
-    projection_cache = min(
-        host_projection_limit_mib * _MIB,
-        max(0, available - reserve - tensor_cache),
-    )
-    return tensor_cache, projection_cache
+    # Dense weights are not copied into a second host cache or sidecar file.
+    # Vulkan VRAM residency is managed independently by the compute backend.
+    return tensor_cache, 0
 
 
 class NativeRuntimeError(RuntimeError):
@@ -272,7 +253,7 @@ class SQLiteNativeOLMo3Model:
             checkpoint, max_bytes=tensor_cache_bytes, output_dtype="float32"
         )
         self.projection_tile_bytes = int(projection_tile_bytes)
-        self.projection_cache_limit = int(projection_cache_bytes)
+        self.projection_cache_limit = 0
         self.projection_tile_dtype = (
             "bfloat16" if getattr(checkpoint, "supports_bfloat16_tiles", False)
             else "float32"
@@ -414,58 +395,12 @@ class SQLiteNativeOLMo3Model:
         )
         # A partial LRU cannot produce cross-token hits when the full
         # autoregressive projection working set exceeds RAM cache capacity.
-        self.projection_cache_admitted = (
-            self.projection_cache_limit > 0
-            and self.projection_cache_source_bytes <= self.projection_cache_limit
-        )
+        self.projection_cache_admitted = False
         self.projection_cache_bypasses = 0
 
-        # If RAM cannot hold the complete projection working set, keep the
-        # verified BF16 bytes in a disposable memory-mapped cache on disk.
-        # SQLite remains authoritative; missing or damaged tiles are rebuilt
-        # directly from checksum-verified SQLite chunks.
+        # SQLite remains the only persistent dense-weight store.
         self._projection_file_cache = None
-        if (
-            not self.projection_cache_admitted
-            and self.projection_tile_dtype == "bfloat16"
-        ):
-            import hashlib
-            from pathlib import Path
-
-            store_path = getattr(checkpoint.store, "path", None)
-            if store_path is not None:
-                configured_cache_dir = os.environ.get("SIFO_PROJECTION_CACHE_DIR", "").strip()
-                base_cache_dir = (
-                    Path(configured_cache_dir).expanduser()
-                    if configured_cache_dir
-                    else Path(str(store_path) + ".projection-cache")
-                )
-                model_cache_key = hashlib.sha256(
-                    self.checkpoint.model_id.encode("utf-8")
-                ).hexdigest()[:20]
-                cache_tensor_names = {
-                    name for name, shape in expected_shapes.items()
-                    if len(shape) == 2
-                    and (
-                        name.startswith("model.layers.")
-                        or name == self.output_vocab_tensor_name
-                    )
-                }
-                cache_inventory = {
-                    name: tensor_rows[name]
-                    for name in cache_tensor_names
-                    if name in tensor_rows
-                }
-                try:
-                    from sifo.runtime.projection_file_cache import SQLiteProjectionFileCache
-
-                    self._projection_file_cache = SQLiteProjectionFileCache(
-                        base_cache_dir / model_cache_key,
-                        model_id=self.checkpoint.model_id,
-                        tensors=cache_inventory,
-                    )
-                except (OSError, ValueError) as exc:
-                    self._projection_file_cache_error = str(exc)
+        self._projection_file_cache_error = "disabled: SQLite is the only weight store"
 
     def layer(self, index: int) -> dict[str, np.ndarray]:
         """Load only normalization vectors and optional attention biases.
@@ -495,79 +430,38 @@ class SQLiteNativeOLMo3Model:
     def _projection_tile(
         self, tensor_name: str, start: int, stop: int, *, max_read_bytes: int
     ) -> np.ndarray:
-        """Return a decoded projection tile from the bounded warm-weight LRU."""
-        cache = getattr(self, "_projection_cache", None)
-        if cache is None:
-            cache = OrderedDict()
-            self._projection_cache = cache
-            self._projection_cache_bytes = 0
-            self.projection_cache_hits = 0
-            self.projection_cache_misses = 0
-            self.projection_cache_evictions = 0
-        key = (tensor_name, start, stop)
-        tile = cache.pop(key, None)
-        if tile is not None:
-            cache[key] = tile
-            self.projection_cache_hits += 1
-            return tile
-
-        file_cache = getattr(self, "_projection_file_cache", None)
-        if file_cache is not None:
-            cached_tile = file_cache.read(tensor_name, start, stop)
-            if cached_tile is not None:
-                self.projection_cache_hits += 1
-                return cached_tile
-
-        self.projection_cache_misses += 1
-        tile_dtype = getattr(self, "projection_tile_dtype", "float32")
-        tile = self.checkpoint.tensor_array_range(
-            tensor_name, start, stop, output_dtype=tile_dtype,
+        """Read one bounded dense-weight tile from SQLite; retain no host LRU."""
+        self.projection_cache_misses = int(
+            getattr(self, "projection_cache_misses", 0)
+        ) + 1
+        self.projection_cache_bypasses = int(
+            getattr(self, "projection_cache_bypasses", 0)
+        ) + 1
+        return self.checkpoint.tensor_array_range(
+            tensor_name, start, stop,
+            output_dtype=getattr(self, "projection_tile_dtype", "float32"),
             max_bytes=max_read_bytes,
         )
-        if file_cache is not None and tile_dtype == "bfloat16":
-            file_cache.write(tensor_name, start, stop, tile)
-        cache_admitted = bool(getattr(self, "projection_cache_admitted", True))
-        limit = int(getattr(self, "projection_cache_limit", 0)) if cache_admitted else 0
-        if not cache_admitted:
-            self.projection_cache_bypasses = int(
-                getattr(self, "projection_cache_bypasses", 0)
-            ) + 1
-        size = int(tile.nbytes)
-        if limit > 0 and size <= limit:
-            while cache and self._projection_cache_bytes + size > limit:
-                _, evicted = cache.popitem(last=False)
-                self._projection_cache_bytes -= int(evicted.nbytes)
-                self.projection_cache_evictions += 1
-            cache[key] = tile
-            self._projection_cache_bytes += size
-        return tile
 
     def cache_stats(self) -> dict[str, Any]:
         """Expose RAM, SQLite projection, and disposable file-cache telemetry."""
         stager = getattr(self, "stager", None)
         admitted = bool(getattr(self, "projection_cache_admitted", True))
         configured_limit = int(getattr(self, "projection_cache_limit", 0))
-        file_cache = getattr(self, "_projection_file_cache", None)
-        file_cache_stats = (
-            file_cache.cache_stats() if file_cache is not None
-            else {
-                "enabled": False,
-                "reason": getattr(
-                    self, "_projection_file_cache_error",
-                    "not required or SQLite store path is unavailable",
-                ),
-                "required_bytes": 0,
-                "existing_bytes": 0,
-                "available_bytes_at_start": 0,
-                "cached_file_bytes": 0,
-                "hits": 0,
-                "misses": 0,
-                "writes": 0,
-                "bytes_written": 0,
-                "corruptions": 0,
-                "errors": 0,
-            }
-        )
+        file_cache_stats = {
+            "enabled": False,
+            "reason": "disabled: SQLite is the only weight store",
+            "required_bytes": 0,
+            "existing_bytes": 0,
+            "available_bytes_at_start": 0,
+            "cached_file_bytes": 0,
+            "hits": 0,
+            "misses": 0,
+            "writes": 0,
+            "bytes_written": 0,
+            "corruptions": 0,
+            "errors": 0,
+        }
         return {
             "tensor_cache_bytes": int(getattr(stager, "cached_bytes", 0)),
             "projection_cache_bytes": int(getattr(self, "_projection_cache_bytes", 0)),
@@ -645,6 +539,24 @@ class SQLiteNativeOLMo3Model:
                 if product is not None:
                     output[:, start:stop] = product
                     continue
+            if (
+                backend is not None
+                and getattr(self, "projection_tile_dtype", "float32") == "bfloat16"
+                and getattr(self, "projection_weight_format", "bfloat16") == "bfloat16"
+            ):
+                has_cached = getattr(backend, "has_cached_bf16_weight", None)
+                cached_matmul = getattr(backend, "matmul_bf16_cached", None)
+                if callable(has_cached) and callable(cached_matmul) and has_cached(
+                    cache_key, (input_columns, stop - start),
+                    left_rows=flattened.shape[0],
+                ):
+                    product = cached_matmul(
+                        flattened, (input_columns, stop - start),
+                        cache_key=cache_key,
+                    )
+                    if product is not None:
+                        output[:, start:stop] = product
+                        continue
             tile = self._projection_tile(
                 tensor_name, start, stop, max_read_bytes=max_read_bytes,
             )
@@ -742,18 +654,22 @@ class SQLiteNativeOLMo3Model:
             )
         flattened = values.reshape(-1, input_columns)
         source_dtype = getattr(self, "projection_tile_dtype", "float32")
-        if (
-            backend is not None
-            and source_dtype == "bfloat16"
-            and getattr(self, "projection_weight_format", "bfloat16") == "int8"
-            and callable(getattr(backend, "matmul_int8_cached", None))
-            and callable(getattr(backend, "has_cached_int8_weight", None))
-        ):
-            # Once a fused projection tile has been admitted during the first
-            # prefill chunk, reuse it for later prompt chunks and single-token
-            # decode without rereading SQLite or the mmap-backed source tile.
+        weight_format = getattr(self, "projection_weight_format", "bfloat16")
+        cache_has_name = (
+            "has_cached_int8_weight" if weight_format == "int8"
+            else "has_cached_bf16_weight" if weight_format == "bfloat16"
+            else ""
+        )
+        cache_matmul_name = (
+            "matmul_int8_cached" if weight_format == "int8"
+            else "matmul_bf16_cached" if weight_format == "bfloat16"
+            else ""
+        )
+        if backend is not None and source_dtype == "bfloat16" and cache_has_name:
+            has_cached = getattr(backend, cache_has_name, None)
+            cached_matmul = getattr(backend, cache_matmul_name, None)
             tile_rows = int(self.projection_tile_bytes) // max(1, input_columns * 2)
-            if tile_rows >= 1:
+            if tile_rows >= 1 and callable(has_cached) and callable(cached_matmul):
                 planned_tiles = []
                 all_resident = True
                 max_output_rows = max(output_rows for output_rows, _ in shapes)
@@ -772,7 +688,7 @@ class SQLiteNativeOLMo3Model:
                         tuple(stop for _, stop in part_specs),
                     )
                     weight_shape = (input_columns, total_rows)
-                    if not backend.has_cached_int8_weight(
+                    if not has_cached(
                         cache_key, weight_shape, left_rows=flattened.shape[0]
                     ):
                         all_resident = False
@@ -785,7 +701,7 @@ class SQLiteNativeOLMo3Model:
                     ]
                     cache_hit = True
                     for start, part_specs, cache_key, weight_shape in planned_tiles:
-                        product = backend.matmul_int8_cached(
+                        product = cached_matmul(
                             flattened, weight_shape, cache_key=cache_key
                         )
                         if product is None:
@@ -803,6 +719,7 @@ class SQLiteNativeOLMo3Model:
                             output.reshape(*values.shape[:-1], output.shape[-1])
                             for output in cached_outputs
                         )
+
         itemsize = int(getattr(
             self, "projection_source_itemsize",
             2 if source_dtype == "bfloat16" else 4,

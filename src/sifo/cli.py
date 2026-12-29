@@ -414,7 +414,7 @@ def main() -> None:
         default=os.environ.get("SIFO_CONTEXT_TOKENS", str(OLMO3_DEFAULT_CONTEXT_TOKENS)),
         help=f"native context capacity (default 32768; checkpoint maximum {OLMO3_MAX_CONTEXT_TOKENS})",
     )
-    generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=192)
+    generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=32)
     generate_olmo3.add_argument(
         "--backend", choices=("auto", "cpu", "vulkan"),
         default=os.environ.get("SIFO_BACKEND", "vulkan"),
@@ -435,7 +435,7 @@ def main() -> None:
         default=os.environ.get("SIFO_CONTEXT_TOKENS", str(OLMO3_DEFAULT_CONTEXT_TOKENS)),
         help=f"native server context capacity (default 32768; checkpoint maximum {OLMO3_MAX_CONTEXT_TOKENS})",
     )
-    ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=192)
+    ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=32)
     ollama_native_serve.add_argument(
         "--backend", choices=("auto", "cpu", "vulkan"),
         default=os.environ.get("SIFO_BACKEND", "vulkan"),
@@ -596,10 +596,10 @@ def main() -> None:
             )
             if not cache_plan["projection_cache_admitted"]:
                 print(
-                    "INFO CACHE HOST: seluruh bobot BF16 tidak dipertahankan di RAM. "
-                    "Jika Vulkan INT8 terpilih dan cache GPU admitted, decode menggunakan "
-                    "bobot resident di VRAM dan tidak perlu membaca ulang projection tiles. "
-                    "Verifikasi indikator cache GPU setelah startup.",
+                    "INFO SQLITE WEIGHTS: dense model weights are not cached in host RAM "
+                    "or a sidecar file; missing GPU-resident tiles are read directly from SQLite. "
+                    "When the full BF16 working set fits, Vulkan keeps the packed weights in VRAM "
+                    "and later decode steps skip SQLite weight reads.",
                     flush=True,
                 )
             try:

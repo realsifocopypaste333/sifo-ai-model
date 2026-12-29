@@ -55,6 +55,16 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             actual_bf16, left_vector @ reference_bf16, rtol=2e-4, atol=2e-4
         )
 
+        assert backend.has_cached_bf16_weight(bf16_key, (19, 23), left_rows=1)
+        cached_bf16 = backend.matmul_bf16_cached(
+            left_vector * 2.0, (19, 23), cache_key=bf16_key
+        )
+        assert cached_bf16 is not None
+        np.testing.assert_allclose(
+            cached_bf16, (left_vector * 2.0) @ reference_bf16,
+            rtol=2e-4, atol=2e-4,
+        )
+
         # INT8 mode quantizes BF16 source values per output channel and must
         # produce the same result as the explicit dequantized CPU reference.
         int8_key = ("vulkan-smoke-int8", "projection")

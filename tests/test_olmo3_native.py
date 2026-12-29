@@ -279,7 +279,7 @@ def test_native_projection_uses_full_eight_mib_tile_budget():
 
 
 
-def test_projection_tiles_are_reused_across_decode_steps_and_reported():
+def test_projection_tiles_are_read_from_sqlite_each_time_without_host_weight_cache():
     matrix = np.arange(24, dtype=np.float32).reshape(6, 4)
 
     class Store:
@@ -314,9 +314,9 @@ def test_projection_tiles_are_reused_across_decode_steps_and_reported():
 
     np.testing.assert_allclose(first, second)
     assert first_read_count == 3
-    assert len(model.checkpoint.calls) == first_read_count
-    assert model.cache_stats()["projection_cache_hits"] == 3
-    assert model.cache_stats()["projection_cache_bytes"] == matrix.nbytes
+    assert len(model.checkpoint.calls) == first_read_count * 2
+    assert model.cache_stats()["projection_cache_hits"] == 0
+    assert model.cache_stats()["projection_cache_bytes"] == 0
 
 
 def test_projection_cache_has_a_hard_byte_limit_and_evicts_lru_tiles():
@@ -350,8 +350,9 @@ def test_projection_cache_has_a_hard_byte_limit_and_evicts_lru_tiles():
 
     model.linear("layer.weight", inputs)
     stats = model.cache_stats()
-    assert stats["projection_cache_bytes"] <= stats["projection_cache_limit_bytes"]
-    assert stats["projection_cache_evictions"] == 2
+    assert stats["projection_cache_bytes"] == 0
+    assert stats["projection_cache_limit_bytes"] == 0
+    assert stats["projection_cache_evictions"] == 0
 
 
 def test_native_projection_uses_weight_aware_backend_cache_key():
@@ -563,37 +564,30 @@ def test_native_linear_keeps_bf16_tiles_packed_for_capable_backend():
 
 
 
-def test_recommended_host_projection_cache_is_bounded_for_low_ram(monkeypatch):
+def test_host_projection_weight_cache_is_disabled_for_all_ram_sizes(monkeypatch):
     from sifo.runtime import adaptive
     from sifo.runtime.olmo3_native import _recommended_cache_budgets
 
     mib = 1024 * 1024
-    monkeypatch.delenv("SIFO_HOST_PROJECTION_CACHE_MIB", raising=False)
     monkeypatch.setattr(adaptive, "read_linux_ram", lambda: (4 * 1024 * mib, 3 * 1024 * mib))
     tensor_cache, projection_cache = _recommended_cache_budgets()
-    reserve = max(768 * mib, min(1280 * mib, (3 * 1024 * mib) // 5 + 256 * mib))
     assert tensor_cache == 32 * mib
-    assert projection_cache == min(128 * mib, 3 * 1024 * mib - reserve - tensor_cache)
+    assert projection_cache == 0
 
-    # The host LRU remains capped on large workstations too; the GPU INT8 cache
-    # is the primary recurrent projection store in low-memory native mode.
     monkeypatch.setattr(
         adaptive, "read_linux_ram",
         lambda: (64 * 1024 * mib, 32 * 1024 * mib),
     )
     _, large_host_cache = _recommended_cache_budgets()
-    assert large_host_cache == 128 * mib
+    assert large_host_cache == 0
 
-    # Users can raise the host cache deliberately when CPU-only inference has
-    # more RAM available, or set it to zero to leave all BF16 tiles file-backed.
     monkeypatch.setenv("SIFO_HOST_PROJECTION_CACHE_MIB", "512")
     _, configured_cache = _recommended_cache_budgets()
-    assert configured_cache == 512 * mib
+    assert configured_cache == 0
     monkeypatch.setenv("SIFO_HOST_PROJECTION_CACHE_MIB", "0")
     _, no_host_cache = _recommended_cache_budgets()
     assert no_host_cache == 0
 
-    monkeypatch.delenv("SIFO_HOST_PROJECTION_CACHE_MIB", raising=False)
     monkeypatch.setattr(adaptive, "read_linux_ram", lambda: (2 * 1024 * mib, 512 * mib))
     tensor_cache, projection_cache = _recommended_cache_budgets()
     assert tensor_cache == max(1 * mib, (512 * mib) // 96)
