@@ -22,12 +22,13 @@ Kebijakan memori perangkat SIFO saat ini:
 - Pada GPU terintegrasi/adapter UMA, pertahankan batas memori bersama yang lebih ketat: maksimal 50% dari memori sistem yang sedang tersedia dan tidak lebih dari 2 GiB.
 - Sisakan cadangan runtime tambahan (hingga 128 MiB) untuk resource pipeline dan driver.
 - Batasi cache bobot persisten hingga maksimal 80% dari sisa anggaran alokasi; cache bobot dan seluruh scratch buffer yang dapat digunakan ulang berbagi satu batas alokasi agregat.
-- Tolak model jika seluruh working set bobot proyeksi dan vocabulary tidak muat. Jangan melakukan streaming/upload ulang LRU bobot parsial di setiap token decode.
+- Dalam mode `auto`, tolak pemilihan Vulkan jika seluruh working set bobot proyeksi dan vocabulary tidak muat; jalur referensi CPU menghindari upload berulang yang dapat diprediksi pada setiap token.
+- Dalam mode `vulkan` yang dipaksa secara eksplisit, jangan beralih ke CPU hanya karena cache bobot persisten lebih kecil daripada model. Streaming tile proyeksi berbatas melalui scratch buffer Vulkan yang digunakan ulang, dan tetap tegakkan anggaran alokasi. Ini menjamin percobaan dispatch Vulkan, bukan bahwa seluruh model muat di VRAM atau bahwa streaming berjalan cepat. Kegagalan alokasi perangkat yang nyata tetap fatal dalam mode paksa; jangan melakukan overcommit memori atau menyembunyikan error kehabisan memori.
 - Ubah kegagalan alokasi perangkat menjadi error backend Vulkan. Ulangi request pada CPU hanya sebelum teks respons dikirim; jangan pernah menggandakan output yang sudah di-stream.
 
 Untuk GPU discrete dengan 8 GiB memori bebas saat pemeriksaan, SIFO menganggarkan hingga 70% dari snapshot tersebut, lalu menyisihkan cadangan resource runtime; cache bobot persisten dibatasi hingga 80% dari sisa anggaran alokasi agregat. Pada UMA, batas terpisah 2 GiB / 50% dari memori bebas mencegah jalur GPU mengambil porsi besar dari RAM sistem bersama. Penghitung memori bebas adalah snapshot saat startup, bukan jaminan bahwa proses lain tidak akan mengambil memori setelahnya; kegagalan alokasi tetap memicu jalur pemulihan CPU.
 
-Aturan ini saat ini mencakup bobot proyeksi Vulkan dan scratch buffer Vulkan. Aturan tersebut tidak berarti seluruh transformer sudah GPU-resident: attention, KV cache, normalisasi, RoPE, aktivasi, residual, embedding, dan sampling masih berjalan di CPU pada graph saat ini. Operator-operator tersebut harus dipindahkan dan diuji parity-nya sebelum menyatakan seluruh pekerjaan berat model berjalan di GPU.
+Aturan ini saat ini mencakup bobot proyeksi Vulkan dan scratch buffer Vulkan. Streaming paksa tetap membaca tile proyeksi berbatas dari SQLite/memori host lalu mengunggahnya ke Vulkan sesuai kebutuhan; jalur ini dapat jauh lebih lambat daripada kumpulan bobot yang seluruhnya resident. Hal ini tidak membuat seluruh transformer menjadi GPU-resident: attention, KV cache, normalisasi, RoPE, aktivasi, residual, embedding, dan sampling masih berjalan di CPU pada graph saat ini. Operator-operator tersebut harus dipindahkan dan diuji parity-nya sebelum menyatakan inferensi Vulkan penuh.
 
 ## Gerbang eksekusi OLMo 3 GPU-resident end-to-end
 
