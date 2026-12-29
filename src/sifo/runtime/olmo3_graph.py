@@ -1046,9 +1046,9 @@ class OLMo3CPUReferenceGraph:
             prefix = f"model.layers.{layer_index}."
             attn = prefix + "self_attn."
             residual = hidden
-            q_projected = self._project(hidden, weights, attn + "q_proj.weight")
-            k_projected, v_projected = self._project_many(
+            q_projected, k_projected, v_projected = self._project_many(
                 hidden, weights, (
+                    attn + "q_proj.weight",
                     attn + "k_proj.weight",
                     attn + "v_proj.weight",
                 ),
@@ -1113,8 +1113,10 @@ class OLMo3CPUReferenceGraph:
         self._position += 1
         return hidden
 
-    def logits(self, hidden: np.ndarray, *, vocab_tile: int = 8192) -> np.ndarray:
-        """Project vocabulary in larger bounded tiles to reduce per-token GPU dispatches."""
+    def logits(self, hidden: np.ndarray, *, vocab_tile: int | None = None) -> np.ndarray:
+        """Project vocabulary with CPU-sized tiles or larger GPU dispatch-efficient tiles."""
+        if vocab_tile is None:
+            vocab_tile = 2048 if self.backend is None else 8192
         if vocab_tile < 1:
             raise ValueError("vocab_tile must be positive")
         config = self.model.checkpoint.config
