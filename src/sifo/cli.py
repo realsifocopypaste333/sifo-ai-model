@@ -470,7 +470,7 @@ def main() -> None:
                     if args.backend == "auto":
                         benchmark_format = model.projection_weight_format
                         benchmark_cache_bytes = (
-                            model.device_projection_bytes_int8
+                            model.device_projection_cache_bytes_int8
                             if benchmark_format == "int8"
                             else model.device_projection_bytes_bf16
                         )
