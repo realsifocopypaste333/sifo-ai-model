@@ -126,7 +126,7 @@ jobs:
       - name: Install SIFO Vulkan runtime
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[vulkan]"
+          python -m pip install -e ".[dev,vulkan]"
       - name: Compile and execute real Vulkan matmul, matvec, BF16 and INT8 kernels
         env:
           WGPU_BACKEND_TYPE: Vulkan
