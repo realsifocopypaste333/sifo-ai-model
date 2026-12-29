@@ -2162,6 +2162,9 @@ def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_
         assert "[SIFO ANSWER ORCHESTRATION" in system
         assert "Identify the person and canonical name first" in system
         assert "Composition choices:" in system
+        assert "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT" in system
+        assert "ENCYCLOPEDIC BIOGRAPHICAL FORMAT" in system
+        assert "250–450 words" in system
 
         status, _, raw = _request(base + "/api/answer-orchestration")
         stats = json.loads(raw)["answer_orchestration"]
@@ -2330,17 +2333,27 @@ def test_native_chat_coordinator_keeps_private_code_diagnostics_off_web(
 
 
 
-def test_compact_orchestration_guidance_stays_bounded_and_preserves_biography_contract():
-    from sifo.runtime.ollama_native_bridge import _compact_orchestration_guidance
+def test_orchestration_guidance_passes_the_full_planner_contract_with_a_hard_cap():
+    from sifo.runtime.ollama_native_bridge import (
+        _MAX_PLANNER_GUIDANCE_CHARS,
+        _compact_orchestration_guidance,
+    )
 
+    planner_contract = "[GIT-VERSIONED FAMILY FORMAT]\n" + ("x" * 100_000)
     guidance = _compact_orchestration_guidance(
-        {"intent": "person", "follow_up": True, "guidance": "x" * 100_000},
+        {
+            "intent": "person",
+            "follow_up": True,
+            "guidance": planner_contract,
+        },
         {"evidence_status": "partial", "guidance": "y" * 100_000},
     )
 
-    assert len(guidance) < 1_500
+    assert len(guidance) < _MAX_PLANNER_GUIDANCE_CHARS + 1_000
+    assert "[GIT-VERSIONED FAMILY FORMAT]" in guidance
+    assert "x" * 100 in guidance
+    assert "x" * (_MAX_PLANNER_GUIDANCE_CHARS + 1) not in guidance
     assert "benign public biography" in guidance
     assert "Resolve references using the conversation history" in guidance
     assert "state evidence gaps" in guidance
-    assert "x" * 100 not in guidance
     assert "y" * 100 not in guidance
