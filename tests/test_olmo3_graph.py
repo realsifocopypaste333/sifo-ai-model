@@ -882,6 +882,34 @@ def test_default_logits_vocabulary_tile_reduces_per_token_dispatch_count():
     assert [width for width, _ in calls] == [8192, 8192, 616]
 
 
+def test_cpu_default_logits_uses_smaller_vocabulary_tiles():
+    seen = []
+
+    class Checkpoint:
+        model_id = "fixture"
+        config = {"vocab_size": 5000}
+
+    class Model:
+        checkpoint = Checkpoint()
+        projection_weight_format = "bfloat16"
+
+        @property
+        def output_vocab_size(self):
+            return 5000
+
+        def output_rows(self, start, stop):
+            seen.append((start, stop))
+            return np.zeros((stop - start, 2), dtype=np.uint16)
+
+    graph = object.__new__(OLMo3CPUReferenceGraph)
+    graph.model = Model()
+    graph.backend = None
+    logits = graph.logits(np.ones((1, 2), dtype=np.float32))
+
+    assert logits.shape == (5000,)
+    assert [stop - start for start, stop in seen] == [2048, 2048, 904]
+
+
 def test_chunked_sliding_attention_matches_full_sequence_absolute_positions():
     rng = np.random.default_rng(741)
     query = rng.normal(size=(12, 4, 8)).astype(np.float32)
