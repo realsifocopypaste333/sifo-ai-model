@@ -1,5 +1,7 @@
 # SIFO Tiered Storage, Compression and Memory Manager
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## Purpose
 
 SIFO must keep the complete model and durable runtime state outside scarce working memory wherever technically possible. SQLite-Git is the control plane for storage layout, integrity, cache policy, lifecycle and recovery. Disk-backed storage does not remove the memory required for active computation; the runtime must budget that memory explicitly.
@@ -10,7 +12,7 @@ SIFO must keep the complete model and durable runtime state outside scarce worki
 2. **Compressed tensor chunk store:** live model representation split into independently addressable chunks. Prefer Zstandard after benchmarking; each chunk has its own codec, codec version, compressed/uncompressed lengths, checksum, tensor identity, offset and provenance. A read/decompress operation is bounded to the requested chunk(s).
 3. **SQLite catalog and controller:** authoritative metadata for model manifests, tensor-to-chunk mapping, storage tier, chunk integrity, access frequency, cache residency, pin counts, prefetch hints, eviction events and migration jobs. Large payloads are chunked; avoid giant single BLOBs and whole-model materialization.
 4. **Host hot cache:** strictly bounded RAM cache for decoded tensor chunks, staging buffers and in-flight operations.
-5. **Device hot cache:** strictly bounded Vulkan VRAM allocations for currently useful weights, activations and working buffers.
+5. **Device hot cache:** strictly bounded Vulkan VRAM allocations (mandatory for model inference whenever a compatible physical Vulkan GPU exists) for currently useful weights, activations and working buffers.
 
 Git versions source code, schemas, manifests, policies, codec configuration and reproducible metadata. Git must not store model weights, runtime SQLite databases, private sessions or cache contents.
 
@@ -71,3 +73,8 @@ Tier migration and compaction must be resumable and transactional. A model must 
 ## Status
 
 This document defines the required design. It does not claim that 7-Zip integration, adaptive cache management, tier migration or the complete constrained-memory inference path is already implemented.
+
+
+## Required compute placement
+
+Tiered storage may page model tensors from SQLite through bounded RAM staging, but it must not move model arithmetic to CPU when a compatible physical Vulkan GPU is present. VRAM pressure changes tile size/cache residency or causes a clear admission failure; it never authorizes silent CPU inference. CPU model inference is reserved for machines without a compatible physical Vulkan GPU.
