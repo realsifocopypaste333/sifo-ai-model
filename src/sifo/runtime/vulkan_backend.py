@@ -1,9 +1,9 @@
-"""Bounded, reusable Vulkan compute backend for SIFO's dense projections.
+"""Vulkan compute backend for SIFO.
 
-The current implementation accelerates dense matrix/matrix and batch-1
-matrix/vector products through wgpu-native's Vulkan backend. It keeps model
-weights in a byte-bounded device-buffer LRU, reuses scratch buffers, and
-reports cache/dispatch telemetry. Non-matmul OLMo operators remain on CPU.
+Model weights are sourced from SQLite and streamed through bounded host-RAM
+tiles; Vulkan executes supported tensor operators. The full graph is not
+GPU-resident yet: operator dispatch currently stages NumPy inputs and reads
+results back at operator boundaries.
 """
 from __future__ import annotations
 
@@ -206,16 +206,12 @@ def _adapter_memory_profile(adapter: Any) -> tuple[str, bool, int]:
 
 
 class VulkanComputeBackend:
-    """Synchronous matmul backend with reusable GPU weights and bounded VRAM use.
+    """Synchronous Vulkan compute backend with bounded working-set allocations.
 
-    wgpu exposes device limits, not a portable live VRAM-budget API. On Linux,
-    the backend matches the selected adapter to DRM or nvidia-smi memory data.
-    Dedicated GPUs use the measured currently-free VRAM snapshot, not nominal
-    capacity, minus a small runtime reserve. Persistent weights use at most 75%
-    of that budget; oversized models stream bounded tiles through Vulkan.
-    UMA uses a conservative fraction of currently free shared RAM, capped at
-    2 GiB. Actual Vulkan allocations remain authoritative because other
-    processes may allocate memory after the startup snapshot.
+    SQLite/host RAM hold the full model. Only active tiles and reusable scratch
+    buffers need device memory; no minimum dedicated-VRAM capacity is required.
+    When free device memory cannot be queried, a conservative host-RAM staging
+    budget is used and Vulkan allocation errors remain authoritative.
     """
 
     def __init__(
@@ -291,10 +287,24 @@ class VulkanComputeBackend:
                 else _probe_linux_vulkan_memory(self.adapter_info)
             )
             if memory_profile is None:
-                raise VulkanBackendError(
-                    "cannot verify free memory for the selected Vulkan adapter; "
-                    "auto mode may choose CPU, while forced Vulkan fails closed rather "
-                    "than guessing or overcommitting device memory"
+                # Vulkan compute does not require the entire model to fit in VRAM.
+                # When the driver exposes no portable free-VRAM counter, use a
+                # conservative host-RAM staging budget and let real Vulkan buffer
+                # allocations decide whether the active working set fits.
+                try:
+                    from sifo.runtime.adaptive import read_linux_ram
+                    total_ram, available_ram = read_linux_ram()
+                except Exception:
+                    total_ram, available_ram = 0, 0
+                if total_ram <= 0 or available_ram <= 0:
+                    raise VulkanBackendError(
+                        "cannot establish a safe RAM staging budget for Vulkan"
+                    )
+                host_budget = min(512 * _MIB, max(64 * _MIB, available_ram // 8))
+                memory_profile = (
+                    int(host_budget),
+                    int(host_budget),
+                    "linux-host-ram-staging-budget",
                 )
             self.device_memory_total_bytes, self.device_memory_available_bytes, memory_source = memory_profile
             if self.device_memory_total_bytes <= 0:
@@ -308,25 +318,12 @@ class VulkanComputeBackend:
             normalized_adapter_type = (
                 adapter_type.lower().replace(" ", "").replace("_", "").replace("-", "")
             )
-            minimum_vram_mib = _env_mib(
-                "SIFO_VULKAN_MIN_VRAM_MIB", 2048, allow_zero=True
-            )
-            self.minimum_vram_bytes = minimum_vram_mib * _MIB
-            # The 2 GiB gate refers to dedicated physical VRAM, not the amount
-            # of host RAM visible to an integrated/UMA adapter. Explicit memory
-            # injection is reserved for tests and embedding applications.
-            if (
-                memory_source != "explicit-test-or-embedding-budget"
-                and normalized_adapter_type != "integratedgpu"
-                and self.minimum_vram_bytes > 0
-                and self.device_memory_total_bytes < self.minimum_vram_bytes
-            ):
-                raise VulkanBackendError(
-                    "Vulkan dedicated GPU requires at least "
-                    f"{minimum_vram_mib} MiB physical VRAM; detected "
-                    f"{self.device_memory_total_bytes / _MIB:.0f} MiB. "
-                    "No CPU fallback is attempted in forced Vulkan mode."
-                )
+            # Do not impose a minimum dedicated-VRAM size. Model weights and
+            # KV state are streamed/staged from host RAM; Vulkan only needs enough
+            # device memory for the active dispatch working set. Actual buffer
+            # allocation failures remain authoritative and are reported as Vulkan
+            # errors rather than silently falling back to CPU.
+            self.minimum_vram_bytes = 0
             if self.device_memory_available_bytes <= 0:
                 raise VulkanBackendError(
                     "Vulkan adapter has no currently free device memory; "
