@@ -173,3 +173,6 @@ Batasan ini mengendalikan beban normal dan ukuran prompt; batasan ini tidak menj
 ### Perlindungan tambahan untuk query yang harus tetap lokal
 
 Kebijakan web juga mempertahankan pertanyaan identitas asisten dan lokasi pribadi agar diproses secara lokal (misalnya “Who are you?” atau “Where am I?”), serta pertanyaan konteks personal seperti preferensi yang disimpan. Pesan percakapan/faktual yang sangat singkat tidak memulai web search hanya karena classifier jatuh ke keluarga faktual umum. Permintaan informasi terbaru atau sumber yang eksplisit tetap dapat memicu pencarian selama tidak sensitif atau personal. Perlindungan ini mencegah sapaan dan pencarian memori privat menyebabkan lalu lintas jaringan publik yang tidak perlu.
+
+
+Panel Settings menampilkan antrean human-review per keluarga pertanyaan, dengan jumlah sampel yang dinilai, jumlah needs-work, dan tingkat helpful. Panel juga mengagregasikan tag feedback tetap (akurasi, sumber, relevansi, kejelasan, kedalaman, format, bahasa, dan lainnya), serta rata-rata cakupan bukti leksikal dan latensi koordinator rata-rata/p95 sebelum inferensi. Metrik tersebut membantu operator menentukan keluarga katalog mana yang perlu dievaluasi; metrik tidak otomatis mempromosikan atau menulis ulang strategi.
