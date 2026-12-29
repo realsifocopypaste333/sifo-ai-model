@@ -18,7 +18,7 @@ Implementasi saat ini merupakan jalur referensi eksperimental untuk OLMo 3. Visi
 - [Membangun SIFO dari Nol](17-Membangun-SIFO-dari-Nol.md) — panduan teknis dari checkout bersih hingga penyimpanan SQLite, impor model, inferensi native, orkestrasi, chat, pengujian, dan paket rilis.
 - [Pembelajaran Berkelanjutan dan Memori Pengetahuan](18-Pembelajaran-Berkelanjutan-dan-Memori-Pengetahuan.md) — memori SQLite opt-in, peninjauan manusia, dan retrieval lintas percakapan.
 - [Instalasi dan Operasional](03-Instalasi-dan-Operasional.md) — prasyarat, pemeriksaan ruang disk, perintah layanan, dan pencopotan.
-- [Branch dan Sinkronisasi Bersih](19-Branch-dan-Sinkronisasi-Bersih.md) — perbedaan master dan sifo-native-ai-004, verifikasi MATCH lokal, pembaruan aman, dan instalasi dari checkout yang sudah ada.
+- [Branch dan Sinkronisasi Bersih](19-Branch-dan-Sinkronisasi-Bersih.md) — branch integrasi aktif `sifo-ai-native-004`, verifikasi MATCH lokal, pembaruan aman, dan instalasi dari checkout yang sudah ada.
 
 ## Cara kerja SIFO
 
@@ -41,7 +41,7 @@ Implementasi saat ini merupakan jalur referensi eksperimental untuk OLMo 3. Visi
 
 ## Mana yang sudah tersedia dan mana yang masih direncanakan?
 
-Referensi native saat ini adalah OLMo 3 1B Stage 4 Instruct, disimpan di SQLite dan dieksekusi oleh runtime native SIFO. Mesin orkestrasi SQLite-Git menyediakan tindakan deterministik tanpa model, serta konektor perencana opsional yang kompatibel dengan Ollama. Inferensi OLMo native tidak membutuhkan daemon Ollama standar atau llama.cpp.
+Referensi native saat ini adalah OLMo 3 1B Stage 4 Instruct, disimpan di SQLite dan dieksekusi oleh runtime native SIFO. Pada GPU fisik kompatibel Vulkan, Vulkan wajib menjalankan seluruh komputasi model; inferensi model melalui CPU hanya diizinkan jika GPU fisik kompatibel Vulkan tidak tersedia. Pembacaan tensor SQLite dan staging RAM host terbatas boleh menggunakan CPU, tetapi staging RAM hanya jalur transfer ke Vulkan, bukan inferensi CPU. Tensor/KV-cache yang sepenuhnya resident di perangkat serta attention/MLP/logits end-to-end melalui Vulkan masih merupakan pekerjaan acceptance yang belum selesai. Mesin orkestrasi SQLite-Git menyediakan tindakan deterministik tanpa model, serta konektor perencana opsional yang kompatibel dengan Ollama. Inferensi OLMo native tidak membutuhkan daemon Ollama standar atau llama.cpp.
 
 Ambisi untuk mengonversi dan menjalankan berbagai model bahasa, visi, audio, dan multimodal merupakan tujuan arsitektur jangka panjang. Setiap keluarga model membutuhkan importer, dukungan tokenizer/prosesor, operator native, dan pengujian kompatibilitasnya sendiri. Chat saat ini mendukung unggah beberapa file, penyimpanan berbasis SQLite, ekstraksi dokumen, dan pratinjau media. Pemahaman penuh atas gambar, audio, dan video masih memerlukan prosesor lokal serta model yang kompatibel.
 
