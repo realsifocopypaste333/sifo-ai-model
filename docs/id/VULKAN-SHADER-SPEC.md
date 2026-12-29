@@ -19,26 +19,16 @@ Kueri fitur/ekstensi perangkat dan pilih jalur berdasarkan kapabilitas. Untuk ja
 Launcher native OLMo 3 secara default memaksa Vulkan. Adapter Vulkan hardware
 nyata wajib tersedia; adapter Vulkan software/CPU ditolak secara default.
 
-### Memori GPU minimum
+### Admission memori GPU (tanpa minimum VRAM tetap)
 
-- GPU dedicated/discrete harus melaporkan minimal **2.048 MiB VRAM fisik**
-  (\`SIFO_VULKAN_MIN_VRAM_MIB\`, default \`2048\`). Ini adalah ambang kelayakan
-  perangkat, bukan janji bahwa seluruh 2 GiB dapat dialokasikan untuk satu proses.
-- Ambang 2 GiB diperiksa dari kapasitas VRAM fisik/total. Nilainya tidak ditebak
-  dari RAM sistem, nama perangkat, atau spesifikasi GPU yang diasumsikan.
-- GPU terintegrasi/UMA ditangani terpisah karena berbagi memori host; anggarannya
-  memakai \`MemAvailable\` terukur dengan batas 50% dan maksimum 2 GiB.
-- GPU dedicated dengan VRAM total minimal 2 GiB tetap memenuhi syarat walaupun
-  VRAM yang sedang bebas tidak cukup untuk menampung seluruh model. Dalam mode
-  Vulkan paksa, kondisi tersebut memakai tile bobot GPU berbatas, bukan berpindah CPU.
+- Tidak ada syarat minimum tetap 2 GiB atau kapasitas VRAM dedicated tertentu. GPU fisik memenuhi syarat jika menyediakan adapter komputasi Vulkan yang berfungsi dan working set Vulkan aktif dapat dialokasikan dengan aman.
+- Admission didasarkan pada informasi memori perangkat saat ini jika tersedia, buffer Vulkan berbatas, cadangan runtime, dan hasil alokasi aktual. Seluruh model tidak harus muat di VRAM; tensor model dapat di-stream dari SQLite melalui staging RAM host terbatas ke buffer Vulkan yang dapat digunakan ulang.
+- GPU terintegrasi/UMA berbagi memori host. Anggarannya dihitung dari memori sistem yang tersedia dengan batas konservatif; batas tersebut bukan syarat minimum.
 
 ### Anggaran alokasi berbasis kondisi aktual
 
 Pada hardware Linux NVIDIA/AMD yang didukung, runtime mencocokkan adapter Vulkan
-terpilih dengan penghitung memori \`nvidia-smi\` atau DRM. Runtime mencatat
-memori total dan memori yang sedang bebas. **VRAM total hanya dipakai untuk
-pemeriksaan kelayakan 2 GiB; seluruh anggaran alokasi dihitung dari snapshot
-memori bebas saat ini.** Adapter yang tidak dapat dicocokkan secara jelas ditolak,
+terpilih dengan penghitung memori \`nvidia-smi\` atau DRM. Runtime mencatat memori total dan memori yang sedang bebas jika driver menyediakan penghitung yang dapat dipercaya. Anggaran alokasi dihitung dari snapshot memori bebas; jika penghitung tidak tersedia, runtime menggunakan anggaran staging RAM host konservatif dan berbatas, sementara hasil alokasi Vulkan aktual menjadi penentu akhir. Adapter yang tidak dapat dicocokkan secara jelas ditolak,
 bukan menggunakan angka memori GPU lain.
 
 - GPU dedicated: mulai dari VRAM bebas saat ini, sisihkan 5% untuk aktivitas
@@ -105,9 +95,9 @@ Implementasi GPU-resident hanya diterima setelah seluruh tahap berikut diimpleme
 4. **KV cache.** Implementasikan append/read blok KV ring-window dan full-context di GPU, posisi absolut yang benar, wraparound aman, memori terbatas, serta reset eksplisit saat cancellation/error. Hindari salinan CPU per token.
 5. **MLP, residual dan embedding.** Implementasikan SiLU-gated MLP yang tepat, residual adds, final norm, lookup token embedding, output-head projection, serta persiapan logits di perangkat. Sampling dapat mulai dipindahkan ke GPU hanya setelah parity deterministik dan semantik random-state ditentukan.
 6. **Penjadwalan command dan transfer.** Batch beberapa operator dalam command encoder, gunakan ulang bind group/pipeline/staging buffer, hindari queue-wide wait di token loop, dan gunakan readback asinkron hanya pada batas konsumsi host yang sebenarnya. Jangan membuat readback asynchronous saat operator CPU berikutnya masih memerlukan hasilnya.
-7. **Kebijakan kapabilitas dan memori.** Probe limit/fitur perangkat fisik, validasi batas workgroup/storage, dan sisakan headroom memori. Prioritaskan Vulkan ketika seluruh working set yang didukung muat; pilih CPU secara otomatis ketika memori atau kapabilitas wajib tidak mencukupi sebelum output dikirim, lalu laporkan alasannya. Pengaturan diagnostik `SIFO_REQUIRE_VULKAN=1` dapat digunakan untuk meminta startup gagal secara eksplisit saat kualifikasi hardware. Laporkan adapter terpilih, fitur, residency cache, jumlah dispatch, byte upload/readback, synchronization wait, eviction, dan fallback.
+7. **Kebijakan kapabilitas dan memori.** Probe limit/fitur perangkat fisik, validasi batas workgroup/storage, dan sisakan headroom memori. Pilih Vulkan setiap kali GPU fisik kompatibel Vulkan tersedia. Jika memori atau kapabilitas wajib tidak mencukupi, hentikan sebelum output dikirim dan laporkan alasannya; jangan pindahkan komputasi model ke CPU. Inferensi CPU hanya diizinkan jika GPU fisik kompatibel Vulkan tidak tersedia. Laporkan adapter terpilih, fitur, residency cache, jumlah dispatch, byte upload/readback, synchronization wait, eviction, dan fallback.
 8. **Penerimaan correctness dan performa.** Bandingkan setiap operator serta full logits dengan referensi CPU pada fixture tetap dan checkpoint OLMo 3 nyata; sertakan toleransi per dtype dan edge case (konteks panjang, SWA wrap, full attention, batch-one decode, prefill chunking, cancellation, OOM, dan restart). Benchmark warm/cold prefill tokens/s, decode tokens/s, latency token p50/p95, peak memori perangkat, upload/readback bytes per token yang dihasilkan, dan utilisasi CPU. Catat model GPU, driver, Vulkan API, versi compiler/runtime, power mode, clock, serta perintah pengujian. Jangan menerima performa hanya berdasarkan microbenchmark matmul.
 
 ### Definisi Vulkan max
 
-Rilis Vulkan-max harus menunjukkan operator graph decoder yang didukung berjalan pada perangkat Vulkan fisik, tanpa fallback CPU pada pengujian forced-Vulkan, dan tanpa readback host rutin di antara operator decoder. Rilis harus lulus parity dengan referensi CPU dan menunjukkan peningkatan decode/prefill end-to-end yang dapat direproduksi pada hardware yang disebutkan. Hardware yang tidak didukung harus memilih CPU dan melaporkan alasan kapabilitas atau memori yang tepat sebelum generasi dimulai; sistem tidak boleh diam-diam menurunkan jalur. Sampai semua syarat ini tercapai, runtime harus disebut **proyeksi dense yang dipercepat Vulkan**, bukan transformer Vulkan penuh.
+Rilis Vulkan-max harus menunjukkan operator graph decoder yang didukung berjalan pada perangkat Vulkan fisik, tanpa fallback inferensi CPU pada sistem dengan GPU Vulkan, dan tanpa readback host rutin di antara operator decoder. Rilis harus lulus parity dengan referensi CPU dan menunjukkan peningkatan decode/prefill end-to-end yang dapat direproduksi pada hardware yang disebutkan. Mesin tanpa GPU fisik kompatibel Vulkan boleh memilih CPU dan harus melaporkan keterbatasan hardware sebelum generasi. Mesin yang memiliki GPU Vulkan tidak boleh diam-diam menurunkan jalur ke CPU. Sampai semua syarat ini tercapai, runtime harus disebut **proyeksi dense yang dipercepat Vulkan**, bukan transformer Vulkan penuh.
