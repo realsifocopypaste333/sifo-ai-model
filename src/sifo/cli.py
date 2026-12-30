@@ -149,10 +149,13 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
             )
             weight_mode = "streamed"
 
+        selection_prefix = (
+            "vulkan_forced" if mode == "vulkan" or require_vulkan else "vulkan_auto"
+        )
         return backend, {
             "selected": True,
             "reason": (
-                f"vulkan_{mode}_{'full_resident' if full_resident else 'streaming'}_weights"
+                f"{selection_prefix}_{'full_resident' if full_resident else 'streaming'}_weights"
             ),
             "weight_mode": weight_mode,
             "requested_mode": mode,
