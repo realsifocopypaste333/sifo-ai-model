@@ -540,7 +540,6 @@ def main() -> None:
         )
 
     if args.command == "ollama-native-serve":
-        import hashlib
         from sifo.runtime.olmo3_graph import OLMo3CPUReferenceGraph
         from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
         from sifo.runtime.ollama_native_bridge import create_native_ollama_server
