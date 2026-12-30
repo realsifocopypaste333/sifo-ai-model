@@ -1517,7 +1517,6 @@ def test_explicit_cpu_inference_is_rejected_when_vulkan_adapter_is_available(mon
 def test_explicit_cpu_inference_is_rejected_when_no_vulkan_adapter_exists(monkeypatch):
     import sys
     import types
-    import pytest
     from sifo.cli import _select_olmo3_backend
 
     module = types.ModuleType("sifo.runtime.vulkan_backend")
