@@ -69,7 +69,7 @@ Use the exact checkpoint revision and verification procedure in the workflow; do
 
 ## Acceptance gates and status
 
-<badge color="success">PASS — P6-SOFTWARE</badge>
+**Status: PASS — P6-SOFTWARE**
 
 The full-checkpoint Mesa software-Vulkan qualification passed on source commit
 `d0d33b5a231d31917df27c1c819a10f3a262ddef`, GitHub Actions run
