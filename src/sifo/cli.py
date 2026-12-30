@@ -788,7 +788,7 @@ def main() -> None:
                 profile_path = Path(args.profile_json).expanduser()
                 profile_path.parent.mkdir(parents=True, exist_ok=True)
                 profile_path.write_text(
-                    json.dumps(profile, indent=2, sort_keys=True) + "\\n",
+                    json.dumps(profile, indent=2, sort_keys=True) + "\n",
                     encoding="utf-8",
                 )
                 print(f"Runtime profile written: {profile_path}", flush=True)
