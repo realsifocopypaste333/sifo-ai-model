@@ -1498,7 +1498,7 @@ def test_explicit_cpu_inference_is_rejected_when_vulkan_adapter_is_available(mon
     module.VulkanComputeBackend = lambda: backend
     monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
 
-    with pytest.raises(RuntimeError, match="not permitted while a compatible physical Vulkan GPU"):
+    with pytest.raises(RuntimeError, match="not permitted while a Vulkan compute adapter"):
         _select_olmo3_backend(object(), "cpu", log=lambda _: None)
     assert backend.closed is True
 
