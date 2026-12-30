@@ -2,10 +2,10 @@
 set -Eeuo pipefail
 HOME_SIFO="$HOME/.local/share/sifo"; BIN="$HOME_SIFO/venv/bin/sifo"; DB="$HOME_SIFO/models/olmo3-native.sqlite3"
 PIDFILE="$HOME_SIFO/run/webchat.pid"; LOG="$HOME_SIFO/logs/webchat.log"
-HOST="$(printenv SIFO_HOST || true)"; [[ -n "$HOST" ]] || HOST="127.0.0.1"; PORT="$(printenv SIFO_PORT || true)"; [[ -n "$PORT" ]] || PORT="11435"; BACKEND="$(printenv SIFO_BACKEND || true)"; [[ -n "$BACKEND" ]] || BACKEND="vulkan"; CONTEXT_TOKENS="$(printenv SIFO_CONTEXT_TOKENS || true)"; [[ -n "$CONTEXT_TOKENS" ]] || CONTEXT_TOKENS="32768"
+HOST="$(printenv SIFO_HOST || true)"; [[ -n "$HOST" ]] || HOST="127.0.0.1"; PORT="$(printenv SIFO_PORT || true)"; [[ -n "$PORT" ]] || PORT="11435"; BACKEND="$(printenv SIFO_BACKEND || true)"; [[ -n "$BACKEND" ]] || BACKEND="auto"; CONTEXT_TOKENS="$(printenv SIFO_CONTEXT_TOKENS || true)"; [[ -n "$CONTEXT_TOKENS" ]] || CONTEXT_TOKENS="32768"
 case "$BACKEND" in
-  auto|vulkan) ;;
-  *) printf "Unsupported SIFO_BACKEND: %s (use auto or vulkan).\n" "$BACKEND" >&2; exit 2 ;;
+  auto|cpu|vulkan) ;;
+  *) printf "Unsupported SIFO_BACKEND: %s (use auto, cpu or vulkan).\n" "$BACKEND" >&2; exit 2 ;;
 esac
 [[ "$CONTEXT_TOKENS" =~ ^[1-9][0-9]{0,4}$ ]] || { printf "SIFO_CONTEXT_TOKENS must be an integer from 1 to 65536.\\n" >&2; exit 2; }
 (( CONTEXT_TOKENS <= 65536 )) || { printf "SIFO_CONTEXT_TOKENS cannot exceed the OLMo 3 checkpoint maximum of 65536.\\n" >&2; exit 2; }
