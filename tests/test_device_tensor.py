@@ -605,3 +605,56 @@ def test_factory_destroys_partial_buffer_and_releases_budget_when_tensor_wrap_fa
     assert released == [16]
     assert factory._live_tensors == {}
     factory.close()
+
+
+
+def test_factory_close_waits_until_active_submission_lease_is_released():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from types import SimpleNamespace
+
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    events = []
+    lease_entered = Event()
+    allow_submit = Event()
+
+    class TrackingQueue(FakeQueue):
+        def on_submitted_work_done_sync(self):
+            events.append("queue-idle")
+
+    class TrackingBuffer(FakeBuffer):
+        def destroy(self):
+            events.append("destroy")
+            super().destroy()
+
+    class TrackingDevice(FakeDevice):
+        def create_buffer(self, *, size, usage, label):
+            return TrackingBuffer(size, usage, label)
+
+    queue = TrackingQueue()
+    factory = DeviceTensorFactory(TrackingDevice(), queue, FakeWgpu)
+    tensor = factory.upload(np.ones((8,), dtype=np.float32))
+    backend = SimpleNamespace(device=factory.device)
+
+    def submit_with_lease():
+        with VulkanComputeBackend._hold_device_tensor_lifetimes(backend, (tensor,)):
+            lease_entered.set()
+            assert allow_submit.wait(timeout=5)
+            events.append("submitted")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        submit_future = pool.submit(submit_with_lease)
+        assert lease_entered.wait(timeout=5)
+        close_future = pool.submit(factory.close)
+        # Factory shutdown must wait for the active submission lease before
+        # observing queue completion; it must not retire the buffer early.
+        assert not events
+        allow_submit.set()
+        submit_future.result(timeout=5)
+        close_future.result(timeout=5)
+
+    assert events == ["submitted", "queue-idle", "destroy"]
+    assert tensor.closed
+    assert tensor.buffer.destroyed
+    assert factory._live_tensors == {}
