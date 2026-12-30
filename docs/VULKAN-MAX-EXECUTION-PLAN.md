@@ -193,3 +193,8 @@ The first run after the tiled projection change executed the real wgpu/Vulkan sm
 
 **Stopped by explicit project direction (not pending/queued):** P0 profiling/audit follow-up, P1 follow-up, P3 KV-cache, P4 full graph integration, P5 logits/sampling, and P6 end-to-end qualification. Do not start, schedule, or describe these as pending work while P2 is the sole focus. Historical P0 audit notes above record what was done at the time; this directive supersedes their former “pending” wording as a current work queue.
 
+## P2 code verification expansion (2026-12-30)
+
+P2 remains the only active workstream. The resident tiled projection smoke coverage now exercises both FP32 and BF16 resident weight tiles. It also chains each FP32 tiled projection shard directly into resident SiLU and asserts the readback counter remains unchanged until the final output boundary. BF16 words are encoded as uint16, decoded by the Vulkan MatMul shader, accumulated into FP32 output, and compared with a CPU reference built from the BF16-rounded weights.
+
+The new verification is committed in `tests/test_vulkan_native_smoke.py`. CI must execute the updated commit before this expansion is marked green. Do not interpret software Vulkan CI as physical-GPU qualification. P0 and P3-P6 remain stopped by explicit project direction.
