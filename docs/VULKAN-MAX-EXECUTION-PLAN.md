@@ -238,3 +238,85 @@ This closes the P3 implementation/CI gate for the isolated DeviceKVCache and res
 - P3 completion is limited to the isolated DeviceKVCache/resident GQA component. It does not claim integration into the complete OLMo generation graph; that remains P4.
 
 **Status precedence:** This dated verification supersedes earlier historical text in this plan that described P3 as stopped, pending, or awaiting CI. Those notes document the execution direction at the time and are not the current phase status. P0 profiling remains paused. No P4, P5, or P6 implementation is claimed by this verification.
+
+
+## P4 scope and acceptance contract (defined 2026-12-30)
+
+**P4 title: Full OLMo 3 Transformer Layer Graph on DeviceTensor.**  
+**Target branch:** `sifo-ai-native-004`  
+**Status:** SCOPE DEFINED — implementation has not started.  
+**Prerequisites:** P2 and P3 component/CI exit gates passed; see [P2/P3 verification record](VULKAN-P2-P3-VERIFICATION.md).
+
+### P4 objective
+
+Integrate the already-tested P2 resident operators and P3 `DeviceKVCache`/resident GQA into a separate OLMo 3 device execution graph. P4 must execute every transformer-block arithmetic operation on Vulkan DeviceTensor buffers, without NumPy conversion or routine device-to-host readback between operators or layers.
+
+This phase is graph integration, not another isolated operator demo. A small deterministic OLMo 3 configuration must run through multiple actual layers and compare its final hidden states with the independent CPU/Transformers reference.
+
+### Exact P4 in-scope execution path
+
+1. **Explicit input boundary:** accept token IDs and model/config metadata on CPU. Embedding lookup may remain CPU-side in P4; upload the resulting hidden-state tensor once into the device graph. Weight reads from SQLite may use bounded host staging and upload tiles explicitly.
+2. **Per-layer input normalization:** resident RMSNorm on hidden state.
+3. **Q/K/V projections:** resident tiled linear projections from bounded FP32/BF16 weight tiles. Preserve configured head dimensions and Q/K/V layouts.
+4. **Q/K normalization:** apply the checkpoint's Q/K RMSNorm semantics on device before/at the correct head reshape boundary.
+5. **RoPE:** resident RoPE using the layer's actual attention type, position, theta and scaling configuration (including the supported OLMo 3 YaRN profile).
+6. **KV update:** append only the new K/V tokens into that layer's own `DeviceKVCache`; do not rebuild or upload the entire past cache.
+7. **Attention:** resident causal GQA over the device KV cache, respecting each layer's sliding-window or full-attention policy.
+8. **Attention output path:** resident output projection and residual addition.
+9. **Post-attention normalization:** resident RMSNorm with the correct OLMo 3 checkpoint ordering.
+10. **Gated MLP:** resident gate/up projections, SiLU, elementwise multiply, down projection, and residual addition.
+11. **Post-feedforward normalization:** resident RMSNorm with the exact reference graph ordering.
+12. **Layer stack:** repeat for every configured layer while keeping hidden state and intermediates resident across layer boundaries.
+13. **P4 output boundary:** return the final-layer hidden state through one explicit, documented readback for parity/debug/API integration. P4 does not calculate final norm/logits or sample tokens.
+
+The graph must use the actual model configuration for layer types, head counts, KV head counts, head dimension, normalization, RoPE and sliding-window settings. Do not hardcode a single toy architecture into production dispatch.
+
+### Required architecture boundaries
+
+- Implement a separate device graph/runner (for example `OLMo3DeviceGraph`); do not convert the independent `OLMo3CPUReferenceGraph` into a GPU graph or make the reference call device operators.
+- Pass `DeviceTensor` handles between operators. No implicit `np.asarray(DeviceTensor)`, readback, or CPU arithmetic fallback is permitted inside the transformer graph.
+- Keep one `DeviceKVCache` per transformer layer, with cache policy derived from that layer's configured attention type.
+- Make weight tile loading explicit and bounded. Respect the device binding limit and memory budget; release temporary activation/weight buffers deterministically.
+- Forced/required Vulkan mode must fail closed on missing kernels, unsupported dtypes/configuration, allocation errors, or dispatch errors. Never silently run a transformer operation on CPU.
+- Keep P5-only final norm/logits/sampling APIs out of the P4 completion claim.
+
+### P4 milestone order
+
+| Milestone | Deliverable | Exit evidence |
+|---|---|---|
+| P4.1 | Device graph contracts, layer/config mapping, weight-tile adapter | Shape/dtype/layout/config validation tests; bounded tile tests |
+| P4.2 | One complete resident OLMo 3 decoder block | One-layer hidden-state parity vs independent CPU reference; zero inter-operator readback |
+| P4.3 | Per-layer DeviceKVCache and attention schedule integration | Sliding/full attention layers use separate caches and correct policies; prefill/decode parity |
+| P4.4 | Multi-layer device graph and deterministic lifetime cleanup | Multi-layer hidden-state parity; allocations return to baseline after close/cancel |
+| P4.5 | Forced-Vulkan fail-closed and residency qualification | Missing operator/allocation/dispatch failure tests; no CPU arithmetic fallback; transfer/readback assertions |
+
+### P4 mandatory test matrix
+
+1. **Tiny deterministic reference model:** use a small Transformers OLMo 3 configuration with multiple layers, both sliding-attention and full-attention layer types, Q/K normalization and the supported RoPE scaling profile.
+2. **One-block parity:** compare the device block output against the independent CPU reference for identical weights, inputs, positions and dtype tolerances.
+3. **Multi-layer parity:** compare final hidden states after the complete configured transformer stack. Do not compare only one isolated operator.
+4. **Prefill:** multiple prompt tokens, including chunked prefill, match the CPU reference.
+5. **Decode:** append one token at a time across multiple decode steps and compare hidden states while reusing per-layer device KV caches.
+6. **Cache policy:** verify sliding-window eviction on sliding layers and retained full-attention context on full layers.
+7. **Residency:** snapshot readback counters before graph execution and assert no readback occurs between input upload and the explicit final hidden-state boundary. K/V cache payload must never be read back.
+8. **Fail closed:** inject/force missing operator, unsupported configuration, allocation failure and dispatch failure; required Vulkan must raise an actionable error and must not invoke CPU model arithmetic.
+9. **Lifetime:** close and cancel after prefill/decode; verify all per-layer cache and temporary DeviceTensor allocations are released and accounting returns to baseline.
+10. **Software Vulkan CI:** run the same graph tests on Mesa software Vulkan and label the result as software-driver coverage.
+11. **Physical GPU remains separate:** P4 CI success is not physical-GPU qualification; that remains part of later qualification.
+
+### P4 definition of done
+
+P4 is complete only when all of the following are demonstrated in CI:
+
+- A multi-layer OLMo 3 device graph executes end-to-end from uploaded embeddings to final-layer hidden state.
+- Every transformer-block arithmetic node is a DeviceTensor/Vulkan operation.
+- Each layer uses its own device KV cache and correct sliding/full attention behavior.
+- Prefill and token-by-token decode hidden states match the independent CPU/Transformers reference within documented tolerances.
+- No routine inter-operator/inter-layer GPU-to-host readback occurs; only the explicitly documented final hidden-state boundary is read back for P4 parity.
+- Forced Vulkan fails closed and no CPU transformer arithmetic fallback is observed.
+- Device allocations are released correctly after success, error and cancellation.
+- The P4-specific tests and all existing Python, Vulkan and OLMo reference CI jobs pass on the exact commit being declared complete.
+
+**P4 excludes:** final RMSNorm/logits projection, GPU sampling, token-ID-only generation boundary, full-checkpoint production qualification, physical-GPU benchmarking and performance claims. These remain P5/P6 work.
+
+**Execution rule:** P4 scope is defined only. Do not mark P4 started or passed until implementation commits and P4-specific CI evidence exist. P2/P3 verification remains unchanged.
