@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections import OrderedDict
+
 from threading import RLock
 from types import SimpleNamespace
 
@@ -250,7 +252,7 @@ def test_device_budget_eviction_waits_for_queue_before_destroying_weight_buffer(
         _weight_cache_bytes=64,
         _resident_tensor_bytes=0,
         _scratch_buffers={},
-        _weight_cache={"weight": (TrackingBuffer(), 64)},
+        _weight_cache=OrderedDict([("weight", (TrackingBuffer(), 64))]),
         _stats={"weight_cache_evictions": 0, "device_budget_evictions": 0},
         _bind_group_cache={"group": object()},
         _tensor_factory=TrackingFactory(),
