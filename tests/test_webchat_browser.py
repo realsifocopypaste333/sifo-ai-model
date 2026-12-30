@@ -13,12 +13,15 @@ def test_chromium_renders_live_assistant_text_and_persists_completed_answer(tmp_
 
     monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
     first_token_sent = threading.Event()
+    allow_first_token = threading.Event()
     allow_completion = threading.Event()
     answer = "Browser-visible first chunk and final chunk."
 
     def executor(model, messages, options):
         callback = options.get("_sifo_token_callback")
         assert callable(callback)
+        if not allow_first_token.wait(timeout=15):
+            raise RuntimeError("browser test did not release the first token")
         callback("Browser-visible first chunk")
         first_token_sent.set()
         if not allow_completion.wait(timeout=15):
@@ -58,8 +61,12 @@ def test_chromium_renders_live_assistant_text_and_persists_completed_answer(tmp_
             expect(assistant).to_be_visible(timeout=5000)
             expect(assistant.locator(".text")).to_have_class("text stream-live", timeout=5000)
 
-            assert first_token_sent.wait(timeout=10), "native executor never emitted its first token"
             live_text = assistant.locator(".text")
+            expect(live_text).to_contain_text("● ● ●", timeout=5000)
+            assert "Browser-visible first chunk" not in live_text.inner_text()
+
+            allow_first_token.set()
+            assert first_token_sent.wait(timeout=10), "native executor never emitted its first token"
             expect(live_text).to_contain_text("Browser-visible first chunk", timeout=5000)
             assert "final chunk" not in live_text.inner_text()
 
@@ -80,6 +87,7 @@ def test_chromium_renders_live_assistant_text_and_persists_completed_answer(tmp_
             assert assistant_messages[-1]["content"] == answer
             assert assistant_messages[-1].get("streaming") is not True
     finally:
+        allow_first_token.set()
         allow_completion.set()
         server.shutdown()
         server.server_close()
