@@ -660,3 +660,55 @@ def test_factory_close_waits_until_active_submission_lease_is_released():
     assert tensor.closed
     assert tensor.buffer.destroyed
     assert factory._live_tensors == {}
+
+
+
+def test_factory_shutdown_runs_backend_release_callbacks_after_tensor_leases():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event, RLock
+
+    backend_lock = RLock()
+    queue_wait_started = Event()
+    allow_queue_wait = Event()
+    backend_lock_held = Event()
+    tensor_lock_blocked = Event()
+    callback_finished = Event()
+
+    class PausingQueue(FakeQueue):
+        def on_submitted_work_done_sync(self):
+            queue_wait_started.set()
+            assert allow_queue_wait.wait(timeout=5)
+
+    def release(_size):
+        with backend_lock:
+            callback_finished.set()
+
+    factory = DeviceTensorFactory(
+        FakeDevice(), PausingQueue(), FakeWgpu,
+        on_release=release,
+    )
+    tensor = factory.empty((4,), np.float32)
+
+    def dispatch_lock_order():
+        with backend_lock:
+            backend_lock_held.set()
+            # Mirror backend dispatch's backend-lock -> tensor-lease order.
+            with tensor._lifecycle_lock:
+                tensor_lock_blocked.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        close_future = pool.submit(factory.close)
+        assert queue_wait_started.wait(timeout=5)
+        dispatch_future = pool.submit(dispatch_lock_order)
+        assert backend_lock_held.wait(timeout=5)
+        # Dispatch now owns backend_lock and is blocked on the tensor lease
+        # held by shutdown. Releasing the queue wait must not make shutdown
+        # call the backend accounting callback while still holding that lease.
+        allow_queue_wait.set()
+        close_future.result(timeout=5)
+        dispatch_future.result(timeout=5)
+
+    assert tensor.closed
+    assert tensor.buffer.destroyed
+    assert tensor_lock_blocked.is_set()
+    assert callback_finished.is_set()
