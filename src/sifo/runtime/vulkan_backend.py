@@ -412,6 +412,9 @@ class VulkanComputeBackend:
             self._bind_group_cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
             self._bind_group_cache_limit = 256
             self._closed = False
+            self._close_lock = RLock()
+            self._close_complete = False
+            self._factory_closed = False
             self._stats = {
                 "weight_cache_hits": 0,
                 "weight_cache_misses": 0,
@@ -2385,41 +2388,94 @@ class VulkanComputeBackend:
             }
 
     def close(self) -> None:
-        """Release GPU resources without holding the backend lock across tensor callbacks."""
-        with self._lock:
-            if self._closed:
-                return
-            # Prevent new dispatches/allocations, then release the backend lock
-            # before queue waits and tensor retirement. A tensor close callback
-            # acquires this same lock to release its VRAM reservation.
-            self._closed = True
-        # Close the factory submission gate before waiting for queue idle.
-        # This serializes shutdown against concurrent uploads/allocations so
-        # no write can be submitted after the completion proof.
-        try:
-            self._tensor_factory.close()
-        except Exception:
+        """Release GPU resources, preserving failed allocations for a safe retry.
+
+        Shutdown is terminal for dispatch as soon as it starts. A failed buffer
+        or device destruction is surfaced to the caller; its allocation remains
+        tracked and a later close() retries only the resources not yet retired.
+        """
+        with self._close_lock:
             with self._lock:
-                self._closed = False
-            raise
+                if self._close_complete:
+                    return
+                self._closed = True
 
-        with self._lock:
-            weight_buffers = tuple(buffer for buffer, _ in self._weight_cache.values())
-            scratch_buffers = tuple(buffer for buffer, _ in self._scratch_buffers.values())
-            self._weight_cache.clear()
-            self._weight_cache_bytes = 0
-            self._bind_group_cache.clear()
-            self._scratch_buffers.clear()
+            # Close the factory submission gate before waiting for queue idle.
+            # If this fails, the factory re-opens itself and backend shutdown
+            # may be retried without losing its live tensor handles.
+            if not self._factory_closed:
+                try:
+                    self._tensor_factory.close()
+                except Exception:
+                    with self._lock:
+                        self._closed = False
+                    raise
+                self._factory_closed = True
 
-        for buffer in (*weight_buffers, *scratch_buffers):
+            failures = []
+            retired_any = False
+            with self._lock:
+                weight_items = tuple(self._weight_cache.items())
+                scratch_items = tuple(self._scratch_buffers.items())
+
+            for key, (buffer, size) in weight_items:
+                try:
+                    buffer.destroy()
+                except Exception as exc:
+                    failures.append(f"cached weight {key!r}: {exc}")
+                    continue
+                with self._lock:
+                    current = self._weight_cache.get(key)
+                    if current is not None and current[0] is buffer:
+                        self._weight_cache.pop(key)
+                        self._weight_cache_bytes -= int(size)
+                        retired_any = True
+
+            for name, (buffer, size) in scratch_items:
+                try:
+                    buffer.destroy()
+                except Exception as exc:
+                    failures.append(f"scratch buffer {name!r}: {exc}")
+                    continue
+                with self._lock:
+                    current = self._scratch_buffers.get(name)
+                    if current is not None and current[0] is buffer:
+                        self._scratch_buffers.pop(name)
+                        retired_any = True
+
+            if retired_any:
+                with self._lock:
+                    # Bind groups can retain references to any retired buffer.
+                    self._bind_group_cache.clear()
+
+            if failures:
+                raise VulkanBackendError(
+                    "Vulkan backend shutdown could not retire all GPU buffers; "
+                    "failed allocations remain accounted and close() may be retried: "
+                    + "; ".join(failures)
+                )
+
+            with self._lock:
+                remaining = (
+                    self._weight_cache_bytes
+                    + sum(size for _, size in self._scratch_buffers.values())
+                )
+            if remaining:
+                raise VulkanBackendError(
+                    "Vulkan backend shutdown left tracked GPU allocations: "
+                    f"{remaining} bytes"
+                )
+
             try:
-                buffer.destroy()
-            except Exception:
-                pass
-        try:
-            self.device.destroy()
-        except Exception:
-            pass
+                self.device.destroy()
+            except Exception as exc:
+                raise VulkanBackendError(
+                    f"Vulkan device destruction failed; close() may be retried: {exc}"
+                ) from exc
+
+            with self._lock:
+                self._bind_group_cache.clear()
+                self._close_complete = True
 
 
 
