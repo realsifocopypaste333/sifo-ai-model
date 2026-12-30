@@ -2031,6 +2031,8 @@ def test_vulkan_weight_cache_eviction_preserves_accounting_when_destroy_fails():
     backend._weight_cache = OrderedDict([(("old-weight",), (old_buffer, 8))])
     backend._weight_cache_bytes = 8
     backend._stats = {
+        "weight_cache_hits": 0,
+        "weight_cache_misses": 0,
         "weight_uploads": 0,
         "weight_cache_evictions": 0,
     }
