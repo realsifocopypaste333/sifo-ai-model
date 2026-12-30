@@ -2368,18 +2368,11 @@ class VulkanComputeBackend:
             # before queue waits and tensor retirement. A tensor close callback
             # acquires this same lock to release its VRAM reservation.
             self._closed = True
+        # Close the factory submission gate before waiting for queue idle.
+        # This serializes shutdown against concurrent uploads/allocations so
+        # no write can be submitted after the completion proof.
         try:
-            self._tensor_factory._wait_for_queue()
-        except Exception:
-            with self._lock:
-                self._closed = False
-            raise
-
-        # Retire caller-owned tensors before discarding backend caches. If a
-        # tensor buffer cannot be destroyed, keep caches intact and permit a
-        # retry rather than leaving a half-closed device behind.
-        try:
-            self._tensor_factory.close(queue_already_idle=True)
+            self._tensor_factory.close()
         except Exception:
             with self._lock:
                 self._closed = False
