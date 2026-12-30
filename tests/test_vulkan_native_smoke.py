@@ -293,6 +293,75 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             attention_actual, attention_expected, rtol=5e-3, atol=5e-3
         )
 
+        # P3: resident KV ring append and GQA attention stay on-device.
+        from sifo.runtime.device_kv_cache import DeviceKVCache
+
+        kv_keys = rng.standard_normal((6, 2, 8), dtype=np.float32).astype(np.float16)
+        kv_values = rng.standard_normal((6, 2, 8), dtype=np.float32).astype(np.float16)
+        kv_query = rng.standard_normal((2, 4, 8), dtype=np.float32)
+        kv_key_a = backend.upload_tensor(kv_keys[:3], label="p3-kv-key-prefill-a")
+        kv_value_a = backend.upload_tensor(kv_values[:3], label="p3-kv-value-prefill-a")
+        kv_key_b = backend.upload_tensor(kv_keys[3:], label="p3-kv-key-prefill-b")
+        kv_value_b = backend.upload_tensor(kv_values[3:], label="p3-kv-value-prefill-b")
+        kv_query_device = backend.upload_tensor(kv_query, label="p3-query-prefill")
+        kv_cache = DeviceKVCache(
+            backend, capacity=4, kv_heads=2, head_dim=8
+        )
+        try:
+            readbacks_before_kv = backend.cache_stats()["readback_calls"]
+            kv_cache.append(kv_key_a, kv_value_a, start_position=0)
+            kv_cache.append(kv_key_b, kv_value_b, start_position=3)
+            kv_output = kv_cache.attend(
+                kv_query_device, num_query_heads=4,
+                query_start_position=4, sliding_window=3,
+            )
+            assert backend.cache_stats()["readback_calls"] == readbacks_before_kv
+            from sifo.runtime.olmo3_graph import grouped_causal_attention_sequence as cpu_attention
+            kv_expected = cpu_attention(
+                kv_query, kv_keys[-4:], kv_values[-4:],
+                num_query_heads=4, query_start_position=4,
+                key_start_position=2, sliding_window=3,
+            )
+            kv_actual = backend.readback_tensor(kv_output)
+            np.testing.assert_allclose(kv_actual, kv_expected, rtol=5e-3, atol=5e-3)
+            kv_output.close()
+
+            # Append/decode after wraparound and verify unwindowed full attention.
+            kv_key_c = backend.upload_tensor(kv_keys[0:1], label="p3-kv-key-decode")
+            kv_value_c = backend.upload_tensor(kv_values[0:1], label="p3-kv-value-decode")
+            decode_query = backend.upload_tensor(
+                rng.standard_normal((1, 4, 8), dtype=np.float32),
+                label="p3-query-decode",
+            )
+            kv_cache.append(kv_key_c, kv_value_c, start_position=6)
+            decode_output = kv_cache.attend(
+                decode_query, num_query_heads=4,
+                query_start_position=6, sliding_window=None,
+            )
+            assert backend.cache_stats()["readback_calls"] == readbacks_before_kv + 1
+            decode_expected = cpu_attention(
+                decode_query_data := backend.readback_tensor(decode_query),
+                np.concatenate((kv_keys[3:], kv_keys[:1]), axis=0),
+                np.concatenate((kv_values[3:], kv_values[:1]), axis=0),
+                num_query_heads=4, query_start_position=6,
+                key_start_position=3, sliding_window=None,
+            )
+            decode_actual = backend.readback_tensor(decode_output)
+            np.testing.assert_allclose(decode_actual, decode_expected, rtol=5e-3, atol=5e-3)
+            decode_output.close()
+            decode_query.close()
+            kv_key_c.close()
+            kv_value_c.close()
+            kv_cache.reset(start_position=0)
+            assert kv_cache.length == 0 and kv_cache.next_position == 0
+        finally:
+            kv_cache.close()
+            kv_query_device.close()
+            kv_key_a.close()
+            kv_value_a.close()
+            kv_key_b.close()
+            kv_value_b.close()
+
         greedy = backend.sample_logits(
             np.array([0.5, 1.0, 3.0, 2.0], dtype=np.float32),
             temperature=0.0, top_k=0, top_p=1.0,
