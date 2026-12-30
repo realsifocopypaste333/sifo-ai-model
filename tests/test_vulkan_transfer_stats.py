@@ -397,3 +397,21 @@ def test_backend_close_preserves_caches_and_allows_retry_when_tensor_retirement_
         "queue-idle", "tensor-factory-close",
         "destroy:weight", "destroy:scratch", "device-destroy",
     ]
+
+
+def test_resident_matmul_rejects_dispatch_after_backend_shutdown():
+    import numpy as np
+    from sifo.runtime.device_tensor import DeviceTensor
+    from sifo.runtime.vulkan_backend import VulkanBackendError
+
+    device = object()
+    backend = SimpleNamespace(
+        _lock=RLock(),
+        _closed=True,
+        device=device,
+    )
+    left = DeviceTensor(object(), (1, 2), np.dtype(np.float32), 8, id(device))
+    right = DeviceTensor(object(), (2, 1), np.dtype(np.float32), 8, id(device))
+
+    with pytest.raises(VulkanBackendError, match="backend is closed"):
+        VulkanComputeBackend.matmul_device(backend, left, right)
