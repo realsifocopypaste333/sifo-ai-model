@@ -10,7 +10,7 @@ Only the absence of a usable physical Vulkan GPU permits software-adapter select
 
 ## Current status
 
-<badge color="success">PASS — P6-SOFTWARE</badge>
+**Status: PASS — P6-SOFTWARE**
 
 The full-checkpoint Mesa software-Vulkan qualification passed on source commit
 `d0d33b5a231d31917df27c1c819a10f3a262ddef`, GitHub Actions run
