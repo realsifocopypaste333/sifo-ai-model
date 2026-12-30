@@ -591,6 +591,9 @@ class VulkanComputeBackend:
         """Free persistent model weight buffers when operator scratch needs room."""
         for policy_key, (size, _admitted) in tuple(self._model_cache_policy.items()):
             self._model_cache_policy[policy_key] = (size, False)
+        # Invalidate bind groups before any buffer is destroyed. If a later
+        # destroy fails, no cached bind group may retain an earlier dead buffer.
+        self._bind_group_cache.clear()
         if self._weight_cache:
             self._tensor_factory._wait_for_queue()
         for key, (buffer, size) in tuple(self._weight_cache.items()):
