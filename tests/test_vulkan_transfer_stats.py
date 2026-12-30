@@ -338,3 +338,62 @@ def test_backend_close_releases_backend_lock_before_tensor_factory_callbacks():
 
     assert events == ["queue-idle", "tensor-factory-close", "device-destroy"]
     assert backend._closed
+
+
+def test_backend_close_preserves_caches_and_allows_retry_when_tensor_retirement_fails():
+    events = []
+
+    class TrackingFactory:
+        def __init__(self):
+            self.fail_once = True
+
+        def _wait_for_queue(self):
+            events.append("queue-idle")
+
+        def close(self, *, queue_already_idle=False):
+            assert queue_already_idle
+            events.append("tensor-factory-close")
+            if self.fail_once:
+                self.fail_once = False
+                raise RuntimeError("tensor retirement failed")
+
+    class TrackingBuffer:
+        def __init__(self, name):
+            self.name = name
+
+        def destroy(self):
+            events.append(f"destroy:{self.name}")
+
+    class TrackingDevice:
+        def destroy(self):
+            events.append("device-destroy")
+
+    weight = TrackingBuffer("weight")
+    scratch = TrackingBuffer("scratch")
+    backend = SimpleNamespace(
+        _lock=RLock(),
+        _closed=False,
+        _weight_cache={"weight": (weight, 16)},
+        _weight_cache_bytes=16,
+        _bind_group_cache={"group": object()},
+        _scratch_buffers={"activation": (scratch, 32)},
+        _tensor_factory=TrackingFactory(),
+        device=TrackingDevice(),
+    )
+
+    with pytest.raises(RuntimeError, match="tensor retirement failed"):
+        VulkanComputeBackend.close(backend)
+
+    assert not backend._closed
+    assert backend._weight_cache["weight"][0] is weight
+    assert backend._scratch_buffers["activation"][0] is scratch
+    assert events == ["queue-idle", "tensor-factory-close"]
+
+    VulkanComputeBackend.close(backend)
+
+    assert backend._closed
+    assert events == [
+        "queue-idle", "tensor-factory-close",
+        "queue-idle", "tensor-factory-close",
+        "destroy:weight", "destroy:scratch", "device-destroy",
+    ]
