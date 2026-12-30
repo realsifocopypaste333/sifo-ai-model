@@ -23,26 +23,6 @@ OLMO3_NATIVE_DB = DEFAULT_HOME / "models" / "olmo3-native.sqlite3"
 OLMO3_DEFAULT_REVISION = "927c7e727f830e647007195de7c3cdb6508b5d87"
 
 
-def format_olmo3_chat_prompt(prompt: str, *, system_prompt: str | None = None) -> str:
-    """Render one user turn with the OLMo 3 Instruct chat protocol.
-
-    The tokenizer is intentionally kept as the only tokenizer: special chat
-    markers are passed through the checkpoint tokenizer as part of the prompt.
-    """
-    if not isinstance(prompt, str) or not prompt.strip():
-        raise ValueError("chat prompt must be a non-empty string")
-    system = system_prompt or (
-        "You are a helpful function-calling AI assistant. "
-        "You do not currently have access to any functions. "
-        "<functions></functions>"
-    )
-    if not isinstance(system, str) or not system.strip():
-        raise ValueError("system prompt must be a non-empty string")
-    return (
-        "<|im_start|>system\n" + system + "<|im_end|>\n"
-        "<|im_start|>user\n" + prompt.strip() + "<|im_end|>\n"
-        "<|im_start|>assistant\n"
-    )
 def _parse_native_context_tokens(value: str) -> int:
     try:
         tokens = int(value)
@@ -788,7 +768,7 @@ def main() -> None:
             )
             formatted_prompt = (
                 args.prompt if args.raw_prompt
-                else format_olmo3_chat_prompt(args.prompt)
+                else checkpoint.format_chat_prompt(args.prompt)
             )
             prompt_ids = checkpoint.encode(formatted_prompt)
             if not prompt_ids:
