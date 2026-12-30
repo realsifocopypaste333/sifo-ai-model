@@ -357,3 +357,75 @@ def test_readback_and_tensor_close_serialize_buffer_lifetime():
     assert tensor.closed
     assert tensor.buffer.destroyed
 
+
+
+def test_tensor_release_callback_runs_after_lifecycle_lock_is_released():
+    from threading import Event, Thread
+
+    callback_lock_acquired = Event()
+    callback_returned_unlocked = []
+
+    buffer = FakeBuffer(16, 0, "callback-lock")
+    tensor = DeviceTensor(
+        buffer, (4,), np.dtype(np.float32), 16, id(FakeDevice())
+    )
+
+    def release(_nbytes):
+        def acquire_lifecycle_lock():
+            with tensor._lifecycle_lock:
+                callback_lock_acquired.set()
+
+        worker = Thread(target=acquire_lifecycle_lock)
+        worker.start()
+        worker.join(timeout=1)
+        callback_returned_unlocked.append(callback_lock_acquired.is_set())
+        worker.join(timeout=2)
+
+    tensor._on_close = release
+    tensor.close()
+
+    assert callback_returned_unlocked == [True]
+    assert callback_lock_acquired.is_set()
+    assert tensor.closed
+    assert buffer.destroyed
+
+
+def test_backend_submission_lease_prevents_close_until_command_is_submitted():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+    from types import SimpleNamespace
+
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    device = FakeDevice()
+    tensor = DeviceTensor(
+        FakeBuffer(16, 0, "submission-lease"),
+        (4,), np.dtype(np.float32), 16, id(device),
+    )
+    backend = SimpleNamespace(device=device)
+    lease_entered = Event()
+    allow_submit = Event()
+    close_finished = Event()
+
+    def submit_using_tensor():
+        with VulkanComputeBackend._hold_device_tensor_lifetimes(backend, (tensor,)):
+            lease_entered.set()
+            assert allow_submit.wait(timeout=5)
+            # The command would be submitted here while the allocation is leased.
+
+    def close_tensor():
+        tensor.close()
+        close_finished.set()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        submit_future = pool.submit(submit_using_tensor)
+        assert lease_entered.wait(timeout=5)
+        close_future = pool.submit(close_tensor)
+        assert not close_finished.wait(timeout=0.1)
+        allow_submit.set()
+        submit_future.result(timeout=5)
+        close_future.result(timeout=5)
+
+    assert close_finished.is_set()
+    assert tensor.closed
+    assert tensor.buffer.destroyed
