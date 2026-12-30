@@ -98,11 +98,13 @@ hardware qualification. The existing production policy rejecting software
 adapters remains unchanged; software is enabled only through the explicit
 test/debug opt-in.
 
-## P6 — Full-checkpoint and physical-GPU qualification
+## P6 — Full-checkpoint and software-Vulkan qualification (P6-SOFTWARE)
 
-**Phase goal:** qualify the P5-complete execution path on the pinned real
-OLMo 3 1B Stage 4 Instruct SQLite checkpoint and at least one compatible
-physical Vulkan GPU. P6 does not introduce new model features or alter P5.
+**Phase goal:** qualify the unchanged P5 execution path on the pinned real
+OLMo 3 1B Stage 4 Instruct SQLite checkpoint using Mesa software Vulkan
+(Lavapipe/llvmpipe) as the required deterministic test device. This is the
+user-selected P6 target; a physical GPU is explicitly out of scope for this
+phase. P6 does not introduce new model features or alter P5.
 
 ### Ordered qualification
 
@@ -112,30 +114,34 @@ physical Vulkan GPU. P6 does not introduce new model features or alter P5.
    bounded tile reads; do not substitute synthetic in-memory weights.
 3. Compare intermediate layer outputs, final hidden states, logits, and
    deterministic generated-token sequences against the pinned CPU reference.
-4. Run on a named physical Vulkan GPU with software-adapter opt-in disabled.
-   Record adapter, vendor/device IDs, Vulkan API/driver, wgpu/runtime versions,
-   device limits, memory budget, checkpoint identity, precision, prompt and
-   generation settings.
+4. Run on a named Mesa software Vulkan adapter with the software-adapter test
+   opt-in enabled. Record backend type, Mesa/LLVM driver, adapter identity,
+   Vulkan API/runtime versions, device limits, memory budget, checkpoint
+   identity, precision, prompt and generation settings. Keep production's
+   default rejection of software adapters unchanged.
 5. Prove forced Vulkan fails closed on injected missing-kernel, allocation,
    dispatch, and device-loss failures; no CPU model-arithmetic fallback.
 6. Record warm/cold prefill latency, decode p50/p95 latency, tokens/second,
    peak host RSS, host staging high-water, device allocation/peak, KV/logits
    memory, upload/readback bytes per generated token, dispatches and queue waits.
+   Label every measurement as software-driver performance, never hardware speed.
 7. Publish reproducible commands, raw test outcomes, parity tolerances, and a
    benchmark report that separates Mesa software results from physical-GPU
    results.
 
-**P6 PASS requires:** full SQLite checkpoint prompt-to-text generation,
-CPU-reference parity, physical-GPU Vulkan execution, fail-closed behavior,
-bounded memory/streaming, lifecycle/cancellation correctness, and a complete
-reproducible qualification report.
+**P6-SOFTWARE PASS requires:** full SQLite checkpoint prompt-to-text generation,
+intermediate-layer and final CPU-reference parity, Mesa software-Vulkan execution,
+fail-closed behavior, bounded memory/streaming, lifecycle/cancellation correctness,
+and a complete reproducible software-driver qualification report. Physical-GPU
+execution and hardware-acceleration claims are not P6-SOFTWARE requirements.
 
 ## Phase boundaries
 
 - P5 is implementation plus synthetic/CI correctness. It does not claim
   full-checkpoint or physical-GPU acceptance.
-- P6 is qualification of the unchanged P5 architecture on real checkpoint and
-  physical hardware. It must not silently expand into a redesign.
+- P6-SOFTWARE is qualification of the unchanged P5 architecture on the real
+  checkpoint and Mesa software Vulkan. Physical-GPU qualification is a separate
+  future hardware phase, not a blocker or claim for this user-selected scope.
 - P4 remains unchanged and must continue passing its existing regression tests.
 
 
