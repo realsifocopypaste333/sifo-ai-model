@@ -1311,15 +1311,21 @@ class VulkanComputeBackend:
         scalar_parameters = np.asarray(
             [temperature, top_p, repeat_penalty, random_value], dtype=np.float64
         )
+        encoded_parameters = scalar_parameters.astype(np.float32)
         if (
             not np.isfinite(scalar_parameters).all()
+            or not np.isfinite(encoded_parameters).all()
+            or (temperature > 0 and encoded_parameters[0] == 0.0)
+            or (top_p > 0 and encoded_parameters[1] == 0.0)
+            or (repeat_penalty > 0 and encoded_parameters[2] == 0.0)
+            or (random_value < 1.0 and encoded_parameters[3] >= 1.0)
             or temperature < 0 or top_k < 0
             or isinstance(top_k, (bool, np.bool_))
             or not isinstance(top_k, (int, np.integer))
             or not 0 < top_p <= 1 or repeat_penalty <= 0
             or not 0.0 <= random_value < 1.0
         ):
-            raise ValueError("Vulkan sampling parameters must be finite and within their supported ranges")
+            raise ValueError("Vulkan sampling parameters must be finite, FP32-representable, and within their supported ranges")
         effective_k = min(top_k or int(logits.shape[0]), int(logits.shape[0]))
         if temperature > 0 and effective_k > 1024:
             raise VulkanBackendError(
