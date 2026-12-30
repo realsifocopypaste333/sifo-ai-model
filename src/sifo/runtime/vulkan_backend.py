@@ -15,6 +15,7 @@ from pathlib import Path
 os.environ["WGPU_BACKEND_TYPE"] = "Vulkan"
 
 from collections import OrderedDict
+from contextlib import ExitStack, contextmanager
 from statistics import median
 from threading import RLock
 from time import perf_counter
@@ -490,6 +491,19 @@ class VulkanComputeBackend:
             "memory_budget_source": self.memory_budget_source,
             "software_adapter": software_adapter,
         }
+
+    @contextmanager
+    def _hold_device_tensor_lifetimes(self, tensors):
+        """Lease input allocations until their GPU command has been submitted."""
+        ordered = tuple(sorted(tensors, key=id))
+        with ExitStack() as stack:
+            for tensor in ordered:
+                if not isinstance(tensor, DeviceTensor):
+                    raise TypeError("Vulkan device inputs must be DeviceTensor instances")
+                stack.enter_context(tensor._lifecycle_lock)
+            for tensor in ordered:
+                tensor.require_device(self.device)
+            yield
 
     def _create_pipeline(self):
         wgpu = self.wgpu
