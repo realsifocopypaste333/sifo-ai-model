@@ -366,11 +366,28 @@ class VulkanComputeBackend:
                     raise VulkanBackendError(
                         "cannot establish a safe RAM staging budget for Vulkan"
                     )
-                host_budget = min(512 * _MIB, max(64 * _MIB, available_ram // 8))
+                # Mesa Lavapipe/llvmpipe stores Vulkan allocations in host RAM.
+                # Keep the conservative 512 MiB default unchanged. An explicit
+                # opt-in budget allows controlled experiments with a resident
+                # projection working set, while reserving at least 25% of
+                # MemAvailable for the OS and unrelated processes.
+                software_budget_setting = os.environ.get(
+                    "SIFO_VULKAN_SOFTWARE_RAM_BUDGET_MIB", ""
+                ).strip()
+                if software_adapter and software_budget_setting:
+                    requested_software_budget = (
+                        _env_mib("SIFO_VULKAN_SOFTWARE_RAM_BUDGET_MIB", 512) * _MIB
+                    )
+                    safe_available_budget = available_ram * 3 // 4
+                    host_budget = min(requested_software_budget, safe_available_budget)
+                    memory_source = "linux-host-ram-software-cache-budget"
+                else:
+                    host_budget = min(512 * _MIB, max(64 * _MIB, available_ram // 8))
+                    memory_source = "linux-host-ram-staging-budget"
                 memory_profile = (
                     int(host_budget),
                     int(host_budget),
-                    "linux-host-ram-staging-budget",
+                    memory_source,
                 )
             self.device_memory_total_bytes, self.device_memory_available_bytes, memory_source = memory_profile
             if self.device_memory_total_bytes <= 0:
@@ -1773,14 +1790,23 @@ class VulkanComputeBackend:
                 and self._weight_cache
                 and self._weight_cache_bytes + size > self.weight_cache_limit_bytes
             ):
-                _, (evicted_buffer, evicted_size) = self._weight_cache.popitem(last=False)
-                self._weight_cache_bytes -= evicted_size
-                self._stats["weight_cache_evictions"] += 1
+                evicted_key, (evicted_buffer, evicted_size) = next(
+                    iter(self._weight_cache.items())
+                )
+                # A cached bind group may still reference this buffer. Invalidate
+                # bind groups first, but keep the cache entry and byte accounting
+                # until the driver confirms that destruction succeeded.
                 self._bind_group_cache.clear()
                 try:
                     evicted_buffer.destroy()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    raise VulkanBackendError(
+                        f"Vulkan could not destroy cached weight buffer {evicted_key!r}; "
+                        "keeping its allocation reserved"
+                    ) from exc
+                self._weight_cache.pop(evicted_key)
+                self._weight_cache_bytes -= int(evicted_size)
+                self._stats["weight_cache_evictions"] += 1
             self._make_device_room(
                 size, allow_weight_eviction=not full_model_cache_active
             )
@@ -2253,6 +2279,8 @@ class VulkanComputeBackend:
         related_names = {base_name, base_name + ":vocab"}
         for policy_key, (size, _) in tuple(self._model_cache_policy.items()):
             if str(policy_key[0]) in related_names:
+                # Stop future cache admission even if a driver refuses to
+                # destroy one of the existing buffers.
                 self._model_cache_policy[policy_key] = (size, False)
         keys_to_demote = [
             cached_key for cached_key in self._weight_cache
@@ -2260,17 +2288,23 @@ class VulkanComputeBackend:
         ]
         if keys_to_demote:
             self._tensor_factory._wait_for_queue()
+        # Bind groups hold references to old device buffers. Invalidate them
+        # before retirement, but retain each cache entry and its byte
+        # reservation until buffer.destroy() has completed successfully.
+        self._bind_group_cache.clear()
         for cached_key in keys_to_demote:
-            buffer, size = self._weight_cache.pop(cached_key)
+            buffer, size = self._weight_cache[cached_key]
+            try:
+                buffer.destroy()
+            except Exception as exc:
+                raise VulkanBackendError(
+                    f"Vulkan could not destroy cached weight buffer {cached_key!r}; "
+                    "keeping its allocation reserved"
+                ) from exc
+            self._weight_cache.pop(cached_key)
             self._weight_cache_bytes -= int(size)
             self._stats["weight_cache_evictions"] += 1
             self._stats["device_budget_evictions"] += 1
-            try:
-                buffer.destroy()
-            except Exception:
-                pass
-        # Bind groups hold references to old device buffers.
-        self._bind_group_cache.clear()
 
     def _matmul_weighted(
         self,

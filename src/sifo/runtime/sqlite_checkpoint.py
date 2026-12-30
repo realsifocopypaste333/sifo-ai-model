@@ -234,7 +234,7 @@ class SQLiteOLMoCheckpoint:
             raise ValueError("output_dtype must be float32, float16 or bfloat16")
         if max_bytes < 1:
             raise ValueError("max_bytes must be positive")
-        info = self.store.tensor_info(self.model_id, tensor_name)
+        info = self.tensor_info(tensor_name)
         shape = info["shape"]
         if len(shape) != 2:
             raise CheckpointError(f"row-range reads require a 2-D tensor: {tensor_name}")

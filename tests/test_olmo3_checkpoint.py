@@ -153,10 +153,23 @@ def test_olmo3_checkpoint_reads_bounded_tensor_row_ranges(tmp_path):
         dtype="F16", shape=matrix.shape, compression=False,
     )
     checkpoint = SQLiteOLMo3Checkpoint(store)
+    metadata_reads = []
+    original_tensor_info = store.tensor_info
+
+    def counted_tensor_info(model_id, tensor_name):
+        metadata_reads.append((model_id, tensor_name))
+        return original_tensor_info(model_id, tensor_name)
+
+    store.tensor_info = counted_tensor_info
     result = checkpoint.tensor_array_range(
         "fixture.matrix", 2, 5, output_dtype="float32", max_bytes=128,
     )
+    repeated = checkpoint.tensor_array_range(
+        "fixture.matrix", 1, 3, output_dtype="float32", max_bytes=128,
+    )
     np.testing.assert_array_equal(result, matrix[2:5].astype(np.float32))
+    np.testing.assert_array_equal(repeated, matrix[1:3].astype(np.float32))
+    assert metadata_reads == [("olmo3-1b-stage4-instruct", "fixture.matrix")]
     with pytest.raises(Exception, match="max_bytes"):
         checkpoint.tensor_array_range("fixture.matrix", 0, 6, max_bytes=16)
 
