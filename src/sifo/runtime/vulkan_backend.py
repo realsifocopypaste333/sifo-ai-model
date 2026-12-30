@@ -432,6 +432,7 @@ class VulkanComputeBackend:
                 "operator_rope_dispatches": 0,
                 "operator_attention_dispatches": 0,
                 "operator_sample_dispatches": 0,
+                "matmul_device_dispatches": 0,
                 "device_tensor_dispatches": 0,
                 "device_tensor_input_bytes": 0,
                 "device_tensor_output_bytes": 0,
@@ -1311,88 +1312,89 @@ class VulkanComputeBackend:
         The output remains a DeviceTensor. This bounded direct-dispatch path
         rejects oversized bindings rather than silently reading back to CPU.
         """
-        if weight_format not in {"float32", "bfloat16", "int8"}:
-            raise ValueError("weight_format must be float32, bfloat16, or int8")
-        left.require_device(self.device)
-        right.require_device(self.device)
-        if left.dtype != np.dtype(np.float32) or left.ndim != 2:
-            raise ValueError("Vulkan resident MatMul left input must be FP32 [M,K]")
-        m, k = map(int, left.shape)
-        if weight_format == "float32":
-            if right.dtype != np.dtype(np.float32) or right.ndim != 2:
-                raise ValueError("FP32 resident weights must be FP32 [K,N]")
-            n = int(right.shape[1])
-            if right.shape[0] != k:
-                raise ValueError("resident MatMul K dimensions do not match")
-            format_id = 0
-        elif weight_format == "bfloat16":
-            if right.dtype != np.dtype(np.uint16) or right.ndim != 2:
-                raise ValueError("BF16 resident weights must be uint16 [K,N]")
-            n = int(right.shape[1])
-            if right.shape[0] != k or (k * n) % 2:
-                raise ValueError("BF16 resident weight shape is invalid or not word aligned")
-            format_id = 1
-        else:
-            if right.dtype != np.dtype(np.uint32) or right.ndim != 1:
-                raise ValueError("INT8 resident weights must be packed uint32 words")
-            if output_features is None or int(output_features) < 1:
-                raise ValueError("INT8 resident MatMul requires positive output_features")
-            n = int(output_features)
-            expected_words = (k * n + 3) // 4 + n
-            if right.shape[0] != expected_words:
-                raise ValueError(f"packed INT8 weight buffer must contain {expected_words} uint32 words")
-            format_id = 2
-        if m < 1 or n < 1 or k < 1:
-            raise ValueError("resident MatMul dimensions must be positive")
-        output_bytes = m * n * 4
-        if max(left.nbytes, right.nbytes, output_bytes) > self.safe_binding_bytes:
-            raise VulkanBackendError(
-                "resident MatMul tensor exceeds the safe storage-binding budget; "
-                "use resident tiled MatMul"
-            )
-        if (n + 15) // 16 > self._max_workgroups or (m > 1 and (m + 15) // 16 > self._max_workgroups):
-            raise VulkanBackendError("resident MatMul dispatch exceeds Vulkan workgroup limits")
-
-        output = self._tensor_factory.empty(
-            (m, n), np.float32, label="sifo-matmul-device-output"
-        )
-        try:
-            params = np.asarray([m, n, k, format_id], dtype=np.uint32)
-            params_buffer = self._ensure_scratch(
-                "matmul-device-params", params.nbytes,
-                self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST,
-            )
-            self.queue.write_buffer(params_buffer, 0, params)
-            bind_group = self.device.create_bind_group(
-                layout=self._pipeline[0],
-                entries=[
-                    {"binding": 0, "resource": {"buffer": left.buffer, "offset": 0, "size": left.nbytes}},
-                    {"binding": 1, "resource": {"buffer": right.buffer, "offset": 0, "size": right.nbytes}},
-                    {"binding": 2, "resource": {"buffer": output.buffer, "offset": 0, "size": output.nbytes}},
-                    {"binding": 3, "resource": {"buffer": params_buffer, "offset": 0, "size": 16}},
-                ],
-            )
-            encoder = self.device.create_command_encoder(label="sifo-matmul-device-resident")
-            compute_pass = encoder.begin_compute_pass()
-            compute_pass.set_pipeline(self._pipeline[3] if m == 1 else self._pipeline[2])
-            compute_pass.set_bind_group(0, bind_group)
-            if m == 1:
-                compute_pass.dispatch_workgroups((n + 15) // 16, 1, 1)
+        with self._lock:
+            if weight_format not in {"float32", "bfloat16", "int8"}:
+                raise ValueError("weight_format must be float32, bfloat16, or int8")
+            left.require_device(self.device)
+            right.require_device(self.device)
+            if left.dtype != np.dtype(np.float32) or left.ndim != 2:
+                raise ValueError("Vulkan resident MatMul left input must be FP32 [M,K]")
+            m, k = map(int, left.shape)
+            if weight_format == "float32":
+                if right.dtype != np.dtype(np.float32) or right.ndim != 2:
+                    raise ValueError("FP32 resident weights must be FP32 [K,N]")
+                n = int(right.shape[1])
+                if right.shape[0] != k:
+                    raise ValueError("resident MatMul K dimensions do not match")
+                format_id = 0
+            elif weight_format == "bfloat16":
+                if right.dtype != np.dtype(np.uint16) or right.ndim != 2:
+                    raise ValueError("BF16 resident weights must be uint16 [K,N]")
+                n = int(right.shape[1])
+                if right.shape[0] != k or (k * n) % 2:
+                    raise ValueError("BF16 resident weight shape is invalid or not word aligned")
+                format_id = 1
             else:
-                compute_pass.dispatch_workgroups((n + 15) // 16, (m + 15) // 16, 1)
-            compute_pass.end()
-            self.queue.submit([encoder.finish()])
-            self._stats["dispatches"] += 1
-            self._stats["matmul_device_dispatches"] += 1
-            self._stats["device_tensor_dispatches"] += 1
-            self._stats["device_tensor_input_bytes"] += left.nbytes + right.nbytes
-            self._stats["device_tensor_output_bytes"] += output.nbytes
-            return output
-        except Exception as exc:
-            output.close()
-            if isinstance(exc, (DeviceTensorError, VulkanBackendError, ValueError, TypeError)):
-                raise
-            raise VulkanBackendError(f"resident Vulkan MatMul dispatch failed: {exc}") from exc
+                if right.dtype != np.dtype(np.uint32) or right.ndim != 1:
+                    raise ValueError("INT8 resident weights must be packed uint32 words")
+                if output_features is None or int(output_features) < 1:
+                    raise ValueError("INT8 resident MatMul requires positive output_features")
+                n = int(output_features)
+                expected_words = (k * n + 3) // 4 + n
+                if right.shape[0] != expected_words:
+                    raise ValueError(f"packed INT8 weight buffer must contain {expected_words} uint32 words")
+                format_id = 2
+            if m < 1 or n < 1 or k < 1:
+                raise ValueError("resident MatMul dimensions must be positive")
+            output_bytes = m * n * 4
+            if max(left.nbytes, right.nbytes, output_bytes) > self.safe_binding_bytes:
+                raise VulkanBackendError(
+                    "resident MatMul tensor exceeds the safe storage-binding budget; "
+                    "use resident tiled MatMul"
+                )
+            if (n + 15) // 16 > self._max_workgroups or (m > 1 and (m + 15) // 16 > self._max_workgroups):
+                raise VulkanBackendError("resident MatMul dispatch exceeds Vulkan workgroup limits")
+
+            output = self._tensor_factory.empty(
+                (m, n), np.float32, label="sifo-matmul-device-output"
+            )
+            try:
+                params = np.asarray([m, n, k, format_id], dtype=np.uint32)
+                params_buffer = self._ensure_scratch(
+                    "matmul-device-params", params.nbytes,
+                    self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST,
+                )
+                self.queue.write_buffer(params_buffer, 0, params)
+                bind_group = self.device.create_bind_group(
+                    layout=self._pipeline[0],
+                    entries=[
+                        {"binding": 0, "resource": {"buffer": left.buffer, "offset": 0, "size": left.nbytes}},
+                        {"binding": 1, "resource": {"buffer": right.buffer, "offset": 0, "size": right.nbytes}},
+                        {"binding": 2, "resource": {"buffer": output.buffer, "offset": 0, "size": output.nbytes}},
+                        {"binding": 3, "resource": {"buffer": params_buffer, "offset": 0, "size": 16}},
+                    ],
+                )
+                encoder = self.device.create_command_encoder(label="sifo-matmul-device-resident")
+                compute_pass = encoder.begin_compute_pass()
+                compute_pass.set_pipeline(self._pipeline[3] if m == 1 else self._pipeline[2])
+                compute_pass.set_bind_group(0, bind_group)
+                if m == 1:
+                    compute_pass.dispatch_workgroups((n + 15) // 16, 1, 1)
+                else:
+                    compute_pass.dispatch_workgroups((n + 15) // 16, (m + 15) // 16, 1)
+                compute_pass.end()
+                self.queue.submit([encoder.finish()])
+                self._stats["dispatches"] += 1
+                self._stats["matmul_device_dispatches"] += 1
+                self._stats["device_tensor_dispatches"] += 1
+                self._stats["device_tensor_input_bytes"] += left.nbytes + right.nbytes
+                self._stats["device_tensor_output_bytes"] += output.nbytes
+                return output
+            except Exception as exc:
+                output.close()
+                if isinstance(exc, (DeviceTensorError, VulkanBackendError, ValueError, TypeError)):
+                    raise
+                raise VulkanBackendError(f"resident Vulkan MatMul dispatch failed: {exc}") from exc
 
     def matmul(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
         """Compute FP32 A @ B using reusable device buffers."""
