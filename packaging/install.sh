@@ -10,6 +10,8 @@ case "$SIFO_BACKEND" in
   *) printf "Unsupported SIFO_BACKEND: %s (use auto or vulkan).\n" "$SIFO_BACKEND" >&2; exit 2 ;;
 esac
 export SIFO_BACKEND
+# Enforce the installer's Vulkan-only inference policy in every launched SIFO process.
+export SIFO_REQUIRE_VULKAN=1
 RELEASE_JSON="$SIFO_HOME/downloads/release.json"
 DOWNLOAD_ROOT="$SIFO_HOME/downloads"
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
