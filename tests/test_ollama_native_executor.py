@@ -77,7 +77,7 @@ def test_native_ollama_executor_uses_chat_template_and_serialized_graph():
     streamed = []
     token_callback = streamed.append
     result = execute("fixture", [{"role": "user", "content": "hi"}], {
-        "_sifo_api_mode": "chat", "temperature": 0.2, "top_k": 8,
+        "_sifo_api_mode": "chat", "top_k": 8,
         "top_p": 0.9, "num_predict": 12, "seed": 4,
         "_sifo_token_callback": token_callback,
     })
@@ -87,7 +87,7 @@ def test_native_ollama_executor_uses_chat_template_and_serialized_graph():
     assert prompt == "user=hi;assistant="
     assert {key: value for key, value in generation_options.items()
             if key != "token_callback"} == {
-        "max_new_tokens": 12, "temperature": 0.2, "top_k": 8,
+        "max_new_tokens": 12, "temperature": 0.0, "top_k": 8,
         "top_p": 0.9, "seed": 4, "repeat_penalty": 1.15,
         "repeat_last_n": 64, "stop": [], "prompt_token_ids": [1, 2],
         "reuse_prefix_tokens": 0,
