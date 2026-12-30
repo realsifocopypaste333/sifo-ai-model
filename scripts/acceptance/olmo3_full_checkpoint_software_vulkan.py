@@ -145,12 +145,14 @@ def main() -> int:
             prompt_tensor = backend.upload_tensor(
                 embeddings, label="p6-software-full-checkpoint-prompt",
             )
+            cold_prefill_started = time.perf_counter()
             hidden_tensor = device_graph.forward(
                 prompt_tensor,
                 layer_callback=lambda _index, value: device_layer_outputs.append(
                     backend.readback_tensor(value)
                 ),
             )
+            cold_prefill_seconds = time.perf_counter() - cold_prefill_started
             device_hidden = backend.readback_tensor(hidden_tensor)
             logits_tensor = device_graph.project_logits(
                 hidden_tensor, output_head_name=model.output_vocab_tensor_name,
@@ -225,6 +227,8 @@ def main() -> int:
         cpu_token_ids = [int(token) for token in cpu_generation.last_generated_token_ids]
 
         eos_token_id = checkpoint.config.get("eos_token_id")
+        generation_timings: list[dict[str, Any]] = []
+        generation_started = time.perf_counter()
         device_token_ids = model.generate_device(
             prompt_ids,
             backend=backend,
@@ -236,13 +240,68 @@ def main() -> int:
             repeat_penalty=1.0,
             eos_token_id=eos_token_id,
             rng=np.random.default_rng(args.seed),
+            telemetry_callback=generation_timings.append,
         )
+        generation_wall_seconds = time.perf_counter() - generation_started
         device_token_ids = [int(token) for token in device_token_ids]
         cpu_text_from_ids = checkpoint.decode(cpu_token_ids)
         device_text = checkpoint.decode(device_token_ids)
         token_match = cpu_token_ids == device_token_ids
 
         stats = backend.cache_stats()
+
+        def latency_summary(operation: str) -> dict[str, float | int]:
+            samples = [
+                float(item["elapsed_seconds"])
+                for item in generation_timings if item["operation"] == operation
+            ]
+            if not samples:
+                return {"samples": 0, "p50_seconds": 0.0, "p95_seconds": 0.0}
+            return {
+                "samples": len(samples),
+                "p50_seconds": float(np.percentile(samples, 50)),
+                "p95_seconds": float(np.percentile(samples, 95)),
+            }
+
+        timed_seconds = sum(
+            float(item["elapsed_seconds"]) for item in generation_timings
+        )
+        report["software_driver_benchmark"] = {
+            "classification": "Mesa software Vulkan; not physical GPU performance",
+            "cold_prefill_seconds": float(cold_prefill_seconds),
+            "warm_prefill_seconds": next(
+                (
+                    float(item["elapsed_seconds"]) for item in generation_timings
+                    if item["operation"] == "prefill"
+                ),
+                None,
+            ),
+            "decode_forward_latency": latency_summary("decode_forward"),
+            "sampling_latency": latency_summary("sampling"),
+            "generation_wall_seconds": float(generation_wall_seconds),
+            "measured_generation_tokens": len(device_token_ids),
+            "generation_tokens_per_second": (
+                float(len(device_token_ids) / timed_seconds) if timed_seconds > 0 else 0.0
+            ),
+            "dispatches": int(stats.get("dispatches", 0)),
+            "queue_wait_calls": int(sum(
+                value for key, value in stats.items()
+                if key.startswith("queue_wait_") and key.endswith("_calls")
+            )),
+            "queue_wait_microseconds": int(sum(
+                value for key, value in stats.items()
+                if key.startswith("queue_wait_") and key.endswith("_us")
+            )),
+            "upload_bytes": int(stats.get("upload_bytes", 0)),
+            "readback_bytes": int(stats.get("readback_bytes", 0)),
+            "per_layer_parity_readback_bytes": int(sum(
+                value.nbytes for value in device_layer_outputs
+            )),
+            "peak_host_rss_bytes": _peak_rss_bytes(),
+            "peak_host_staging_bytes": int(stats.get("peak_host_staging_bytes", 0)),
+            "peak_device_buffer_bytes": int(stats.get("peak_device_buffer_bytes", 0)),
+            "raw_generation_timing_samples": generation_timings,
+        }
         report["backend_stats"] = stats
         expected_sampling_readback_bytes = (
             len(device_token_ids) * np.dtype(np.uint32).itemsize
