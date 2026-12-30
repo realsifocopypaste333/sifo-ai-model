@@ -1790,14 +1790,23 @@ class VulkanComputeBackend:
                 and self._weight_cache
                 and self._weight_cache_bytes + size > self.weight_cache_limit_bytes
             ):
-                _, (evicted_buffer, evicted_size) = self._weight_cache.popitem(last=False)
-                self._weight_cache_bytes -= evicted_size
-                self._stats["weight_cache_evictions"] += 1
+                evicted_key, (evicted_buffer, evicted_size) = next(
+                    iter(self._weight_cache.items())
+                )
+                # A cached bind group may still reference this buffer. Invalidate
+                # bind groups first, but keep the cache entry and byte accounting
+                # until the driver confirms that destruction succeeded.
                 self._bind_group_cache.clear()
                 try:
                     evicted_buffer.destroy()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    raise VulkanBackendError(
+                        f"Vulkan could not destroy cached weight buffer {evicted_key!r}; "
+                        "keeping its allocation reserved"
+                    ) from exc
+                self._weight_cache.pop(evicted_key)
+                self._weight_cache_bytes -= int(evicted_size)
+                self._stats["weight_cache_evictions"] += 1
             self._make_device_room(
                 size, allow_weight_eviction=not full_model_cache_active
             )
