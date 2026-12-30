@@ -38,6 +38,7 @@ class DeviceTensor:
     _on_close: Any = field(default=None, repr=False, compare=False)
     _wait_for_completion: Any = field(default=None, repr=False, compare=False)
     _lifecycle_lock: Any = field(default_factory=RLock, repr=False, compare=False)
+    _release_lock: Any = field(default_factory=RLock, repr=False, compare=False)
 
     def __setattr__(self, name: str, value: Any) -> None:
         """Keep allocation identity and tensor metadata stable after construction."""
@@ -75,42 +76,48 @@ class DeviceTensor:
             if id(device) != self.device_identity:
                 raise DeviceTensorError("device tensor belongs to a different Vulkan device")
 
-    def _close_after_idle(self) -> tuple[Any, int] | None:
-        """Destroy under the caller's lifecycle lease and defer accounting.
+    def _close_after_idle(self) -> bool:
+        """Destroy under a caller-held lifecycle lease and report pending accounting.
 
-        Factory shutdown holds multiple tensor leases at once. Invoking the
-        release callback here would acquire the backend lock while those
-        leases are still held, inverting dispatch's backend -> tensor order.
-        Return the callback so the factory can invoke it after releasing every
-        tensor lease.
+        Factory shutdown retires all buffers while holding their lifecycle
+        leases, then runs accounting callbacks after releasing every lease to
+        preserve backend -> tensor lock ordering. A callback that fails remains
+        attached to the closed tensor so shutdown can retry the accounting.
         """
         with self._lifecycle_lock:
-            if self._closed:
-                return None
-            destroy = getattr(self.buffer, "destroy", None)
-            if callable(destroy):
-                destroy()
-            self._closed = True
-            callback = self._on_close
-            self._on_close = None
-            return (callback, self.nbytes) if callable(callback) else None
+            if not self._closed:
+                destroy = getattr(self.buffer, "destroy", None)
+                if callable(destroy):
+                    destroy()
+                self._closed = True
+            return callable(self._on_close)
+
+    def _run_close_callback(self) -> None:
+        """Run the release callback once; retain it when accounting fails."""
+        with self._release_lock:
+            with self._lifecycle_lock:
+                callback = self._on_close
+            if not callable(callback):
+                return
+            callback(self.nbytes)
+            with self._lifecycle_lock:
+                if self._on_close is callback:
+                    self._on_close = None
 
     def close(self) -> None:
-        """Retire this allocation only after all previously submitted queue work."""
+        """Retire this allocation only after submitted work, then release accounting."""
         with self._lifecycle_lock:
-            if self._closed:
-                return
-            wait = self._wait_for_completion
-            if callable(wait):
-                wait()
-            destroy = getattr(self.buffer, "destroy", None)
-            if callable(destroy):
-                destroy()
-            self._closed = True
-            callback = self._on_close
-            self._on_close = None
-        if callable(callback):
-            callback(self.nbytes)
+            if not self._closed:
+                wait = self._wait_for_completion
+                if callable(wait):
+                    wait()
+                destroy = getattr(self.buffer, "destroy", None)
+                if callable(destroy):
+                    destroy()
+                self._closed = True
+        # Accounting callbacks may acquire the backend lock. Never invoke them
+        # while holding the tensor lifecycle lock.
+        self._run_close_callback()
 
 
 class DeviceTensorFactory:
@@ -184,15 +191,12 @@ class DeviceTensorFactory:
                     # callback first, then the factory registry lock. Taking
                     # factory -> backend here can deadlock with dispatch, which
                     # holds backend while registering an output tensor.
-                    try:
-                        if reserved and callable(self._on_release):
-                            self._on_release(allocation_nbytes)
-                    finally:
-                        # Registry cleanup must happen even if backend
-                        # accounting reports an error; a destroyed tensor
-                        # must never remain as a live factory handle.
-                        with self._lock:
-                            self._live_tensors.pop(tensor_key, None)
+                    # The callback is intentionally atomic: on failure the
+                    # registry entry and callback remain so close() can retry.
+                    if reserved and callable(self._on_release):
+                        self._on_release(allocation_nbytes)
+                    with self._lock:
+                        self._live_tensors.pop(tensor_key, None)
 
                 tensor._on_close = release
                 # Register before releasing the factory lock. Otherwise close()
@@ -256,9 +260,10 @@ class DeviceTensorFactory:
         # after the wait returns but before its tensor is retired.
         ordered_tensors = tuple(sorted(live_tensors, key=id))
         acquired = []
-        release_callbacks = []
+        release_tensors = []
         first_error = None
         retirement_failed = False
+        release_failed = False
         try:
             for tensor in ordered_tensors:
                 tensor._lifecycle_lock.acquire()
@@ -282,9 +287,8 @@ class DeviceTensorFactory:
             # allocator reservations.
             for tensor in ordered_tensors:
                 try:
-                    callback = tensor._close_after_idle()
-                    if callback is not None:
-                        release_callbacks.append(callback)
+                    if tensor._close_after_idle():
+                        release_tensors.append(tensor)
                 except Exception as exc:
                     retirement_failed = True
                     if first_error is None:
@@ -295,19 +299,19 @@ class DeviceTensorFactory:
 
         # Release backend allocation accounting only after all tensor leases
         # are gone. Dispatch acquires backend -> tensor, so callbacks must
-        # never acquire backend while shutdown still owns tensor locks. Run all
-        # callbacks even if one fails, so one bad release cannot strand others.
-        for callback, nbytes in release_callbacks:
+        # never acquire backend while shutdown still owns tensor locks. A
+        # failed callback remains registered and is retried by a later close().
+        for tensor in release_tensors:
             try:
-                callback(nbytes)
+                tensor._run_close_callback()
             except Exception as exc:
+                release_failed = True
                 if first_error is None:
                     first_error = exc
 
-        if retirement_failed:
-            # Failed buffers remain registered and may be retried after the
-            # caller resolves the destroy error. Successfully retired handles
-            # have already been removed by their callbacks.
+        if retirement_failed or release_failed:
+            # Failed buffers or accounting callbacks remain registered and may
+            # be retried. Successfully retired handles have been removed.
             with self._lock:
                 self._closed = False
         if first_error is not None:
