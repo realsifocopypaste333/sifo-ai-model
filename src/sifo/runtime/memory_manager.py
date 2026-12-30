@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
-from typing import Iterable
 
 
 class MemoryTier(str, Enum):
@@ -63,7 +62,6 @@ class MemoryDemand:
     device_workspace_bytes: int = 0
     device_runtime_bytes: int = 0
     optional_caches: tuple["CacheCandidate", ...] = ()
-    disk_cache_bytes: int = 0
 
     def __post_init__(self) -> None:
         mandatory = (
@@ -74,7 +72,6 @@ class MemoryDemand:
             self.device_activation_bytes,
             self.device_workspace_bytes,
             self.device_runtime_bytes,
-            self.disk_cache_bytes,
         )
         if any(value < 0 for value in mandatory):
             raise ValueError("memory demand values cannot be negative")
@@ -105,7 +102,6 @@ class MemoryPlan:
     disk_budget_bytes: int
     host_mandatory_bytes: int
     device_mandatory_bytes: int
-    disk_mandatory_bytes: int
     admitted_caches: tuple[str, ...]
     rejected_caches: tuple[tuple[str, str], ...]
     remaining_host_bytes: int
@@ -159,13 +155,6 @@ class HierarchicalMemoryManager:
             + demand.device_workspace_bytes
             + demand.device_runtime_bytes
         )
-        disk_need = demand.disk_cache_bytes
-
-        if demand.disk_cache_bytes > disk_budget:
-            raise MemoryAdmissionError(
-                f"mandatory disk cache needs {disk_need} bytes; safe disk budget is {disk_budget}"
-            )
-
         if snap.is_uma:
             # UMA is one physical pool. Device and host figures describe overlapping
             # views of that pool and must never be summed as independent capacities.
@@ -195,7 +184,7 @@ class HierarchicalMemoryManager:
             host_remaining = host_budget - host_need
             device_remaining = device_budget - device_need
 
-        disk_remaining = disk_budget - disk_need
+        disk_remaining = disk_budget
         admitted: list[str] = []
         rejected: list[tuple[str, str]] = []
 
@@ -239,7 +228,6 @@ class HierarchicalMemoryManager:
             disk_budget_bytes=disk_budget,
             host_mandatory_bytes=host_need,
             device_mandatory_bytes=device_need,
-            disk_mandatory_bytes=disk_need,
             admitted_caches=tuple(admitted),
             rejected_caches=tuple(rejected),
             remaining_host_bytes=host_remaining,
