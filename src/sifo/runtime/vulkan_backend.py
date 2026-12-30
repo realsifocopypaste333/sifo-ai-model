@@ -366,11 +366,28 @@ class VulkanComputeBackend:
                     raise VulkanBackendError(
                         "cannot establish a safe RAM staging budget for Vulkan"
                     )
-                host_budget = min(512 * _MIB, max(64 * _MIB, available_ram // 8))
+                # Mesa Lavapipe/llvmpipe stores Vulkan allocations in host RAM.
+                # Keep the conservative 512 MiB default unchanged. An explicit
+                # opt-in budget allows controlled experiments with a resident
+                # projection working set, while reserving at least 25% of
+                # MemAvailable for the OS and unrelated processes.
+                software_budget_setting = os.environ.get(
+                    "SIFO_VULKAN_SOFTWARE_RAM_BUDGET_MIB", ""
+                ).strip()
+                if software_adapter and software_budget_setting:
+                    requested_software_budget = (
+                        _env_mib("SIFO_VULKAN_SOFTWARE_RAM_BUDGET_MIB", 512) * _MIB
+                    )
+                    safe_available_budget = max(64 * _MIB, available_ram * 3 // 4)
+                    host_budget = min(requested_software_budget, safe_available_budget)
+                    memory_source = "linux-host-ram-software-cache-budget"
+                else:
+                    host_budget = min(512 * _MIB, max(64 * _MIB, available_ram // 8))
+                    memory_source = "linux-host-ram-staging-budget"
                 memory_profile = (
                     int(host_budget),
                     int(host_budget),
-                    "linux-host-ram-staging-budget",
+                    memory_source,
                 )
             self.device_memory_total_bytes, self.device_memory_available_bytes, memory_source = memory_profile
             if self.device_memory_total_bytes <= 0:
