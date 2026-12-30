@@ -149,3 +149,28 @@ def test_tensor_close_fails_closed_when_queue_completion_cannot_be_proven():
 
     assert not tensor.closed
     assert not tensor.buffer.destroyed
+
+
+
+def test_factory_close_releases_allocation_accounting_for_open_and_preclosed_tensors():
+    allocated = []
+    released = []
+
+    def on_allocate(size):
+        allocated.append(size)
+
+    def on_release(size):
+        released.append(size)
+
+    factory = DeviceTensorFactory(
+        FakeDevice(), FakeQueue(), FakeWgpu,
+        on_allocate=on_allocate, on_release=on_release,
+    )
+    first = factory.upload(np.ones((4,), dtype=np.float32))
+    second = factory.upload(np.ones((8,), dtype=np.float32))
+    first.close()
+    assert sum(allocated) - sum(released) == second.nbytes
+
+    factory.close()
+    assert sum(allocated) == sum(released)
+    assert first.closed and second.closed
