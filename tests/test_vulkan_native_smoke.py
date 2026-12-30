@@ -118,11 +118,12 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         resident_biased = backend.add_bias_device(resident_twice, resident_bias)
         resident_product = backend.multiply_device(resident_biased, resident_input)
         assert backend.cache_stats()["readback_calls"] == resident_readbacks_before_chain
+        invalid_bias = backend.upload_tensor(
+            np.ones(7, dtype=np.float32), label="invalid-bias"
+        )
         with pytest.raises(ValueError, match="broadcast shapes"):
-            backend.add_bias_device(
-                resident_twice,
-                backend.upload_tensor(np.ones(7, dtype=np.float32), label="invalid-bias"),
-            )
+            backend.add_bias_device(resident_twice, invalid_bias)
+        invalid_bias.close()
         resident_result = backend.readback_tensor(resident_product)
         resident_norm_expected = (
             sample
