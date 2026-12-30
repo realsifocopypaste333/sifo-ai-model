@@ -219,3 +219,10 @@ P3 implementation has started on `sifo-ai-native-004` within the previously lock
 Added resident GQA dispatch over the ring buffers. The existing online-softmax attention kernel now supports the token-major ring layout and logical-to-physical slot mapping while retaining the original host-array attention path for compatibility. Added logical reset and request-cancel operations.
 
 The opt-in Vulkan smoke test now exercises multi-token append across ring wrap, sliding-window prefill parity, subsequent decode parity with full attention, explicit output-only readback, and reset/cancel state handling. **This increment is not marked passed until the current GitHub Actions run completes successfully.** P3 is in progress, not complete. No P4-P6 work is included.
+
+
+## P3 CI verification (2026-12-30)
+
+**P3 exit gate: PASSED on CI run [52665085530](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52665085530), commit `b7824cd1a4c0bb8513f3d34e5eaea631b49349b6`.** All three jobs completed successfully: real wgpu/Vulkan smoke on Mesa software Vulkan, Python test suite, and OLMo 3 CPU-reference parity. The Vulkan smoke test includes the P3 DeviceKVCache section: multi-chunk prefill across ring wrap, sliding-window GQA parity, decode after wrap with full attention, oversized-prefill retention, no readback during K/V append or attention dispatch, and reset/cancel state checks. The test currently shares one opt-in smoke-test function with earlier operator coverage; the P3 assertions execute as part of that passing test.
+
+This closes the P3 implementation/CI gate for the isolated DeviceKVCache and resident GQA component. It does **not** mean the KV cache is wired into the OLMo generation graph, nor that a full OLMo layer executes on DeviceTensor; those are P4 scope. CI used Mesa software Vulkan, not a physical GPU. P0 profiling remains paused; no P4-P6 work is claimed here. This verification supersedes earlier statements in this document that P3 was stopped or awaiting CI.
