@@ -58,7 +58,10 @@ def _model(graphs):
     model = SimpleNamespace()
     model.generate_device = MethodType(SQLiteNativeOLMo3Model.generate_device, model)
     model.profile = SimpleNamespace(max_context=16, hidden_size=4)
-    model.checkpoint = SimpleNamespace(config={"vocab_size": 32})
+    model.checkpoint = SimpleNamespace(
+        config={"vocab_size": 32},
+        decode=lambda ids, skip_special_tokens=True: "".join(chr(96 + int(value)) for value in ids),
+    )
     model.output_vocab_size = 32
     model.output_vocab_tensor_name = "lm_head.weight"
     model.embedding_rows = lambda ids: np.ones((len(tuple(ids)), 4), dtype=np.float32)
@@ -103,6 +106,9 @@ def test_device_generation_repeated_sessions_close_every_owned_tensor_and_emit_t
     assert all("upload_bytes_delta" in event for event in timings)
     assert all("readback_bytes_delta" in event for event in timings)
     assert all("queue_wait_calls_delta" in event for event in timings)
+    assert [event["operation"] for event in timings].count("first_visible_character") == 2
+    assert [event["operation"] for event in timings].count("last_visible_character") == 2
+    assert all(event["generated_characters"] == 3 for event in timings if event["operation"] == "last_visible_character")
 
 
 def test_device_generation_closes_session_when_timing_callback_raises():
