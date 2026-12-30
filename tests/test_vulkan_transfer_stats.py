@@ -144,3 +144,91 @@ def test_host_kv_current_and_peak_bytes_are_reported():
 
     assert backend._stats["host_kv_bytes"] == 512
     assert backend._stats["peak_host_kv_bytes"] == 4096
+
+
+
+def test_backend_close_waits_for_queue_before_destroying_cached_and_scratch_buffers():
+    events = []
+
+    class TrackingBuffer:
+        def __init__(self, name):
+            self.name = name
+
+        def destroy(self):
+            events.append(f"destroy:{self.name}")
+
+    class TrackingFactory:
+        def _wait_for_queue(self):
+            events.append("queue-idle")
+
+        def close(self):
+            events.append("tensor-factory-close")
+
+    class TrackingDevice:
+        def destroy(self):
+            events.append("device-destroy")
+
+    backend = SimpleNamespace(
+        _lock=RLock(),
+        _closed=False,
+        _weight_cache={"weight": (TrackingBuffer("weight"), 16)},
+        _weight_cache_bytes=16,
+        _bind_group_cache={"group": object()},
+        _scratch_buffers={"activation": (TrackingBuffer("scratch"), 32)},
+        _tensor_factory=TrackingFactory(),
+        device=TrackingDevice(),
+    )
+
+    VulkanComputeBackend.close(backend)
+
+    assert events == [
+        "queue-idle",
+        "destroy:weight",
+        "destroy:scratch",
+        "tensor-factory-close",
+        "device-destroy",
+    ]
+    assert backend._closed
+    assert backend._weight_cache == {}
+    assert backend._scratch_buffers == {}
+
+
+def test_backend_close_preserves_buffers_when_queue_completion_fails():
+    events = []
+
+    class UnsafeFactory:
+        def _wait_for_queue(self):
+            events.append("queue-idle")
+            raise RuntimeError("queue completion unavailable")
+
+        def close(self):
+            events.append("tensor-factory-close")
+
+    class TrackingBuffer:
+        def destroy(self):
+            events.append("buffer-destroy")
+
+    class TrackingDevice:
+        def destroy(self):
+            events.append("device-destroy")
+
+    weight = TrackingBuffer()
+    scratch = TrackingBuffer()
+    backend = SimpleNamespace(
+        _lock=RLock(),
+        _closed=False,
+        _weight_cache={"weight": (weight, 16)},
+        _weight_cache_bytes=16,
+        _bind_group_cache={"group": object()},
+        _scratch_buffers={"activation": (scratch, 32)},
+        _tensor_factory=UnsafeFactory(),
+        device=TrackingDevice(),
+    )
+
+    with pytest.raises(RuntimeError, match="queue completion unavailable"):
+        VulkanComputeBackend.close(backend)
+
+    assert events == ["queue-idle"]
+    assert not backend._closed
+    assert backend._weight_cache["weight"][0] is weight
+    assert backend._scratch_buffers["activation"][0] is scratch
