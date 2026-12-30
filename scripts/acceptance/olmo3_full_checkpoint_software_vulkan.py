@@ -473,7 +473,10 @@ def main() -> int:
                 )
                 if key in item
             }
-            for item in generation_timings if "token_index" in item
+            for item in generation_timings
+            if item.get("operation") in {
+                "sampling", "decode_embedding_upload", "decode_forward"
+            }
         ]
         expected_token_events = len(device_token_ids) + 2 * max(
             0, len(device_token_ids) - 1
