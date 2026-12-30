@@ -435,6 +435,7 @@ class VulkanComputeBackend:
                 "operator_binary_dispatches": 0,
                 "operator_rope_dispatches": 0,
                 "operator_attention_dispatches": 0,
+                "operator_attention_device_dispatches": 0,
                 "operator_sample_dispatches": 0,
                 "matmul_device_dispatches": 0,
                 "device_tensor_dispatches": 0,
@@ -523,6 +524,7 @@ class VulkanComputeBackend:
             "binary": (_BINARY_WGSL, 4, "main"),
             "rope": (_ROPE_WGSL, 6, "main"),
             "attention": (_ATTENTION_WGSL, 5, "main"),
+            "attention_device": (_ATTENTION_WGSL, 5, "main"),
             "sample": (_SAMPLE_WGSL, 4, "main"),
         }
         compiled = {}
@@ -536,6 +538,7 @@ class VulkanComputeBackend:
                     "binary": {2},
                     "rope": {3, 4},
                     "attention": {3},
+                    "attention_device": {3},
                     "sample": {2},
                 }[name]
                 for index in range(binding_count):
@@ -769,7 +772,7 @@ class VulkanComputeBackend:
         with self._lock:
             if self._closed:
                 raise VulkanBackendError("Vulkan backend is closed")
-            if name not in {"rms_norm", "silu", "binary", "rope", "attention", "sample"}:
+            if name not in {"rms_norm", "silu", "binary", "rope", "attention", "attention_device", "sample"}:
                 raise ValueError(f"unsupported Vulkan device operator: {name}")
             if not inputs:
                 raise ValueError("Vulkan device operator requires at least one input tensor")
@@ -1173,6 +1176,7 @@ class VulkanComputeBackend:
             q.shape[0], key_tokens, num_query_heads, kv_heads, dim,
             query_start_position, key_start_position,
             0 if sliding_window is None else int(sliding_window),
+            0, 0, key_tokens, 0,
         ], dtype=np.uint32)
         return self._dispatch_operator(
             "attention",
@@ -1180,6 +1184,71 @@ class VulkanComputeBackend:
             params,
             (q.shape,),
             attention_workgroups,
+        )[0]
+
+    def copy_device_tensor_range(
+        self, source: DeviceTensor, destination: DeviceTensor, *,
+        source_offset_bytes: int, destination_offset_bytes: int, size_bytes: int,
+    ) -> None:
+        """Copy a bounded tensor byte range GPU-to-GPU without host staging."""
+        source.require_device(self.device)
+        destination.require_device(self.device)
+        src_offset, dst_offset, size = (
+            int(source_offset_bytes), int(destination_offset_bytes), int(size_bytes)
+        )
+        if src_offset < 0 or dst_offset < 0 or size <= 0 or any(
+            value % 4 for value in (src_offset, dst_offset, size)
+        ):
+            raise ValueError("Vulkan device copy ranges must be positive and 4-byte aligned")
+        if src_offset + size > source.nbytes or dst_offset + size > destination.nbytes:
+            raise ValueError("Vulkan device copy range exceeds a tensor allocation")
+        with self._lock:
+            if self._closed:
+                raise VulkanBackendError("Vulkan backend is closed")
+            encoder = self.device.create_command_encoder(label="sifo-kv-cache-gpu-copy")
+            encoder.copy_buffer_to_buffer(
+                source.buffer, src_offset, destination.buffer, dst_offset, size
+            )
+            self.queue.submit([encoder.finish()])
+            self._stats["dispatches"] += 1
+            self._stats["kv_cache_gpu_copy_calls"] = self._stats.get("kv_cache_gpu_copy_calls", 0) + 1
+            self._stats["kv_cache_gpu_copy_bytes"] = self._stats.get("kv_cache_gpu_copy_bytes", 0) + size
+
+    def attention_device(
+        self, query: DeviceTensor, keys: DeviceTensor, values: DeviceTensor, *,
+        num_query_heads: int, key_tokens: int, query_start_position: int,
+        key_start_position: int, cache_start_slot: int, cache_capacity: int,
+        sliding_window: int | None = None,
+    ) -> DeviceTensor:
+        """Run GQA against token-major resident FP16 KV ring buffers."""
+        for tensor in (query, keys, values):
+            tensor.require_device(self.device)
+        if query.dtype != np.dtype(np.float32) or keys.dtype != np.dtype(np.float16) or values.dtype != np.dtype(np.float16):
+            raise ValueError("resident attention requires FP32 queries and FP16 KV cache")
+        if query.ndim != 3 or keys.ndim != 3 or values.shape != keys.shape:
+            raise ValueError("resident attention expects Q [T,H,D] and equal K/V [C,KVH,D]")
+        capacity, kv_heads, dim = keys.shape
+        if (
+            keys.shape[0] != cache_capacity or not 1 <= key_tokens <= capacity
+            or query.shape[2] != dim or query.shape[1] != num_query_heads
+            or num_query_heads % kv_heads or dim % 2
+            or not 0 <= cache_start_slot < capacity
+            or query_start_position < 0 or key_start_position < 0
+            or (sliding_window is not None and sliding_window < 1)
+        ):
+            raise ValueError("resident attention dimensions, positions, or ring metadata are invalid")
+        if any(t.nbytes > self.safe_binding_bytes for t in (query, keys, values)):
+            raise VulkanBackendError("resident attention tensor exceeds safe storage-binding budget")
+        workgroups = int(query.shape[0] * num_query_heads)
+        params = np.asarray([
+            query.shape[0], key_tokens, num_query_heads, kv_heads, dim,
+            query_start_position, key_start_position,
+            0 if sliding_window is None else int(sliding_window),
+            1, cache_start_slot, cache_capacity, 0,
+        ], dtype=np.uint32)
+        return self.dispatch_device_operator(
+            "attention_device", (query, keys, values), params,
+            (query.shape,), workgroups,
         )[0]
 
     def _reserve_device_tensor(self, nbytes: int) -> None:
@@ -2315,7 +2384,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 _ATTENTION_WGSL = r"""
 struct Params {
     q_tokens: u32, k_tokens: u32, q_heads: u32, kv_heads: u32,
-    dim: u32, query_start: u32, key_start: u32, window: u32
+    dim: u32, query_start: u32, key_start: u32, window: u32,
+    layout: u32, cache_start_slot: u32, capacity: u32, pad: u32
 };
 @group(0) @binding(0) var<storage, read> q: array<f32>;
 @group(0) @binding(1) var<storage, read> k: array<u32>;
@@ -2328,6 +2398,14 @@ var<workgroup> reduce_values: array<f32, 256>;
 var<workgroup> probabilities: array<f32, 256>;
 var<workgroup> output_accumulator: array<f32, 256>;
 var<workgroup> state: array<f32, 5>;
+
+fn cache_base(kv_head: u32, key_index: u32) -> u32 {
+    if (p.layout == 1u) {
+        let slot = (p.cache_start_slot + key_index) % p.capacity;
+        return (slot * p.kv_heads + kv_head) * p.dim;
+    }
+    return (kv_head * p.k_tokens + key_index) * p.dim;
+}
 
 fn load_half(index: u32, is_value: bool) -> f32 {
     var packed = 0u;
@@ -2374,7 +2452,7 @@ fn main(
             allowed = key_position <= query_position
                 && (p.window == 0u || key_position + p.window > query_position);
             if (allowed) {
-                let key_base = (kv_head * p.k_tokens + key_index) * p.dim;
+                let key_base = cache_base(kv_head, key_index);
                 var dot = 0.0;
                 for (var d = 0u; d < p.dim; d = d + 1u) {
                     dot = dot + q[query_base + d] * load_half(key_base + d, false);
@@ -2435,7 +2513,7 @@ fn main(
         if (lane < p.dim) {
             var tile_value = 0.0;
             for (var token = 0u; token < tile_count; token = token + 1u) {
-                let key_base = (kv_head * p.k_tokens + tile_start + token) * p.dim;
+                let key_base = cache_base(kv_head, tile_start + token);
                 tile_value = tile_value
                     + probabilities[token] * load_half(key_base + lane, true);
             }
