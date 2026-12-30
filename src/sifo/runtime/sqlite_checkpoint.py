@@ -16,6 +16,57 @@ class CheckpointError(RuntimeError):
     """Raised when the SQLite checkpoint is incomplete or incompatible."""
 
 
+def render_olmo3_chat_prompt(prompt: str, tokenizer_config: dict[str, Any]) -> str:
+    """Render a single user turn with the chat template shipped by this checkpoint."""
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError("chat prompt must be a non-empty string")
+    if not isinstance(tokenizer_config, dict):
+        raise CheckpointError("tokenizer_config.json must contain a JSON object")
+    template = tokenizer_config.get("chat_template")
+    if isinstance(template, list):
+        named = next(
+            (item for item in template if isinstance(item, dict) and item.get("name") == "default"),
+            None,
+        )
+        template = named or next(
+            (item for item in template if isinstance(item, dict) and item.get("template")),
+            None,
+        )
+    if isinstance(template, dict):
+        template = template.get("template")
+    if not isinstance(template, str) or not template.strip():
+        raise CheckpointError(
+            "the imported OLMo 3 Instruct tokenizer_config.json has no chat_template"
+        )
+    eos_token = tokenizer_config.get("eos_token")
+    if isinstance(eos_token, dict):
+        eos_token = eos_token.get("content")
+    if not isinstance(eos_token, str) or not eos_token:
+        raise CheckpointError(
+            "the imported OLMo 3 tokenizer_config.json has no usable eos_token"
+        )
+    try:
+        from jinja2 import Environment
+    except ImportError as exc:
+        raise CheckpointError(
+            "checkpoint chat-template rendering requires the optional 'jinja2' package"
+        ) from exc
+    environment = Environment(autoescape=False, keep_trailing_newline=True)
+    environment.filters["tojson"] = lambda value: json.dumps(value, ensure_ascii=False)
+    try:
+        rendered = environment.from_string(template).render(
+            messages=[{"role": "user", "content": prompt.strip()}],
+            tools=None,
+            eos_token=eos_token,
+            add_generation_prompt=True,
+        )
+    except Exception as exc:
+        raise CheckpointError(f"cannot render the checkpoint's OLMo 3 chat template: {exc}") from exc
+    if not isinstance(rendered, str) or not rendered.strip():
+        raise CheckpointError("the checkpoint's OLMo 3 chat template rendered an empty prompt")
+    return rendered
+
+
 class SQLiteOLMoCheckpoint:
     def __init__(self, store: SQLiteModelStore, model_id: str = "olmo-1b"):
         self.store = store
@@ -23,6 +74,12 @@ class SQLiteOLMoCheckpoint:
         try:
             self.provenance = store.model_info(model_id)
             self.config = json.loads(store.get_asset_bytes(model_id, "config.json"))
+            try:
+                self.tokenizer_config = json.loads(
+                    store.get_asset_bytes(model_id, "tokenizer_config.json")
+                )
+            except KeyError:
+                self.tokenizer_config = {}
         except (KeyError, ValueError, json.JSONDecodeError) as exc:
             raise CheckpointError(f"cannot open OLMo checkpoint {model_id!r}: {exc}") from exc
         manifest = self.provenance["manifest"]
@@ -35,6 +92,10 @@ class SQLiteOLMoCheckpoint:
         self.max_context = int(self.config.get("max_sequence_length", 0))
         if min(self.num_layers, self.hidden_size, self.max_context) <= 0:
             raise CheckpointError("OLMo config is missing n_layers, d_model or max_sequence_length")
+
+    def format_chat_prompt(self, prompt: str) -> str:
+        """Use the exact chat template imported alongside this model's tokenizer."""
+        return render_olmo3_chat_prompt(prompt, self.tokenizer_config)
 
     def layer_tensors(self, layer_index: int) -> list[dict[str, Any]]:
         if not 0 <= layer_index < self.num_layers:
@@ -320,7 +381,10 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         if not rows:
             raise CheckpointError("checkpoint contains no tensors")
         names = {row["tensor_name"] for row in rows}
-        required_assets = {"__asset__/config.json", "__asset__/tokenizer.json"}
+        required_assets = {
+            "__asset__/config.json", "__asset__/tokenizer.json",
+            "__asset__/tokenizer_config.json",
+        }
         missing_assets = sorted(required_assets - names)
         if missing_assets:
             raise CheckpointError(f"checkpoint is missing required assets: {missing_assets}")
