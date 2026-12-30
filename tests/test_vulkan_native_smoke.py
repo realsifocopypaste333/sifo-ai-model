@@ -668,6 +668,42 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
                 resident_token.close()
             resident_logits.close()
 
+        # Resident path must preserve the existing repetition-penalty and
+        # Top-K semantics as well as greedy selection.
+        repeated_logits = backend.upload_tensor(
+            np.array([1.0, 2.0], dtype=np.float32),
+            label="p5-resident-repeat-logits",
+        )
+        repeated_token = None
+        try:
+            repeated_token = backend.sample_logits_device(
+                repeated_logits,
+                temperature=0.0, top_k=0, top_p=1.0,
+                repeat_token_ids=[1], repeat_penalty=2.0, random_value=0.5,
+            )
+            assert backend.readback_tensor(repeated_token).tolist() == [0.0]
+        finally:
+            if repeated_token is not None:
+                repeated_token.close()
+            repeated_logits.close()
+
+        topk_logits = backend.upload_tensor(
+            np.array([0.0, 3.0, 1.0], dtype=np.float32),
+            label="p5-resident-topk-logits",
+        )
+        topk_token = None
+        try:
+            topk_token = backend.sample_logits_device(
+                topk_logits,
+                temperature=0.7, top_k=1, top_p=1.0,
+                repeat_token_ids=[], repeat_penalty=1.0, random_value=0.99,
+            )
+            assert backend.readback_tensor(topk_token).tolist() == [1.0]
+        finally:
+            if topk_token is not None:
+                topk_token.close()
+            topk_logits.close()
+
         stats = backend.cache_stats()
         assert stats["dispatches"] >= 14
         assert stats["operator_dispatches"] >= 10
