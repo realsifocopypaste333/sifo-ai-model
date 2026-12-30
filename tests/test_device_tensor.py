@@ -873,6 +873,7 @@ def test_backend_close_preserves_failed_gpu_allocations_and_retries():
         _closed=False,
         _close_complete=False,
         _factory_closed=False,
+        _resident_tensor_bytes=0,
         _tensor_factory=factory,
         _weight_cache=OrderedDict((
             ("failed", (failed_weight, 16)),
@@ -942,6 +943,7 @@ def test_backend_close_surfaces_device_destroy_failure_and_can_retry():
         _closed=False,
         _close_complete=False,
         _factory_closed=False,
+        _resident_tensor_bytes=0,
         _tensor_factory=Factory(),
         _weight_cache=OrderedDict(),
         _weight_cache_bytes=0,
