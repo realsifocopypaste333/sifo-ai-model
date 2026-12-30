@@ -599,4 +599,4 @@ def test_wikipro_contents_links_resolve_to_real_unicode_heading_ids():
 def test_chat_ui_uses_faster_default_response_budget_and_keeps_user_control():
     assert 'id="tokens" type="number" min="1" max="1024" step="16" value="512"' in WEB_CHAT_HTML
     assert 'tokens:512' in WEB_CHAT_HTML
-    assert 'num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||768))' in WEB_CHAT_HTML
+    assert 'num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||512))' in WEB_CHAT_HTML
