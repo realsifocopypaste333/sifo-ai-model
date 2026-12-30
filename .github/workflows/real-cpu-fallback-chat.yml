@@ -1,4 +1,4 @@
-name: SIFO real OLMo 3 CPU fallback chat
+name: SIFO no-Vulkan fail-closed guard
 
 on:
   push:
@@ -10,14 +10,14 @@ permissions:
   contents: read
 
 jobs:
-  real-cpu-fallback-chat:
+  no-vulkan-fail-closed:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
       SIFO_HOME: /tmp/sifo-cpu-home
       WGPU_BACKEND_TYPE: Vulkan
-      # Hide all Vulkan ICDs for this acceptance run so the auto selector must
-      # prove the last-resort CPU graph against the real SQLite checkpoint.
+      # Hide all Vulkan ICDs to verify inference fails closed instead of
+      # silently switching model arithmetic to the CPU.
       VK_ICD_FILENAMES: /tmp/sifo-no-vulkan-icd.json
       VK_DRIVER_FILES: /tmp/sifo-no-vulkan-icd.json
       SIFO_REQUIRE_VULKAN: "0"
@@ -35,25 +35,42 @@ jobs:
           python -m sifo.cli model-setup-native-olmo3 \
             --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
             --download-cache "$SIFO_HOME/downloads/huggingface"
-      - name: Run a real model chat prompt through CPU fallback
+      - name: Verify missing Vulkan fails closed without CPU inference
         run: |
-          set -o pipefail
+          set +e
           python -m sifo.cli model-generate-olmo3 \
             --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
-            --prompt "What is GNU/Linux OS? Answer clearly and briefly." \
-            --max-tokens 2 \
+            --prompt "Explain GNU/Linux." \
+            --max-tokens 8 \
             --context-tokens 128 \
             --tensor-cache-mib 8 \
             --backend auto \
-            --profile-json "$RUNNER_TEMP/sifo-cpu-chat-profile.json" \
-            2>&1 | tee "$RUNNER_TEMP/sifo-cpu-chat.log"
-      - name: Upload real CPU inference output and runtime profile
+            --profile-json "$RUNNER_TEMP/sifo-no-vulkan-profile.json" \
+            > "$RUNNER_TEMP/sifo-no-vulkan.log" 2>&1
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo "ERROR: inference unexpectedly succeeded without Vulkan."
+            cat "$RUNNER_TEMP/sifo-no-vulkan.log"
+            exit 1
+          fi
+          if ! grep -Fq "Vulkan-only generation refused" "$RUNNER_TEMP/sifo-no-vulkan.log"; then
+            echo "ERROR: inference failed for an unexpected reason."
+            cat "$RUNNER_TEMP/sifo-no-vulkan.log"
+            exit 1
+          fi
+          if [ -f "$RUNNER_TEMP/sifo-no-vulkan-profile.json" ]; then
+            echo "ERROR: runtime profile exists despite rejected inference."
+            exit 1
+          fi
+          echo "PASS: missing Vulkan is rejected; no CPU model inference is run."
+      - name: Upload no-Vulkan rejection evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: sifo-real-cpu-fallback-chat
+          name: sifo-no-vulkan-fail-closed
           path: |
-            ${{ runner.temp }}/sifo-cpu-chat.log
-            ${{ runner.temp }}/sifo-cpu-chat-profile.json
+            ${{ runner.temp }}/sifo-no-vulkan.log
+            ${{ runner.temp }}/sifo-no-vulkan-profile.json
           if-no-files-found: warn
           retention-days: 7
