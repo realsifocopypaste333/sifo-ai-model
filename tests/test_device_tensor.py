@@ -46,6 +46,11 @@ class FakeUsage:
     COPY_DST = 4
 
 
+class FakeQueueWithCompletion(FakeQueue):
+    def on_submitted_work_done_sync(self):
+        return None
+
+
 class FakeWgpu:
     BufferUsage = FakeUsage
 
@@ -429,3 +434,56 @@ def test_backend_submission_lease_prevents_close_until_command_is_submitted():
     assert close_finished.is_set()
     assert tensor.closed
     assert tensor.buffer.destroyed
+
+
+def test_factory_enforces_shared_device_budget_and_releases_reservation_on_close():
+    from collections import OrderedDict
+    from threading import RLock
+    from types import MethodType, SimpleNamespace
+
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class CountingDevice(FakeDevice):
+        def __init__(self):
+            self.created = 0
+
+        def create_buffer(self, *, size, usage, label):
+            self.created += 1
+            return super().create_buffer(size=size, usage=usage, label=label)
+
+    device = CountingDevice()
+    budget = SimpleNamespace(
+        _lock=RLock(),
+        device_allocation_limit_bytes=16,
+        _weight_cache_bytes=0,
+        _resident_tensor_bytes=0,
+        _scratch_buffers={},
+        _weight_cache=OrderedDict(),
+        _stats={"weight_cache_evictions": 0, "device_budget_evictions": 0,
+                "peak_device_buffer_bytes": 0},
+    )
+    budget._device_buffer_bytes = lambda: (
+        budget._weight_cache_bytes + budget._resident_tensor_bytes
+        + sum(size for _, size in budget._scratch_buffers.values())
+    )
+    budget._make_device_room = MethodType(VulkanComputeBackend._make_device_room, budget)
+    budget._record_device_high_water = MethodType(
+        VulkanComputeBackend._record_device_high_water, budget
+    )
+    reserve = MethodType(VulkanComputeBackend._reserve_device_tensor, budget)
+    release = MethodType(VulkanComputeBackend._release_device_tensor, budget)
+
+    factory = DeviceTensorFactory(device, FakeQueueWithCompletion(), FakeWgpu,
+                                  on_allocate=reserve, on_release=release)
+    tensor = factory.empty((4,), np.float32, label="budget-boundary")
+    assert budget._resident_tensor_bytes == 16
+    assert budget._stats["peak_device_buffer_bytes"] == 16
+
+    with pytest.raises(VulkanBackendError, match="exceeds the safe device budget"):
+        factory.empty((1,), np.float32, label="over-budget")
+
+    assert device.created == 1
+    assert budget._resident_tensor_bytes == 16
+    tensor.close()
+    assert budget._resident_tensor_bytes == 0
+    factory.close()
