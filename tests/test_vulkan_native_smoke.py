@@ -523,6 +523,9 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             def embedding_rows(self, token_ids):
                 return token_embeddings[np.asarray(tuple(token_ids), dtype=np.int64)]
 
+            def final_norm(self):
+                return np.ones(profile.hidden_size, dtype=np.float32)
+
         token_embeddings = tiny_rng.standard_normal((4, 8), dtype=np.float32) * 0.2
         tiny_cpu = OLMo3CPUReferenceGraph(
             TinyModel(), context_tokens=profile.max_context, kv_dtype=np.float16,
