@@ -36,7 +36,15 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         # Odd, non-multiple dimensions exercise tail bounds in both pipelines.
         left_matrix = rng.standard_normal((17, 19), dtype=np.float32)
         right_fp32 = rng.standard_normal((19, 23), dtype=np.float32)
+        matmul_params_before = backend.cache_stats().get(
+            "transfer_unspecified_matmul_params_upload_calls", 0
+        )
         actual_matrix = backend.matmul(left_matrix, right_fp32)
+        matmul_stats = backend.cache_stats()
+        assert matmul_stats["transfer_unspecified_matmul_params_upload_calls"] == (
+            matmul_params_before + 1
+        )
+        assert matmul_stats["transfer_unspecified_matmul_params_upload_bytes"] >= 16
         np.testing.assert_allclose(
             actual_matrix, left_matrix @ right_fp32, rtol=2e-4, atol=2e-4
         )
@@ -94,6 +102,9 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         sample = rng.standard_normal((3, 8), dtype=np.float32)
         norm_weight = rng.standard_normal(8, dtype=np.float32)
         norm_actual = backend.rms_norm(sample, norm_weight, 1e-5)
+        numpy_dispatch_stats = backend.cache_stats()
+        assert numpy_dispatch_stats["transfer_unspecified_rms_norm_params_upload_calls"] >= 1
+        assert numpy_dispatch_stats["transfer_unspecified_rms_norm_params_upload_bytes"] > 0
         norm_expected = (
             sample * (1.0 / np.sqrt(np.mean(sample * sample, axis=-1, keepdims=True) + 1e-5))
         ) * norm_weight
@@ -107,7 +118,14 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         # the intermediate SiLU result back to NumPy.
         resident_input = backend.upload_tensor(sample, label="resident-input")
         resident_weight = backend.upload_tensor(norm_weight, label="resident-rms-weight")
+        device_params_before = backend.cache_stats().get(
+            "transfer_unspecified_rms_norm_params_upload_calls", 0
+        )
         resident_norm = backend.rms_norm(resident_input, resident_weight, 1e-5)
+        device_dispatch_stats = backend.cache_stats()
+        assert device_dispatch_stats["transfer_unspecified_rms_norm_params_upload_calls"] == (
+            device_params_before + 1
+        )
         resident_silu = backend.silu(resident_norm)
         resident_twice = backend.add(resident_silu, resident_silu)
         resident_bias = backend.upload_tensor(
@@ -225,10 +243,18 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             bf16_words[:, 8:], label="bf16-tiled-weight-b"
         )
         bf16_readbacks_before = backend.cache_stats()["readback_calls"]
+        resident_matmul_params_before = backend.cache_stats().get(
+            "transfer_unspecified_matmul_params_upload_calls", 0
+        )
         bf16_outputs = backend.matmul_device_tiled(
             bf16_left, (bf16_weight_a, bf16_weight_b),
             weight_format="bfloat16", output_features=18,
         )
+        resident_matmul_stats = backend.cache_stats()
+        assert resident_matmul_stats["transfer_unspecified_matmul_params_upload_calls"] > (
+            resident_matmul_params_before
+        )
+        assert resident_matmul_stats["transfer_unspecified_matmul_params_upload_bytes"] > 0
         assert len(bf16_outputs) == 2
         assert backend.cache_stats()["readback_calls"] == bf16_readbacks_before
         bf16_result = np.concatenate(
