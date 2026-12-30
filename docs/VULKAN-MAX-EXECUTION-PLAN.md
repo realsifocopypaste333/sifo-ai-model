@@ -210,3 +210,12 @@ This extends P2 operator API coverage; it does not claim a complete OLMo graph o
 P2 scope is limited to the DeviceTensor operator API and resident tiled projection. This increment adds direct resident chaining coverage for RMSNorm -> SiLU -> residual add -> last-dimension bias -> multiply, checks that the readback counter remains unchanged throughout the chain, compares the final result against a NumPy reference, and verifies invalid bias width is rejected. RoPE resident dispatch remains covered separately. FP32 and BF16 resident tiled projection parity remains covered.
 
 To keep phase boundaries explicit, newly introduced resident GQA/KV and resident sampling entry points/tests were removed from the P2 implementation; those are outside the active P2 scope. Existing NumPy compatibility tests for attention/sampling remain unchanged. P0 and P3-P6 remain stopped by explicit project direction.
+
+
+## P3 implementation progress (2026-12-30)
+
+P3 implementation has started on `sifo-ai-native-004` within the previously locked scope. Added `DeviceKVCache`, a fixed-capacity token-major FP16 ring whose key/value payloads are allocated as DeviceTensors. Resident K/V append uses Vulkan GPU-to-GPU buffer copies, including wraparound and retention of the newest capacity-sized window; no host staging or KV readback is used by append.
+
+Added resident GQA dispatch over the ring buffers. The existing online-softmax attention kernel now supports the token-major ring layout and logical-to-physical slot mapping while retaining the original host-array attention path for compatibility. Added logical reset and request-cancel operations.
+
+The opt-in Vulkan smoke test now exercises multi-token append across ring wrap, sliding-window prefill parity, subsequent decode parity with full attention, explicit output-only readback, and reset/cancel state handling. **This increment is not marked passed until the current GitHub Actions run completes successfully.** P3 is in progress, not complete. No P4-P6 work is included.
