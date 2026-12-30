@@ -116,9 +116,9 @@ def _compact_orchestration_guidance(
         stage_labels = []
     lines = [
         f"[SIFO ROUTE] Intent={intent}; depth={depth}; evidence={evidence}.",
-        "Use user's language and supplied evidence; cite IDs/URLs; state gaps; never invent facts.",
+        "Use user's language and evidence; cite IDs/URLs; state evidence gaps; never invent facts.",
         "Answer blueprint: " + (" -> ".join(stage_labels) if stage_labels else "understand -> evidence -> compose -> verify."),
-        "Composition choices: preserve requested format; choose suitable structure/depth.",
+        "Composition choices: preserve format; choose suitable structure/depth.",
     ]
     if _plan_requires_wikipro(plan):
         lines.append(
@@ -140,7 +140,7 @@ def _compact_orchestration_guidance(
                 "WIKIPRO BIOGRAPHY FORMAT: one H1, 2–3 sentence lead, two-column facts table and TOC; "
                 "sections Background and early life, Career, Major work and contributions, Influence and legacy; "
                 "final H2 Sources and information limitations. Aim for 250–450 words when evidence supports it. "
-                "Answer benign public biographies directly; resolve former names only with evidence; state gaps."
+                "Answer benign public biographies directly; resolve former names only with evidence; state evidence gaps."
             )
         else:
             lines.append(
