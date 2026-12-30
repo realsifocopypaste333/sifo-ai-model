@@ -39,6 +39,7 @@ class OLMo3DeviceGraph:
         *,
         projector: Projection,
         layer_weights: Mapping[int, Mapping[str, DeviceTensor]],
+        final_norm_weight: DeviceTensor,
         rope_frequencies: Mapping[str, DeviceTensor],
         rope_attention_factors: Mapping[str, float],
         context_tokens: int,
@@ -68,7 +69,13 @@ class OLMo3DeviceGraph:
         self.backend = backend
         self.profile = profile
         self.project = projector
+        if not isinstance(final_norm_weight, DeviceTensor):
+            raise TypeError("final_norm_weight must be a resident DeviceTensor")
+        final_norm_weight.require_device(backend.device)
+        if final_norm_weight.dtype != np.dtype(np.float32) or final_norm_weight.shape != (profile.hidden_size,):
+            raise ValueError("final_norm_weight must be resident FP32 [hidden_size]")
         self.layer_weights = layer_weights
+        self.final_norm_weight = final_norm_weight
         self.rope_frequencies = rope_frequencies
         self.rope_attention_factors = dict(rope_attention_factors)
         self.context_tokens = int(context_tokens)
@@ -213,6 +220,15 @@ class OLMo3DeviceGraph:
                     current.close()
                 current = next_hidden
                 owns_current = True
+            # Match the complete decoder output contract: the final model RMSNorm
+            # is part of the transformer graph and must remain on the device.
+            normalized = self.backend.rms_norm_device(
+                current, self.final_norm_weight, self.profile.rms_norm_eps,
+            )
+            if owns_current:
+                current.close()
+            current = normalized
+            owns_current = True
             self._position += current.shape[0]
             return current
         except Exception:
