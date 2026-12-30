@@ -21,6 +21,9 @@ def _passing_report():
     return {
         "ok": True,
         "qualification_scope": "P6-SOFTWARE",
+        "memory_budget_source": "linux-host-ram-software-cache-budget",
+        "device_memory_budget_bytes": 2048 * 1024**2,
+        "device_allocation_limit_bytes": 1920 * 1024**2,
         "hidden_states_match": True,
         "logits_match": True,
         "layer_parity_match": True,
@@ -84,10 +87,26 @@ def test_cache_sweep_rejects_cache_demotion():
         _validate_report(report, 4096)
 
 
+def test_cache_sweep_rejects_missing_effective_ram_budget():
+    report = _passing_report()
+    report["device_memory_budget_bytes"] = 0
+    with pytest.raises(RuntimeError, match="invalid effective RAM budget"):
+        _validate_report(report, 2048)
+
+
+def test_cache_sweep_rejects_budget_source_mismatch():
+    report = _passing_report()
+    report["memory_budget_source"] = "linux-host-ram-staging-budget"
+    with pytest.raises(RuntimeError, match="opt-in software RAM budget"):
+        _validate_report(report, 2048)
+
+
 def test_cache_sweep_compacts_cache_and_transfer_metrics():
     result = _compact_result(2048, _passing_report(), 7.5)
     assert result["cache_hit_rate"] == pytest.approx(10 / 12)
     assert result["cache_resident_bytes"] == 1024
+    assert result["budget_bytes_effective"] == 2048 * 1024**2
+    assert result["device_allocation_limit_bytes"] == 1920 * 1024**2
     assert result["upload_bytes"] == 4096
     assert result["generation_tokens_per_second"] == 1.0
     assert result["generated_token_ids"] == [11, 22, 33, 44, 55]
