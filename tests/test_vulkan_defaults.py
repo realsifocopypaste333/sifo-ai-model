@@ -1570,6 +1570,7 @@ def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
     device = Device()
     queue = Queue()
     backend = object.__new__(VulkanComputeBackend)
+    backend._lock = __import__("threading").RLock()
     backend.device = device
     backend.queue = queue
     backend.wgpu = SimpleNamespace(BufferUsage=SimpleNamespace(UNIFORM=1, COPY_DST=2))
@@ -1641,6 +1642,7 @@ def test_vulkan_matmul_device_accepts_bf16_and_packed_int8_weights():
 
     device = Device()
     backend = object.__new__(VulkanComputeBackend)
+    backend._lock = __import__("threading").RLock()
     backend.device = device
     backend.queue = Queue()
     backend.wgpu = SimpleNamespace(BufferUsage=SimpleNamespace(UNIFORM=1, COPY_DST=2))
