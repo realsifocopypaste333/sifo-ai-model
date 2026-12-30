@@ -277,6 +277,7 @@ class OLMo3DeviceGraph:
                 current.close()
             current = normalized
             owns_current = True
+            check_cancelled()
             self._position += current.shape[0]
             return current
         except Exception:
