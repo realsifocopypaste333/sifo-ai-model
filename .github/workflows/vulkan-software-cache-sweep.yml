@@ -1,0 +1,93 @@
+name: OLMo 3 Mesa software Vulkan cache-budget sweep
+
+on:
+  workflow_dispatch:
+    inputs:
+      budgets_mib:
+        description: "Comma-separated host-RAM budgets for isolated runs"
+        required: true
+        default: "512,2048,4096"
+        type: string
+      decode_tokens:
+        description: "Greedy decode tokens per budget"
+        required: true
+        default: "5"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  software-vulkan-cache-sweep:
+    name: Full-checkpoint cache sweep on Mesa llvmpipe/Lavapipe
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      WGPU_BACKEND_TYPE: Vulkan
+      SIFO_VULKAN_ALLOW_SOFTWARE: "1"
+      PYTHONUNBUFFERED: "1"
+      SIFO_HOME: ${{ runner.temp }}/sifo-vulkan-cache-sweep
+      MODEL_DB: ${{ runner.temp }}/sifo-vulkan-cache-sweep/models/olmo3.sqlite3
+    steps:
+      - name: Check out selected experiment branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Install Mesa software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan1 mesa-vulkan-drivers vulkan-tools
+          vulkaninfo --summary || true
+
+      - name: Install SIFO inference and Vulkan dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,import,inference,vulkan]"
+
+      - name: Download pinned OLMo 3 checkpoint into isolated SQLite
+        env:
+          HF_CACHE: ${{ runner.temp }}/sifo-vulkan-cache-sweep/downloads/huggingface
+          HF_REVISION: 927c7e727f830e647007195de7c3cdb6508b5d87
+        run: |
+          mkdir -p "$SIFO_HOME/models" "$SIFO_HOME/logs"
+          sifo model-setup-native-olmo3 \
+            --db "$MODEL_DB" \
+            --download-cache "$HF_CACHE" \
+            --revision "$HF_REVISION" \
+            | tee "$SIFO_HOME/logs/import.json"
+
+      - name: Verify SQLite checkpoint integrity and inventory
+        run: |
+          sifo model-verify-olmo3 --db "$MODEL_DB" \
+            | tee "$SIFO_HOME/logs/verification.json"
+          python - "$SIFO_HOME/logs/verification.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              report = json.load(handle)
+          assert report["ok"] is True
+          assert report["database_integrity"]["ok"] is True
+          assert report["verified_tensor_count"] == 192
+          assert report["weight_bytes"] == 2969227264
+          assert report["tokenizer_vocab_size"] == 100278
+          print("Pinned OLMo 3 checkpoint verified.")
+          PY
+
+      - name: Run isolated 512/2048/4096 MiB cache sweep
+        run: |
+          python scripts/acceptance/olmo3_software_vulkan_cache_sweep.py \
+            --db "$MODEL_DB" \
+            --output-dir "$SIFO_HOME/logs/cache-sweep" \
+            --budgets-mib "${{ inputs.budgets_mib }}" \
+            --decode-tokens "${{ inputs.decode_tokens }}" \
+            --max-prompt-tokens 4 \
+            --tensor-cache-mib 48
+
+      - name: Upload raw P6 reports, logs and sweep summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: olmo3-mesa-software-vulkan-cache-sweep
+          path: ${{ runner.temp }}/sifo-vulkan-cache-sweep/logs/
+          if-no-files-found: warn
+          retention-days: 30
