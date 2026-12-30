@@ -993,3 +993,57 @@ def test_olmo3_graph_rejects_mixed_host_and_device_norm_inputs():
     )
     with pytest.raises(OLMo3OperatorError, match="both activation and scale"):
         rms_norm(activation, np.ones(4, dtype=np.float32), 1e-6, object())
+
+
+def test_olmo3_graph_dispatches_residual_and_gated_elementwise_ops_resident():
+    from sifo.runtime.device_tensor import DeviceTensor
+    from sifo.runtime.olmo3_graph import _add, _multiply
+
+    class Backend:
+        def __init__(self):
+            self.device = object()
+            self.calls = []
+
+        def add_device(self, left, right):
+            self.calls.append(("add", left, right))
+            return left
+
+        def multiply_device(self, left, right):
+            self.calls.append(("multiply", left, right))
+            return right
+
+    backend = Backend()
+
+    def tensor(label):
+        return DeviceTensor(
+            object(), (2, 4), np.dtype(np.float32), 32,
+            id(backend.device), label,
+        )
+
+    residual = tensor("residual")
+    attention = tensor("attention")
+    gate = tensor("gate")
+    up = tensor("up")
+
+    assert _add(residual, attention, backend) is residual
+    assert _multiply(gate, up, backend) is up
+    assert [call[0] for call in backend.calls] == ["add", "multiply"]
+    assert backend.calls[0][1:] == (residual, attention)
+    assert backend.calls[1][1:] == (gate, up)
+
+
+def test_olmo3_graph_rejects_mixed_host_and_device_elementwise_inputs():
+    import pytest
+    from sifo.runtime.device_tensor import DeviceTensor
+    from sifo.runtime.olmo3_graph import OLMo3OperatorError, _add, _multiply
+
+    device = object()
+    activation = DeviceTensor(
+        object(), (1, 4), np.dtype(np.float32), 16, id(device), "activation",
+    )
+    host = np.ones((1, 4), dtype=np.float32)
+
+    with pytest.raises(OLMo3OperatorError, match="both inputs to be DeviceTensor"):
+        _add(activation, host, object())
+    with pytest.raises(OLMo3OperatorError, match="both inputs to be DeviceTensor"):
+        _multiply(activation, host, object())
