@@ -461,6 +461,32 @@ def main() -> int:
         timed_seconds = sum(
             float(item["elapsed_seconds"]) for item in generation_timings
         )
+        per_token_attribution = [
+            {
+                key: item[key]
+                for key in (
+                    "operation", "token_index", "dispatches_delta",
+                    "upload_bytes_delta", "readback_bytes_delta",
+                    "queue_wait_calls_delta", "queue_wait_microseconds_delta",
+                    "resident_tensor_bytes_after", "device_buffer_bytes_after",
+                )
+                if key in item
+            }
+            for item in generation_timings if "token_index" in item
+        ]
+        expected_token_events = len(device_token_ids) + 2 * max(
+            0, len(device_token_ids) - 1
+        )
+        attribution_match = (
+            len(per_token_attribution) == expected_token_events
+            and all(
+                all(key in item for key in (
+                    "dispatches_delta", "upload_bytes_delta", "readback_bytes_delta",
+                    "queue_wait_calls_delta", "queue_wait_microseconds_delta",
+                ))
+                for item in per_token_attribution
+            )
+        )
         report["software_driver_benchmark"] = {
             "classification": "Mesa software Vulkan; not physical GPU performance",
             "cold_prefill_seconds": float(cold_prefill_seconds),
@@ -511,6 +537,22 @@ def main() -> int:
             "peak_host_staging_bytes": int(stats.get("peak_host_staging_bytes", 0)),
             "peak_device_buffer_bytes": int(stats.get("peak_device_buffer_bytes", 0)),
             "raw_generation_timing_samples": generation_timings,
+            "per_token_attribution": per_token_attribution,
+            "per_token_attribution_match": attribution_match,
+            "session_setup_attribution": next(
+                (
+                    item for item in generation_timings
+                    if item["operation"] == "session_setup"
+                ),
+                None,
+            ),
+            "prefill_embedding_upload_attribution": next(
+                (
+                    item for item in generation_timings
+                    if item["operation"] == "prefill_embedding_upload"
+                ),
+                None,
+            ),
         }
         report["backend_stats"] = stats
         expected_sampling_readback_bytes = (
@@ -542,6 +584,7 @@ def main() -> int:
                 and resident_bytes_after_repeat == resident_bytes_after_generation
                 and resident_bytes_after_exception == resident_bytes_after_generation
                 and resident_bytes_after_cancel == resident_bytes_after_generation
+                and attribution_match
             ),
             "upstream_revision": checkpoint.provenance.get("upstream_revision"),
             "checkpoint_identity": checkpoint.provenance,
@@ -567,6 +610,7 @@ def main() -> int:
             "fault_injection_match": (
                 len(fault_results) == 4 and all(item["passed"] for item in fault_results)
             ),
+            "per_token_attribution_match": attribution_match,
             "session_lifecycle": {
                 "repeated_session_token_ids": repeated_session_ids,
                 "repeated_session_match": bool(
