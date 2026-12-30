@@ -4,14 +4,12 @@ REPO="realsifocopypaste333/sifo-ai-model"
 SIFO_HOME="$HOME/.local/share/sifo"
 BIN_DIR="$HOME/.local/bin"
 DB="$SIFO_HOME/models/olmo3-native.sqlite3"
-SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"
+SIFO_BACKEND="${SIFO_BACKEND:-auto}"
 case "$SIFO_BACKEND" in
-  auto|vulkan) ;;
-  *) printf "Unsupported SIFO_BACKEND: %s (use auto or vulkan).\n" "$SIFO_BACKEND" >&2; exit 2 ;;
+  auto|cpu|vulkan) ;;
+  *) printf "Unsupported SIFO_BACKEND: %s (use auto, cpu or vulkan).\n" "$SIFO_BACKEND" >&2; exit 2 ;;
 esac
 export SIFO_BACKEND
-# Enforce the installer's Vulkan-only inference policy in every launched SIFO process.
-export SIFO_REQUIRE_VULKAN=1
 RELEASE_JSON="$SIFO_HOME/downloads/release.json"
 DOWNLOAD_ROOT="$SIFO_HOME/downloads"
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
@@ -201,17 +199,16 @@ except Exception as exc:
 PY
 then
   VULKAN_AVAILABLE=1
-  ok "Vulkan compute initialized using physical-first selection and Mesa software fallback only when physical Vulkan is unavailable."
-  ok "Default inference policy: Vulkan REQUIRED; resident weights when they fit, otherwise bounded GPU tile streaming."
+  ok "Vulkan compute initialized: physical GPU preferred, Mesa software Vulkan as second choice."
+  ok "Inference policy: Vulkan first; CPU is the final fallback only when neither Vulkan adapter is available."
 else
   VULKAN_AVAILABLE=0
-  printf '  %sNo usable Vulkan compute adapter was initialized. CPU model-arithmetic fallback is disabled.%s\n' "$Y" "$N"
-  printf '  If no compatible physical Vulkan GPU is present, install Mesa software Vulkan: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
-  printf '  For physical GPUs, install/repair the matching vendor Vulkan driver.\n'
-  printf '  Check with: vulkaninfo --summary\n'
-  die "SIFO requires Vulkan. Physical GPU is preferred; Mesa Lavapipe/llvmpipe is mandatory when physical Vulkan is unavailable. Fix Vulkan and rerun install.sh."
+  printf '  %sNo usable Vulkan adapter was initialized; installation will continue with the CPU fallback available.%s\\n' "$Y" "$N"
+  printf '  Optional performance improvement: install Mesa software Vulkan: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\\n'
+  printf '  For physical GPUs, install/repair the matching vendor Vulkan driver.\\n'
+  printf '  Check with: vulkaninfo --summary\\n'
+  ok "CPU inference fallback enabled; SIFO will use it only when physical and Mesa Vulkan are unavailable."
 fi
-
 say "3/7 · Download and assemble the SIFO SQLite release (resumable)"
 if [[ ! -s "$DB" ]]; then
   python3 - "$RELEASE_JSON" "$DOWNLOAD_ROOT" "$DB" <<'PY'
