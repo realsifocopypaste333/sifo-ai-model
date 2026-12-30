@@ -226,3 +226,15 @@ The opt-in Vulkan smoke test now exercises multi-token append across ring wrap, 
 **P3 exit gate: PASSED on CI run [52665085530](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52665085530), commit `b7824cd1a4c0bb8513f3d34e5eaea631b49349b6`.** All three jobs completed successfully: real wgpu/Vulkan smoke on Mesa software Vulkan, Python test suite, and OLMo 3 CPU-reference parity. The Vulkan smoke test includes the P3 DeviceKVCache section: multi-chunk prefill across ring wrap, sliding-window GQA parity, decode after wrap with full attention, oversized-prefill retention, no readback during K/V append or attention dispatch, and reset/cancel state checks. The test currently shares one opt-in smoke-test function with earlier operator coverage; the P3 assertions execute as part of that passing test.
 
 This closes the P3 implementation/CI gate for the isolated DeviceKVCache and resident GQA component. It does **not** mean the KV cache is wired into the OLMo generation graph, nor that a full OLMo layer executes on DeviceTensor; those are P4 scope. CI used Mesa software Vulkan, not a physical GPU. P0 profiling remains paused; no P4-P6 work is claimed here. This verification supersedes earlier statements in this document that P3 was stopped or awaiting CI.
+
+
+## P2 and P3 final verification status (2026-12-30)
+
+**P2: PASS. P3: PASS (isolated component/CI exit gates).** The detailed evidence, exact commits, CI job results, test coverage, and repeatable local commands are maintained in [VULKAN-P2-P3-VERIFICATION.md](VULKAN-P2-P3-VERIFICATION.md).
+
+- P2 passed on commit `974dd5b5a3258efa0218b30e1f72ad1f1f4db615`, Actions run [52663821033](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52663821033), with Python, OLMo 3 CPU-reference parity, and Mesa software Vulkan smoke jobs all successful.
+- P3 passed on commit `b7824cd1a4c0bb8513f3d34e5eaea631b49349b6`, Actions run [52665085530](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52665085530), with the same three jobs all successful. P3 smoke assertions cover DeviceKVCache prefill/ring wrap, sliding-window GQA parity, decode after wrap, oversized prefill retention, no readback during append/attention, and reset/cancel.
+- Both Vulkan runs used Mesa software Vulkan. They are not physical-GPU qualification.
+- P3 completion is limited to the isolated DeviceKVCache/resident GQA component. It does not claim integration into the complete OLMo generation graph; that remains P4.
+
+**Status precedence:** This dated verification supersedes earlier historical text in this plan that described P3 as stopped, pending, or awaiting CI. Those notes document the execution direction at the time and are not the current phase status. P0 profiling remains paused. No P4, P5, or P6 implementation is claimed by this verification.
