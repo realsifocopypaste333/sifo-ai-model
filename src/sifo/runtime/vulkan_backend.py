@@ -612,6 +612,30 @@ class VulkanComputeBackend:
             self._stats.get(f"transfer_{phase}_{safe_operator}_{direction}_bytes", 0) + size
         )
 
+    def _record_timing(self, operator: str, started: float) -> None:
+        """Record wall time for a synchronous operator boundary in microseconds."""
+        phase = getattr(self, "_telemetry_phase", "unspecified")
+        safe_operator = str(operator).strip().lower().replace("-", "_")
+        if not safe_operator or not safe_operator.replace("_", "").isalnum():
+            safe_operator = "other"
+        elapsed_us = max(0, int((perf_counter() - started) * 1_000_000))
+        calls_key = f"operator_{phase}_{safe_operator}_latency_calls"
+        time_key = f"operator_{phase}_{safe_operator}_latency_us"
+        self._stats[calls_key] = self._stats.get(calls_key, 0) + 1
+        self._stats[time_key] = self._stats.get(time_key, 0) + elapsed_us
+
+    def _record_queue_wait(self, operator: str, started: float) -> None:
+        """Record blocking host wait time at synchronous readback boundaries."""
+        phase = getattr(self, "_telemetry_phase", "unspecified")
+        safe_operator = str(operator).strip().lower().replace("-", "_")
+        if not safe_operator or not safe_operator.replace("_", "").isalnum():
+            safe_operator = "other"
+        elapsed_us = max(0, int((perf_counter() - started) * 1_000_000))
+        calls_key = f"queue_wait_{phase}_{safe_operator}_calls"
+        time_key = f"queue_wait_{phase}_{safe_operator}_us"
+        self._stats[calls_key] = self._stats.get(calls_key, 0) + 1
+        self._stats[time_key] = self._stats.get(time_key, 0) + elapsed_us
+
     def _dispatch_operator(
         self,
         name: str,
@@ -621,6 +645,7 @@ class VulkanComputeBackend:
         workgroups: int,
     ) -> tuple[np.ndarray, ...]:
         """Upload operator inputs, dispatch Vulkan compute, and read bounded outputs."""
+        operator_started = perf_counter()
         with self._lock:
             if self._closed:
                 raise VulkanBackendError("Vulkan backend is closed")
@@ -711,7 +736,9 @@ class VulkanComputeBackend:
                         continue
                     buffer = buffers[len(inputs) + index]
                     byte_count = int(np.prod(shape, dtype=np.int64)) * 4
+                    wait_started = perf_counter()
                     raw = self.queue.read_buffer(buffer, 0, byte_count)
+                    self._record_queue_wait(name, wait_started)
                     resolved.append(
                         np.frombuffer(raw, dtype=np.float32).reshape(shape).copy()
                     )
@@ -719,6 +746,7 @@ class VulkanComputeBackend:
                 self._stats["dispatches"] += 1
                 self._stats["operator_dispatches"] += 1
                 self._stats[f"operator_{name}_dispatches"] += 1
+                self._record_timing(name, operator_started)
                 return tuple(resolved)
             except VulkanBackendError as exc:
                 # A full resident projection cache is optional; the GPU operator
@@ -1431,6 +1459,7 @@ class VulkanComputeBackend:
                 ) from exc
             self._weight_cache[cache_key] = (buffer, size)
             self._weight_cache_bytes += size
+            self._record_transfer("matmul_weight", "upload", size)
             return buffer, None, size
 
         buffer = self._ensure_scratch(
