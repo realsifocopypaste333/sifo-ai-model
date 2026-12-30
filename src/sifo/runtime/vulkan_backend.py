@@ -593,16 +593,18 @@ class VulkanComputeBackend:
             self._model_cache_policy[policy_key] = (size, False)
         if self._weight_cache:
             self._tensor_factory._wait_for_queue()
-        for buffer, size in tuple(self._weight_cache.values()):
+        for key, (buffer, size) in tuple(self._weight_cache.items()):
+            try:
+                buffer.destroy()
+            except Exception as exc:
+                raise VulkanBackendError(
+                    f"Vulkan could not destroy cached weight buffer {key!r}; "
+                    "keeping its allocation reserved"
+                ) from exc
+            self._weight_cache.pop(key, None)
             self._weight_cache_bytes -= int(size)
             self._stats["weight_cache_evictions"] += 1
             self._stats["device_budget_evictions"] += 1
-            try:
-                buffer.destroy()
-            except Exception:
-                pass
-        self._weight_cache.clear()
-        self._weight_cache_bytes = 0
         self._bind_group_cache.clear()
 
     def set_telemetry_phase(self, phase: str) -> None:
@@ -1318,10 +1320,19 @@ class VulkanComputeBackend:
             self._record_device_high_water()
 
     def _release_device_tensor(self, nbytes: int) -> None:
+        size = int(nbytes)
         with self._lock:
-            self._resident_tensor_bytes = max(
-                0, self._resident_tensor_bytes - int(nbytes)
-            )
+            if size <= 0:
+                raise VulkanBackendError(
+                    f"invalid resident tensor release size: {size} bytes"
+                )
+            if size > self._resident_tensor_bytes:
+                raise VulkanBackendError(
+                    "resident tensor accounting underflow: "
+                    f"attempted to release {size} bytes with "
+                    f"{self._resident_tensor_bytes} bytes reserved"
+                )
+            self._resident_tensor_bytes -= size
 
     def _device_buffer_bytes(self) -> int:
         return int(
@@ -1373,16 +1384,22 @@ class VulkanComputeBackend:
             and allow_weight_eviction
             and self._weight_cache
         ):
-            _, (buffer, size) = self._weight_cache.popitem(last=False)
+            key, (buffer, size) = next(iter(self._weight_cache.items()))
+            # Keep the allocation accounted and cached until destruction is
+            # confirmed. A failed destroy must never create fictitious VRAM.
+            try:
+                buffer.destroy()
+            except Exception as exc:
+                raise VulkanBackendError(
+                    f"Vulkan could not destroy cached weight buffer {key!r}; "
+                    "keeping its allocation reserved"
+                ) from exc
+            self._weight_cache.pop(key)
             self._weight_cache_bytes -= int(size)
             self._stats["weight_cache_evictions"] += 1
             self._stats["device_budget_evictions"] += 1
             # Cached bind groups retain references to the evicted buffer.
             self._bind_group_cache.clear()
-            try:
-                buffer.destroy()
-            except Exception:
-                pass
         if self._device_buffer_bytes() + required > self.device_allocation_limit_bytes:
             raise VulkanBackendError(
                 "Vulkan request exceeds the guarded device-buffer budget; "
@@ -1413,11 +1430,14 @@ class VulkanComputeBackend:
         if current is not None:
             # A prior dispatch may still reference this scratch allocation.
             self._tensor_factory._wait_for_queue()
-            self._scratch_buffers.pop(name, None)
             try:
                 current[0].destroy()
-            except Exception:
-                pass
+            except Exception as exc:
+                raise VulkanBackendError(
+                    f"Vulkan could not destroy replaced {name} scratch buffer; "
+                    "keeping its allocation reserved"
+                ) from exc
+            self._scratch_buffers.pop(name, None)
             # Cached bind groups retain references to the old scratch buffer.
             self._bind_group_cache.clear()
         full_model_cache_active = any(
