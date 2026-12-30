@@ -106,17 +106,28 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         # The resident path chains two real Vulkan dispatches without reading
         # the intermediate SiLU result back to NumPy.
         resident_input = backend.upload_tensor(sample, label="resident-input")
-        resident_silu = backend.silu(resident_input)
+        resident_weight = backend.upload_tensor(norm_weight, label="resident-rms-weight")
+        resident_norm = backend.rms_norm(resident_input, resident_weight, 1e-5)
+        resident_silu = backend.silu(resident_norm)
         resident_twice = backend.add(resident_silu, resident_silu)
         resident_result = backend.readback_tensor(resident_twice)
+        resident_norm_expected = (
+            sample
+            * (1.0 / np.sqrt(np.mean(sample * sample, axis=-1, keepdims=True) + 1e-5))
+        ) * norm_weight
+        resident_silu_expected = resident_norm_expected / (
+            1.0 + np.exp(-np.clip(resident_norm_expected, -80.0, 80.0))
+        )
         np.testing.assert_allclose(
-            resident_result, silu_expected * 2.0, rtol=2e-5, atol=2e-5
+            resident_result, resident_silu_expected * 2.0, rtol=2e-5, atol=2e-5
         )
         resident_stats = backend.cache_stats()
-        assert resident_stats["device_tensor_dispatches"] >= 2
-        assert resident_stats["device_tensor_output_bytes"] >= sample.nbytes * 2
+        assert resident_stats["device_tensor_dispatches"] >= 3
+        assert resident_stats["device_tensor_output_bytes"] >= sample.nbytes * 3
         resident_twice.close()
         resident_silu.close()
+        resident_norm.close()
+        resident_weight.close()
         resident_input.close()
 
         added = backend.add(sample, sample * 2.0)
