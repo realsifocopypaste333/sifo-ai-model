@@ -79,13 +79,21 @@ P6-SOFTWARE is **not complete** merely because a Mesa adapter is detected or one
 - cancellation, exception cleanup, repeated-session lifecycle and bounded resource accounting;
 - reproducible software-driver performance report (cold/warm prefill, decode p50/p95, tokens/s, host RSS/staging, device allocations, transfer bytes, dispatches and queue waits).
 
-The evidence recorded in the P5/P6 contract currently establishes a **partial pass** for the full-checkpoint software run. It explicitly lists intermediate per-layer parity, fault injection, lifecycle/cancellation, and full benchmark evidence as remaining gates. Keep that status until new exact-commit evidence closes every gate.
+The previously recorded full-checkpoint run established a **partial pass**. The current branch now adds per-layer parity instrumentation for all transformer layers, physical-first/Mesa-second adapter selection, fail-closed adapter policy tests, Vulkan fault-propagation tests, and prefill/decode/sampling timing capture. These additions are not yet accepted until the exact-commit P6 workflow runs successfully and its artifact contains all 16 layer results and the timing report.
 
-## Important implementation gap
+Still required for final PASS: full-checkpoint fault injection proving missing-kernel, allocation, dispatch and device-loss failures never invoke CPU model arithmetic; repeated full-checkpoint session/cancellation/exception cleanup evidence with bounded allocation accounting; and a sufficiently sampled reproducible benchmark report.
 
-The P6 workflow and acceptance script qualify software Vulkan when explicitly invoked. They do **not by themselves prove** that the ordinary application launcher automatically chooses Mesa software Vulkan whenever no physical Vulkan GPU exists. The current backend default rejects software/CPU adapters unless the explicit software opt-in is set, and the automatic CLI path documents a CPU compatibility fallback when no Vulkan adapter is returned.
+## Adapter-selection implementation
 
-Therefore, the no-physical-GPU => Mesa Vulkan rule above is the required policy, but the normal runtime's automatic software-adapter selection remains a separate implementation/CI gate. Do not claim that this runtime behavior is implemented until device selection and its tests prove physical-first, Mesa-second selection and fail-closed behavior.
+The runtime now implements the P6 selection policy in the normal Vulkan backend:
+
+1. Request a high-performance physical Vulkan adapter first.
+2. If no physical adapter is returned, request the fallback adapter and accept it only when it identifies as Mesa Lavapipe/llvmpipe.
+3. Permit this automatically selected Mesa adapter for software-Vulkan execution while continuing to reject other software renderers such as SwiftShader.
+4. Keep forced fallback as an explicit qualification path; it does not silently change the normal production selection policy.
+5. The CLI no longer authorizes CPU model arithmetic when Vulkan selection fails. Missing Mesa Vulkan is an actionable, fail-closed error.
+
+Unit tests cover physical-first selection, Mesa fallback, rejection of non-Mesa software adapters, and CPU-fallback rejection. The exact-commit P6 workflow must still pass before this implementation is treated as qualified on CI.
 
 ## Reporting template
 
