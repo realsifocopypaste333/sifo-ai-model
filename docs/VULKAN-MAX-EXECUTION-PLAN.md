@@ -492,3 +492,20 @@ currently points to the latter. CI has not yet reported a run for this exact
 head. This is an initial P5 implementation slice, not P5 PASS. Vocabulary
 projection integration, on-device final-position selection, repeated decode
 integration, and CPU-reference sampling parity remain open.
+
+
+## P5 verification update — 2026-12-30
+
+The current branch head `b406fde7cd343ccf584ffc661f265dbeeb7a2133` passed
+GitHub Actions run `52733823400`. All three jobs passed: the Mesa software
+Vulkan smoke job (including `tests/test_vulkan_native_smoke.py`, 1 passed),
+the OLMo 3 CPU-reference parity job, and the Python test/lint job. This verifies
+the initial resident-sampler slice only; it does not pass the P5 phase gate.
+
+The branch is seven commits ahead of P4 code baseline
+`a68994d510d28a2fc7be1bb68564feef0a6efca7`, with no divergence behind it.
+P5 remains IN PROGRESS. Output-head projection from the P4 final hidden state,
+on-device last-position extraction, generation-loop integration, multi-token
+prefill/decode, and full deterministic CPU-reference sampling parity remain
+unimplemented/unverified. Mesa is software Vulkan coverage, not physical-GPU
+qualification.
