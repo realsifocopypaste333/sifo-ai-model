@@ -2279,6 +2279,8 @@ class VulkanComputeBackend:
         related_names = {base_name, base_name + ":vocab"}
         for policy_key, (size, _) in tuple(self._model_cache_policy.items()):
             if str(policy_key[0]) in related_names:
+                # Stop future cache admission even if a driver refuses to
+                # destroy one of the existing buffers.
                 self._model_cache_policy[policy_key] = (size, False)
         keys_to_demote = [
             cached_key for cached_key in self._weight_cache
@@ -2286,17 +2288,23 @@ class VulkanComputeBackend:
         ]
         if keys_to_demote:
             self._tensor_factory._wait_for_queue()
+        # Bind groups hold references to old device buffers. Invalidate them
+        # before retirement, but retain each cache entry and its byte
+        # reservation until buffer.destroy() has completed successfully.
+        self._bind_group_cache.clear()
         for cached_key in keys_to_demote:
-            buffer, size = self._weight_cache.pop(cached_key)
+            buffer, size = self._weight_cache[cached_key]
+            try:
+                buffer.destroy()
+            except Exception as exc:
+                raise VulkanBackendError(
+                    f"Vulkan could not destroy cached weight buffer {cached_key!r}; "
+                    "keeping its allocation reserved"
+                ) from exc
+            self._weight_cache.pop(cached_key)
             self._weight_cache_bytes -= int(size)
             self._stats["weight_cache_evictions"] += 1
             self._stats["device_budget_evictions"] += 1
-            try:
-                buffer.destroy()
-            except Exception:
-                pass
-        # Bind groups hold references to old device buffers.
-        self._bind_group_cache.clear()
 
     def _matmul_weighted(
         self,
