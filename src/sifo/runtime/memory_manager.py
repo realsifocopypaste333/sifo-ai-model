@@ -174,7 +174,8 @@ class HierarchicalMemoryManager:
         else:
             if host_need > host_budget:
                 raise MemoryAdmissionError(
-                    f"host mandatory working set needs {host_need} bytes; safe budget is {host_budget}"
+                    f"host mandatory working set needs {host_need} bytes; "
+                    f"safe budget is {host_budget}"
                 )
             if device_need > device_budget:
                 raise MemoryAdmissionError(
@@ -219,7 +220,8 @@ class HierarchicalMemoryManager:
             else:
                 rejected.append((
                     candidate.name,
-                    f"needs {candidate.size_bytes} bytes; {available} bytes remain in {candidate.tier.value}",
+                    f"needs {candidate.size_bytes} bytes; "
+                    f"{available} bytes remain in {candidate.tier.value}",
                 ))
 
         return MemoryPlan(
