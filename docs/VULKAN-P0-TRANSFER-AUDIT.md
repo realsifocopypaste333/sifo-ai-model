@@ -114,3 +114,28 @@ Commits:
 - MatMul transfer coverage: `596ee4cf17214099dbff50b68017409529638a0f`
 - Graph prefill/decode phase labels: `48cf6f328563e37f719fe150e89f39e05a420095`
 - Counter tests: `187781a09d7618e78ad6b9483245866a8026510e`
+
+
+## Re-audit and evidence reconciliation (2026-12-30)
+
+This section supersedes the earlier telemetry note that said the transfer-counter tests were still awaiting CI. The counter tests are present on the verified P2 CI commit and were included in its successful full Python suite.
+
+### P0 checklist — current verified state
+
+- [x] Static source map of NumPy and DeviceTensor paths, including embeddings, projections, normalization, RoPE, KV, attention, MLP, logits and sampling.
+- [x] First-pass transfer counters for instrumented NumPy operator paths, explicit DeviceTensor upload/readback, and legacy MatMul; prefill/decode phase labels are applied by the graph.
+- [x] Unit coverage for aggregation, byte/call counts, phase separation and invalid telemetry labels/inputs. `tests/test_vulkan_transfer_stats.py` is present on commit `974dd5b5a3258efa0218b30e1f72ad1f1f4db615` and included in its successful full Python suite.
+- [x] Required-Vulkan fail-closed selection has regression coverage in `tests/test_vulkan_defaults.py` for unsafe initialization, explicit CPU conflict, and no silent CPU restart on dispatch failure. These tests were included in the same successful full Python suite.
+- [ ] Complete audit of every specialized cached/tiled projection upload path and attribution of weight-transfer bytes by operator/phase.
+- [ ] Queue wait/synchronization and per-operator latency measurements.
+- [ ] Peak host staging, peak device resident allocation and host KV payload measurements.
+- [ ] Reproducible checkpoint-backed prefill plus multi-token decode profile with raw machine-readable output, exact checkpoint/prompt/token count, adapter/driver and command.
+- [ ] Sampling-specific phase attribution and a complete per-generation transfer summary.
+
+### P0 CI evidence
+
+The P0 transfer-counter and fail-closed regression tests are part of the full Python suite that passed on commit `974dd5b5a3258efa0218b30e1f72ad1f1f4db615`, workflow run [52663821033](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52663821033): **609 passed, 2 skipped**. The earlier P0 instrumentation commit's own workflow run [52661825008](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52661825008) was cancelled; do not report that run as a pass. The later successful full-suite run is the evidence for the tests included at that commit.
+
+### P0 verdict
+
+**PARTIAL — instrumentation and regression-test slices are verified; the P0 quantitative runtime baseline is not complete.** No checkpoint-backed prefill/decode transfer profile or latency/peak-memory report is attached. Software Vulkan smoke is not a substitute for this profile or for physical-GPU qualification.
