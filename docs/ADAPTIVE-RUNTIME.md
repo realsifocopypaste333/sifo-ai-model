@@ -13,4 +13,4 @@ This document originally preceded the native OLMo CPU reference graph and Vulkan
 
 ## Mandatory backend selection
 
-A compatible physical Vulkan GPU makes Vulkan the required model-inference backend. Adaptive admission may size Vulkan buffers, choose bounded tensor tiles, or reject an unsafe workload; it must not switch model arithmetic to CPU because VRAM is low or a Vulkan allocation/operator fails. CPU model inference is permitted only when no compatible physical Vulkan GPU is detected. CPU remains valid for storage I/O, staging, tokenization, orchestration and reference tests.
+A compatible physical Vulkan GPU is preferred. Only when no compatible physical GPU exists may Mesa Lavapipe/llvmpipe provide Vulkan compute. Adaptive admission may size Vulkan buffers, choose bounded tensor tiles, or reject an unsafe workload; it must never switch model arithmetic to ordinary CPU because VRAM is low or a Vulkan allocation/operator fails. CPU remains valid for storage I/O, staging, tokenization, orchestration and independent reference tests.
