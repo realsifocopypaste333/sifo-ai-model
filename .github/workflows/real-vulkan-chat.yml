@@ -53,7 +53,7 @@ jobs:
             --top-k 1 \
             --top-p 1 \
             --seed 20261230 \
-            --context-tokens 256 \
+            --context-tokens 4096 \
             --tensor-cache-mib 8 \
             --backend vulkan \
             --profile-json "$RUNNER_TEMP/sifo-vulkan-chat-profile.json" \
