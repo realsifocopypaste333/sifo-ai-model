@@ -116,11 +116,15 @@ def _compact_orchestration_guidance(
         stage_labels = []
     lines = [
         f"[SIFO ROUTE] Intent={intent}; depth={depth}; evidence={evidence}.",
-        "Answer directly in the user's language. Use well-spaced Markdown. Use supplied evidence only; "
-        "cite supplied [S#]/URLs; never invent facts or sources. State evidence gaps and uncertainty.",
-        "Answer blueprint: " + (" -> ".join(stage_labels) if stage_labels else "understand the request; establish evidence; compose and verify the answer."),
-        "Composition choices: select the structure and level of detail appropriate to the request; preserve the user's requested format and language.",
+        "Use the user's language and supplied evidence only; cite supplied IDs/URLs; state gaps; never invent facts.",
+        "Answer blueprint: " + (" -> ".join(stage_labels) if stage_labels else "understand -> evidence -> compose -> verify."),
+        "Composition: preserve requested format/language; choose useful structure and depth.",
     ]
+    if _plan_requires_wikipro(plan):
+        lines.append(
+            "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT: direct lead; clear Markdown; "
+            "meaningful sections; precise attribution; no unsupported claims."
+        )
     planner_guidance = plan.get("guidance")
     if isinstance(planner_guidance, str):
         family_marker = "[GIT-VERSIONED FAMILY FORMAT]"
@@ -135,13 +139,13 @@ def _compact_orchestration_guidance(
             lines.append(
                 "WIKIPRO BIOGRAPHY FORMAT: one H1, 2–3 sentence lead, two-column facts table and TOC; "
                 "sections Background and early life, Career, Major work and contributions, Influence and legacy; "
-                "final H2 Sources and information limitations. Answer benign public biography requests directly; "
-                "do not refuse for former names or typos. Use supported facts and state evidence gaps."
+                "final H2 Sources and information limitations. Aim for 250–450 words when evidence supports it. "
+                "Answer benign public biographies directly; resolve former names only with evidence; state gaps."
             )
         else:
             lines.append(
-                "WIKIPRO ARTICLE FORMAT: H1, brief lead, facts table, two-column TOC, at least three useful "
-                "H2 sections, and final H2 Sources and information limitations. Keep it factual; state evidence gaps."
+                "WIKIPRO ARTICLE FORMAT: H1, lead, facts table, two-column TOC, 3+ substantive H2 sections, "
+                "final Sources and information limitations; state evidence gaps."
             )
     if intent == "programming":
         lines.append("For substantial code tasks, provide runnable code, usage, edge cases, and focused tests.")
