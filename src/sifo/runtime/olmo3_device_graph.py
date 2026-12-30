@@ -269,8 +269,13 @@ class OLMo3DeviceGraph:
             for layer in range(self.profile.layers):
                 check_cancelled()
                 next_hidden = self._run_layer(layer, current, position)
-                if layer_callback is not None:
-                    layer_callback(layer, next_hidden)
+                try:
+                    if layer_callback is not None:
+                        layer_callback(layer, next_hidden)
+                except Exception:
+                    if not next_hidden.closed:
+                        next_hidden.close()
+                    raise
                 if owns_current:
                     current.close()
                 current = next_hidden
