@@ -217,3 +217,42 @@ def test_repeated_tensor_lifecycles_and_exception_cleanup_return_accounting_to_b
     assert queue_waits == 25
     factory.close()
     assert allocated == released
+
+def test_concurrent_tensor_close_destroys_buffer_and_releases_budget_once():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Lock
+
+    allocated = []
+    released = []
+    destroy_calls = []
+    queue_waits = []
+    counter_lock = Lock()
+
+    class CountingBuffer(FakeBuffer):
+        def destroy(self):
+            with counter_lock:
+                destroy_calls.append(1)
+            super().destroy()
+
+    class CountingDevice(FakeDevice):
+        def create_buffer(self, *, size, usage, label):
+            return CountingBuffer(size, usage, label)
+
+    class CountingQueue(FakeQueue):
+        def on_submitted_work_done_sync(self):
+            with counter_lock:
+                queue_waits.append(1)
+
+    factory = DeviceTensorFactory(
+        CountingDevice(), CountingQueue(), FakeWgpu,
+        on_allocate=allocated.append, on_release=released.append,
+    )
+    tensor = factory.upload(np.ones((32,), dtype=np.float32))
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda _: tensor.close(), range(32)))
+
+    assert tensor.closed
+    assert destroy_calls == [1]
+    assert queue_waits == [1]
+    assert allocated == released == [tensor.nbytes]
