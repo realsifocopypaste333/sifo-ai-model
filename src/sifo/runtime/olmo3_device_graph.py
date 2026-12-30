@@ -206,6 +206,9 @@ class OLMo3DeviceGraph:
             raise ValueError("graph input must be FP32 [tokens,hidden_size]")
         if hidden.shape[1] != self.profile.hidden_size or hidden.shape[0] < 1:
             raise ValueError("graph input shape does not match OLMo 3 profile")
+        set_phase = getattr(self.backend, "set_telemetry_phase", None)
+        if callable(set_phase):
+            set_phase("prefill" if hidden.shape[0] > 1 else "decode")
         position = self._position if start_position is None else int(start_position)
         if position != self._position:
             raise OLMo3DeviceGraphError("input positions must be contiguous with graph KV state")
@@ -271,6 +274,9 @@ class OLMo3DeviceGraph:
         self, hidden: DeviceTensor, *, output_head_name: str,
     ) -> DeviceTensor:
         """Project only the newest normalized hidden row to resident FP32 logits."""
+        set_phase = getattr(self.backend, "set_telemetry_phase", None)
+        if callable(set_phase):
+            set_phase("vocabulary_projection")
         selected = self.select_last_position(hidden)
         projected = None
         try:
@@ -326,6 +332,9 @@ class OLMo3DeviceGraph:
                     except Exception:
                         bounded_logits.close()
                         raise
+            set_phase = getattr(self.backend, "set_telemetry_phase", None)
+            if callable(set_phase):
+                set_phase("sampling")
             token_tensor = self.backend.sample_logits_device(
                 bounded_logits, temperature=temperature, top_k=top_k, top_p=top_p,
                 repeat_token_ids=repeat_token_ids, repeat_penalty=repeat_penalty,
