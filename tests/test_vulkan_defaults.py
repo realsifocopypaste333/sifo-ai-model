@@ -1841,3 +1841,81 @@ def test_vulkan_resident_tensor_release_rejects_underflow_instead_of_clamping():
     with pytest.raises(VulkanBackendError, match="invalid resident tensor release size"):
         backend._release_device_tensor(0)
     assert backend._resident_tensor_bytes == 0
+
+
+
+def test_vulkan_adapter_selection_prefers_physical_adapter():
+    from types import SimpleNamespace
+    from sifo.runtime.vulkan_backend import _request_vulkan_adapter
+
+    physical = SimpleNamespace(
+        info={"adapter_type": "DiscreteGpu", "description": "NVIDIA Vulkan"},
+        is_software=False,
+    )
+    calls = []
+
+    class GPU:
+        def request_adapter_sync(self, **kwargs):
+            calls.append(kwargs)
+            return physical
+
+    selected, software_fallback = _request_vulkan_adapter(
+        SimpleNamespace(gpu=GPU())
+    )
+
+    assert selected is physical
+    assert software_fallback is False
+    assert len(calls) == 1
+    assert calls[0]["force_fallback_adapter"] is False
+
+
+def test_vulkan_adapter_selection_uses_only_mesa_when_physical_missing():
+    from types import SimpleNamespace
+    from sifo.runtime.vulkan_backend import _request_vulkan_adapter
+
+    mesa = SimpleNamespace(
+        info={
+            "adapter_type": "CPU",
+            "description": "Mesa Vulkan",
+            "device": "llvmpipe (LLVM)",
+        },
+        is_software=True,
+    )
+    calls = []
+
+    class GPU:
+        def request_adapter_sync(self, **kwargs):
+            calls.append(kwargs)
+            return None if len(calls) == 1 else mesa
+
+    selected, software_fallback = _request_vulkan_adapter(
+        SimpleNamespace(gpu=GPU())
+    )
+
+    assert selected is mesa
+    assert software_fallback is True
+    assert [call["force_fallback_adapter"] for call in calls] == [False, True]
+
+
+def test_vulkan_adapter_selection_rejects_non_mesa_software_fallback():
+    from types import SimpleNamespace
+    import pytest
+    from sifo.runtime.vulkan_backend import VulkanBackendError, _request_vulkan_adapter
+
+    swiftshader = SimpleNamespace(
+        info={
+            "adapter_type": "CPU",
+            "description": "Google SwiftShader",
+            "device": "SwiftShader Device",
+        },
+        is_software=True,
+    )
+    calls = []
+
+    class GPU:
+        def request_adapter_sync(self, **kwargs):
+            calls.append(kwargs)
+            return None if len(calls) == 1 else swiftshader
+
+    with pytest.raises(VulkanBackendError, match="not Mesa"):
+        _request_vulkan_adapter(SimpleNamespace(gpu=GPU()))
