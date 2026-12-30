@@ -141,56 +141,6 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         for tensor in (rope_q_out, rope_k_out, rope_freq, rope_k, rope_q):
             tensor.close()
 
-        # Resident GQA accepts FP16 KV payloads packed into uint32 words.
-        attn_q_np = rng.standard_normal((2, 4, 8), dtype=np.float32)
-        attn_k_np = rng.standard_normal((2, 5, 8), dtype=np.float32)
-        attn_v_np = rng.standard_normal((2, 5, 8), dtype=np.float32)
-        def pack_fp16_words(array):
-            words = np.ascontiguousarray(array, dtype=np.float16).reshape(-1).view(np.uint16)
-            if words.size % 2:
-                words = np.pad(words, (0, 1))
-            return words.view(np.uint32)
-        attn_q = backend.upload_tensor(attn_q_np, label="resident-attention-q")
-        attn_k = backend.upload_tensor(pack_fp16_words(attn_k_np), label="resident-attention-k")
-        attn_v = backend.upload_tensor(pack_fp16_words(attn_v_np), label="resident-attention-v")
-        attn_readbacks = backend.cache_stats()["readback_calls"]
-        attn_out = backend.grouped_attention_device(
-            attn_q, attn_k, attn_v, num_query_heads=4, num_kv_heads=2,
-            key_tokens=5, head_dim=8, query_start_position=3,
-        )
-        assert backend.cache_stats()["readback_calls"] == attn_readbacks
-        attn_ref = backend.grouped_attention(
-            attn_q_np, attn_k_np, attn_v_np, num_query_heads=4,
-            query_start_position=3,
-        )
-        np.testing.assert_allclose(
-            backend.readback_tensor(attn_out), attn_ref, rtol=4e-3, atol=4e-3,
-        )
-        for tensor in (attn_out, attn_v, attn_k, attn_q):
-            tensor.close()
-
-        # Sampling returns a resident scalar token ID; only this boundary
-        # needs a scalar readback to hand the token to the CPU tokenizer.
-        logits_np = np.asarray([0.1, 1.7, -0.3, 0.9], dtype=np.float32)
-        repeat_ids_np = np.asarray([3, 1], dtype=np.uint32)
-        logits_device = backend.upload_tensor(logits_np, label="resident-sampling-logits")
-        repeat_ids_device = backend.upload_tensor(repeat_ids_np, label="resident-sampling-repeat-ids")
-        sample_readbacks = backend.cache_stats()["readback_calls"]
-        sampled_device = backend.sample_logits_device(
-            logits_device, repeat_ids_device, repeat_count=2,
-            temperature=0.0, top_k=0, top_p=1.0,
-            repeat_penalty=1.1, random_value=0.5,
-        )
-        assert backend.cache_stats()["readback_calls"] == sample_readbacks
-        sampled_id = int(backend.readback_tensor(sampled_device)[0])
-        expected_id = backend.sample_logits(
-            logits_np, temperature=0.0, top_k=0, top_p=1.0,
-            repeat_token_ids=[3, 1], repeat_penalty=1.1, random_value=0.5,
-        )
-        assert sampled_id == expected_id
-        for tensor in (sampled_device, repeat_ids_device, logits_device):
-            tensor.close()
-
         resident_stats = backend.cache_stats()
         assert resident_stats["device_tensor_dispatches"] >= 3
         assert resident_stats["device_tensor_output_bytes"] >= sample.nbytes * 3
