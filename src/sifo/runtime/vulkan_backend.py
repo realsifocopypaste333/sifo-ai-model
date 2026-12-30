@@ -1231,7 +1231,7 @@ class VulkanComputeBackend:
         if (
             keys.shape[0] != cache_capacity or not 1 <= key_tokens <= capacity
             or query.shape[2] != dim or query.shape[1] != num_query_heads
-            or num_query_heads % kv_heads or dim % 2
+            or num_query_heads % kv_heads or dim % 2 or dim > 256
             or not 0 <= cache_start_slot < capacity
             or query_start_position < 0 or key_start_position < 0
             or (sliding_window is not None and sliding_window < 1)
