@@ -25,7 +25,7 @@
     {
       "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
       "translation": "docs/id/BRANCHING-AND-CLEAN-SYNC.md",
-      "source_blob_sha": "54885fda819c54f52baa6e9d39ab69f615da2611"
+      "source_blob_sha": "54b4ccd9a36982cfb2e2bcfad4217edb06957f1b"
     },
     {
       "source": "docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
@@ -105,7 +105,7 @@
     {
       "source": "docs/OLMO-INFERENCE.md",
       "translation": "docs/id/OLMO-INFERENCE.md",
-      "source_blob_sha": "bfc90156ddff2e93c15d674532d850c1ae18ef65"
+      "source_blob_sha": "2482bb5d991291eb95e0178c70578a79b78d6aec"
     },
     {
       "source": "docs/OPERATIONS.md",
@@ -155,7 +155,7 @@
     {
       "source": "docs/VULKAN-SHADER-SPEC.md",
       "translation": "docs/id/VULKAN-SHADER-SPEC.md",
-      "source_blob_sha": "bb91c0ad8d0b60c9b1ca197a1c016e218b386da8"
+      "source_blob_sha": "9ee1565d49337d0e7b4fc2c321b2453cccb0412c"
     },
     {
       "source": "docs/VULKAN-SQLITE-RUNTIME.md",
@@ -200,7 +200,7 @@
     {
       "source": "wiki/_Sidebar.md",
       "translation": "wiki/id/_Sidebar.md",
-      "source_blob_sha": "64194a9032e9f426a0d5cea8e0444a8d4576a64e"
+      "source_blob_sha": "0eb804d8bde15bcd14f8dac94b4161e14cef642b"
     },
     {
       "source": "wiki/01-Project-Overview.md",
@@ -315,7 +315,7 @@
     {
       "source": "wiki/Home.md",
       "translation": "wiki/id/Home.md",
-      "source_blob_sha": "60eb6eab5e05db625efb9371a6f82f6cb3e6c16a"
+      "source_blob_sha": "8ea2ed68c18711061abda7ad79dab80c310bcfc9"
     },
     {
       "source": "workflows/README.md",
