@@ -1503,9 +1503,10 @@ def test_explicit_cpu_inference_is_rejected_when_vulkan_adapter_is_available(mon
     assert backend.closed is True
 
 
-def test_explicit_cpu_inference_is_allowed_when_no_vulkan_adapter_exists(monkeypatch):
+def test_explicit_cpu_inference_is_rejected_when_no_vulkan_adapter_exists(monkeypatch):
     import sys
     import types
+    import pytest
     from sifo.cli import _select_olmo3_backend
 
     module = types.ModuleType("sifo.runtime.vulkan_backend")
@@ -1514,9 +1515,8 @@ def test_explicit_cpu_inference_is_allowed_when_no_vulkan_adapter_exists(monkeyp
     module.VulkanComputeBackend = no_adapter
     monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
 
-    backend, report = _select_olmo3_backend(object(), "cpu", log=lambda _: None)
-    assert backend is None
-    assert report["reason"] == "cpu_only_hardware"
+    with pytest.raises(RuntimeError, match="P6 requires a Vulkan adapter"):
+        _select_olmo3_backend(object(), "cpu", log=lambda _: None)
 
 
 def test_explicit_cpu_inference_fails_closed_when_vulkan_probe_is_unsafe(monkeypatch):
