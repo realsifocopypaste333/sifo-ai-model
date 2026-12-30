@@ -1532,5 +1532,8 @@ class OLMo3CPUReferenceGraph:
         )
         self._position = 0
         self.last_generated_token_ids = ()
+        record_kv = getattr(self.backend, "record_host_kv_bytes", None)
+        if callable(record_kv):
+            record_kv(0)
 
 
