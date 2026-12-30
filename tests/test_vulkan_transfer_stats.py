@@ -115,3 +115,13 @@ def test_device_buffer_high_water_records_largest_accounted_allocation():
     VulkanComputeBackend._record_device_high_water(backend)
 
     assert backend._stats["peak_device_buffer_bytes"] == 7168
+
+def test_host_kv_current_and_peak_bytes_are_reported():
+    backend = _counter_backend()
+    backend._stats.update({"host_kv_bytes": 0, "peak_host_kv_bytes": 0})
+    VulkanComputeBackend.record_host_kv_bytes(backend, 1024)
+    VulkanComputeBackend.record_host_kv_bytes(backend, 4096)
+    VulkanComputeBackend.record_host_kv_bytes(backend, 512)
+
+    assert backend._stats["host_kv_bytes"] == 512
+    assert backend._stats["peak_host_kv_bytes"] == 4096
