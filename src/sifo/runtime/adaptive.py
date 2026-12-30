@@ -15,7 +15,6 @@ class MemoryAdmissionError(RuntimeError):
 
 class ExecutionMode(str, Enum):
     VULKAN = "vulkan"
-    CPU = "cpu"
 
 
 @dataclass(frozen=True)
@@ -107,7 +106,7 @@ class AdaptiveRuntimeController:
                 * config.head_dim * config.bytes_per_kv_element)
 
     def plan_execution(self, config, *, prompt_tokens, max_new_tokens, activation_bytes,
-                       batch_size=1, allow_cpu=True):
+                       batch_size=1):
         if prompt_tokens < 1 or max_new_tokens < 1 or activation_bytes < 0:
             raise ValueError("prompt/max tokens must be positive and activation bytes nonnegative")
         context = prompt_tokens + max_new_tokens
@@ -130,23 +129,21 @@ class AdaptiveRuntimeController:
                 return ExecutionStrategy(ExecutionMode.VULKAN, context, kv,
                     config.bytes_per_weight_layer, activation_bytes, host_budget, device_budget,
                     "UMA shared-memory admission passed")
-            if allow_cpu and host_need <= host_budget:
-                return ExecutionStrategy(ExecutionMode.CPU, context, kv,
-                    config.bytes_per_cpu_layer, activation_bytes, host_budget, 0,
-                    "UMA device budget insufficient; CPU path fits host budget")
-            raise MemoryAdmissionError("request exceeds shared UMA/host memory budget")
+            raise MemoryAdmissionError(
+                "Vulkan UMA/software working set exceeds the shared host-memory budget; "
+                "ordinary CPU model-arithmetic fallback is disabled"
+            )
 
         if hw.device_available_bytes > 0 and device_need <= device_budget:
             return ExecutionStrategy(ExecutionMode.VULKAN, context, kv,
                 config.bytes_per_weight_layer, activation_bytes, host_budget, device_budget,
                 "Vulkan working set and KV cache fit queried device budget")
-        if allow_cpu and host_need <= host_budget:
-            return ExecutionStrategy(ExecutionMode.CPU, context, kv,
-                config.bytes_per_cpu_layer, activation_bytes, host_budget, 0,
-                "Vulkan budget insufficient or unavailable; CPU path fits host budget")
         raise MemoryAdmissionError(
-            f"request rejected: host need {host_need} / budget {host_budget}; "
-            f"device need {device_need} / budget {device_budget}")
+            f"Vulkan admission rejected: host staging need {host_need} / budget {host_budget}; "
+            f"device working-set need {device_need} / budget {device_budget}. "
+            "When no compatible physical Vulkan GPU exists, select Mesa Lavapipe/llvmpipe; "
+            "ordinary CPU model-arithmetic fallback is disabled."
+        )
 
 
 def linux_hardware_snapshot(*, device_local_budget_bytes=0, device_local_usage_bytes=0,
