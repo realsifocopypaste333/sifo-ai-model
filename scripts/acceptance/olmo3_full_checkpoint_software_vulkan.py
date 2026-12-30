@@ -216,12 +216,25 @@ def main() -> int:
         })
         return 1
     finally:
+        cleanup_errors = []
         if model is not None:
-            model.close()
+            try:
+                model.close()
+            except Exception as exc:
+                cleanup_errors.append(f"model cleanup: {type(exc).__name__}: {exc}")
         if backend is not None:
-            report.setdefault("backend_stats", backend.cache_stats())
-            report.setdefault("adapter", dict(backend.adapter_info))
-            backend.close()
+            try:
+                report.setdefault("backend_stats", backend.cache_stats())
+                report.setdefault("adapter", dict(backend.adapter_info))
+            except Exception as exc:
+                cleanup_errors.append(f"telemetry capture: {type(exc).__name__}: {exc}")
+            try:
+                backend.close()
+            except Exception as exc:
+                cleanup_errors.append(f"backend cleanup: {type(exc).__name__}: {exc}")
+        if cleanup_errors:
+            report["cleanup_errors"] = cleanup_errors
+            report["ok"] = False
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(
             json.dumps(report, indent=2, sort_keys=True) + "\n",
