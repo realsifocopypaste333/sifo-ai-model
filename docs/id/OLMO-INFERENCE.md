@@ -34,7 +34,7 @@ VulkanComputeBackend adalah backend komputasi model yang wajib. Pemilihan adapte
 4. Terapkan semua operator OLMo 3 dan pola attention SWA/full berulang.
 5. Cocokkan logits dengan implementasi Transformers resmi yang dipatok pada prompt deterministik.
 6. Validasi tiap operator Vulkan terhadap referensi.
-7. Hasilkan teks nyata dari prompt melalui SQLite pada perangkat target Vulkan bila graf GPU lengkap telah tersedia.
+7. Hasilkan teks nyata dari prompt melalui SQLite pada perangkat Vulkan target.
 8. Ukur peak RSS, heap Vulkan, KV cache, latensi, dan token per detik.
 9. Validasi chat multi-giliran dan perilaku tool call melalui API SIFO/Hermes bridge bila fitur tersebut diaktifkan.
 
