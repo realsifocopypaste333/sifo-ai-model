@@ -99,6 +99,10 @@ def test_device_generation_repeated_sessions_close_every_owned_tensor_and_emit_t
     assert [event["operation"] for event in timings].count("sampling") == 6
     assert [event["operation"] for event in timings].count("decode_forward") == 4
     assert all(event["elapsed_seconds"] >= 0 for event in timings)
+    assert all("dispatches_delta" in event for event in timings)
+    assert all("upload_bytes_delta" in event for event in timings)
+    assert all("readback_bytes_delta" in event for event in timings)
+    assert all("queue_wait_calls_delta" in event for event in timings)
 
 
 def test_device_generation_closes_session_when_timing_callback_raises():
