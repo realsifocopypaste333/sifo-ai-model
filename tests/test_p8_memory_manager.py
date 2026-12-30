@@ -108,7 +108,7 @@ def test_uma_optional_caches_share_remaining_physical_capacity():
     assert plan.remaining_device_bytes == 24
 
 
-def test_disk_cache_is_disposable_but_respects_free_space_reserve():
+def test_disposable_disk_cache_is_rejected_without_blocking_inference():
     manager = HierarchicalMemoryManager(
         MemorySnapshot(host_available_bytes=1000, disk_free_bytes=1000),
         host_safety_fraction=0,
@@ -116,14 +116,13 @@ def test_disk_cache_is_disposable_but_respects_free_space_reserve():
         disk_reserve_bytes=200,
     )
     plan = manager.plan(MemoryDemand(
-        disk_cache_bytes=300,
         optional_caches=(
-            CacheCandidate("projection-sidecar", MemoryTier.DISK, 400, priority=1),
+            CacheCandidate("projection-sidecar", MemoryTier.DISK, 900, priority=1),
         ),
     ))
-    assert plan.disk_mandatory_bytes == 300
     assert plan.admitted_caches == ()
     assert plan.rejected_caches[0][0] == "projection-sidecar"
+    assert plan.remaining_disk_bytes == 800
 
 
 def test_invalid_snapshots_and_demands_are_rejected():
