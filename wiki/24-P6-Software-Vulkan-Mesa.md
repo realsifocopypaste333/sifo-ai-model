@@ -12,7 +12,7 @@ Only the absence of a usable physical Vulkan GPU permits software-adapter select
 
 **PARTIAL PASS — not complete.** The previous full-checkpoint run covers SQLite integrity, final hidden-state/logits parity and deterministic generated-token parity. Follow-up code now adds all-layer intermediate parity capture, physical-first/Mesa-second adapter selection, fail-closed Vulkan adapter policy, fault-propagation unit tests, and cold/warm prefill plus decode/sampling timing capture.
 
-These follow-up changes still require exact-commit CI evidence. Full-checkpoint fault injection, repeated-session/cancellation cleanup with allocation accounting, and review of a sufficiently sampled software-driver benchmark remain acceptance gates. Do not claim P6 complete until the current branch workflow and its artifact pass every gate.
+The full-checkpoint runner now includes four injected Vulkan failures with a CPU-arithmetic guard, resident-allocation accounting, repeated successful sessions, exception/cancellation cleanup, all-layer parity, and cold/warm prefill plus decode/sampling performance measurements. These gates are implemented but not yet accepted: the exact current commit's workflow must pass and its artifact must show all 16 layer matches, four fault-injection passes, stable lifecycle accounting, and adequate benchmark samples. Do not claim P6 complete before that evidence exists.
 
 ## Entry points
 
