@@ -130,6 +130,37 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         resident_weight.close()
         resident_input.close()
 
+        # Resident tiled projection keeps activation, weight shards, and
+        # intermediate outputs on Vulkan until the explicit final readback.
+        tiled_left_np = rng.standard_normal((5, 12), dtype=np.float32)
+        tiled_right_np = rng.standard_normal((12, 19), dtype=np.float32)
+        tiled_left = backend.upload_tensor(tiled_left_np, label="tiled-projection-input")
+        tiled_weight_a = backend.upload_tensor(
+            tiled_right_np[:, :7], label="tiled-projection-weight-a"
+        )
+        tiled_weight_b = backend.upload_tensor(
+            tiled_right_np[:, 7:], label="tiled-projection-weight-b"
+        )
+        readbacks_before_tiled = backend.cache_stats()["readback_calls"]
+        tiled_outputs = backend.matmul_device_tiled(
+            tiled_left, (tiled_weight_a, tiled_weight_b),
+            weight_format="float32", output_features=19,
+        )
+        assert len(tiled_outputs) == 2
+        assert backend.cache_stats()["readback_calls"] == readbacks_before_tiled
+        tiled_result = np.concatenate(
+            [backend.readback_tensor(part) for part in tiled_outputs], axis=1
+        )
+        np.testing.assert_allclose(
+            tiled_result, tiled_left_np @ tiled_right_np, rtol=2e-4, atol=2e-4
+        )
+        assert backend.cache_stats()["matmul_tiled_device_dispatches"] >= 2
+        for part in tiled_outputs:
+            part.close()
+        tiled_weight_b.close()
+        tiled_weight_a.close()
+        tiled_left.close()
+
         added = backend.add(sample, sample * 2.0)
         np.testing.assert_allclose(added, sample * 3.0, rtol=1e-6, atol=1e-6)
         multiplied = backend.multiply(sample, sample)
