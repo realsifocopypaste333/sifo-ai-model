@@ -13,22 +13,31 @@ class _CompletedQueue:
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_native_launcher_prefers_vulkan_with_safe_cpu_fallback_by_default():
+def test_native_launcher_requires_physical_first_vulkan_or_mesa_without_cpu_fallback():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     startup = (ROOT / "packaging/start.sh").read_text(encoding="utf-8")
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
 
     assert 'default=os.environ.get("SIFO_BACKEND", "vulkan")' in cli
+    assert 'choices=("auto", "vulkan")' in cli
+    assert "auto: benchmark and may fall back to CPU" not in cli
     assert 'BACKEND="vulkan"' in startup
     assert 'SIFO_BACKEND || true' in startup
     assert 'GPU policy: Vulkan REQUIRED' in startup
     assert 'SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"' in installer
-    assert 'if [[ "$SIFO_BACKEND" == "vulkan" || "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]' in installer
+    assert 'auto|vulkan) ;;' in installer
+    assert 'auto|vulkan) ;;' in startup
+    assert "CPU model-arithmetic fallback is disabled" in installer
+    assert "CPU fallback on memory" not in startup
     assert 'export SIFO_BACKEND' in installer
     assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
     assert "free-VRAM" in installer
     assert 'model_cache_bypasses' in cli
     assert 'Vulkan selected but the startup smoke test produced no GPU dispatch' in cli
+    assert "Native OLMo service has no Vulkan backend" in cli
+    executor = (ROOT / "src/sifo/runtime/ollama_native_executor.py").read_text(encoding="utf-8")
+    assert "auto_fallback_to_cpu" not in executor
+    assert "retrying this request" not in executor
     backend = (ROOT / "src/sifo/runtime/vulkan_backend.py").read_text(encoding="utf-8")
     assert 'SIFO_VULKAN_MAX_BINDING_MIB", 128' in backend
     assert '128 MiB default, capped by hardware limits' in installer
