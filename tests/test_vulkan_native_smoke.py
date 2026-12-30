@@ -518,7 +518,12 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
                 return tiny_norms[index]
 
             def linear(self, tensor_name, inputs, backend=None):
-                return inputs @ tiny_weights[tensor_name].T
+                # The Vulkan projector consumes checkpoint BF16 words. Keep the
+                # CPU oracle on those exact source values rather than comparing
+                # BF16 device weights against the pre-quantized FP32 generator.
+                words = tiny_bf16_tiles[tensor_name]
+                weight = (words.astype(np.uint32) << 16).view(np.float32)
+                return inputs @ weight.T
 
             def embedding_rows(self, token_ids):
                 return token_embeddings[np.asarray(tuple(token_ids), dtype=np.int64)]
