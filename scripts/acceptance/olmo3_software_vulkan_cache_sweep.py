@@ -57,6 +57,15 @@ def _validate_report(report: dict[str, Any], budget_mib: int) -> None:
         raise RuntimeError(f"{budget_mib} MiB acceptance failed gates: {', '.join(failed)}")
     if report.get("qualification_scope") != "P6-SOFTWARE":
         raise RuntimeError(f"{budget_mib} MiB report has an unexpected qualification scope")
+    effective_budget = int(report.get("device_memory_budget_bytes", 0))
+    requested_budget = budget_mib * 1024 * 1024
+    if effective_budget <= 0 or effective_budget > requested_budget:
+        raise RuntimeError(
+            f"{budget_mib} MiB report has an invalid effective RAM budget: "
+            f"{effective_budget} bytes"
+        )
+    if report.get("memory_budget_source") != "linux-host-ram-software-cache-budget":
+        raise RuntimeError(f"{budget_mib} MiB run did not use the opt-in software RAM budget")
     adapter = report.get("adapter") or {}
     identity = " ".join(str(adapter.get(key, "")) for key in ("description", "device", "vendor")).casefold()
     if "mesa" not in identity or not any(driver in identity for driver in ("llvmpipe", "lavapipe")):
@@ -77,6 +86,7 @@ def _compact_result(budget_mib: int, report: dict[str, Any], wall_seconds: float
     return {
         "budget_mib_requested": budget_mib,
         "budget_bytes_effective": int(report.get("device_memory_budget_bytes", 0)),
+        "device_allocation_limit_bytes": int(report.get("device_allocation_limit_bytes", 0)),
         "cache_limit_bytes": int(stats.get("weight_cache_limit_bytes", 0)),
         "cache_resident_bytes": int(stats.get("weight_cache_bytes", 0)),
         "cache_hits": hits,
