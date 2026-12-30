@@ -1661,7 +1661,7 @@ def test_vulkan_matmul_device_accepts_bf16_and_packed_int8_weights():
     )
     left = DeviceTensor(Buffer(), (1, 4), np.float32, 16, id(device), "left")
     bf16 = DeviceTensor(Buffer(), (4, 2), np.uint16, 16, id(device), "bf16")
-    packed_int8 = DeviceTensor(Buffer(), (4,), np.uint32, 16, id(device), "int8")
+    packed_int8 = DeviceTensor(Buffer(), (2,), np.uint32, 8, id(device), "int8")
     assert backend.matmul_device(left, bf16, weight_format="bfloat16").shape == (1, 2)
     assert backend.matmul_device(
         left, packed_int8, weight_format="int8", output_features=1
