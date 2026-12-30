@@ -182,6 +182,24 @@ def main() -> int:
         token_match = cpu_token_ids == device_token_ids
 
         stats = backend.cache_stats()
+        report["backend_stats"] = stats
+        expected_sampling_readback_bytes = (
+            len(device_token_ids) * np.dtype(np.uint32).itemsize
+        )
+        actual_sampling_readback_bytes = int(
+            stats.get("transfer_sampling_device_tensor_readback_bytes", 0)
+        )
+        if actual_sampling_readback_bytes != expected_sampling_readback_bytes:
+            raise RuntimeError(
+                "resident sampler readback contract failed: expected "
+                f"{expected_sampling_readback_bytes} scalar-token bytes, observed "
+                f"{actual_sampling_readback_bytes}"
+            )
+        if int(stats.get("model_cache_runtime_fallbacks", 0)) != 0:
+            raise RuntimeError("Vulkan model-cache runtime fallback was observed")
+        if int(stats.get("host_kv_bytes", 0)) != 0:
+            raise RuntimeError("host-resident KV state was observed on the device path")
+
         report.update({
             "ok": bool(hidden_match and logits_match and token_match),
             "upstream_revision": checkpoint.provenance.get("upstream_revision"),
@@ -215,14 +233,14 @@ def main() -> int:
                 "qualify physical GPU execution, hardware performance, or acceleration."
             ),
         })
-        return 0 if report["ok"] else 1
+        exit_code = 0 if report["ok"] else 1
     except Exception as exc:
         report.update({
             "error_type": type(exc).__name__,
             "error": str(exc),
             "elapsed_seconds": time.perf_counter() - started,
         })
-        return 1
+        exit_code = 1
     finally:
         cleanup_errors = []
         if model is not None:
@@ -243,12 +261,14 @@ def main() -> int:
         if cleanup_errors:
             report["cleanup_errors"] = cleanup_errors
             report["ok"] = False
+            exit_code = 1
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(
             json.dumps(report, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
         print(json.dumps(report, indent=2, sort_keys=True))
+    return exit_code
 
 
 if __name__ == "__main__":
