@@ -19,7 +19,7 @@ jobs:
   p6-software-vulkan:
     name: Full SQLite checkpoint on Mesa software Vulkan
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 300
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -89,7 +89,7 @@ jobs:
             --model-id olmo3-1b-stage4-instruct \
             --prompt "Hello. Briefly explain what SQLite is." \
             --max-prompt-tokens 4 \
-            --decode-tokens 2 \
+            --decode-tokens 5 \
             --tensor-cache-mib 48 \
             --output "$SIFO_HOME/logs/p6-software-vulkan.json"
 
