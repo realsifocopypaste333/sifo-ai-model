@@ -147,3 +147,50 @@ def test_forward_layer_callback_observes_each_pre_norm_layer_output():
     assert not result.closed
     result.close()
     initial.close()
+
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "missing kernel",
+        "allocation failure",
+        "dispatch failure",
+        "device lost",
+    ],
+)
+def test_forward_propagates_vulkan_fault_and_invalidates_kv_without_cpu_retry(fault):
+    device = object()
+    hidden, _ = _tensor(device, (1, 4), np.float32)
+    graph = _bare_graph(device)
+    graph._closed = False
+    graph.profile = SimpleNamespace(hidden_size=4, layers=2, rms_norm_eps=1e-5)
+    graph.context_tokens = 8
+    graph._position = 0
+
+    class Cache:
+        def __init__(self):
+            self.reset_calls = 0
+
+        def reset(self, *, start_position=0):
+            assert start_position == 0
+            self.reset_calls += 1
+
+    graph._caches = [Cache(), Cache()]
+    callback_calls = []
+
+    def injected_vulkan_failure(*_args):
+        raise RuntimeError(f"injected Vulkan {fault}")
+
+    graph._run_layer = injected_vulkan_failure
+
+    with pytest.raises(RuntimeError, match=fault):
+        graph.forward(
+            hidden,
+            layer_callback=lambda *_args: callback_calls.append(True),
+        )
+
+    assert graph.position == 0
+    assert [cache.reset_calls for cache in graph._caches] == [1, 1]
+    assert callback_calls == []
+    hidden.close()
