@@ -350,7 +350,7 @@ Jika installer berhenti sebelum layanan dijalankan, instalasi belum selesai mesk
 | Python terlalu lama | Versi Python di bawah 3.11 | Pasang Python yang didukung dan paket venv. |
 | curl/wget hilang | Alat unduh tidak tersedia | Pasang prasyarat Debian. |
 | Disk tidak cukup | Ruang unduh dan perakitan tidak mencukupi | Kosongkan ruang atau gunakan filesystem lebih besar; ikuti preflight installer. |
-| Probe Vulkan gagal | Driver, loader, atau adapter tidak tersedia | Gunakan CPU fallback kecuali Vulkan wajib. |
+| Probe Vulkan gagal | Driver, loader, atau adapter tidak tersedia | Perbaiki driver Vulkan fisik atau pasang Mesa Lavapipe/llvmpipe; SIFO tidak fallback ke komputasi model CPU. |
 | Port sudah dipakai | Proses lain memakai port yang dikonfigurasi | Periksa proses sebelum memilih SIFO_PORT lain. |
 | Verifikasi model gagal | Unduhan atau database tidak lengkap/rusak | Pertahankan log dan bagian unduhan untuk diagnosis. |
 | sifo-start tidak ditemukan | ~/.local/bin belum ada di PATH | Tambahkan ke PATH atau panggil dengan path lengkap. |
