@@ -173,6 +173,10 @@ def test_backend_close_waits_for_queue_before_destroying_cached_and_scratch_buff
 
     backend = SimpleNamespace(
         _lock=RLock(),
+        _close_lock=RLock(),
+        _close_complete=False,
+        _factory_closed=False,
+        _resident_tensor_bytes=0,
         _closed=False,
         _weight_cache={"weight": (TrackingBuffer("weight"), 16)},
         _weight_cache_bytes=16,
@@ -220,6 +224,10 @@ def test_backend_close_preserves_buffers_when_queue_completion_fails():
     scratch = TrackingBuffer()
     backend = SimpleNamespace(
         _lock=RLock(),
+        _close_lock=RLock(),
+        _close_complete=False,
+        _factory_closed=False,
+        _resident_tensor_bytes=0,
         _closed=False,
         _weight_cache={"weight": (weight, 16)},
         _weight_cache_bytes=16,
@@ -326,6 +334,10 @@ def test_backend_close_releases_backend_lock_before_tensor_factory_callbacks():
 
     backend = SimpleNamespace(
         _lock=RLock(),
+        _close_lock=RLock(),
+        _close_complete=False,
+        _factory_closed=False,
+        _resident_tensor_bytes=0,
         _closed=False,
         _weight_cache={},
         _weight_cache_bytes=0,
@@ -373,6 +385,10 @@ def test_backend_close_preserves_caches_and_allows_retry_when_tensor_retirement_
     scratch = TrackingBuffer("scratch")
     backend = SimpleNamespace(
         _lock=RLock(),
+        _close_lock=RLock(),
+        _close_complete=False,
+        _factory_closed=False,
+        _resident_tensor_bytes=0,
         _closed=False,
         _weight_cache={"weight": (weight, 16)},
         _weight_cache_bytes=16,
