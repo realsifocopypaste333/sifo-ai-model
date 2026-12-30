@@ -233,8 +233,14 @@ class OLMo3DeviceGraph:
     def forward(
         self, hidden: DeviceTensor, *, start_position: int | None = None,
         cancel_event: Any | None = None,
+        layer_callback: Callable[[int, DeviceTensor], None] | None = None,
     ) -> DeviceTensor:
-        """Run one causal prefill chunk; return final-layer hidden states on-device."""
+        """Run one causal prefill chunk; return final-layer hidden states on-device.
+
+        layer_callback is synchronous, receives each pre-final-norm layer output,
+        and is reserved for explicit parity instrumentation. The callback must
+        not retain or close the borrowed tensor.
+        """
         if self._closed:
             raise OLMo3DeviceGraphError("device graph is closed")
         if cancel_event is not None and not callable(getattr(cancel_event, "is_set", None)):
@@ -263,6 +269,8 @@ class OLMo3DeviceGraph:
             for layer in range(self.profile.layers):
                 check_cancelled()
                 next_hidden = self._run_layer(layer, current, position)
+                if layer_callback is not None:
+                    layer_callback(layer, next_hidden)
                 if owns_current:
                     current.close()
                 current = next_hidden
