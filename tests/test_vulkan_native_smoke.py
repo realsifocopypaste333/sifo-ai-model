@@ -116,6 +116,25 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
 
         # The resident path chains two real Vulkan dispatches without reading
         # the intermediate SiLU result back to NumPy.
+        # P4 prerequisites: resident reshape is a GPU copy and FP16 cache
+        # conversion is a Vulkan compute dispatch, never a host readback.
+        cast_source = backend.upload_tensor(
+            np.linspace(-2.0, 2.0, 24, dtype=np.float32).reshape(3, 8),
+            label="p4-fp16-cast-source",
+        )
+        cast_before = backend.cache_stats()["readback_calls"]
+        cast_half = backend.cast_device(cast_source, np.float16)
+        cast_reshaped = backend.reshape_device(cast_half, (2, 3, 4))
+        assert backend.cache_stats()["readback_calls"] == cast_before
+        cast_actual = backend.readback_tensor(cast_reshaped)
+        cast_expected = np.linspace(-2.0, 2.0, 24, dtype=np.float32).astype(
+            np.float16
+        ).reshape(2, 3, 4)
+        np.testing.assert_array_equal(cast_actual, cast_expected)
+        cast_reshaped.close()
+        cast_half.close()
+        cast_source.close()
+
         resident_input = backend.upload_tensor(sample, label="resident-input")
         resident_weight = backend.upload_tensor(norm_weight, label="resident-rms-weight")
         device_params_before = backend.cache_stats().get(
