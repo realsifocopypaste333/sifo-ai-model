@@ -116,7 +116,7 @@ def _compact_orchestration_guidance(
         stage_labels = []
     lines = [
         f"[SIFO ROUTE] Intent={intent}; depth={depth}; evidence={evidence}.",
-        "Use user's language and supplied evidence; cite supplied IDs/URLs; state gaps; never invent facts.",
+        "Use user's language and supplied evidence; cite IDs/URLs; state gaps; never invent facts.",
         "Answer blueprint: " + (" -> ".join(stage_labels) if stage_labels else "understand -> evidence -> compose -> verify."),
         "Composition choices: preserve requested format; choose suitable structure/depth.",
     ]
