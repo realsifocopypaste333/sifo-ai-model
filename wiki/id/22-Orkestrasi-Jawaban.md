@@ -84,3 +84,19 @@ Audit format setelah generasi memeriksa judul, tabel Markdown, struktur bagian, 
 ## Daftar isi WikiPro untuk artikel referensi panjang
 
 Artikel WikiPro yang substantif menempatkan daftar isi ringkas dua kolom di kanan atas, setelah lead dan tabel fakta. Setiap entri menaut ke heading bagian yang benar-benar ada, dengan tiga hingga enam entri yang berguna. Pada layar sempit, blok berubah menjadi lebar penuh di atas bagian pertama. Jawaban singkat, terjemahan, draft siap salin, kode saja, dan format eksplisit dari pengguna tetap dikecualikan. Audit struktur memeriksa heading dan anchor saja; audit tidak membuktikan akurasi faktual.
+
+## Jawaban cepat dengan kualitas WikiPro
+
+Perilaku default Native Chat adalah **cepat dan langsung terlebih dahulu, lalu terperinci ketika pertanyaan memang membutuhkannya**. Kalimat pembuka harus menjawab pertanyaan terbaru, bukan memperkenalkan pengantar panjang atau menceritakan perencanaan internal.
+
+- Fakta dan definisi sederhana: jawaban ringkas, diikuti konteks yang benar-benar diperlukan.
+- Pertanyaan pengetahuan substantif: artikel referensi WikiPro profesional dengan lead yang jelas, ikhtisar berguna, bagian terstruktur, serta sumber dan batasan.
+- Pertanyaan terkini atau diperdebatkan: ringkasan langsung yang didukung bukti bertanggal dan benar-benar diambil, dengan kualifikasi yang jelas.
+- Pemrograman dan troubleshooting: diagnosis atau implementasi konkret terlebih dahulu, kemudian langkah verifikasi dan pernyataan jujur tentang apa yang sudah atau belum diuji.
+- Pertanyaan lanjutan: pertahankan topik aktif dan konteks proyek yang sudah diketahui; jangan meminta pengguna mengulangi informasi yang masih tersedia.
+
+Pencarian adalah alat untuk memperoleh bukti, bukan ritual. Gunakan pengetahuan lokal yang telah ditinjau terlebih dahulu ketika diaktifkan, dan gunakan riset web terbatas ketika kebaruan, permintaan sumber eksplisit, atau cakupan lokal yang lemah membuatnya perlu. Jangan menunda jawaban sederhana dengan pencarian yang tidak diperlukan. Jangan pernah mengarang kutipan atau menyiratkan bahwa cuplikan/halaman telah diperiksa jika kenyataannya tidak.
+
+Model harus membedakan fakta, interpretasi, dan ketidakpastian. Jika hanya sebagian jawaban yang didukung, segera berikan bagian tersebut dan tunjukkan celah bukti secara tepat. Sesuaikan bahasa dan kedalaman dengan permintaan pengguna. Format artikel WikiPro berlaku untuk artikel referensi substantif, bukan untuk balasan percakapan singkat, terjemahan, output kode saja, perhitungan, atau draft siap salin.
+
+Evaluasi performa harus mengukur waktu hingga jawaban berguna pertama dan latensi dari awal hingga akhir secara terpisah dari latensi routing sebelum inferensi, bersama akurasi faktual, integritas sumber, relevansi, kelengkapan, kualitas bahasa, dan kepatuhan format. Ini adalah target dan kontrak penerimaan yang terdokumentasi, bukan klaim bahwa seluruh target sudah tercapai.
