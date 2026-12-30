@@ -1,6 +1,15 @@
 from pathlib import Path
 
 
+class _CompletedQueue:
+    """Fake queue whose submitted work is already complete."""
+
+    def on_submitted_work_done_sync(self):
+        return None
+
+
+
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -219,6 +228,8 @@ def test_vulkan_batch_one_benchmark_checks_correctness_and_releases_temporary_we
         def finish(self): return self.compute_pass
 
     class FakeQueue:
+        def on_submitted_work_done_sync(self):
+            return None
         def write_buffer(self, buffer, offset, data):
             raw = memoryview(data).cast("B")
             buffer.data[offset:offset + len(raw)] = raw
@@ -339,6 +350,8 @@ def test_vulkan_backend_reuses_device_weight_buffer_and_scratch(monkeypatch):
             return self.compute_pass
 
     class FakeQueue:
+        def on_submitted_work_done_sync(self):
+            return None
         def write_buffer(self, buffer, offset, data):
             raw = memoryview(data).cast("B")
             buffer.data[offset:offset + len(raw)] = raw
@@ -549,6 +562,8 @@ def test_vulkan_bf16_weights_are_packed_and_accumulated_as_fp32(monkeypatch):
         def finish(self): return self.compute_pass
 
     class FakeQueue:
+        def on_submitted_work_done_sync(self):
+            return None
         def write_buffer(self, buffer, offset, data):
             raw = memoryview(data).cast("B")
             buffer.data[offset:offset+len(raw)] = raw
@@ -695,6 +710,8 @@ def test_vulkan_bf16_odd_element_tile_packing_preserves_padding_and_values(monke
             return self.pass_
         def finish(self): return self.pass_
     class Queue:
+        def on_submitted_work_done_sync(self):
+            return None
         def write_buffer(self,b,o,d):
             raw=memoryview(d).cast("B")
             b.data[o:o+len(raw)]=raw
@@ -773,6 +790,8 @@ def test_vulkan_bind_group_cache_is_cleared_when_scratch_buffer_grows(monkeypatc
             return self.p
         def finish(self): return self.p
     class Queue:
+        def on_submitted_work_done_sync(self):
+            return None
         def write_buffer(self,b,o,d):
             raw=memoryview(d).cast("B")
             b.data[o:o+len(raw)]=raw
@@ -921,7 +940,7 @@ def test_vulkan_backend_releases_device_when_pipeline_initialization_fails(monke
             "max_storage_buffer_binding_size": 1024 * 1024,
             "max_compute_workgroups_per_dimension": 65535,
         }
-        queue = object()
+        queue = _CompletedQueue()
 
         def destroy(self):
             state["destroyed"] = True
@@ -960,7 +979,7 @@ def test_vulkan_discrete_gpu_budget_scales_past_2gib_and_keeps_headroom(monkeypa
             "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
             "max_compute_workgroups_per_dimension": 65535,
         }
-        queue = object()
+        queue = _CompletedQueue()
         def destroy(self):
             pass
 
@@ -1009,7 +1028,7 @@ def test_vulkan_2gib_dedicated_gpu_can_reserve_the_complete_1222mib_model(monkey
             "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
             "max_compute_workgroups_per_dimension": 65535,
         }
-        queue = object()
+        queue = _CompletedQueue()
         def destroy(self):
             pass
 
@@ -1055,7 +1074,7 @@ def test_vulkan_dedicated_budget_uses_live_free_vram_not_physical_total(monkeypa
             "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
             "max_compute_workgroups_per_dimension": 65535,
         }
-        queue = object()
+        queue = _CompletedQueue()
         def destroy(self):
             pass
 
@@ -1107,7 +1126,7 @@ def test_vulkan_accepts_gpu_below_two_gib_and_uses_live_working_set_budget(monke
             "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
             "max_compute_workgroups_per_dimension": 65535,
         }
-        queue = object()
+        queue = _CompletedQueue()
         def destroy(self):
             pass
 
@@ -1335,7 +1354,7 @@ def test_vulkan_resident_cache_budget_keeps_space_for_three_live_tiles(monkeypat
             "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
             "max_compute_workgroups_per_dimension": 65535,
         }
-        queue = object()
+        queue = _CompletedQueue()
         def destroy(self):
             pass
 
@@ -1381,7 +1400,7 @@ def test_vulkan_integrated_gpu_keeps_a_conservative_shared_memory_budget(monkeyp
             "max_storage_buffer_binding_size": 1024 * 1024 * 1024,
             "max_compute_workgroups_per_dimension": 65535,
         }
-        queue = object()
+        queue = _CompletedQueue()
 
         def destroy(self):
             pass
@@ -1528,6 +1547,8 @@ def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
             self.destroyed = True
 
     class Queue:
+        def on_submitted_work_done_sync(self):
+            return None
         def __init__(self):
             self.writes = []
             self.submissions = []
@@ -1627,6 +1648,8 @@ def test_vulkan_matmul_device_accepts_bf16_and_packed_int8_weights():
             pass
 
     class Queue:
+        def on_submitted_work_done_sync(self):
+            return None
         def write_buffer(self, *args):
             pass
         def submit(self, *args):
