@@ -110,8 +110,9 @@ def test_device_generation_closes_session_when_timing_callback_raises():
     model = _model(graphs)
     backend = _Backend()
 
-    def fail_timing(_event):
-        raise RuntimeError("timing sink failed")
+    def fail_timing(event):
+        if event["operation"] == "prefill":
+            raise RuntimeError("timing sink failed")
 
     with pytest.raises(RuntimeError, match="timing sink failed"):
         model.generate_device(
