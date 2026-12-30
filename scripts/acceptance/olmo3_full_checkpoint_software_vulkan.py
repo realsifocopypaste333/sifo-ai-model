@@ -281,6 +281,10 @@ def main() -> int:
             "generation_wall_seconds": float(generation_wall_seconds),
             "measured_generation_tokens": len(device_token_ids),
             "generation_tokens_per_second": (
+                float(len(device_token_ids) / generation_wall_seconds)
+                if generation_wall_seconds > 0 else 0.0
+            ),
+            "compute_phase_tokens_per_second": (
                 float(len(device_token_ids) / timed_seconds) if timed_seconds > 0 else 0.0
             ),
             "dispatches": int(stats.get("dispatches", 0)),
