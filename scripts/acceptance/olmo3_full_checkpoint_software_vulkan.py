@@ -131,6 +131,14 @@ def main() -> int:
                 prompt_tensor.close()
             device_graph.close()
 
+        if device_hidden.shape != cpu_hidden.shape:
+            raise RuntimeError(
+                f"hidden-state shape mismatch: Vulkan {device_hidden.shape}, CPU {cpu_hidden.shape}"
+            )
+        if device_logits.shape != cpu_logits.shape:
+            raise RuntimeError(
+                f"logits shape mismatch: Vulkan {device_logits.shape}, CPU {cpu_logits.shape}"
+            )
         hidden_metrics = _metrics(device_hidden, cpu_hidden)
         logits_metrics = _metrics(device_logits, cpu_logits)
         hidden_match = bool(np.allclose(
