@@ -25,6 +25,15 @@ class _Backend:
         self.tensors.append(tensor)
         return tensor
 
+    def cache_stats(self):
+        return {
+            "dispatches": 0,
+            "upload_bytes": 0,
+            "readback_bytes": 0,
+            "resident_tensor_bytes": 0,
+            "device_buffer_bytes": 0,
+        }
+
 
 class _Graph:
     def __init__(self):
