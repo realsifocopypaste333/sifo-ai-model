@@ -248,6 +248,104 @@ def main() -> int:
         device_text = checkpoint.decode(device_token_ids)
         token_match = cpu_token_ids == device_token_ids
 
+        # Exercise real full-checkpoint graph construction/execution under injected
+        # Vulkan failures. Guard the CPU projection entry points so any attempted
+        # model-arithmetic fallback fails the acceptance run immediately.
+        cpu_arithmetic_fallback_calls: list[str] = []
+
+        def deny_cpu_projection(*_args, **_kwargs):
+            cpu_arithmetic_fallback_calls.append("linear")
+            raise AssertionError("CPU model arithmetic fallback invoked")
+
+        original_linear = model.linear
+        original_linear_many = getattr(model, "linear_many", None)
+        model.linear = deny_cpu_projection
+        if callable(original_linear_many):
+            model.linear_many = deny_cpu_projection
+
+        def inject_and_expect_failure(
+            name: str, target: Any, attribute: str,
+            injected: Callable[..., Any], expected_text: str,
+        ) -> dict[str, Any]:
+            original = getattr(target, attribute)
+            setattr(target, attribute, injected)
+            try:
+                try:
+                    model.generate_device(
+                        prompt_ids,
+                        backend=backend,
+                        max_new_tokens=1,
+                        context_tokens=len(prompt_ids) + 1,
+                        temperature=0.0,
+                        top_k=1,
+                        top_p=1.0,
+                        repeat_penalty=1.0,
+                        eos_token_id=eos_token_id,
+                        rng=np.random.default_rng(args.seed),
+                    )
+                except Exception as exc:
+                    if expected_text not in str(exc).lower():
+                        raise RuntimeError(
+                            f"{name} injection produced an unexpected error: "
+                            f"{type(exc).__name__}: {exc}"
+                        ) from exc
+                    return {
+                        "fault": name,
+                        "passed": True,
+                        "observed_error_type": type(exc).__name__,
+                        "observed_error": str(exc),
+                    }
+                raise RuntimeError(f"{name} injection did not fail closed")
+            finally:
+                setattr(target, attribute, original)
+
+        try:
+            original_pipelines = backend._operator_pipelines
+            backend._operator_pipelines = None
+            fault_results = []
+            try:
+                fault_results.append(inject_and_expect_failure(
+                    "missing_kernel", backend, "_ensure_operator_pipelines",
+                    lambda: (_ for _ in ()).throw(
+                        RuntimeError("injected missing kernel")
+                    ),
+                    "missing kernel",
+                ))
+            finally:
+                backend._operator_pipelines = original_pipelines
+
+            factory = backend._tensor_factory
+            fault_results.append(inject_and_expect_failure(
+                "allocation_failure", factory, "empty",
+                lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                    MemoryError("injected allocation failure")
+                ),
+                "allocation failure",
+            ))
+            fault_results.append(inject_and_expect_failure(
+                "dispatch_failure", backend, "matmul_device",
+                lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                    RuntimeError("injected dispatch failure")
+                ),
+                "dispatch failure",
+            ))
+            fault_results.append(inject_and_expect_failure(
+                "device_loss", backend, "rms_norm_device",
+                lambda *_args, **_kwargs: (_ for _ in ()).throw(
+                    RuntimeError("injected device loss")
+                ),
+                "device loss",
+            ))
+        finally:
+            model.linear = original_linear
+            if callable(original_linear_many):
+                model.linear_many = original_linear_many
+
+        if cpu_arithmetic_fallback_calls:
+            raise RuntimeError(
+                "CPU model arithmetic fallback was invoked during Vulkan fault injection"
+            )
+
         stats = backend.cache_stats()
 
         def latency_summary(operation: str) -> dict[str, float | int]:
@@ -325,7 +423,12 @@ def main() -> int:
             raise RuntimeError("host-resident KV state was observed on the device path")
 
         report.update({
-            "ok": bool(hidden_match and logits_match and all_layers_match and token_match),
+            "ok": bool(
+                hidden_match and logits_match and all_layers_match and token_match
+                and len(fault_results) == 4
+                and all(item["passed"] for item in fault_results)
+                and not cpu_arithmetic_fallback_calls
+            ),
             "upstream_revision": checkpoint.provenance.get("upstream_revision"),
             "checkpoint_identity": checkpoint.provenance,
             "prompt_token_ids": [int(token) for token in prompt_ids],
@@ -346,6 +449,11 @@ def main() -> int:
             "logits_match": logits_match,
             "layer_parity": layer_parity,
             "layer_parity_match": all_layers_match,
+            "fault_injection": fault_results,
+            "fault_injection_match": (
+                len(fault_results) == 4 and all(item["passed"] for item in fault_results)
+            ),
+            "cpu_arithmetic_fallback_calls": cpu_arithmetic_fallback_calls,
             "adapter": adapter,
             "device_limits": dict(backend.device_limits),
             "memory_budget_source": backend.memory_budget_source,
