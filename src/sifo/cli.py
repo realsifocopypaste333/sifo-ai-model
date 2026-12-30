@@ -185,7 +185,7 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
                 "requested_mode": mode,
                 "fallback": "cpu",
             }
-        raise RuntimeError(f"Vulkan is required or failed to initialize safely: {exc}") from exc
+        raise RuntimeError(f"Vulkan is required but unavailable or unsafe: {exc}") from exc
 
 
 def main() -> None:
