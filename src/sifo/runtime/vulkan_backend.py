@@ -1022,6 +1022,103 @@ class VulkanComputeBackend:
         )
         return outputs[0], outputs[1]
 
+    def reshape_device(self, values: DeviceTensor, shape: tuple[int, ...]) -> DeviceTensor:
+        """Copy a contiguous resident tensor into a new logical shape on-device."""
+        values.require_device(self.device)
+        target = tuple(int(dim) for dim in shape)
+        if not target or any(dim < 1 for dim in target):
+            raise ValueError("resident reshape dimensions must be positive")
+        if int(np.prod(target, dtype=np.int64)) != int(np.prod(values.shape, dtype=np.int64)):
+            raise ValueError("resident reshape must preserve the element count")
+        output = self._tensor_factory.empty(target, values.dtype, label="sifo-device-reshape")
+        try:
+            self.copy_device_tensor_range(
+                values, output, source_offset_bytes=0,
+                destination_offset_bytes=0, size_bytes=values.nbytes,
+            )
+            return output
+        except Exception:
+            output.close()
+            raise
+
+    def cast_device(self, values: DeviceTensor, dtype: Any) -> DeviceTensor:
+        """Cast FP32 activations to packed FP16 storage without host readback."""
+        values.require_device(self.device)
+        target_dtype = np.dtype(dtype)
+        if values.dtype == target_dtype:
+            return self.reshape_device(values, values.shape)
+        if values.dtype != np.dtype(np.float32) or target_dtype != np.dtype(np.float16):
+            raise ValueError("resident Vulkan cast currently supports FP32 to FP16 only")
+        count = int(np.prod(values.shape, dtype=np.int64))
+        if count < 2 or count % 2:
+            raise ValueError("resident FP32-to-FP16 cast requires an even element count")
+        if values.nbytes > self.safe_binding_bytes:
+            raise VulkanBackendError("resident cast input exceeds safe binding budget")
+        output = self._tensor_factory.empty(values.shape, np.float16, label="sifo-device-fp16-cast")
+        params = np.asarray([count, 0, 0, 0], dtype=np.uint32)
+        try:
+            with self._lock, self._hold_device_tensor_lifetimes((values,)):
+                if self._closed:
+                    raise VulkanBackendError("Vulkan backend is closed")
+                if not hasattr(self, "_fp16_cast_pipeline"):
+                    source = """
+                    struct Params { count: u32, pad0: u32, pad1: u32, pad2: u32 };
+                    @group(0) @binding(0) var<storage, read> input_values: array<f32>;
+                    @group(0) @binding(1) var<storage, read_write> output_values: array<u32>;
+                    @group(0) @binding(2) var<uniform> params: Params;
+                    @compute @workgroup_size(256)
+                    fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+                        let i = gid.x * 2u;
+                        if (i + 1u < params.count) {
+                            output_values[gid.x] = pack2x16float(
+                                vec2<f32>(input_values[i], input_values[i + 1u])
+                            );
+                        }
+                    }
+                    """
+                    module = self.device.create_shader_module(code=source)
+                    layout = self.device.create_bind_group_layout(entries=[
+                        {"binding": 0, "visibility": self.wgpu.ShaderStage.COMPUTE,
+                         "buffer": {"type": "read-only-storage"}},
+                        {"binding": 1, "visibility": self.wgpu.ShaderStage.COMPUTE,
+                         "buffer": {"type": "storage"}},
+                        {"binding": 2, "visibility": self.wgpu.ShaderStage.COMPUTE,
+                         "buffer": {"type": "uniform"}},
+                    ])
+                    pipeline_layout = self.device.create_pipeline_layout(bind_group_layouts=[layout])
+                    pipeline = self.device.create_compute_pipeline(
+                        layout=pipeline_layout, compute={"module": module, "entry_point": "main"}
+                    )
+                    self._fp16_cast_pipeline = (layout, pipeline)
+                layout, pipeline = self._fp16_cast_pipeline
+                params_buffer = self._ensure_scratch(
+                    "fp16-cast-params", params.nbytes,
+                    self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST,
+                )
+                self.queue.write_buffer(params_buffer, 0, params)
+                bind_group = self.device.create_bind_group(layout=layout, entries=[
+                    {"binding": 0, "resource": {"buffer": values.buffer, "offset": 0, "size": values.nbytes}},
+                    {"binding": 1, "resource": {"buffer": output.buffer, "offset": 0, "size": output.nbytes}},
+                    {"binding": 2, "resource": {"buffer": params_buffer, "offset": 0, "size": 16}},
+                ])
+                encoder = self.device.create_command_encoder(label="sifo-fp16-cast")
+                compute_pass = encoder.begin_compute_pass()
+                compute_pass.set_pipeline(pipeline)
+                compute_pass.set_bind_group(0, bind_group)
+                compute_pass.dispatch_workgroups((count // 2 + 255) // 256, 1, 1)
+                compute_pass.end()
+                self.queue.submit([encoder.finish()])
+                self._stats["dispatches"] += 1
+                self._stats["device_tensor_dispatches"] += 1
+                self._stats["device_tensor_input_bytes"] += values.nbytes
+                self._stats["device_tensor_output_bytes"] += output.nbytes
+                return output
+        except Exception as exc:
+            output.close()
+            if isinstance(exc, (DeviceTensorError, VulkanBackendError, ValueError, TypeError)):
+                raise
+            raise VulkanBackendError(f"resident FP16 cast failed: {exc}") from exc
+
     def rms_norm(
         self, values: np.ndarray | DeviceTensor, weight: np.ndarray | DeviceTensor,
         eps: float,
