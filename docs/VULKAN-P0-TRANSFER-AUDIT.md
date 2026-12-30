@@ -102,9 +102,10 @@ Counter names include:
 - Per phase/operator: `transfer_{phase}_{operator}_{upload|readback}_{calls|bytes}`.
 
 **Limitations / remaining work:**
-- Counters measure host tensor payload transfers at the instrumented Vulkan backend boundaries; they do not yet measure wall-clock transfer latency, queue wait/synchronization time, or peak host staging memory.
-- Dense weight uploads performed through all specialized cached/tiled projection paths still need a complete audit; `weight_uploads` remains a separate existing counter.
-- Prefill/decode labels are applied at graph entry points. Prompt logits and sampling may inherit the current graph phase; sampling-specific attribution needs its own phase label.
+- The backend now records synchronous operator-boundary latency and blocking queue-wait time by phase/operator. Unit coverage verifies aggregation, but no full-checkpoint runtime profile has yet validated these values end to end.
+- Dense weight uploads performed through specialized cached/tiled projection paths still need a complete byte-level audit by operator/phase; `weight_uploads` remains a separate aggregate counter.
+- Prefill/decode labels are applied at graph entry points. Prompt logits and sampling may inherit the current graph phase; sampling-specific attribution still needs its own phase label.
+- Peak host staging, peak resident tensor allocation, and host KV payload high-water marks are not yet captured as a reproducible generation profile.
 - This environment did not execute pytest locally. GitHub Actions push run is pending; results must be checked before declaring tests green.
 - No full-checkpoint runtime profile has been collected, so P0 remains PARTIAL.
 
@@ -139,3 +140,20 @@ The P0 transfer-counter and fail-closed regression tests are part of the full Py
 ### P0 verdict
 
 **PARTIAL — instrumentation and regression-test slices are verified; the P0 quantitative runtime baseline is not complete.** No checkpoint-backed prefill/decode transfer profile or latency/peak-memory report is attached. Software Vulkan smoke is not a substitute for this profile or for physical-GPU qualification.
+
+
+## P1 lifecycle re-check (2026-12-30)
+
+The current branch source is more advanced than the earlier three-test summary:
+- `DeviceTensor.close()` waits for submitted queue work before destroying the buffer and releases its allocation callback exactly once.
+- `DeviceTensorFactory.close()` waits once when live tensors remain, retires all outstanding caller-owned handles, and releases their accounting.
+- Tests now cover queue-idle-before-destroy ordering, factory shutdown with outstanding handles, fail-closed behavior when queue completion cannot be proven, and accounting for open/preclosed tensors.
+
+A further regression test was added in commit `2f0c1f9d648ad249c71611476c3a46f39bcb3f10`: 25 repeated allocate/close cycles, simulated request-cancellation cleanup via `finally`, queue wait count, and allocation/release balance after each cycle. This is test source evidence only until CI runs on that exact commit.
+
+Remaining P1 qualification:
+- The test simulates caller cancellation cleanup; it is not a full OLMo graph cancellation test.
+- Physical-GPU repeated inference/cancellation and device-memory high-water qualification remain unmeasured.
+- Backend shutdown must continue to be exercised by the backend-level suite on the exact new commit.
+
+**P1 verdict: PARTIAL pending CI for the new repeated-lifecycle regression and backend-level lifecycle verification.**
