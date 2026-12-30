@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from sifo.runtime.vulkan_backend import VulkanBackend
+from sifo.runtime.vulkan_backend import VulkanComputeBackend
 
 
 def _counter_backend():
@@ -23,10 +23,10 @@ def _counter_backend():
 
 def test_transfer_counters_aggregate_bytes_and_calls_by_phase_and_operator():
     backend = _counter_backend()
-    VulkanBackend.set_telemetry_phase(backend, "prefill")
-    VulkanBackend._record_transfer(backend, "rms_norm", "upload", 128)
-    VulkanBackend._record_transfer(backend, "rms_norm", "upload", 64)
-    VulkanBackend._record_transfer(backend, "rms_norm", "readback", 256)
+    VulkanComputeBackend.set_telemetry_phase(backend, "prefill")
+    VulkanComputeBackend._record_transfer(backend, "rms_norm", "upload", 128)
+    VulkanComputeBackend._record_transfer(backend, "rms_norm", "upload", 64)
+    VulkanComputeBackend._record_transfer(backend, "rms_norm", "readback", 256)
 
     assert backend._stats["upload_calls"] == 2
     assert backend._stats["upload_bytes"] == 192
@@ -40,10 +40,10 @@ def test_transfer_counters_aggregate_bytes_and_calls_by_phase_and_operator():
 
 def test_transfer_counters_separate_decode_from_prefill():
     backend = _counter_backend()
-    VulkanBackend.set_telemetry_phase(backend, "prefill")
-    VulkanBackend._record_transfer(backend, "attention", "upload", 100)
-    VulkanBackend.set_telemetry_phase(backend, "decode")
-    VulkanBackend._record_transfer(backend, "attention", "upload", 40)
+    VulkanComputeBackend.set_telemetry_phase(backend, "prefill")
+    VulkanComputeBackend._record_transfer(backend, "attention", "upload", 100)
+    VulkanComputeBackend.set_telemetry_phase(backend, "decode")
+    VulkanComputeBackend._record_transfer(backend, "attention", "upload", 40)
 
     assert backend._stats["upload_calls"] == 2
     assert backend._stats["upload_bytes"] == 140
@@ -55,12 +55,12 @@ def test_transfer_counters_separate_decode_from_prefill():
 def test_telemetry_phase_rejects_ambiguous_labels(phase):
     backend = _counter_backend()
     with pytest.raises(ValueError, match="telemetry phase"):
-        VulkanBackend.set_telemetry_phase(backend, phase)
+        VulkanComputeBackend.set_telemetry_phase(backend, phase)
 
 
 def test_transfer_counter_rejects_invalid_direction_and_negative_bytes():
     backend = _counter_backend()
     with pytest.raises(ValueError, match="direction"):
-        VulkanBackend._record_transfer(backend, "attention", "copy", 1)
+        VulkanComputeBackend._record_transfer(backend, "attention", "copy", 1)
     with pytest.raises(ValueError, match="cannot be negative"):
-        VulkanBackend._record_transfer(backend, "attention", "upload", -1)
+        VulkanComputeBackend._record_transfer(backend, "attention", "upload", -1)
