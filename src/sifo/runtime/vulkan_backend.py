@@ -998,6 +998,7 @@ class VulkanComputeBackend:
         self, query: DeviceTensor, keys: DeviceTensor, values: DeviceTensor, *,
         num_query_heads: int, query_start_position: int = 0,
         key_start_position: int = 0, sliding_window: int | None = None,
+        key_tokens: int | None = None,
     ) -> DeviceTensor:
         """Grouped-query causal attention over GPU-resident FP16 KV pages."""
         for tensor in (query, keys, values):
@@ -1009,9 +1010,10 @@ class VulkanComputeBackend:
         if query.ndim != 3 or keys.ndim != 3 or values.shape != keys.shape:
             raise ValueError("Vulkan resident attention expects Q [T,H,D] and K/V [Hkv,T,D]")
         q_tokens, q_heads, dim = map(int, query.shape)
-        kv_heads, key_tokens, key_dim = map(int, keys.shape)
+        kv_heads, key_capacity, key_dim = map(int, keys.shape)
+        logical_key_tokens = key_capacity if key_tokens is None else int(key_tokens)
         if (
-            q_tokens < 1 or key_tokens < 1 or dim != key_dim
+            q_tokens < 1 or logical_key_tokens < 1 or logical_key_tokens > key_capacity or dim != key_dim
             or q_heads != int(num_query_heads) or kv_heads < 1
             or q_heads % kv_heads
         ):
@@ -1027,7 +1029,7 @@ class VulkanComputeBackend:
         if sliding_window is not None and sliding_window < 1:
             raise ValueError("Vulkan resident attention sliding window must be positive")
         params = np.asarray([
-            q_tokens, key_tokens, q_heads, kv_heads, dim,
+            q_tokens, logical_key_tokens, q_heads, kv_heads, dim,
             int(query_start_position), int(key_start_position),
             0 if sliding_window is None else int(sliding_window),
         ], dtype=np.uint32)
