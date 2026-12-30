@@ -186,57 +186,41 @@ P6 remains separate and still requires the pinned full SQLite checkpoint and
 a compatible physical Vulkan GPU. P4 architecture and reference-parity
 boundaries remain unchanged.
 
-## P6-SOFTWARE evidence and remaining gates — 2026-12-30
+## P6-SOFTWARE final evidence — 2026-12-30
 
-**Status: PARTIAL PASS.** The full-checkpoint Mesa software-Vulkan workflow
-passed on source commit `30bdf47345800910047d2109c079863f789fe62e`,
-GitHub Actions run
-[52743239738](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52743239738).
-This run is evidence for the software-Vulkan scope only; it is not evidence
-that every P6-SOFTWARE exit criterion below has passed.
+**Status: PASS — P6-SOFTWARE (Mesa software Vulkan scope).**
 
-Verified by the uploaded run artifact:
+Verified on source commit
+`d0d33b5a231d31917df27c1c819a10f3a262ddef`, GitHub Actions run
+[52750533197](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52750533197).
+The complete workflow, fail-closed/lifecycle regression suite, and evidence
+artifact upload all succeeded.
 
-- Pinned checkpoint revision
-  `927c7e727f830e647007195de7c3cdb6508b5d87`; 179 weight tensors, 13
-  assets, 192 verified SQLite storage entries, 12 upstream SHA-256 checksums,
-  and tokenizer vocabulary size 100278.
-- SQLite integrity check passed with no foreign-key violations.
-- Mesa Vulkan backend selected a CPU/software adapter
-  (`llvmpipe (LLVM 22.1.2, 256 bits)`); backend type was Vulkan.
-- Full-checkpoint prompt prefill produced hidden-state parity
-  (shape 4 x 2048; max absolute error 0.0008011) and logits parity
-  (vocabulary size 100278; max absolute error 0.0006838) against the CPU
-  reference at rtol/atol 0.01.
-- Two generated token IDs matched the CPU reference:
-  `[10552, 279]`; generated text was ` explain the`.
-- Runtime counters reported zero host KV bytes, zero peak host KV bytes,
-  and zero model-cache runtime fallbacks. The generation boundary read back
-  only two scalar token IDs (8 bytes total). Separate hidden-state/logits
-  readbacks in this acceptance script are deliberate CPU-parity instrumentation,
-  not the normal generation boundary.
-- Peak process RSS was 747995136 bytes; peak host staging was 8388608 bytes;
-  peak accounted device buffers were 10863200 bytes; elapsed time was about
-  145.91 seconds. These are software-run observations, not hardware benchmarks.
+- Full pinned OLMo 3 1B Stage 4 Instruct SQLite checkpoint verified.
+- Backend: Vulkan; adapter: Mesa 26.2.4 / llvmpipe (LLVM 22.1.2, 256 bits).
+- Intermediate parity: all 16 transformer layers passed. Final hidden-state
+  max absolute error 0.00206852; logits max absolute error 0.00086212;
+  rtol/atol 0.01.
+- CPU-reference token parity: `[10552, 279, 1920, 315, 6968]`.
+- Four injected faults passed: missing kernel, allocation failure, dispatch
+  failure, and device loss. No CPU model-arithmetic fallback was invoked;
+  resident tensor accounting returned to zero after each fault.
+- Repeated successful generation, exception cleanup after prefill, and
+  pre-cancelled generation passed; resident tensor accounting remained stable.
+- Per-token upload/readback, dispatch and queue-wait attribution passed.
 
-**Already passed — leave intact:** checkpoint import/integrity, full-checkpoint
-software-Vulkan execution, final hidden/logits parity, two-token deterministic
-generation parity, host-KV-zero check, no-runtime-fallback check, and the
-workflow run above. Do not rerun this successful acceptance job merely to
-restate its result.
+Measured Mesa software-driver results (not hardware performance):
 
-**Follow-up implementation on the current branch:**
+- Cold/warm prefill: 36.17 s / 35.76 s.
+- Decode-forward p50/p95: 13.15 s / 13.26 s (4 samples).
+- Sampling p50/p95: 2.44 s / 2.47 s (5 samples).
+- Five-token generation: 100.73 s; approximately 0.04964 tokens/s.
+- 5,278 dispatches; 5 queue waits / 1,175 microseconds.
+- Upload/readback bytes: 12,791,750,968 / 20.
+- Peak host RSS/staging: 745,623,552 / 8,388,608 bytes.
+- Peak accounted device buffers: 11,256,416 bytes.
 
-- `OLMo3CPUReferenceGraph.prefill_tokens()` and `OLMo3DeviceGraph.forward()` now expose synchronous per-layer parity hooks. The full-checkpoint acceptance runner captures and compares all 16 pre-final-normalization layer outputs.
-- Normal backend selection now requests physical Vulkan first and Mesa Lavapipe/llvmpipe second; non-Mesa software adapters are rejected. CLI CPU model-arithmetic fallback is disabled when Vulkan selection fails.
-- Unit tests now cover physical-first/Mesa-second selection, rejection of SwiftShader, CPU fallback rejection, injected Vulkan fault propagation, cancellation state reset, and callback exception cleanup.
-- The full-checkpoint runner now records cold/warm prefill, decode-forward and sampling latency samples, throughput, transfer bytes, dispatches, queue waits, and memory high-water observations.
-
-**Current full-checkpoint acceptance runner:**
-
-- Injects missing-kernel, allocation, dispatch and device-loss failures against the real SQLite-backed model path while guarding CPU projection entry points; each failure must preserve resident-tensor accounting.
-- Runs a repeated successful generation session, a telemetry-callback exception after prefill, and pre-cancelled generation; resident tensor bytes must return to the same baseline.
-- Captures cold/warm prefill, decode-forward and sampling latency samples, wall/measured-operation throughput, and per-token transfer-byte, dispatch-count and queue-wait attribution, plus memory high-water values.
-- Compares all 16 pre-final-normalization transformer-layer outputs, plus final hidden states, logits and deterministic generated tokens.
-
-The earlier run `52743239738` remains historical evidence for the partial pass only. The follow-up implementation is not accepted until the exact current commit's P6 workflow passes and its uploaded artifact contains all 16 layer matches, four fault-injection passes, stable lifecycle accounting, and a sufficiently sampled benchmark. No physical-GPU test is requested or implied by this software-only phase.
+The subsequent branch-head SIFO checks also passed: 670 tests passed, 2
+skipped; real Vulkan shader/dispatch smoke and OLMo 3 reference parity passed.
+This PASS is strictly P6-SOFTWARE Mesa coverage. Physical-GPU qualification
+remains `NOT_RUN` and is not implied.
