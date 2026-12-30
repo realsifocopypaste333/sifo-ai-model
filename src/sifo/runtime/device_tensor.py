@@ -155,6 +155,7 @@ class DeviceTensorFactory:
         if callable(self._on_allocate):
             self._on_allocate(allocation_nbytes)
             reserved = True
+        buffer = None
         try:
             with self._lock:
                 self._check_open()
@@ -181,6 +182,13 @@ class DeviceTensorFactory:
                 self._live_tensors[tensor_key] = tensor
                 return tensor
         except Exception:
+            if buffer is not None:
+                destroy = getattr(buffer, "destroy", None)
+                if callable(destroy):
+                    try:
+                        destroy()
+                    except Exception:
+                        pass
             if reserved and callable(self._on_release):
                 self._on_release(allocation_nbytes)
             raise
