@@ -285,7 +285,7 @@ The default model database is:
 
 The installer installs import, inference, Vulkan, web-search, and attachment extras, then refreshes the local SIFO package so rerunning it after a source update refreshes installed code.
 
-A Vulkan adapter is probed. If it is unavailable and SIFO_REQUIRE_VULKAN is not set to 1, installation can continue using CPU fallback. Vulkan is not required for a CPU installation.
+The installer probes the Vulkan compute backend using physical-first adapter selection and Mesa Lavapipe/llvmpipe only when no compatible physical Vulkan GPU exists. Installation fails closed if neither Vulkan option is available; CPU model-arithmetic fallback is not supported.
 
 ### Service and commands
 
