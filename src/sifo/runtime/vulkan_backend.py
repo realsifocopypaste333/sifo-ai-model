@@ -444,6 +444,8 @@ class VulkanComputeBackend:
                 "peak_device_buffer_bytes": 0,
                 "peak_host_staging_bytes": 0,
                 "host_staging_samples": 0,
+                "host_kv_bytes": 0,
+                "peak_host_kv_bytes": 0,
             }
             self._telemetry_phase = "unspecified"
             self._pipeline = self._create_pipeline()
@@ -1317,6 +1319,14 @@ class VulkanComputeBackend:
         self._stats["host_staging_samples"] += 1
         self._stats["peak_host_staging_bytes"] = max(
             int(self._stats.get("peak_host_staging_bytes", 0)), size
+        )
+
+    def record_host_kv_bytes(self, nbytes: int) -> None:
+        """Record current and peak host-resident K/V payload owned by the graph."""
+        size = max(0, int(nbytes))
+        self._stats["host_kv_bytes"] = size
+        self._stats["peak_host_kv_bytes"] = max(
+            int(self._stats.get("peak_host_kv_bytes", 0)), size
         )
 
     def _make_device_room(
@@ -2291,6 +2301,8 @@ class VulkanComputeBackend:
                 "device_buffer_bytes": self._device_buffer_bytes(),
                 "peak_device_buffer_bytes": int(self._stats.get("peak_device_buffer_bytes", 0)),
                 "peak_host_staging_bytes": int(self._stats.get("peak_host_staging_bytes", 0)),
+                "host_kv_bytes": int(self._stats.get("host_kv_bytes", 0)),
+                "peak_host_kv_bytes": int(self._stats.get("peak_host_kv_bytes", 0)),
                 "device_memory_budget_bytes": int(self.device_memory_budget_bytes),
                 "device_memory_available_bytes_at_start": int(self.device_memory_available_bytes),
                 "device_allocation_limit_bytes": int(self.device_allocation_limit_bytes),
