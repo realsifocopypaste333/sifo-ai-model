@@ -1311,6 +1311,8 @@ class VulkanComputeBackend:
         """Account caller-owned resident tensors against the same VRAM budget."""
         size = int(nbytes)
         with self._lock:
+            if getattr(self, "_closed", False):
+                raise VulkanBackendError("Vulkan backend is closed")
             self._make_device_room(size)
             self._resident_tensor_bytes += size
             self._record_device_high_water()
