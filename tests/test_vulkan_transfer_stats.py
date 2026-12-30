@@ -186,9 +186,9 @@ def test_backend_close_waits_for_queue_before_destroying_cached_and_scratch_buff
 
     assert events == [
         "queue-idle",
+        "tensor-factory-close",
         "destroy:weight",
         "destroy:scratch",
-        "tensor-factory-close",
         "device-destroy",
     ]
     assert backend._closed
@@ -405,11 +405,10 @@ def test_resident_matmul_rejects_dispatch_after_backend_shutdown():
     from sifo.runtime.vulkan_backend import VulkanBackendError
 
     device = object()
-    backend = SimpleNamespace(
-        _lock=RLock(),
-        _closed=True,
-        device=device,
-    )
+    backend = object.__new__(VulkanComputeBackend)
+    backend._lock = RLock()
+    backend._closed = True
+    backend.device = device
     left = DeviceTensor(object(), (1, 2), np.dtype(np.float32), 8, id(device))
     right = DeviceTensor(object(), (2, 1), np.dtype(np.float32), 8, id(device))
 
