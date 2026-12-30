@@ -830,6 +830,9 @@ class OLMo3CPUReferenceGraph:
         progress_callback: Callable[[Mapping[str, Any]], None] | None = None,
     ) -> np.ndarray:
         """Process a prompt in bounded chunks so MLP activations do not scale with full context."""
+        set_phase = getattr(self.backend, "set_telemetry_phase", None)
+        if callable(set_phase):
+            set_phase("prefill")
         ids = tuple(int(token_id) for token_id in token_ids)
         if not ids:
             raise OLMo3OperatorError("prefill requires at least one token")
@@ -1028,6 +1031,9 @@ class OLMo3CPUReferenceGraph:
             raise
 
     def forward_token(self, token_id: int, position: int) -> np.ndarray:
+        set_phase = getattr(self.backend, "set_telemetry_phase", None)
+        if callable(set_phase):
+            set_phase("decode")
         try:
             return self._forward_token_impl(token_id, position)
         except Exception:
