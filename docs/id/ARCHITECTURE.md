@@ -41,11 +41,11 @@ Graf OLMo 3 yang tepat harus menerapkan embedding dan proyeksi sesuai konfiguras
 
 ## Batas backend Vulkan
 
-Runtime Vulkan adalah backend inferensi produksi wajib pada mesin dengan GPU fisik kompatibel Vulkan. Operator graf yang belum diimplementasikan adalah error penghambat, bukan izin menjalankan operator tersebut di CPU. Graf CPU hanya menjadi referensi kebenaran dan fallback perangkat keras jika GPU Vulkan kompatibel tidak tersedia. Backend produksi harus memeriksa perangkat dan memory heap yang nyata, menerapkan setiap operator yang dibutuhkan, membatasi staging/aktivasi/KV cache, melakukan sinkronisasi sebelum buffer digunakan ulang, dan membandingkan keluaran operator dengan referensi tepercaya.
+Runtime Vulkan adalah backend inferensi produksi wajib pada mesin dengan GPU fisik kompatibel Vulkan. Operator graf yang belum diimplementasikan adalah error penghambat, bukan izin menjalankan operator tersebut di CPU. Graf CPU hanya menjadi referensi kebenaran; ketika GPU fisik kompatibel tidak tersedia, runtime wajib memakai Mesa Lavapipe/llvmpipe, bukan graf inferensi CPU. Backend produksi harus memeriksa perangkat dan memory heap yang nyata, menerapkan setiap operator yang dibutuhkan, membatasi staging/aktivasi/KV cache, melakukan sinkronisasi sebelum buffer digunakan ulang, dan membandingkan keluaran operator dengan referensi tepercaya.
 
 Permintaan Vulkan eksplisit harus gagal jelas jika tidak tersedia; jangan diam-diam mengganti target Vulkan ke CPU.
 
-**Status implementasi saat ini:** graf CPU OLMo 3 dipertahankan sebagai referensi/fallback perangkat keras; Vulkan wajib untuk inferensi produksi ketika GPU fisik kompatibel tersedia. Cakupan operator Vulkan yang belum lengkap harus gagal secara eksplisit, sedangkan attention, RoPE, normalisasi, KV cache, dan bagian graf lain tetap dijalankan host-side. Jangan menyebutnya full-GPU.
+**Status implementasi saat ini:** graf CPU OLMo 3 dipertahankan hanya sebagai referensi kebenaran; runtime wajib memilih GPU fisik Vulkan terlebih dahulu, lalu Mesa Lavapipe/llvmpipe bila GPU fisik kompatibel tidak tersedia. Cakupan operator Vulkan yang belum lengkap harus gagal secara eksplisit, sedangkan attention, RoPE, normalisasi, KV cache, dan bagian graf lain tetap dijalankan host-side. Jangan menyebutnya full-GPU.
 
 ## Kebijakan sumber daya
 
