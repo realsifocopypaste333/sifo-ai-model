@@ -182,9 +182,11 @@ operator, and synthetic P5 correctness on the software Vulkan target; it is
 not a claim of physical-GPU acceleration or qualification.
 
 P5 status: **PASS** for the synthetic/CI acceptance scope defined above.
-P6 remains separate and still requires the pinned full SQLite checkpoint and
-a compatible physical Vulkan GPU. P4 architecture and reference-parity
-boundaries remain unchanged.
+P6-SOFTWARE is separately **PASS** for the pinned full SQLite checkpoint on
+Mesa Vulkan, as recorded below. Physical-GPU qualification remains a separate
+hardware validation and is NOT_RUN; it is not a prerequisite for the
+P6-SOFTWARE result. P4 architecture and reference-parity boundaries remain
+unchanged.
 
 ## P6-SOFTWARE final evidence — 2026-12-30
 
