@@ -140,7 +140,12 @@ class HierarchicalMemoryManager:
     def plan(self, demand: MemoryDemand) -> MemoryPlan:
         snap = self.snapshot
         host_budget = int(snap.host_available_bytes * (1 - self.host_safety_fraction))
-        device_budget = int(snap.device_available_bytes * (1 - self.device_safety_fraction))
+        device_available = snap.device_available_bytes
+        if snap.is_uma and snap.device_budget_bytes == 0:
+            # Some Vulkan implementations do not expose a separate heap budget
+            # for shared memory. In that case use host availability once.
+            device_available = snap.host_available_bytes
+        device_budget = int(device_available * (1 - self.device_safety_fraction))
         disk_budget = max(0, snap.disk_free_bytes - self.disk_reserve_bytes)
 
         host_need = (
@@ -174,11 +179,9 @@ class HierarchicalMemoryManager:
                     f"UMA mandatory working set needs {shared_need} bytes; "
                     f"shared safe budget is {shared_budget}; Vulkan inference fails closed"
                 )
-            host_remaining = host_budget - host_need
-            device_remaining = device_budget - device_need
             shared_remaining = shared_budget - shared_need
-            host_remaining = min(host_remaining, shared_remaining)
-            device_remaining = min(device_remaining, shared_remaining)
+            host_remaining = shared_remaining
+            device_remaining = shared_remaining
         else:
             if host_need > host_budget:
                 raise MemoryAdmissionError(
