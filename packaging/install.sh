@@ -203,10 +203,10 @@ then
   ok "Inference policy: Vulkan first; CPU is the final fallback only when neither Vulkan adapter is available."
 else
   VULKAN_AVAILABLE=0
-  printf '  %sNo usable Vulkan adapter was initialized; installation will continue with the CPU fallback available.%s\\n' "$Y" "$N"
-  printf '  Optional performance improvement: install Mesa software Vulkan: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\\n'
-  printf '  For physical GPUs, install/repair the matching vendor Vulkan driver.\\n'
-  printf '  Check with: vulkaninfo --summary\\n'
+  printf '  %sNo usable Vulkan adapter was initialized; installation will continue with the CPU fallback available.%s\n' "$Y" "$N"
+  printf '  Optional performance improvement: install Mesa software Vulkan: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
+  printf '  For physical GPUs, install/repair the matching vendor Vulkan driver.\n'
+  printf '  Check with: vulkaninfo --summary\n'
   ok "CPU inference fallback enabled; SIFO will use it only when physical and Mesa Vulkan are unavailable."
 fi
 say "3/7 · Download and assemble the SIFO SQLite release (resumable)"
