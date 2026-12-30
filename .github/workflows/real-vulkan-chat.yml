@@ -46,13 +46,43 @@ jobs:
           echo "[SIFO] Live SIFO_PROGRESS events and generated text will appear below. Run: live-progress-enabled."
           python -u -m sifo.cli model-generate-olmo3 \
             --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
-            --prompt "What is GNU/Linux OS? Answer clearly and briefly." \
-            --max-tokens 32 \
+            --prompt "Explain GNU/Linux in two short sentences. Mention the Linux kernel and GNU userland." \
+            --max-tokens 64 \
+            --temperature 0 \
+            --top-k 1 \
+            --top-p 1 \
+            --seed 20261230 \
             --context-tokens 256 \
             --tensor-cache-mib 8 \
             --backend vulkan \
             --profile-json "$RUNNER_TEMP/sifo-vulkan-chat-profile.json" \
             2>&1 | tee "$RUNNER_TEMP/sifo-vulkan-chat.log"
+      - name: Assert real chat returned visible text
+        run: |
+          python - "$RUNNER_TEMP/sifo-vulkan-chat.log" <<'PY'
+          import json
+          import sys
+
+          path = sys.argv[1]
+          records = []
+          with open(path, encoding="utf-8") as handle:
+              for line in handle:
+                  if line.startswith("SIFO_RESPONSE_JSON "):
+                      records.append(json.loads(line.split(" ", 1)[1]))
+          if len(records) != 1:
+              raise SystemExit(f"expected exactly one SIFO_RESPONSE_JSON record, found {len(records)}")
+          response = records[0]
+          text = response.get("text", "").strip()
+          tokens = int(response.get("generated_tokens", 0))
+          if response.get("prompt_format") != "olmo3-instruct-chat":
+              raise SystemExit(f"wrong prompt format: {response.get('prompt_format')!r}")
+          if tokens < 4:
+              raise SystemExit(f"chat stopped too early: generated_tokens={tokens}")
+          if len(text) < 20:
+              raise SystemExit(f"chat response is empty or too short: {text!r}")
+          print(f"Validated OLMo 3 chat: {tokens} tokens, {len(text)} visible characters.")
+          print(text)
+          PY
       - name: Upload real inference output and runtime profile
         if: always()
         uses: actions/upload-artifact@v4
