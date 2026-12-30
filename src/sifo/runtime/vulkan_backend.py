@@ -2407,10 +2407,27 @@ class VulkanComputeBackend:
                 try:
                     self._tensor_factory.close()
                 except Exception:
-                    with self._lock:
-                        self._closed = False
+                    # A queue-wait or buffer-retirement failure re-opens the
+                    # factory and permits a retry. An accounting callback
+                    # failure can occur after every tensor buffer was retired;
+                    # in that case the factory stays closed and backend
+                    # dispatch must stay closed too.
+                    if not getattr(self._tensor_factory, "_closed", False):
+                        with self._lock:
+                            self._closed = False
+                    else:
+                        self._factory_closed = True
                     raise
                 self._factory_closed = True
+
+            with self._lock:
+                resident_bytes = int(self._resident_tensor_bytes)
+            if resident_bytes:
+                raise VulkanBackendError(
+                    "Vulkan backend shutdown has unreleased DeviceTensor "
+                    f"accounting ({resident_bytes} bytes); refusing to destroy "
+                    "the device while resident allocations remain tracked"
+                )
 
             failures = []
             retired_any = False
