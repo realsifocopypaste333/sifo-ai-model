@@ -10,7 +10,7 @@ Hanya ketiadaan GPU Vulkan fisik yang berfungsi yang mengizinkan pemilihan adapt
 
 ## Status saat ini
 
-<badge color="success">PASS — P6-SOFTWARE</badge>
+**Status: PASS — P6-SOFTWARE**
 
 Kualifikasi full-checkpoint Mesa software Vulkan lulus pada source commit
 `d0d33b5a231d31917df27c1c819a10f3a262ddef`, GitHub Actions run
