@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - sifo-ai-native-004
+  pull_request:
+    branches:
+      - sifo-ai-native-004
   workflow_dispatch:
 
 permissions:
@@ -20,10 +23,8 @@ jobs:
       SIFO_REQUIRE_VULKAN: "1"
       PYTHONUNBUFFERED: "1"
     steps:
-      - name: Check out selected branch
+      - name: Check out commit under test
         uses: actions/checkout@v4
-        with:
-          ref: sifo-ai-native-004
       - name: Install Mesa software Vulkan
         run: |
           sudo apt-get update
