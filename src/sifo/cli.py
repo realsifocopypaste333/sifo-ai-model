@@ -106,8 +106,8 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
         else:
             probe.close()
             raise RuntimeError(
-                "--backend cpu is not permitted while a compatible physical Vulkan GPU "
-                "is available; use --backend vulkan or --backend auto."
+                "--backend cpu is not permitted while a Vulkan compute adapter is "
+                "available; use --backend vulkan or --backend auto."
             )
 
     backend = None
