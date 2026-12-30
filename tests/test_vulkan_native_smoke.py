@@ -438,6 +438,132 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             kv_key_b.close()
             kv_value_b.close()
 
+        # P4: run a synthetic four-layer OLMo 3 prefill through the full
+        # resident graph and compare against the independent CPU reference.
+        from sifo.runtime.olmo3_native import OLMo3Profile
+        from sifo.runtime.olmo3_device_graph import OLMo3DeviceGraph
+        from sifo.runtime.olmo3_graph import (
+            OLMo3CPUReferenceGraph, rope_parameters,
+        )
+
+        profile = OLMo3Profile(
+            layers=4, hidden_size=8, intermediate_size=12,
+            attention_heads=2, kv_heads=1, head_dim=4,
+            sliding_window=3, max_context=16, rms_norm_eps=1e-5,
+            layer_types=(
+                "sliding_attention", "sliding_attention",
+                "sliding_attention", "full_attention",
+            ),
+        )
+        tiny_config = {
+            "hidden_act": "silu",
+            "qk_norm_mode": "full_projection",
+            "rope_theta": 500000.0,
+            "rope_scaling": {
+                "rope_type": "yarn", "factor": 8.0,
+                "original_max_position_embeddings": 2,
+            },
+        }
+        tiny_rng = np.random.default_rng(20261230)
+        tiny_weights = {}
+        tiny_norms = {}
+        resident_norms = {}
+        resident_matrices = {}
+        owned_graph_tensors = []
+        for layer_index in range(profile.layers):
+            prefix = f"model.layers.{layer_index}."
+            shapes = {
+                "self_attn.q_proj.weight": (8, 8),
+                "self_attn.k_proj.weight": (4, 8),
+                "self_attn.v_proj.weight": (4, 8),
+                "self_attn.o_proj.weight": (8, 8),
+                "mlp.gate_proj.weight": (12, 8),
+                "mlp.up_proj.weight": (12, 8),
+                "mlp.down_proj.weight": (8, 12),
+            }
+            layer_map = {}
+            for name, shape in shapes.items():
+                matrix = tiny_rng.standard_normal(shape, dtype=np.float32) * 0.12
+                full_name = prefix + name
+                tiny_weights[full_name] = matrix
+                resident_matrices[full_name] = backend.upload_tensor(
+                    np.ascontiguousarray(matrix.T),
+                    label=f"p4-tiny-{layer_index}-{name.rsplit('.', 2)[-2]}",
+                )
+            for name, width in (
+                ("self_attn.q_norm.weight", 8),
+                ("self_attn.k_norm.weight", 4),
+                ("post_attention_layernorm.weight", 8),
+                ("post_feedforward_layernorm.weight", 8),
+            ):
+                vector = (1.0 + tiny_rng.standard_normal(width, dtype=np.float32) * 0.02)
+                full_name = prefix + name
+                layer_map[full_name] = vector
+                tensor = backend.upload_tensor(vector, label=f"p4-norm-{layer_index}")
+                resident_norms.setdefault(layer_index, {})[full_name] = tensor
+                owned_graph_tensors.append(tensor)
+            tiny_norms[layer_index] = layer_map
+
+        class TinyCheckpoint:
+            config = tiny_config
+
+        class TinyModel:
+            profile = profile
+            checkpoint = TinyCheckpoint()
+
+            def layer(self, index):
+                return tiny_norms[index]
+
+            def linear(self, tensor_name, inputs, backend=None):
+                return inputs @ tiny_weights[tensor_name].T
+
+            def embedding_rows(self, token_ids):
+                return token_embeddings[np.asarray(tuple(token_ids), dtype=np.int64)]
+
+        token_embeddings = tiny_rng.standard_normal((4, 8), dtype=np.float32) * 0.2
+        tiny_cpu = OLMo3CPUReferenceGraph(
+            TinyModel(), context_tokens=profile.max_context, kv_dtype=np.float16,
+        )
+        tiny_cpu_output = tiny_cpu.prefill_tokens([0, 1, 2])
+        tiny_rope = {
+            kind: rope_parameters(tiny_config, kind)
+            for kind in set(profile.layer_types)
+        }
+        rope_devices = {
+            kind: backend.upload_tensor(values[0], label=f"p4-rope-{kind}")
+            for kind, values in tiny_rope.items()
+        }
+        owned_graph_tensors.extend(rope_devices.values())
+        tiny_device = OLMo3DeviceGraph(
+            backend, profile,
+            projector=lambda name, hidden: backend.matmul_device(
+                hidden, resident_matrices[name], weight_format="float32",
+            ),
+            layer_weights=resident_norms,
+            rope_frequencies={kind: tensor for kind, tensor in rope_devices.items()},
+            rope_attention_factors={kind: values[1] for kind, values in tiny_rope.items()},
+            context_tokens=profile.max_context,
+            owned_tensors=owned_graph_tensors,
+        )
+        tiny_hidden = backend.upload_tensor(
+            token_embeddings[:3], label="p4-tiny-prefill-input",
+        )
+        try:
+            tiny_device_output = tiny_device.forward(tiny_hidden)
+            tiny_device_actual = backend.readback_tensor(tiny_device_output)
+            np.testing.assert_allclose(
+                tiny_device_actual, tiny_cpu_output, rtol=1e-2, atol=1e-2,
+            )
+            assert tiny_device.position == 3
+            tiny_device_output.close()
+            tiny_device.reset()
+            assert tiny_device.position == 0
+        finally:
+            tiny_device.close()
+            tiny_hidden.close()
+            for tensor in resident_matrices.values():
+                tensor.close()
+
         greedy = backend.sample_logits(
             np.array([0.5, 1.0, 3.0, 2.0], dtype=np.float32),
             temperature=0.0, top_k=0, top_p=1.0,
