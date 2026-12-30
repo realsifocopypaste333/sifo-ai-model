@@ -397,7 +397,7 @@ Gaps against the written P1 acceptance criteria:
 | P1 | PARTIAL | Metadata/ownership/budget components tested; in-flight retirement and repeated cancellation/shutdown accounting missing |
 | P2 | PASS | Resident operator and tiled projection CI gate |
 | P3 | PASS | Isolated DeviceKVCache/GQA component CI gate |
-| P4 | Not started | Full OLMo 3 DeviceTensor graph integration |
+| P4 | PASS — synthetic Mesa graph | Four-layer DeviceTensor graph, final RMSNorm, incremental prefill/decode parity, and zero in-graph readback; full-checkpoint qualification remains open |
 | P5 | Not started | GPU final norm/logits/sampling |
 | P6 | Not started | Full-checkpoint and physical-GPU qualification |
 
@@ -448,3 +448,30 @@ Code changes on `sifo-ai-native-004`:
 **CI gate:** verify the newest branch-head Actions run, not an intermediate push run (GitHub cancels superseded runs). Do not mark P0/P1 complete until the exact final head passes Python and Vulkan CI.
 
 **Remaining external qualification:** P0 still needs a reproducible real-checkpoint prefill + multi-token decode profile on the intended target runtime. P1 still needs physical-GPU repeated-inference/cancellation lifetime evidence. Software Vulkan CI cannot supply either hardware-specific claim.
+
+## P4 DeviceTensor OLMo 3 graph verification — 2026-12-30
+
+**Phase result: PASS for the synthetic four-layer graph on Mesa software Vulkan.** This record supersedes the older P2-only action-boundary notes above; the active workstream was explicitly changed to P4.
+
+Implemented and verified:
+- `OLMo3DeviceGraph` connects Q/K/V projections, Q/K RMSNorm, RoPE, resident FP16 K/V cache, GQA attention, output projection, post-attention RMSNorm, residual, gate/up projections, SiLU, elementwise product, down projection, post-feedforward RMSNorm, residual, and final model RMSNorm.
+- Projection uses `SQLiteNativeOLMo3Model.linear_device()` with bounded BF16 row tiles and resident Vulkan MatMul. The smoke fixture supplies deterministic BF16 tiles through an in-memory range-reader stand-in; it does not claim full on-disk checkpoint qualification.
+- One-shot three-token prefill matches the CPU reference.
+- Incremental two-token prefill followed by a one-token decode matches the same CPU reference while reusing the device KV state.
+- Readback counters remain unchanged during both complete graph executions. Readback occurs only at explicit test-oracle boundaries.
+- The graph resets KV state after a failed forward and closes request-owned KV buffers and tensors.
+
+### Exact-commit CI evidence
+
+- Commit: `a68994d510d28a2fc7be1bb68564feef0a6efca7`
+- Actions run: [52732335966](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52732335966)
+- Overall conclusion: **SUCCESS — 3/3 jobs**
+- Python suite: **649 passed, 2 skipped**
+- Mesa software Vulkan graph/operator smoke: **1 passed**
+- OLMo 3 Transformers CPU-reference parity: **1 passed**
+
+The debugging changes corrected missing architecture fields in the synthetic fixture, added final RMSNorm to the resident graph, and made the CPU oracle consume the same BF16-rounded weights as the Vulkan projector.
+
+### P4 scope boundary
+
+P4 is complete at the graph/component level verified above. This is **not** end-to-end GPU-resident inference acceptance. The Vulkan graph test uses a synthetic four-layer model and an in-memory tile source stand-in, not the pinned OLMo 3 1B SQLite checkpoint. Physical-GPU qualification, full-checkpoint SQLite streaming/parity, token embeddings, GPU vocabulary logits and sampling, and full prompt-to-text generation remain outside this P4 result and must not be inferred from the Mesa software run.
