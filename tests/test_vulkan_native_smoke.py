@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import warnings
 
 import numpy as np
 import pytest
@@ -792,8 +793,12 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
                     "random_value": 0.5,
                 }
                 arguments.update(override)
-                with pytest.raises(ValueError, match="sampling parameters"):
-                    backend.sample_logits_device(topk_logits, **arguments)
+                # Invalid out-of-range values must be rejected without a
+                # NumPy overflow warning during the validation path.
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error", RuntimeWarning)
+                    with pytest.raises(ValueError, match="sampling parameters"):
+                        backend.sample_logits_device(topk_logits, **arguments)
             assert backend.cache_stats()["readback_calls"] == readbacks_before_invalid
         finally:
             if topk_token is not None:
