@@ -2,7 +2,7 @@
 
 > **Kebijakan backend inferensi wajib:** Utamakan GPU fisik kompatibel Vulkan; hanya jika tidak ada, gunakan Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan tetap menjadi API komputasi. Jangan pindahkan komputasi model ke CPU biasa, OpenGL, atau SwiftShader. Jika Mesa Vulkan tidak tersedia atau admission/dispatch Vulkan gagal, hentikan dengan diagnostik jelas. CPU tetap menangani I/O SQLite/file, staging terbatas, tokenisasi/alur kontrol, dan pengujian referensi independen.
 
-**Yang sudah diimplementasikan:** src/sifo/runtime/adaptive.py menyediakan perencanaan admission deterministik dari pengukuran perangkat keras yang diinjeksi, estimasi KV cache, anggaran host/perangkat terpisah, admission UMA bersama, margin keselamatan, fallback inferensi CPU hanya ketika GPU fisik kompatibel Vulkan tidak tersedia dan kapasitas host mencukupi, serta penolakan eksplisit.
+**Yang sudah diimplementasikan:** src/sifo/runtime/adaptive.py menyediakan perencanaan admission Vulkan deterministik dari pengukuran perangkat keras yang diinjeksi, estimasi KV cache, anggaran host/perangkat terpisah, admission UMA bersama, margin keselamatan, dan penolakan eksplisit. Modul ini tidak pernah memilih komputasi model CPU; jika GPU fisik tidak tersedia, pemanggil harus menginisialisasi Mesa Lavapipe/llvmpipe dan memasukkan anggaran kerjanya.
 
 **Yang sudah diimplementasikan:** src/sifo/runtime/tiling.py mengestimasi buffer scratch A/B/C untuk tile matriks, ukuran elemen, workspace, dan double buffering opsional.
 
