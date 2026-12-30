@@ -148,18 +148,60 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         )
         assert len(tiled_outputs) == 2
         assert backend.cache_stats()["readback_calls"] == readbacks_before_tiled
+
+        # Chain the tiled projection outputs into another resident operator.
+        # The only readback is after the complete projection -> SiLU chain.
+        tiled_activated = [backend.silu_device(part) for part in tiled_outputs]
+        assert backend.cache_stats()["readback_calls"] == readbacks_before_tiled
         tiled_result = np.concatenate(
-            [backend.readback_tensor(part) for part in tiled_outputs], axis=1
+            [backend.readback_tensor(part) for part in tiled_activated], axis=1
         )
+        tiled_expected = tiled_left_np @ tiled_right_np
+        tiled_expected = tiled_expected / (1.0 + np.exp(-np.clip(tiled_expected, -80.0, 80.0)))
         np.testing.assert_allclose(
-            tiled_result, tiled_left_np @ tiled_right_np, rtol=2e-4, atol=2e-4
+            tiled_result, tiled_expected, rtol=2e-4, atol=2e-4
         )
         assert backend.cache_stats()["matmul_tiled_device_dispatches"] >= 2
+        for part in tiled_activated:
+            part.close()
         for part in tiled_outputs:
             part.close()
         tiled_weight_b.close()
         tiled_weight_a.close()
         tiled_left.close()
+
+        # BF16 resident tiled projection: uint16 BF16 words are packed and
+        # unpacked by the Vulkan shader, while accumulation/output stay FP32.
+        bf16_left_np = rng.standard_normal((3, 10), dtype=np.float32)
+        bf16_right_fp32 = rng.standard_normal((10, 18), dtype=np.float32)
+        bf16_words = (bf16_right_fp32.view(np.uint32) >> 16).astype(np.uint16)
+        bf16_right_roundtrip = (bf16_words.astype(np.uint32) << 16).view(np.float32)
+        bf16_left = backend.upload_tensor(bf16_left_np, label="bf16-tiled-input")
+        bf16_weight_a = backend.upload_tensor(
+            bf16_words[:, :8], label="bf16-tiled-weight-a"
+        )
+        bf16_weight_b = backend.upload_tensor(
+            bf16_words[:, 8:], label="bf16-tiled-weight-b"
+        )
+        bf16_readbacks_before = backend.cache_stats()["readback_calls"]
+        bf16_outputs = backend.matmul_device_tiled(
+            bf16_left, (bf16_weight_a, bf16_weight_b),
+            weight_format="bfloat16", output_features=18,
+        )
+        assert len(bf16_outputs) == 2
+        assert backend.cache_stats()["readback_calls"] == bf16_readbacks_before
+        bf16_result = np.concatenate(
+            [backend.readback_tensor(part) for part in bf16_outputs], axis=1
+        )
+        np.testing.assert_allclose(
+            bf16_result, bf16_left_np @ bf16_right_roundtrip,
+            rtol=3e-3, atol=3e-3,
+        )
+        for part in bf16_outputs:
+            part.close()
+        bf16_weight_b.close()
+        bf16_weight_a.close()
+        bf16_left.close()
 
         added = backend.add(sample, sample * 2.0)
         np.testing.assert_allclose(added, sample * 3.0, rtol=1e-6, atol=1e-6)
