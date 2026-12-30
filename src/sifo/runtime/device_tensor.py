@@ -41,7 +41,8 @@ class DeviceTensor:
 
     def __setattr__(self, name: str, value: Any) -> None:
         """Keep allocation identity and tensor metadata stable after construction."""
-        if name in {"buffer", "shape", "dtype", "nbytes", "device_identity", "label"} and hasattr(self, name):
+        immutable_fields = {"buffer", "shape", "dtype", "nbytes", "device_identity", "label"}
+        if name in immutable_fields and name in self.__dict__:
             raise AttributeError(f"DeviceTensor.{name} is immutable")
         object.__setattr__(self, name, value)
 
