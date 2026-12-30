@@ -194,3 +194,30 @@ def test_forward_propagates_vulkan_fault_and_invalidates_kv_without_cpu_retry(fa
     assert [cache.reset_calls for cache in graph._caches] == [1, 1]
     assert callback_calls == []
     hidden.close()
+
+
+
+def test_forward_closes_layer_output_when_parity_callback_raises():
+    device = object()
+    initial, _ = _tensor(device, (1, 4), np.float32)
+    layer_output, layer_buffer = _tensor(device, (1, 4), np.float32)
+    graph = _bare_graph(device)
+    graph._closed = False
+    graph.profile = SimpleNamespace(hidden_size=4, layers=1, rms_norm_eps=1e-5)
+    graph.context_tokens = 4
+    graph._position = 0
+    graph._caches = []
+    graph._run_layer = lambda *_args: layer_output
+
+    with pytest.raises(RuntimeError, match="instrumentation failed"):
+        graph.forward(
+            initial,
+            layer_callback=lambda *_args: (_ for _ in ()).throw(
+                RuntimeError("instrumentation failed")
+            ),
+        )
+
+    assert layer_output.closed
+    assert layer_buffer.destroyed
+    assert graph.position == 0
+    initial.close()
