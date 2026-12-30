@@ -320,3 +320,32 @@ P4 is complete only when all of the following are demonstrated in CI:
 **P4 excludes:** final RMSNorm/logits projection, GPU sampling, token-ID-only generation boundary, full-checkpoint production qualification, physical-GPU benchmarking and performance claims. These remain P5/P6 work.
 
 **Execution rule:** P4 scope is defined only. Do not mark P4 started or passed until implementation commits and P4-specific CI evidence exist. P2/P3 verification remains unchanged.
+
+
+## P1 and P2 execution decision and verification (2026-12-30)
+
+**P1 — DeviceTensor lifetime, allocator and budget hardening: PASS at the component/CI gate.**  
+P1 is defined as the ownership and memory-safety foundation required before resident operators can be composed:
+- DeviceTensor owns its buffer and exposes idempotent `close()`; close destroys the underlying buffer and invokes its release callback once.
+- Tensor metadata validates positive dimensions, supported numeric dtype and exact byte count.
+- Every tensor records its owning device identity; cross-device use and use-after-close are rejected.
+- DeviceTensorFactory validates factory state, rolls back reservations if buffer creation fails, and makes upload/readback explicit.
+- Vulkan backend accounts resident tensors, scratch buffers and cached weights against an aggregate safe allocation limit; it reserves runtime headroom, bounds storage bindings, and evicts eligible cached weights under pressure.
+- Forced Vulkan fails closed when adapter/memory admission is unsafe.
+
+**P1 evidence in the current branch:** `src/sifo/runtime/device_tensor.py`, `tests/test_device_tensor.py`, and the allocator/budget cases in `tests/test_vulkan_defaults.py` (including aggregate-budget rejection, guarded scratch growth, live-free-VRAM admission, UMA/discrete budget policy, and resident-cache allocation pressure). These tests were included in the successful full Python suite on commit `974dd5b5a3258efa0218b30e1f72ad1f1f4db615`: **609 passed, 2 skipped**. This is a software/CI component gate, not a claim of physical-GPU leak qualification.
+
+**P2 — Device operator API and resident tiled projection: PASS.**  
+P2 provides the resident DeviceTensor operator surface (RMSNorm, SiLU, add/multiply, RoPE and MatMul) plus ordered tiled projection for FP32/BF16 weight shards. The resident chain and projection tests assert CPU numerical parity and no intermediate readback; one explicit output readback is allowed for comparison.
+
+**P2 exact CI evidence:**
+- Commit: `974dd5b5a3258efa0218b30e1f72ad1f1f4db615`
+- Workflow run: [52663821033](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52663821033)
+- Python suite: **609 passed, 2 skipped**
+- OLMo 3 CPU reference parity: **1 passed**
+- wgpu Vulkan shader/dispatch smoke: **1 passed**
+- Vulkan smoke used Mesa software Vulkan with `SIFO_VULKAN_ALLOW_SOFTWARE=1`; it is not physical GPU qualification.
+
+**Execution order and gate:** P1 is the prerequisite and is recorded PASS at the component/CI level; P2 is recorded PASS with the exact run above. No P1/P2 source rewrite is required merely to restate these already-verified results. P3/P4 work must continue to preserve the same ownership, budget, residency and fail-closed contracts. If a later code change touches P1/P2 runtime paths, rerun the relevant unit tests, full Python suite and Vulkan smoke on that new commit before retaining PASS.
+
+**Status boundary:** This verification does not mean OLMo 3's complete generation graph is GPU-resident. Full transformer-layer integration remains P4; final logits/sampling remain P5; physical-GPU qualification remains P6.
