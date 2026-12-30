@@ -785,3 +785,32 @@ def test_factory_shutdown_runs_all_release_callbacks_when_one_callback_raises():
     assert released == allocated
     assert factory._live_tensors == {}
     assert factory._closed
+
+
+def test_device_tensor_allocation_identity_and_metadata_are_immutable():
+    device = FakeDevice()
+    factory = DeviceTensorFactory(device, FakeQueue(), FakeWgpu)
+    source = np.arange(4, dtype=np.float32)
+    tensor = factory.upload(source, label="immutable")
+
+    mutations = (
+        ("buffer", FakeBuffer(16, 0, "replacement")),
+        ("shape", (2, 2)),
+        ("dtype", np.dtype(np.float64)),
+        ("nbytes", 8),
+        ("device_identity", id(FakeDevice())),
+        ("label", "mutated"),
+    )
+    for field, value in mutations:
+        with pytest.raises(AttributeError, match="immutable"):
+            setattr(tensor, field, value)
+
+    assert tensor.shape == (4,)
+    assert tensor.dtype == np.dtype(np.float32)
+    assert tensor.nbytes == source.nbytes
+    assert tensor.device_identity == id(device)
+    assert tensor.label == "immutable"
+    np.testing.assert_array_equal(factory.readback(tensor), source)
+
+    tensor.close()
+    factory.close()
