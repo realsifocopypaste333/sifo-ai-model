@@ -147,11 +147,17 @@ class DeviceTensorFactory:
                 raise
         tensor = DeviceTensor(
             buffer, shape, dtype, nbytes, id(self.device), label,
-            _on_close=self._on_release if reserved else None,
             _wait_for_completion=self._wait_for_queue,
         )
+        tensor_key = id(tensor)
+        def release(_released_bytes: int) -> None:
+            with self._lock:
+                self._live_tensors.pop(tensor_key, None)
+            if reserved and callable(self._on_release):
+                self._on_release(nbytes)
+        tensor._on_close = release
         with self._lock:
-            self._live_tensors[id(tensor)] = tensor
+            self._live_tensors[tensor_key] = tensor
         return tensor
 
     def upload(self, values: Any, *, label: str = "") -> DeviceTensor:
