@@ -48,7 +48,10 @@ def test_chromium_renders_live_assistant_text_and_persists_completed_answer(tmp_
                     autoWebSearch: false,
                     memoryEnabled: false,
                     memoryReviewedOnly: true,
-                    autoSaveChats: false
+                    autoSaveChats: false,
+                    tokens: 64,
+                    temperature: 0.1,
+                    topP: 1
                 }));"""
             )
             host, port = server.server_address
