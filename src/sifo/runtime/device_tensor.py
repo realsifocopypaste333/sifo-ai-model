@@ -39,9 +39,15 @@ class DeviceTensor:
     _wait_for_completion: Any = field(default=None, repr=False, compare=False)
     _lifecycle_lock: Any = field(default_factory=RLock, repr=False, compare=False)
 
+    def __setattr__(self, name: str, value: Any) -> None:
+        """Keep allocation identity and tensor metadata stable after construction."""
+        if name in {"buffer", "shape", "dtype", "nbytes", "device_identity", "label"} and hasattr(self, name):
+            raise AttributeError(f"DeviceTensor.{name} is immutable")
+        object.__setattr__(self, name, value)
+
     def __post_init__(self) -> None:
-        self.shape = tuple(int(d) for d in self.shape)
-        self.dtype = np.dtype(self.dtype)
+        object.__setattr__(self, "shape", tuple(int(d) for d in self.shape))
+        object.__setattr__(self, "dtype", np.dtype(self.dtype))
         if not self.shape or any(d <= 0 for d in self.shape):
             raise DeviceTensorError("device tensor dimensions must be positive")
         expected = prod(self.shape) * self.dtype.itemsize
@@ -51,7 +57,7 @@ class DeviceTensor:
             )
         if self.dtype.kind not in "fiu":
             raise DeviceTensorError(f"unsupported device tensor dtype: {self.dtype}")
-        self.nbytes = expected
+        object.__setattr__(self, "nbytes", expected)
 
     @property
     def ndim(self) -> int:
