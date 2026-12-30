@@ -8,6 +8,7 @@ on:
     paths:
       - .github/workflows/p6-software-vulkan-acceptance.yml
       - scripts/acceptance/olmo3_full_checkpoint_software_vulkan.py
+      - scripts/acceptance/olmo3_software_vulkan_cache_sweep.py
       - scripts/acceptance/olmo3_vulkan_transfer_profile.py
       - src/sifo/runtime/**
       - tests/**
