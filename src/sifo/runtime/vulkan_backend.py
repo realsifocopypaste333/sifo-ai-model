@@ -1,9 +1,8 @@
 """Vulkan compute backend for SIFO.
 
 Model weights are sourced from SQLite and streamed through bounded host-RAM
-tiles; Vulkan executes supported tensor operators. The full graph is not
-GPU-resident yet: operator dispatch currently stages NumPy inputs and reads
-results back at operator boundaries.
+tiles. Compatibility NumPy entry points coexist with a DeviceTensor path:
+GPU buffers bind directly to subsequent dispatches until explicit readback.
 """
 from __future__ import annotations
 
@@ -22,6 +21,8 @@ from time import perf_counter
 from typing import Any
 
 import numpy as np
+
+from sifo.runtime.device_tensor import DeviceTensor, DeviceTensorError, DeviceTensorFactory
 
 
 _MIB = 1024 * 1024
@@ -431,9 +432,13 @@ class VulkanComputeBackend:
                 "operator_rope_dispatches": 0,
                 "operator_attention_dispatches": 0,
                 "operator_sample_dispatches": 0,
+                "device_tensor_dispatches": 0,
+                "device_tensor_input_bytes": 0,
+                "device_tensor_output_bytes": 0,
             }
             self._pipeline = self._create_pipeline()
             self._operator_pipelines = None
+            self._tensor_factory = DeviceTensorFactory(self.device, self.queue, self.wgpu)
         except VulkanBackendError:
             device = getattr(self, "device", None)
             if device is not None:
@@ -688,6 +693,166 @@ class VulkanComputeBackend:
                 raise VulkanBackendError(
                     f"Vulkan {name} operator dispatch failed: {exc}"
                 ) from exc
+
+
+    def upload_tensor(self, values: Any, *, label: str = "") -> DeviceTensor:
+        """Upload once at the graph boundary and return an owned GPU tensor."""
+        with self._lock:
+            if self._closed:
+                raise VulkanBackendError("Vulkan backend is closed")
+            tensor = self._tensor_factory.upload(values, label=label)
+            if tensor.nbytes > self.safe_binding_bytes:
+                tensor.close()
+                raise VulkanBackendError(
+                    f"Vulkan tensor upload requires {tensor.nbytes} bytes, "
+                    f"safe storage-binding budget is {self.safe_binding_bytes}"
+                )
+            self._stats["device_tensor_input_bytes"] += tensor.nbytes
+            return tensor
+
+    def readback_tensor(self, tensor: DeviceTensor) -> np.ndarray:
+        """Explicit graph-output/debug boundary; never called by device dispatch."""
+        with self._lock:
+            if self._closed:
+                raise VulkanBackendError("Vulkan backend is closed")
+            result = self._tensor_factory.readback(tensor)
+            self._stats["readback_bytes"] += tensor.nbytes
+            return result
+
+    def dispatch_device_operator(
+        self, name: str, inputs: tuple[DeviceTensor, ...], params: np.ndarray,
+        output_shapes: tuple[tuple[int, ...], ...], workgroups: int,
+    ) -> tuple[DeviceTensor, ...]:
+        """Run a Vulkan operator with resident buffers; no tensor payload readback."""
+        with self._lock:
+            if self._closed:
+                raise VulkanBackendError("Vulkan backend is closed")
+            if name not in {"rms_norm", "silu", "binary", "rope", "attention", "sample"}:
+                raise ValueError(f"unsupported Vulkan device operator: {name}")
+            if not inputs:
+                raise ValueError("Vulkan device operator requires at least one input tensor")
+            if int(workgroups) < 1 or int(workgroups) > self._max_workgroups:
+                raise VulkanBackendError(
+                    f"Vulkan {name} dispatch requests {workgroups} workgroups; "
+                    f"device limit is {self._max_workgroups}"
+                )
+            outputs: list[DeviceTensor] = []
+            try:
+                self._ensure_operator_pipelines()
+                layout, pipeline = self._operator_pipelines[name]
+                bind_entries = []
+                input_bytes = 0
+                for index, tensor in enumerate(inputs):
+                    if not isinstance(tensor, DeviceTensor):
+                        raise TypeError("device operator inputs must be DeviceTensor instances")
+                    tensor.require_device(self.device)
+                    if tensor.nbytes > self.safe_binding_bytes:
+                        raise VulkanBackendError(
+                            f"Vulkan {name} input {index} requires {tensor.nbytes} bytes, "
+                            f"safe storage-binding budget is {self.safe_binding_bytes}"
+                        )
+                    input_bytes += tensor.nbytes
+                    bind_entries.append({
+                        "binding": index,
+                        "resource": {"buffer": tensor.buffer, "offset": 0, "size": tensor.nbytes},
+                    })
+                for index, shape in enumerate(output_shapes):
+                    shape = tuple(int(d) for d in shape)
+                    if not shape or any(d <= 0 for d in shape):
+                        raise ValueError("Vulkan device operator output shapes must be non-empty")
+                    output_bytes = int(np.prod(shape, dtype=np.int64)) * 4
+                    if output_bytes > self.safe_binding_bytes:
+                        raise VulkanBackendError(
+                            f"Vulkan {name} output requires {output_bytes} bytes, "
+                            f"safe storage-binding budget is {self.safe_binding_bytes}"
+                        )
+                    output = self._tensor_factory.empty(
+                        shape, np.float32, label=f"sifo-{name}-output-{index}"
+                    )
+                    outputs.append(output)
+                    bind_entries.append({
+                        "binding": len(inputs) + index,
+                        "resource": {"buffer": output.buffer, "offset": 0, "size": output.nbytes},
+                    })
+                packed_params = np.ascontiguousarray(params, dtype=np.uint32)
+                if packed_params.nbytes == 0 or packed_params.nbytes > 256:
+                    raise ValueError("Vulkan operator uniform block must contain 1..64 uint32 values")
+                params_buffer = self._ensure_scratch(
+                    "op-device-params", packed_params.nbytes,
+                    self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST,
+                )
+                self.queue.write_buffer(params_buffer, 0, packed_params)
+                bind_entries.append({
+                    "binding": len(inputs) + len(output_shapes),
+                    "resource": {"buffer": params_buffer, "offset": 0, "size": packed_params.nbytes},
+                })
+                bind_group = self.device.create_bind_group(layout=layout, entries=bind_entries)
+                encoder = self.device.create_command_encoder(label=f"sifo-{name}-device-resident")
+                compute_pass = encoder.begin_compute_pass()
+                compute_pass.set_pipeline(pipeline)
+                compute_pass.set_bind_group(0, bind_group)
+                compute_pass.dispatch_workgroups(int(workgroups), 1, 1)
+                compute_pass.end()
+                self.queue.submit([encoder.finish()])
+                self._stats["dispatches"] += 1
+                self._stats["operator_dispatches"] += 1
+                self._stats[f"operator_{name}_dispatches"] += 1
+                self._stats["device_tensor_dispatches"] += 1
+                self._stats["device_tensor_input_bytes"] += input_bytes
+                self._stats["device_tensor_output_bytes"] += sum(t.nbytes for t in outputs)
+                return tuple(outputs)
+            except Exception as exc:
+                for output in outputs:
+                    output.close()
+                if isinstance(exc, (DeviceTensorError, VulkanBackendError, ValueError, TypeError)):
+                    raise
+                raise VulkanBackendError(
+                    f"Vulkan {name} device-resident dispatch failed: {exc}"
+                ) from exc
+
+    def silu_device(self, values: DeviceTensor) -> DeviceTensor:
+        """SiLU without crossing the GPU/host boundary."""
+        values.require_device(self.device)
+        count = int(np.prod(values.shape, dtype=np.int64))
+        if values.dtype != np.dtype(np.float32) or count < 1:
+            raise ValueError("Vulkan SiLU device input must be non-empty FP32")
+        params = np.array([count, 0], dtype=np.uint32)
+        return self.dispatch_device_operator(
+            "silu", (values,), params, (values.shape,), (count + 255) // 256
+        )[0]
+
+    def binary_op_device(
+        self, left: DeviceTensor, right: DeviceTensor, *, operation: str,
+        broadcast_last_dim: bool = False,
+    ) -> DeviceTensor:
+        """Binary tensor operator using only existing Vulkan allocations."""
+        left.require_device(self.device)
+        right.require_device(self.device)
+        if left.dtype != np.dtype(np.float32) or right.dtype != np.dtype(np.float32):
+            raise ValueError("Vulkan binary device inputs must be FP32")
+        if operation not in {"add", "multiply"}:
+            raise ValueError("Vulkan binary operation must be add or multiply")
+        if broadcast_last_dim:
+            if right.ndim != 1 or left.ndim < 1 or right.shape[0] != left.shape[-1]:
+                raise ValueError("Vulkan last-dimension broadcast shapes are invalid")
+        elif left.shape != right.shape:
+            raise ValueError("Vulkan binary operation requires equal tensor shapes")
+        count = int(np.prod(left.shape, dtype=np.int64))
+        if count < 1:
+            raise ValueError("Vulkan binary device tensors must be non-empty")
+        params = np.array(
+            [count, int(broadcast_last_dim), int(np.prod(right.shape)), 0 if operation == "add" else 1],
+            dtype=np.uint32,
+        )
+        return self.dispatch_device_operator(
+            "binary", (left, right), params, (left.shape,), (count + 255) // 256
+        )[0]
+
+    def add_device(self, left: DeviceTensor, right: DeviceTensor) -> DeviceTensor:
+        return self.binary_op_device(left, right, operation="add")
+
+    def multiply_device(self, left: DeviceTensor, right: DeviceTensor) -> DeviceTensor:
+        return self.binary_op_device(left, right, operation="multiply")
 
     def rms_norm(self, values: np.ndarray, weight: np.ndarray, eps: float) -> np.ndarray:
         x = np.ascontiguousarray(values, dtype=np.float32)
@@ -1723,6 +1888,7 @@ class VulkanComputeBackend:
                 except Exception:
                     pass
             self._scratch_buffers.clear()
+            self._tensor_factory.close()
             try:
                 self.device.destroy()
             except Exception:
