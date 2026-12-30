@@ -828,8 +828,13 @@ class OLMo3CPUReferenceGraph:
         *,
         cancel_event: Any | None = None,
         progress_callback: Callable[[Mapping[str, Any]], None] | None = None,
+        layer_callback: Callable[[int, np.ndarray], None] | None = None,
     ) -> np.ndarray:
-        """Process a prompt in bounded chunks so MLP activations do not scale with full context."""
+        """Process a prompt in bounded chunks so MLP activations do not scale with full context.
+
+        layer_callback receives each completed pre-final-normalization layer output.
+        It is intended for explicit parity instrumentation, not normal inference.
+        """
         set_phase = getattr(self.backend, "set_telemetry_phase", None)
         if callable(set_phase):
             set_phase("prefill")
@@ -1007,6 +1012,8 @@ class OLMo3CPUReferenceGraph:
                 if callable(record_kv):
                     record_kv(self.kv.nbytes)
                 hidden = next_hidden
+                if layer_callback is not None:
+                    layer_callback(layer_index, hidden)
                 del keys_full, values_full
                 if progress_callback is not None:
                     progress_callback({
