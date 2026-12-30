@@ -15,6 +15,7 @@ def _counter_backend():
         _stats={
             "upload_calls": 0,
             "upload_bytes": 0,
+            "parameter_upload_bytes": 0,
             "readback_calls": 0,
             "readback_bytes": 0,
         },
@@ -82,9 +83,9 @@ def test_operator_latency_and_queue_wait_counters_are_phase_and_operator_scoped(
 def test_parameter_upload_bytes_are_included_in_transfer_totals():
     backend = _counter_backend()
     VulkanComputeBackend.set_telemetry_phase(backend, "prefill")
-    VulkanComputeBackend._record_transfer("rms_norm_params", "upload", 16)
+    VulkanComputeBackend._record_transfer(backend, "rms_norm_params", "upload", 16)
     VulkanComputeBackend.set_telemetry_phase(backend, "decode")
-    VulkanComputeBackend._record_transfer("matmul_params", "upload", 16)
+    VulkanComputeBackend._record_transfer(backend, "matmul_params", "upload", 16)
 
     assert backend._stats["upload_calls"] == 2
     assert backend._stats["upload_bytes"] == 32
