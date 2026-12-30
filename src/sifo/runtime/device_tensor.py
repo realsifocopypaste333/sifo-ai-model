@@ -173,10 +173,14 @@ class DeviceTensorFactory:
                 tensor_key = id(tensor)
 
                 def release(_released_bytes: int) -> None:
-                    with self._lock:
-                        self._live_tensors.pop(tensor_key, None)
+                    # Match allocation/dispatch lock order: backend accounting
+                    # callback first, then the factory registry lock. Taking
+                    # factory -> backend here can deadlock with dispatch, which
+                    # holds backend while registering an output tensor.
                     if reserved and callable(self._on_release):
                         self._on_release(allocation_nbytes)
+                    with self._lock:
+                        self._live_tensors.pop(tensor_key, None)
 
                 tensor._on_close = release
                 # Register before releasing the factory lock. Otherwise close()
