@@ -1059,6 +1059,107 @@ class SQLiteNativeOLMo3Model:
                     pass
             raise
 
+
+    def generate_device(
+        self,
+        token_ids: Iterable[int],
+        *,
+        backend: Any,
+        max_new_tokens: int,
+        context_tokens: int | None = None,
+        temperature: float = 0.0,
+        top_k: int = 0,
+        top_p: float = 1.0,
+        repeat_penalty: float = 1.0,
+        repeat_last_n: int = 64,
+        eos_token_id: int | None = None,
+        rng: np.random.Generator | None = None,
+    ) -> list[int]:
+        """Generate token IDs through the resident P5 Vulkan path.
+
+        SQLite supplies bounded embedding rows and output-head weight tiles.
+        Hidden states, KV state, logits, and sampling remain on Vulkan. The
+        only tensor readback is the selected scalar token ID per decode step.
+        """
+        prompt = tuple(int(value) for value in token_ids)
+        if not prompt:
+            raise ValueError("device generation requires at least one prompt token")
+        if any(value < 0 or value >= self.output_vocab_size for value in prompt):
+            raise ValueError("prompt token ID is outside the model vocabulary")
+        if (
+            isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int)
+            or max_new_tokens < 0
+        ):
+            raise ValueError("max_new_tokens must be a non-negative integer")
+        if (
+            isinstance(repeat_last_n, bool) or not isinstance(repeat_last_n, int)
+            or repeat_last_n < 0
+        ):
+            raise ValueError("repeat_last_n must be a non-negative integer")
+        if max_new_tokens == 0:
+            return []
+        selected_context = self.profile.max_context if context_tokens is None else int(context_tokens)
+        if selected_context < len(prompt) + max_new_tokens or selected_context > self.profile.max_context:
+            raise ValueError("context_tokens must fit prompt plus requested generation")
+        if eos_token_id is not None and not 0 <= int(eos_token_id) < self.output_vocab_size:
+            raise ValueError("eos_token_id is outside the model vocabulary")
+        random_source = rng if rng is not None else np.random.default_rng()
+        if not isinstance(random_source, np.random.Generator):
+            raise TypeError("rng must be a numpy.random.Generator")
+        true_vocab = int(
+            self.checkpoint.config.get("true_vocab_size")
+            or self.checkpoint.config.get("vocab_size")
+            or self.output_vocab_size
+        )
+        vocabulary_size = min(true_vocab, self.output_vocab_size)
+        graph = self.create_device_graph(backend, context_tokens=selected_context)
+        input_tensor = hidden = None
+        generated: list[int] = []
+        history = list(prompt)
+        try:
+            embeddings = np.asarray(self.embedding_rows(prompt), dtype=np.float32)
+            if embeddings.shape != (len(prompt), self.profile.hidden_size):
+                raise NativeRuntimeError("SQLite prompt embeddings have an invalid shape")
+            input_tensor = backend.upload_tensor(embeddings, label="olmo3-p5-prompt-embeddings")
+            hidden = graph.forward(input_tensor)
+            input_tensor.close()
+            input_tensor = None
+
+            for index in range(max_new_tokens):
+                token_id = graph.sample_next_token(
+                    hidden, output_head_name=self.output_vocab_tensor_name,
+                    temperature=temperature, top_k=top_k, top_p=top_p,
+                    repeat_token_ids=history[-repeat_last_n:] if repeat_last_n else (),
+                    repeat_penalty=repeat_penalty,
+                    random_value=float(random_source.random()),
+                    vocabulary_size=vocabulary_size,
+                )
+                generated.append(token_id)
+                history.append(token_id)
+                if eos_token_id is not None and token_id == int(eos_token_id):
+                    break
+                if index + 1 >= max_new_tokens:
+                    break
+
+                hidden.close()
+                hidden = None
+                embedding = np.asarray(self.embedding_row(token_id), dtype=np.float32)
+                if embedding.shape != (self.profile.hidden_size,):
+                    raise NativeRuntimeError("SQLite decode embedding has an invalid shape")
+                input_tensor = backend.upload_tensor(
+                    embedding.reshape(1, -1), label=f"olmo3-p5-decode-embedding-{index}",
+                )
+                hidden = graph.forward(input_tensor)
+                input_tensor.close()
+                input_tensor = None
+            return generated
+        finally:
+            if hidden is not None and not hidden.closed:
+                hidden.close()
+            if input_tensor is not None and not input_tensor.closed:
+                input_tensor.close()
+            graph.close()
+
     def close(self) -> None:
         self.stager.clear()
         cache = getattr(self, "_projection_cache", None)
