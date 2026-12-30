@@ -93,8 +93,23 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
     if mode == "cpu":
         if require_vulkan:
             raise RuntimeError("SIFO_REQUIRE_VULKAN=1 conflicts with --backend cpu")
-        log("Using CPU reference backend (explicitly requested).")
-        return None, {"selected": False, "reason": "cpu_requested"}
+        try:
+            from sifo.runtime.vulkan_backend import VulkanComputeBackend
+            probe = VulkanComputeBackend()
+        except Exception as exc:
+            if str(exc).strip() == "no Vulkan adapter was returned":
+                log("No compatible physical Vulkan adapter is available; CPU inference is permitted.")
+                return None, {"selected": False, "reason": "cpu_only_hardware"}
+            raise RuntimeError(
+                "Cannot authorize CPU inference: Vulkan hardware detection failed safely: "
+                f"{exc}"
+            ) from exc
+        else:
+            probe.close()
+            raise RuntimeError(
+                "--backend cpu is not permitted while a compatible physical Vulkan GPU "
+                "is available; use --backend vulkan or --backend auto."
+            )
 
     backend = None
     try:
