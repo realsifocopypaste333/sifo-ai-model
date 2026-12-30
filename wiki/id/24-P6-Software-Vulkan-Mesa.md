@@ -10,9 +10,9 @@ Hanya ketiadaan GPU Vulkan fisik yang berfungsi yang mengizinkan pemilihan adapt
 
 ## Status saat ini
 
-**PARTIAL PASS — belum selesai.** Repository memiliki workflow penerimaan full-checkpoint Mesa Vulkan dan tes yang memvalidasi identitas Mesa Lavapipe/llvmpipe serta backend Vulkan. Bukti full-checkpoint sebelumnya mencakup integritas SQLite, parity hidden state/logits, dan parity token generasi deterministik.
+**PARTIAL PASS — belum selesai.** Pengujian full-checkpoint sebelumnya mencakup integritas SQLite, parity hidden state/logits akhir, dan parity token generasi deterministik. Kode tindak lanjut kini menambahkan pengambilan parity intermediate seluruh layer, pemilihan adapter fisik lebih dahulu lalu Mesa, kebijakan Vulkan fail-closed, tes propagasi fault, serta pengukuran prefill cold/warm dan timing decode/sampling.
 
-Gerbang P6 yang masih tersisa mencakup parity intermediate setiap layer, fault injection fail-closed, cleanup lifecycle/cancellation, dan laporan performa yang dapat direproduksi. Selain itu, pemilihan otomatis Mesa software Vulkan oleh launcher normal ketika tidak ada hardware Vulkan fisik belum dibuktikan oleh workflow acceptance. Baca dokumen engineering sebelum menyatakan milestone selesai.
+Perubahan tindak lanjut ini masih memerlukan bukti CI pada commit yang tepat. Fault injection full-checkpoint, cleanup repeated-session/cancellation dengan pencatatan alokasi, serta peninjauan benchmark software-driver dengan sampel memadai masih menjadi gerbang penerimaan. Jangan menyatakan P6 selesai sebelum workflow branch saat ini dan artefaknya lulus semua gerbang.
 
 ## Titik masuk
 
