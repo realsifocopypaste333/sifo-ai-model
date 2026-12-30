@@ -699,6 +699,28 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
                 repeat_token_ids=[], repeat_penalty=1.0, random_value=0.99,
             )
             assert backend.readback_tensor(topk_token).tolist() == [1.0]
+
+            # Reject non-finite control values before dispatch. NaN temperature
+            # can otherwise leave the shader's top-k candidate count at zero.
+            invalid_parameters = (
+                {"temperature": float("nan")},
+                {"temperature": float("inf")},
+                {"top_p": float("nan")},
+                {"repeat_penalty": float("nan")},
+                {"random_value": float("nan")},
+                {"top_k": 1.5},
+            )
+            readbacks_before_invalid = backend.cache_stats()["readback_calls"]
+            for override in invalid_parameters:
+                arguments = {
+                    "temperature": 0.7, "top_k": 1, "top_p": 1.0,
+                    "repeat_token_ids": [], "repeat_penalty": 1.0,
+                    "random_value": 0.5,
+                }
+                arguments.update(override)
+                with pytest.raises(ValueError, match="sampling parameters"):
+                    backend.sample_logits_device(topk_logits, **arguments)
+            assert backend.cache_stats()["readback_calls"] == readbacks_before_invalid
         finally:
             if topk_token is not None:
                 topk_token.close()
