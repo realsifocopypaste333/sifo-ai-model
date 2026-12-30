@@ -391,6 +391,11 @@ def main() -> None:
     generate_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     generate_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     generate_olmo3.add_argument("--prompt", required=True)
+    generate_olmo3.add_argument(
+        "--backend", choices=("auto", "cpu", "vulkan"),
+        default=os.environ.get("SIFO_BACKEND", "vulkan"),
+        help="inference backend (default: Vulkan; CPU arithmetic is never an automatic fallback)",
+    )
     generate_olmo3.add_argument("--max-tokens", type=int, default=128)
     generate_olmo3.add_argument("--temperature", type=float, default=0.7)
     generate_olmo3.add_argument("--top-k", type=int, default=50)
