@@ -579,15 +579,49 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             token_embeddings[:3], label="p4-tiny-prefill-input",
         )
         try:
+            graph_readbacks_before = backend.cache_stats()["readback_calls"]
             tiny_device_output = tiny_device.forward(tiny_hidden)
+            # No operator in the complete four-layer graph may read activations
+            # back to the host; only the explicit test oracle readback is allowed.
+            assert backend.cache_stats()["readback_calls"] == graph_readbacks_before
             tiny_device_actual = backend.readback_tensor(tiny_device_output)
             np.testing.assert_allclose(
                 tiny_device_actual, tiny_cpu_output, rtol=1e-2, atol=1e-2,
             )
             assert tiny_device.position == 3
             tiny_device_output.close()
+
+            # Exercise incremental prefill followed by a one-token decode
+            # through the same layer graph and device-resident KV state.
             tiny_device.reset()
             assert tiny_device.position == 0
+            tiny_chunk_a = backend.upload_tensor(
+                token_embeddings[:2], label="p4-tiny-prefill-chunk",
+            )
+            tiny_chunk_b = backend.upload_tensor(
+                token_embeddings[2:3], label="p4-tiny-decode-token",
+            )
+            tiny_output_a = tiny_output_b = None
+            try:
+                chunk_readbacks_before = backend.cache_stats()["readback_calls"]
+                tiny_output_a = tiny_device.forward(tiny_chunk_a)
+                tiny_output_b = tiny_device.forward(tiny_chunk_b)
+                assert backend.cache_stats()["readback_calls"] == chunk_readbacks_before
+                assert tiny_device.position == 3
+                chunked_actual = np.concatenate((
+                    backend.readback_tensor(tiny_output_a),
+                    backend.readback_tensor(tiny_output_b),
+                ), axis=0)
+                np.testing.assert_allclose(
+                    chunked_actual, tiny_cpu_output, rtol=1e-2, atol=1e-2,
+                )
+            finally:
+                if tiny_output_b is not None:
+                    tiny_output_b.close()
+                if tiny_output_a is not None:
+                    tiny_output_a.close()
+                tiny_chunk_b.close()
+                tiny_chunk_a.close()
         finally:
             tiny_device.close()
             tiny_hidden.close()
