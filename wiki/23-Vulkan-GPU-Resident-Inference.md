@@ -44,3 +44,14 @@ The release gate requires all supported OLMo operators on Vulkan, device-residen
 A smoke test is only a smoke test. Report separate states for device detection, shader smoke, individual operator parity, full graph execution and accepted GPU-resident inference.
 
 See [Troubleshooting](11-Troubleshooting.md) for runtime diagnostics and [Engineering Reference Index](13-Engineering-Reference-Index.md) for related specifications.
+
+## P0/P1 engineering audit update — 2026-12-30
+
+| Phase | Current status | Verified work | Remaining acceptance evidence |
+|---|---|---|---|
+| P0 transfer audit | PARTIAL | Host/device boundary map; upload/readback counters; prefill/decode labels; operator latency and queue-wait counters; fail-closed regression tests | Complete specialized weight-upload attribution; sampling phase; peak host/device/KV memory; reproducible checkpoint-backed prefill/decode profile |
+| P1 tensor lifecycle and VRAM budget | PARTIAL | Device ownership/metadata validation; allocation budget; queue-idle-before-destroy; factory shutdown retirement; allocation release callbacks | Exact-commit CI for repeated lifecycle regression; full inference cancellation/shutdown coverage; physical-device memory/lifetime evidence |
+
+P1 lifecycle regression coverage was expanded with 25 repeated allocate/close cycles and simulated cancellation cleanup, asserting allocation/release balance after each cycle. The test is in `tests/test_device_tensor.py`; its CI result must be checked against the exact branch head before calling the gate passed.
+
+**Important distinction:** unit tests for counters do not constitute a full-checkpoint transfer profile. Mesa software Vulkan CI does not constitute physical-GPU qualification. The OLMo 3 generation graph is still not fully GPU-resident.
