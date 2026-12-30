@@ -1288,6 +1288,70 @@ class VulkanComputeBackend:
             )
         return token_id
 
+    def sample_logits_device(
+        self, logits: DeviceTensor, *, temperature: float, top_k: int, top_p: float,
+        repeat_token_ids: list[int] | tuple[int, ...] | None,
+        repeat_penalty: float, random_value: float,
+    ) -> DeviceTensor:
+        """Select one token from resident logits; only the result boundary is read back.
+
+        The logits payload is consumed directly from its existing Vulkan buffer.
+        Repeated token IDs are small host control metadata and are uploaded as a
+        bounded uint32 list. The returned one-element FP32 tensor contains the
+        selected token ID, matching the existing sampling shader's output ABI.
+        """
+        logits.require_device(self.device)
+        if logits.dtype != np.dtype(np.float32) or logits.ndim != 1 or logits.shape[0] < 1:
+            raise ValueError("resident Vulkan sampling requires non-empty FP32 [vocabulary] logits")
+        if logits.nbytes > self.safe_binding_bytes:
+            raise VulkanBackendError(
+                f"resident Vulkan logits require {logits.nbytes} bytes, "
+                f"safe storage-binding budget is {self.safe_binding_bytes}"
+            )
+        if (
+            temperature < 0 or top_k < 0 or not 0 < top_p <= 1
+            or repeat_penalty <= 0 or not 0.0 <= random_value < 1.0
+        ):
+            raise ValueError("Vulkan sampling parameters are invalid")
+        effective_k = min(top_k or int(logits.shape[0]), int(logits.shape[0]))
+        if temperature > 0 and effective_k > 1024:
+            raise VulkanBackendError(
+                "Vulkan sampler supports Top-K up to 1024 candidates; "
+                "set top_k to 1024 or less"
+            )
+        selected_repeats = np.asarray(
+            sorted({
+                int(token) for token in (repeat_token_ids or ())
+                if 0 <= int(token) < logits.shape[0]
+            }),
+            dtype=np.uint32,
+        )
+        if selected_repeats.size == 0:
+            selected_repeats = np.zeros(1, dtype=np.uint32)
+            repeat_count = 0
+        else:
+            repeat_count = int(selected_repeats.size)
+        repeat_tensor = self.upload_tensor(
+            selected_repeats.view(np.float32),
+            label="sifo-sampling-repeat-token-ids",
+        )
+        params = np.asarray([
+            int(logits.shape[0]),
+            repeat_count,
+            effective_k,
+            np.asarray([temperature], dtype=np.float32).view(np.uint32)[0],
+            np.asarray([top_p], dtype=np.float32).view(np.uint32)[0],
+            np.asarray([repeat_penalty], dtype=np.float32).view(np.uint32)[0],
+            np.asarray([random_value], dtype=np.float32).view(np.uint32)[0],
+            0,
+        ], dtype=np.uint32)
+        try:
+            return self.dispatch_device_operator(
+                "sample", (logits, repeat_tensor), params, ((1,),), 1,
+            )[0]
+        finally:
+            repeat_tensor.close()
+
     def grouped_attention(
         self, query: np.ndarray, keys: np.ndarray, values: np.ndarray, *,
         num_query_heads: int, query_start_position: int = 0,
