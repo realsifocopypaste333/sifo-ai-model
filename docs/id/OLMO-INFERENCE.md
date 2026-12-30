@@ -24,9 +24,7 @@ Jangan berikan checkpoint OLMo 3 kepada OLMoEngine. CLI mencegah ID model OLMo 3
 
 ## Adapter Vulkan yang ada
 
-VulkanComputeBackend adalah backend inferensi produksi wajib ketika GPU fisik kompatibel Vulkan tersedia. Semua operator model yang telah didukung wajib dijalankan melalui Vulkan; operator yang belum tersedia merupakan error penghambat, bukan fallback CPU. Graf CPU hanya untuk referensi kebenaran dan fallback perangkat keras jika GPU Vulkan kompatibel tidak ada. Attention mask, sliding-window attention, RoPE/YaRN, KV cache, normalisasi, orkestrasi MLP, sampling, dan tokenisasi tidak otomatis dipercepat GPU oleh backend ini.
-
-Vulkan wajib digunakan setiap kali GPU fisik kompatibel tersedia. Adapter, perangkat, alokasi memori, atau operator wajib yang gagal harus menghasilkan error eksplisit; inferensi CPU hanya boleh digunakan jika GPU fisik kompatibel Vulkan tidak tersedia.
+VulkanComputeBackend adalah backend komputasi model yang wajib. Pemilihan adapter mengutamakan GPU fisik kompatibel Vulkan dan memilih Mesa Lavapipe/llvmpipe hanya jika GPU fisik kompatibel tidak tersedia. Graf CPU adalah oracle referensi kebenaran, bukan fallback runtime. Jalur DeviceTensor OLMo 3 mempertahankan aktivasi transformer, intermediate attention/MLP, KV-cache, logits, dan sampling di Vulkan sambil membaca embedding serta tile bobot terbatas dari SQLite. Adapter Vulkan yang tidak tersedia, alokasi gagal, operator tidak didukung, shader error, atau dispatch/device failure harus menghentikan inferensi dengan diagnostik eksplisit. P5 dan P6-SOFTWARE telah PASS; kualifikasi GPU fisik masih NOT_RUN.
 
 ## Urutan penerimaan OLMo 3
 
