@@ -71,6 +71,9 @@ class DeviceTensor:
     def _close_after_idle(self) -> None:
         # Serialize destruction and accounting so concurrent close/shutdown
         # cannot destroy the same buffer or release its reservation twice.
+        # Run the accounting callback after releasing the lifecycle lock:
+        # backend callbacks acquire the backend lock, while dispatch acquires
+        # the backend lock before leasing tensor lifetimes.
         with self._lifecycle_lock:
             if self._closed:
                 return
@@ -80,8 +83,8 @@ class DeviceTensor:
             self._closed = True
             callback = self._on_close
             self._on_close = None
-            if callable(callback):
-                callback(self.nbytes)
+        if callable(callback):
+            callback(self.nbytes)
 
     def close(self) -> None:
         """Retire this allocation only after all previously submitted queue work."""
@@ -91,7 +94,14 @@ class DeviceTensor:
             wait = self._wait_for_completion
             if callable(wait):
                 wait()
-            self._close_after_idle()
+            destroy = getattr(self.buffer, "destroy", None)
+            if callable(destroy):
+                destroy()
+            self._closed = True
+            callback = self._on_close
+            self._on_close = None
+        if callable(callback):
+            callback(self.nbytes)
 
 
 class DeviceTensorFactory:
