@@ -10,7 +10,7 @@
     {
       "source": "docs/ADAPTIVE-RUNTIME.md",
       "translation": "docs/id/ADAPTIVE-RUNTIME.md",
-      "source_blob_sha": "b5d791b488549f0e245e8ad19a00c4e0a33166ac"
+      "source_blob_sha": "4550aa05cff32d0cc80c0eaf2be039d07c644aff"
     },
     {
       "source": "docs/ANSWER-ORCHESTRATION.md",
@@ -20,7 +20,7 @@
     {
       "source": "docs/ARCHITECTURE.md",
       "translation": "docs/id/ARCHITECTURE.md",
-      "source_blob_sha": "eae324be7ae81097ceb4ecb3d04e9c4767389862"
+      "source_blob_sha": "e170e1e2dd2acf44c36a69bdcf1edc1ddaa3e68b"
     },
     {
       "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
@@ -75,7 +75,7 @@
     {
       "source": "docs/MEMORY-BUDGET.md",
       "translation": "docs/id/MEMORY-BUDGET.md",
-      "source_blob_sha": "0613db83bf5f60f87186b0f50090efa9fe725d85"
+      "source_blob_sha": "e624b033656c55e33b33952b9f1906a7dfc5471d"
     },
     {
       "source": "docs/models/OLMO3-1B-OLLAMA.md",
@@ -175,7 +175,7 @@
     {
       "source": "README.md",
       "translation": "README.id.md",
-      "source_blob_sha": "8c165b52de78fa18b52400c2eb7d108e2a844d49"
+      "source_blob_sha": "c0bd9fe1232b9da24a6a272f1b56eca809899e26"
     },
     {
       "source": "ROADMAP.md",
