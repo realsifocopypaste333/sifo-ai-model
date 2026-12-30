@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 
-from threading import RLock
+from threading import Event, RLock, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -163,7 +163,8 @@ def test_backend_close_waits_for_queue_before_destroying_cached_and_scratch_buff
         def _wait_for_queue(self):
             events.append("queue-idle")
 
-        def close(self):
+        def close(self, *, queue_already_idle=False):
+            assert queue_already_idle
             events.append("tensor-factory-close")
 
     class TrackingDevice:
@@ -294,3 +295,46 @@ def test_weight_demotion_waits_for_queue_before_destroying_model_buffers():
     assert events == ["queue-idle", "buffer-destroy"]
     assert backend._weight_cache == {}
     assert backend._weight_cache_bytes == 0
+
+
+def test_backend_close_releases_backend_lock_before_tensor_factory_callbacks():
+    events = []
+    backend_lock_acquired = Event()
+
+    class TrackingFactory:
+        def _wait_for_queue(self):
+            events.append("queue-idle")
+
+        def close(self, *, queue_already_idle=False):
+            assert queue_already_idle
+
+            def release_callback_lock():
+                with backend._lock:
+                    backend_lock_acquired.set()
+
+            callback_thread = Thread(target=release_callback_lock)
+            callback_thread.start()
+            callback_thread.join(timeout=2)
+            assert not callback_thread.is_alive(), "backend lock held during tensor close callback"
+            assert backend_lock_acquired.is_set()
+            events.append("tensor-factory-close")
+
+    class TrackingDevice:
+        def destroy(self):
+            events.append("device-destroy")
+
+    backend = SimpleNamespace(
+        _lock=RLock(),
+        _closed=False,
+        _weight_cache={},
+        _weight_cache_bytes=0,
+        _bind_group_cache={},
+        _scratch_buffers={},
+        _tensor_factory=TrackingFactory(),
+        device=TrackingDevice(),
+    )
+
+    VulkanComputeBackend.close(backend)
+
+    assert events == ["queue-idle", "tensor-factory-close", "device-destroy"]
+    assert backend._closed
