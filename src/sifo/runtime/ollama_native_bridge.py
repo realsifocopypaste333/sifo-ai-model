@@ -121,11 +121,11 @@ def _compact_orchestration_guidance(
         stage_labels = []
     lines = [
         f"[SIFO ROUTE] Intent={intent}; depth={depth}; evidence={evidence}.",
-        "FAST ANSWER: direct answer first; compact requests need only 1–3 short paragraphs.",
-        "Use user's language and evidence; cite IDs/URLs; state specific evidence gaps; never invent facts.",
-        "Answer blueprint: " + (" -> ".join(stage_labels) if stage_labels else "understand -> evidence -> compose -> verify."),
-        "Composition choices: preserve the requested format; match depth to the request.",
+        "Answer immediately; simple replies need 1–3 short paragraphs. Use user's language and supplied evidence; cite IDs/URLs; never invent facts.",
+        "Match the requested depth; no preamble; state evidence gaps.",
     ]
+    if stage_labels:
+        lines.append("Workflow: " + " -> ".join(stage_labels))
     if _plan_requires_wikipro(plan):
         lines.append(
             "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT: direct lead; clear Markdown; "
@@ -151,9 +151,9 @@ def _compact_orchestration_guidance(
             )
         else:
             lines.append(
-                "WIKIPRO ARTICLE FORMAT: H1, direct-answer lead, facts table, two-column TOC, 3+ focused H2 sections, "
-                "final Sources and information limitations. Prefer 250–500 words unless depth is deep-dive/expert "
-                "or the user asks for more; no padding or repeated facts. State evidence gaps."
+                "WIKIPRO ARTICLE FORMAT: H1, direct lead, facts table, linked two-column TOC, 3+ focused H2 sections, "
+                "final Sources and information limitations; target 250–500 words unless deep-dive/expert or "
+                "the user asks for more; no padding. State evidence gaps."
             )
     if intent == "programming":
         lines.append("For substantial code tasks, provide runnable code, usage, edge cases, and focused tests.")
