@@ -25,7 +25,7 @@ def test_native_launcher_prefers_vulkan_with_safe_cpu_fallback_by_default():
     assert '128 MiB default, capped by hardware limits' in installer
 
 
-def test_native_auto_selects_backend_from_a_correctness_checked_benchmark(monkeypatch):
+def test_native_auto_selects_vulkan_without_benchmarking_or_cpu_speed_fallback(monkeypatch):
     import sys
     import types
     from sifo.cli import _select_olmo3_backend
@@ -37,13 +37,7 @@ def test_native_auto_selects_backend_from_a_correctness_checked_benchmark(monkey
         seen = None
 
         def benchmark_batch_one(self, **kwargs):
-            self.seen = kwargs
-            return {
-                "selected": False,
-                "gpu_seconds": 0.20,
-                "cpu_seconds": 0.10,
-                "reason": "CPU faster",
-            }
+            raise AssertionError("automatic backend selection must not benchmark into CPU fallback")
 
         def close(self):
             self.closed = True
@@ -59,16 +53,11 @@ def test_native_auto_selects_backend_from_a_correctness_checked_benchmark(monkey
     )
     logs = []
     selected, report = _select_olmo3_backend(model, "auto", log=logs.append)
-    assert selected is None
-    assert report["selected"] is False
-    assert backend.closed is True
-    assert backend.seen == {
-        "hidden_size": 2048,
-        "model_projection_bytes": 123456,
-        "repeats": 5,
-        "weight_format": "int8",
-    }
-    assert any("using CPU reference backend" in line for line in logs)
+    assert selected is backend
+    assert report["selected"] is True
+    assert report["weight_mode"] == "resident"
+    assert backend.closed is False
+    assert any("Vulkan selected" in line for line in logs)
 
 
 def test_forced_vulkan_skips_auto_benchmark(monkeypatch):
@@ -137,7 +126,7 @@ def test_forced_vulkan_streams_weights_when_full_model_does_not_fit(monkeypatch)
     assert backend.closed is False
 
 
-def test_auto_uses_cpu_instead_of_streaming_weights_when_gpu_cache_is_too_small(monkeypatch):
+def test_auto_streams_weights_on_vulkan_when_gpu_cache_is_too_small(monkeypatch):
     import sys
     import types
 
@@ -153,7 +142,7 @@ def test_auto_uses_cpu_instead_of_streaming_weights_when_gpu_cache_is_too_small(
             self.closed = True
 
         def benchmark_batch_one(self, **kwargs):
-            raise AssertionError("auto must not benchmark a guaranteed cache-thrashing GPU path")
+            raise AssertionError("auto backend selection must not benchmark into CPU fallback")
 
     backend = FakeBackend()
     module = types.ModuleType("sifo.runtime.vulkan_backend")
@@ -165,9 +154,10 @@ def test_auto_uses_cpu_instead_of_streaming_weights_when_gpu_cache_is_too_small(
         device_projection_cache_bytes_int8=101,
     )
     selected, report = _select_olmo3_backend(model, "auto", log=lambda _: None)
-    assert selected is None
-    assert report["reason"] == "gpu_weight_working_set_exceeds_cache"
-    assert backend.closed is True
+    assert selected is backend
+    assert report["reason"] == "vulkan_auto_streaming_weights"
+    assert report["weight_mode"] == "streamed"
+    assert backend.closed is False
 
 
 def test_legacy_gguf_gpu_layer_default_is_unchanged():
