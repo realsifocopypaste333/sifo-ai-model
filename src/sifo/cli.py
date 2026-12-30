@@ -737,13 +737,50 @@ def main() -> None:
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
+            import sys
+
+            def report_progress(event):
+                print(
+                    "SIFO_PROGRESS " + json.dumps(dict(event), sort_keys=True),
+                    file=sys.stderr,
+                    flush=True,
+                )
+
+            def stream_token(fragment):
+                sys.stderr.write(fragment)
+                sys.stderr.flush()
+
+            print(
+                "SIFO_PROGRESS " + json.dumps({
+                    "phase": "generation_start",
+                    "detail": "Starting OLMo 3 generation on the selected Vulkan backend",
+                    "max_new_tokens": int(args.max_tokens),
+                    "context_tokens": int(args.context_tokens),
+                }, sort_keys=True),
+                file=sys.stderr,
+                flush=True,
+            )
+            print("SIFO_STREAM ", end="", file=sys.stderr, flush=True)
             profile_started = time.perf_counter()
             result = graph.generate(
                 args.prompt, max_new_tokens=args.max_tokens,
                 temperature=args.temperature, top_k=args.top_k,
                 top_p=args.top_p, seed=args.seed,
+                progress_callback=report_progress,
+                token_callback=stream_token,
             )
             profile_elapsed = time.perf_counter() - profile_started
+            print(file=sys.stderr, flush=True)
+            print(
+                "SIFO_PROGRESS " + json.dumps({
+                    "phase": "generation_complete",
+                    "detail": "Generation finished",
+                    "generated_characters": len(result),
+                    "elapsed_seconds": round(profile_elapsed, 3),
+                }, sort_keys=True),
+                file=sys.stderr,
+                flush=True,
+            )
             if args.profile_json:
                 profile = {
                     "schema_version": 1,
