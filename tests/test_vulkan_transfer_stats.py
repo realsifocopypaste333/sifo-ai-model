@@ -110,6 +110,11 @@ def test_device_buffer_high_water_records_largest_accounted_allocation():
     backend._weight_cache_bytes = 1024
     backend._resident_tensor_bytes = 2048
     backend._scratch_buffers = {"activation": (object(), 4096)}
+    backend._device_buffer_bytes = lambda: (
+        backend._weight_cache_bytes
+        + backend._resident_tensor_bytes
+        + sum(size for _, size in backend._scratch_buffers.values())
+    )
     VulkanComputeBackend._record_device_high_water(backend)
     backend._resident_tensor_bytes = 512
     VulkanComputeBackend._record_device_high_water(backend)
