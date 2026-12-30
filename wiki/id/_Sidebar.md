@@ -11,6 +11,7 @@
 - [Penyimpanan Model dan Paket](04-Penyimpanan-Model-dan-Paket.md)
 - [Inferensi dan Arsitektur](05-Inferensi-dan-Arsitektur.md)
 - [Inferensi Vulkan GPU-Resident](23-Inferensi-Vulkan-GPU-Resident.md)\n- [P6-SOFTWARE: Kualifikasi Mesa Vulkan](24-P6-Software-Vulkan-Mesa.md)
+- [Runner Chat OLMo 3 Asli — Tes Vulkan Software](25-Runner-Chat-OLMo3-Asli.md)
 - [Orkestrasi SQLite-Git](15-Orkestrasi-SQLite-Git.md)
 - [Orkestrasi Jawaban](22-Orkestrasi-Jawaban.md)
 - [Lampiran Chat dan Input Multimodal](16-Lampiran-Chat-dan-Input-Multimodal.md)
