@@ -1265,12 +1265,12 @@ def test_require_vulkan_skips_auto_benchmark_and_keeps_forced_gpu(monkeypatch):
     assert report["reason"] == "vulkan_forced_full_resident_weights"
     assert backend.closed is False
 
-def test_explicit_vulkan_mode_disables_runtime_cpu_fallback_but_auto_keeps_it_opt_in():
+def test_vulkan_dispatch_failure_never_restarts_olmo3_graph_on_cpu():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
-    assert 'graph.auto_fallback_to_cpu = args.backend == "auto" and os.environ.get("SIFO_REQUIRE_VULKAN"' in cli
-    assert 'or args.backend != "auto"' in cli
-    assert 'if mode == "vulkan" or require_vulkan:' in cli
-    assert "bounded weight tiles through VRAM" in cli
+    assert "retrying on CPU" not in cli
+    assert "graph.auto_fallback_to_cpu" not in cli
+    assert "Vulkan is required or failed to initialize safely" in cli
+    assert "bounded weight tiles through Vulkan buffers" in cli
 
 
 
