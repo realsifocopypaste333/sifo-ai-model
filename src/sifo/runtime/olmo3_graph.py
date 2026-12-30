@@ -235,7 +235,22 @@ def silu(x: np.ndarray | DeviceTensor, backend: Any | None = None) -> np.ndarray
     return x32 / (1.0 + np.exp(-np.clip(x32, -80.0, 80.0)))
 
 
-def _add(left: np.ndarray, right: np.ndarray, backend: Any | None = None) -> np.ndarray:
+def _add(
+    left: np.ndarray | DeviceTensor,
+    right: np.ndarray | DeviceTensor,
+    backend: Any | None = None,
+) -> np.ndarray | DeviceTensor:
+    if isinstance(left, DeviceTensor) or isinstance(right, DeviceTensor):
+        if not isinstance(left, DeviceTensor) or not isinstance(right, DeviceTensor):
+            raise OLMo3OperatorError("GPU residual addition requires both inputs to be DeviceTensor")
+        if backend is None:
+            raise OLMo3OperatorError("GPU residual addition requires the owning Vulkan backend")
+        operation = getattr(backend, "add_device", None)
+        if not callable(operation):
+            raise OLMo3OperatorError("selected Vulkan backend does not implement resident addition")
+        if left.shape != right.shape:
+            raise OLMo3OperatorError("GPU residual addition requires identical tensor shapes")
+        return operation(left, right)
     if backend is not None:
         operation = getattr(backend, "add", None)
         if not callable(operation):
@@ -244,7 +259,22 @@ def _add(left: np.ndarray, right: np.ndarray, backend: Any | None = None) -> np.
     return np.add(left, right, dtype=np.float32)
 
 
-def _multiply(left: np.ndarray, right: np.ndarray, backend: Any | None = None) -> np.ndarray:
+def _multiply(
+    left: np.ndarray | DeviceTensor,
+    right: np.ndarray | DeviceTensor,
+    backend: Any | None = None,
+) -> np.ndarray | DeviceTensor:
+    if isinstance(left, DeviceTensor) or isinstance(right, DeviceTensor):
+        if not isinstance(left, DeviceTensor) or not isinstance(right, DeviceTensor):
+            raise OLMo3OperatorError("GPU elementwise multiplication requires both inputs to be DeviceTensor")
+        if backend is None:
+            raise OLMo3OperatorError("GPU elementwise multiplication requires the owning Vulkan backend")
+        operation = getattr(backend, "multiply_device", None)
+        if not callable(operation):
+            raise OLMo3OperatorError("selected Vulkan backend does not implement resident multiplication")
+        if left.shape != right.shape:
+            raise OLMo3OperatorError("GPU elementwise multiplication requires identical tensor shapes")
+        return operation(left, right)
     if backend is not None:
         operation = getattr(backend, "multiply", None)
         if not callable(operation):
