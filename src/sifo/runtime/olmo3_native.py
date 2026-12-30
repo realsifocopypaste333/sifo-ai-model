@@ -1141,7 +1141,19 @@ class SQLiteNativeOLMo3Model:
         def stats_snapshot() -> dict[str, Any]:
             if telemetry_callback is None:
                 return {}
-            return dict(backend.cache_stats())
+            snapshot = {
+                "dispatches": 0,
+                "upload_bytes": 0,
+                "readback_bytes": 0,
+                "queue_wait_calls": 0,
+                "queue_wait_us": 0,
+                "resident_tensor_bytes": 0,
+                "device_buffer_bytes": 0,
+            }
+            cache_stats = getattr(backend, "cache_stats", None)
+            if callable(cache_stats):
+                snapshot.update(cache_stats())
+            return snapshot
 
         def emit_timing(
             operation: str, started: float, before_stats: Mapping[str, Any],
