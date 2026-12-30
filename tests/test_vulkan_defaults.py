@@ -1269,7 +1269,7 @@ def test_vulkan_dispatch_failure_never_restarts_olmo3_graph_on_cpu():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     assert "retrying on CPU" not in cli
     assert "graph.auto_fallback_to_cpu" not in cli
-    assert "Vulkan is required or failed to initialize safely" in cli
+    assert "Vulkan is required but unavailable or unsafe" in cli
     assert "bounded weight tiles through Vulkan buffers" in cli
 
 
