@@ -1131,6 +1131,10 @@ class SQLiteNativeOLMo3Model:
         input_tensor = hidden = None
         generated: list[int] = []
         history = list(prompt)
+        generation_started = perf_counter()
+        first_visible_character_seconds: float | None = None
+        last_visible_character_seconds: float | None = None
+        last_visible_character_count = 0
 
         def stats_snapshot() -> dict[str, Any]:
             if telemetry_callback is None:
@@ -1214,6 +1218,26 @@ class SQLiteNativeOLMo3Model:
                 check_cancelled()
                 generated.append(token_id)
                 history.append(token_id)
+                visible_text = self.checkpoint.decode(
+                    generated, skip_special_tokens=True
+                )
+                visible_count = len(visible_text)
+                if visible_count > 0 and first_visible_character_seconds is None:
+                    first_visible_character_seconds = max(
+                        0.0, perf_counter() - generation_started
+                    )
+                    if telemetry_callback is not None:
+                        telemetry_callback({
+                            "operation": "first_visible_character",
+                            "elapsed_seconds": first_visible_character_seconds,
+                            "generated_characters": visible_count,
+                            "token_index": index,
+                        })
+                if visible_count > last_visible_character_count:
+                    last_visible_character_seconds = max(
+                        0.0, perf_counter() - generation_started
+                    )
+                    last_visible_character_count = visible_count
                 if eos_token_id is not None and token_id == int(eos_token_id):
                     break
                 if index + 1 >= max_new_tokens:
@@ -1241,6 +1265,16 @@ class SQLiteNativeOLMo3Model:
                 )
                 input_tensor.close()
                 input_tensor = None
+            if (
+                telemetry_callback is not None
+                and last_visible_character_seconds is not None
+            ):
+                telemetry_callback({
+                    "operation": "last_visible_character",
+                    "elapsed_seconds": last_visible_character_seconds,
+                    "generated_characters": last_visible_character_count,
+                    "token_index": max(0, len(generated) - 1),
+                })
             return generated
         finally:
             if hidden is not None and not hidden.closed:
