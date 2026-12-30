@@ -23,7 +23,7 @@ def test_native_launcher_requires_physical_first_vulkan_or_mesa_without_cpu_fall
     assert "auto: benchmark and may fall back to CPU" not in cli
     assert 'BACKEND="vulkan"' in startup
     assert 'SIFO_BACKEND || true' in startup
-    assert 'GPU policy: Vulkan REQUIRED' in startup
+    assert 'GPU policy: physical Vulkan first' in startup
     assert 'SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"' in installer
     assert 'auto|vulkan) ;;' in installer
     assert 'auto|vulkan) ;;' in startup
