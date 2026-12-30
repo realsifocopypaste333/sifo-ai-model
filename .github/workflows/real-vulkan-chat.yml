@@ -34,7 +34,7 @@ jobs:
       - name: Install SIFO native inference dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[import,inference,vulkan]"
+          python -m pip install -e ".[dev,import,inference,vulkan]" playwright
       - name: Download and import pinned OLMo 3 weights into SQLite
         run: |
           python -m sifo.cli model-setup-native-olmo3 \
@@ -84,6 +84,44 @@ jobs:
           print(f"Validated OLMo 3 chat: {tokens} tokens, {len(text)} visible characters.")
           print(text)
           PY
+      - name: Install Chromium for real Web Chat acceptance
+        run: python -m playwright install --with-deps chromium
+      - name: Start SIFO Web Chat against the imported native Vulkan model
+        run: |
+          nohup python -u -m sifo.cli ollama-native-serve \
+            --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
+            --host 127.0.0.1 \
+            --port 11435 \
+            --tensor-cache-mib 8 \
+            --context-tokens 256 \
+            --backend vulkan \
+            > "$RUNNER_TEMP/sifo-native-webchat.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/sifo-native-webchat.pid"
+          for attempt in $(seq 1 720); do
+            if curl --fail --silent http://127.0.0.1:11435/api/status > "$RUNNER_TEMP/sifo-webchat-status.json"; then
+              cat "$RUNNER_TEMP/sifo-webchat-status.json"
+              break
+            fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/sifo-native-webchat.pid")" 2>/dev/null; then
+              cat "$RUNNER_TEMP/sifo-native-webchat.log"
+              exit 1
+            fi
+            sleep 5
+          done
+          test -s "$RUNNER_TEMP/sifo-webchat-status.json" || {
+            cat "$RUNNER_TEMP/sifo-native-webchat.log"
+            exit 1
+          }
+      - name: Verify real OLMo 3 Vulkan answer in Chromium Web Chat
+        env:
+          SIFO_WEBCHAT_E2E_URL: http://127.0.0.1:11435
+        run: python -m pytest -q tests/test_webchat_browser.py::test_chromium_displays_real_native_inference_answer
+      - name: Stop real SIFO Web Chat server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/sifo-native-webchat.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/sifo-native-webchat.pid")" 2>/dev/null || true
+          fi
       - name: Upload real inference output and runtime profile
         if: always()
         uses: actions/upload-artifact@v4
@@ -92,5 +130,7 @@ jobs:
           path: |
             ${{ runner.temp }}/sifo-vulkan-chat.log
             ${{ runner.temp }}/sifo-vulkan-chat-profile.json
+            ${{ runner.temp }}/sifo-native-webchat.log
+            ${{ runner.temp }}/sifo-webchat-status.json
           if-no-files-found: warn
           retention-days: 7

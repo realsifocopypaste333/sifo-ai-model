@@ -92,3 +92,50 @@ def test_chromium_renders_live_assistant_text_and_persists_completed_answer(tmp_
         server.shutdown()
         server.server_close()
         server_thread.join(timeout=3)
+
+
+
+def test_chromium_displays_real_native_inference_answer(monkeypatch):
+    import os
+
+    base_url = os.environ.get("SIFO_WEBCHAT_E2E_URL", "").rstrip("/")
+    if not base_url:
+        pytest.skip("SIFO_WEBCHAT_E2E_URL is only set by the real Vulkan acceptance workflow")
+
+    playwright_api = pytest.importorskip("playwright.sync_api")
+    from playwright.sync_api import expect
+
+    with playwright_api.sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            page.add_init_script(
+                """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                    autoWebSearch: false,
+                    memoryEnabled: false,
+                    memoryReviewedOnly: true,
+                    autoSaveChats: false
+                }));"""
+            )
+            page.goto(base_url + "/", wait_until="domcontentloaded")
+            status = page.evaluate("async () => await (await fetch('/api/status')).json()")
+            assert status.get("ready") is True, status
+            assert "Vulkan" in str(status.get("backend", "")), status
+
+            page.locator("#prompt").fill(
+                "What is GNU/Linux? Answer in one concise factual sentence."
+            )
+            page.locator("#form").evaluate("(form) => form.requestSubmit()")
+            assistant = page.locator("#messages .msg.assistant").last
+            expect(assistant).to_be_visible(timeout=30000)
+            live_text = assistant.locator(".text")
+            expect(live_text).not_to_have_class("text stream-live", timeout=300000)
+
+            answer_text = live_text.inner_text().strip()
+            assert len(answer_text) >= 20, (
+                f"real Vulkan chat returned too little visible text: {answer_text!r}"
+            )
+            assert not answer_text.startswith("Request failed:"), answer_text
+            assert not answer_text.startswith("SIFO returned an invalid response"), answer_text
+        finally:
+            browser.close()
