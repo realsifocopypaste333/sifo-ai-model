@@ -743,8 +743,13 @@ def main() -> None:
                     "CPU model-inference fallback is disabled."
                 )
 
+            generation_metrics = {}
+
             def report_progress(event):
                 payload = dict(event)
+                operation = str(payload.get("operation", ""))
+                if operation in {"first_visible_character", "last_visible_character"}:
+                    generation_metrics[operation] = dict(payload)
                 payload.setdefault("phase", "vulkan_generation")
                 print(
                     "SIFO_PROGRESS " + json.dumps(payload, sort_keys=True),
@@ -794,6 +799,20 @@ def main() -> None:
                     "generated_tokens": len(generated_ids),
                     "generated_characters": len(result),
                     "elapsed_seconds": round(profile_elapsed, 3),
+                    "first_visible_character_seconds": generation_metrics.get(
+                        "first_visible_character", {}
+                    ).get("elapsed_seconds"),
+                    "last_visible_character_seconds": generation_metrics.get(
+                        "last_visible_character", {}
+                    ).get("elapsed_seconds"),
+                    "first_to_last_character_seconds": (
+                        max(0.0,
+                            float(generation_metrics["last_visible_character"]["elapsed_seconds"])
+                            - float(generation_metrics["first_visible_character"]["elapsed_seconds"])
+                        )
+                        if "first_visible_character" in generation_metrics
+                        and "last_visible_character" in generation_metrics else None
+                    ),
                 }, sort_keys=True),
                 file=sys.stderr,
                 flush=True,
@@ -808,6 +827,22 @@ def main() -> None:
                     "prompt_format": "olmo3-instruct-chat",
                     "max_new_tokens": int(args.max_tokens),
                     "generated_tokens": len(generated_ids),
+                    "generated_characters": len(result),
+                    "prompt_characters": len(args.prompt),
+                    "time_to_first_visible_character_seconds": generation_metrics.get(
+                        "first_visible_character", {}
+                    ).get("elapsed_seconds"),
+                    "time_to_last_visible_character_seconds": generation_metrics.get(
+                        "last_visible_character", {}
+                    ).get("elapsed_seconds"),
+                    "first_to_last_visible_character_seconds": (
+                        max(0.0,
+                            float(generation_metrics["last_visible_character"]["elapsed_seconds"])
+                            - float(generation_metrics["first_visible_character"]["elapsed_seconds"])
+                        )
+                        if "first_visible_character" in generation_metrics
+                        and "last_visible_character" in generation_metrics else None
+                    ),
                     "context_tokens": int(args.context_tokens),
                     "sampling": {
                         "temperature": float(args.temperature),
