@@ -778,6 +778,8 @@ def main() -> None:
                         "seed": args.seed,
                     },
                     "backend_selection": backend_probe,
+                    "adapter_info": dict(backend.adapter_info) if backend is not None else None,
+                    "capability_info": dict(backend.capability_info) if backend is not None else None,
                     "elapsed_seconds": float(profile_elapsed),
                     "generated_text_sha256": hashlib.sha256(result.encode("utf-8")).hexdigest(),
                     "vulkan_stats": backend.cache_stats() if backend is not None else None,
