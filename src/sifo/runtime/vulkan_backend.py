@@ -854,7 +854,36 @@ class VulkanComputeBackend:
     def multiply_device(self, left: DeviceTensor, right: DeviceTensor) -> DeviceTensor:
         return self.binary_op_device(left, right, operation="multiply")
 
-    def rms_norm(self, values: np.ndarray, weight: np.ndarray, eps: float) -> np.ndarray:
+    def rms_norm_device(
+        self, values: DeviceTensor, weight: DeviceTensor, eps: float,
+    ) -> DeviceTensor:
+        """RMSNorm with both activation and scale resident on Vulkan."""
+        values.require_device(self.device)
+        weight.require_device(self.device)
+        if values.dtype != np.dtype(np.float32) or weight.dtype != np.dtype(np.float32):
+            raise ValueError("Vulkan RMSNorm device inputs must be FP32")
+        if values.ndim < 1 or weight.ndim != 1 or values.shape[-1] != weight.shape[0] or eps <= 0:
+            raise ValueError("Vulkan RMSNorm dimensions or epsilon are invalid")
+        width = int(values.shape[-1])
+        rows = int(np.prod(values.shape, dtype=np.int64) // width)
+        if rows < 1 or rows > self._max_workgroups:
+            raise VulkanBackendError("Vulkan RMSNorm device row count is outside dispatch limits")
+        params = np.array(
+            [width, rows, np.asarray([eps], dtype=np.float32).view(np.uint32)[0], 0],
+            dtype=np.uint32,
+        )
+        return self.dispatch_device_operator(
+            "rms_norm", (values, weight), params, (values.shape,), rows
+        )[0]
+
+    def rms_norm(
+        self, values: np.ndarray | DeviceTensor, weight: np.ndarray | DeviceTensor,
+        eps: float,
+    ) -> np.ndarray | DeviceTensor:
+        if isinstance(values, DeviceTensor) or isinstance(weight, DeviceTensor):
+            if not isinstance(values, DeviceTensor) or not isinstance(weight, DeviceTensor):
+                raise TypeError("Vulkan RMSNorm requires both inputs to be DeviceTensor or both to be NumPy")
+            return self.rms_norm_device(values, weight, eps)
         x = np.ascontiguousarray(values, dtype=np.float32)
         w = np.ascontiguousarray(weight, dtype=np.float32)
         if x.ndim < 1 or w.ndim != 1 or x.shape[-1] != w.shape[0] or eps <= 0:
@@ -876,7 +905,9 @@ class VulkanComputeBackend:
             (x.shape,), rows,
         )[0]
 
-    def silu(self, values: np.ndarray) -> np.ndarray:
+    def silu(self, values: np.ndarray | DeviceTensor) -> np.ndarray | DeviceTensor:
+        if isinstance(values, DeviceTensor):
+            return self.silu_device(values)
         x = np.ascontiguousarray(values, dtype=np.float32)
         if x.size == 0:
             return x.copy()
@@ -887,9 +918,16 @@ class VulkanComputeBackend:
         )[0]
 
     def binary_op(
-        self, left: np.ndarray, right: np.ndarray, *, operation: str,
-        broadcast_last_dim: bool = False,
-    ) -> np.ndarray:
+        self, left: np.ndarray | DeviceTensor, right: np.ndarray | DeviceTensor, *,
+        operation: str, broadcast_last_dim: bool = False,
+    ) -> np.ndarray | DeviceTensor:
+        if isinstance(left, DeviceTensor) or isinstance(right, DeviceTensor):
+            if not isinstance(left, DeviceTensor) or not isinstance(right, DeviceTensor):
+                raise TypeError("Vulkan binary operation requires both inputs to be DeviceTensor or both to be NumPy")
+            return self.binary_op_device(
+                left, right, operation=operation,
+                broadcast_last_dim=broadcast_last_dim,
+            )
         a = np.ascontiguousarray(left, dtype=np.float32)
         b = np.ascontiguousarray(right, dtype=np.float32)
         if operation not in {"add", "multiply"}:
