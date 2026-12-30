@@ -436,3 +436,15 @@ Added commit `2f0c1f9d648ad249c71611476c3a46f39bcb3f10` with a regression test f
 ### Current action boundary
 
 P0 measurement remains blocked on a checkpoint-backed runtime profile and complete specialized-weight accounting. P1's next gate is the newly added deterministic lifecycle regression plus exact-commit CI. P2 and P3 retain their previously recorded component-level PASS; this re-check does not change their scope or claim full OLMo graph residency.
+
+## P0/P1 implementation pass — 2026-12-30
+
+Code changes on `sifo-ai-native-004`:
+- P0: separate phase/operator counters for cached packed-weight uploads and streamed tiled-weight uploads.
+- P0: backend-accounted peak device allocation bytes, observed host staging high-water samples, current/peak host KV bytes, and separate `sampling_prefill` / `sampling_decode` attribution.
+- P1: per-tensor lifecycle lock; atomic allocation + live-handle registration; factory shutdown outside the factory lock to prevent lock inversion; safe retry after queue-wait failure.
+- Tests: telemetry attribution/high-water tests; concurrent double-close; allocation-vs-shutdown race; concurrent tensor/factory close; repeated cleanup/accounting tests.
+
+**CI gate:** verify the newest branch-head Actions run, not an intermediate push run (GitHub cancels superseded runs). Do not mark P0/P1 complete until the exact final head passes Python and Vulkan CI.
+
+**Remaining external qualification:** P0 still needs a reproducible real-checkpoint prefill + multi-token decode profile on the intended target runtime. P1 still needs physical-GPU repeated-inference/cancellation lifetime evidence. Software Vulkan CI cannot supply either hardware-specific claim.
