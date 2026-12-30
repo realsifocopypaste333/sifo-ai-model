@@ -36,7 +36,6 @@ def test_chromium_renders_live_assistant_text_and_persists_completed_answer(tmp_
     )
     server_thread = threading.Thread(target=server.serve_forever, daemon=True)
     server_thread.start()
-    browser = None
     try:
         with playwright_api.sync_playwright() as playwright:
             browser = playwright.chromium.launch()
@@ -82,8 +81,6 @@ def test_chromium_renders_live_assistant_text_and_persists_completed_answer(tmp_
             assert assistant_messages[-1].get("streaming") is not True
     finally:
         allow_completion.set()
-        if browser is not None:
-            browser.close()
         server.shutdown()
         server.server_close()
         server_thread.join(timeout=3)
