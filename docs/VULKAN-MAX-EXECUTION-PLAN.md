@@ -398,7 +398,7 @@ Gaps against the written P1 acceptance criteria:
 | P2 | PASS | Resident operator and tiled projection CI gate |
 | P3 | PASS | Isolated DeviceKVCache/GQA component CI gate |
 | P4 | PASS — synthetic Mesa graph | Four-layer DeviceTensor graph, final RMSNorm, incremental prefill/decode parity, and zero in-graph readback; full-checkpoint qualification remains open |
-| P5 | Not started | GPU final norm/logits/sampling |
+| P5 | IN PROGRESS | Resident DeviceTensor sampling entry point and Mesa smoke assertion committed; GPU vocabulary projection and full generation integration remain open |
 | P6 | Not started | Full-checkpoint and physical-GPU qualification |
 
 ### Reproducible CI reference
@@ -475,3 +475,20 @@ The debugging changes corrected missing architecture fields in the synthetic fix
 ### P4 scope boundary
 
 P4 is complete at the graph/component level verified above. This is **not** end-to-end GPU-resident inference acceptance. The Vulkan graph test uses a synthetic four-layer model and an in-memory tile source stand-in, not the pinned OLMo 3 1B SQLite checkpoint. Physical-GPU qualification, full-checkpoint SQLite streaming/parity, token embeddings, GPU vocabulary logits and sampling, and full prompt-to-text generation remain outside this P4 result and must not be inferred from the Mesa software run.
+
+## P5 kickoff — resident sampling slice (2026-12-30)
+
+P5 implementation has started without changing its locked phase definition.
+Added `VulkanComputeBackend.sample_logits_device()`: it consumes the existing
+FP32 logits DeviceTensor directly, uploads only bounded repeat-token metadata,
+dispatches the existing Vulkan sampling kernel, and returns a one-element
+DeviceTensor token ID. The caller's explicit token-ID readback remains the only
+sampling result boundary. Added an opt-in Mesa Vulkan smoke assertion proving
+that the resident sampling dispatch itself does not increment readback counters.
+
+Commits: `4d950849e252ff9653914a8f609be0600a74d065` (implementation) and
+`cb4dc2651c08c3224d7dadd377cb1695527fb379` (smoke assertion). The branch head
+currently points to the latter. CI has not yet reported a run for this exact
+head. This is an initial P5 implementation slice, not P5 PASS. Vocabulary
+projection integration, on-device final-position selection, repeated decode
+integration, and CPU-reference sampling parity remain open.
