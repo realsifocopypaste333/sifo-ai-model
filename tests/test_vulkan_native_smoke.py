@@ -528,6 +528,9 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             def embedding_rows(self, token_ids):
                 return token_embeddings[np.asarray(tuple(token_ids), dtype=np.int64)]
 
+            def embedding_row(self, token_id):
+                return token_embeddings[int(token_id)]
+
             output_vocab_tensor_name = "lm_head.weight"
 
             @property
