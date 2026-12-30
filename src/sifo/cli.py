@@ -79,41 +79,51 @@ def initialize(home: Path) -> None:
 
 
 def _select_olmo3_backend(model, mode: str, *, log=print):
-    """Select physical Vulkan first and Mesa software Vulkan second.
+    """Prefer physical Vulkan, then Mesa software Vulkan, then the NumPy CPU graph.
 
-    Cache admission and benchmark speed affect residency/performance, never the
-    backend policy. Oversized model weights are streamed through bounded Vulkan
-    buffers. CPU model arithmetic is never an automatic fallback: if neither a
-    usable physical adapter nor Mesa Lavapipe/llvmpipe is available, fail closed.
+    CPU is selected only when VulkanComputeBackend cannot initialize an adapter.
+    Once a Vulkan adapter has initialized, later shader/dispatch failures remain
+    fatal and are never hidden by restarting inference on the CPU.
     """
     if mode not in {"auto", "cpu", "vulkan"}:
         raise ValueError("backend mode must be auto, cpu, or vulkan")
     require_vulkan = os.environ.get("SIFO_REQUIRE_VULKAN", "0").strip().lower() in {
         "1", "true", "yes"
     }
-    if mode == "cpu":
-        if require_vulkan:
-            raise RuntimeError("SIFO_REQUIRE_VULKAN=1 conflicts with --backend cpu")
-        try:
-            from sifo.runtime.vulkan_backend import VulkanComputeBackend
-            probe = VulkanComputeBackend()
-        except Exception as exc:
-            raise RuntimeError(
-                "Cannot authorize CPU model inference: P6 requires a Vulkan adapter; "
-                "physical-GPU absence must select Mesa Lavapipe/llvmpipe, not CPU arithmetic. "
-                f"Vulkan selection failed: {exc}"
-            ) from exc
-        else:
-            probe.close()
-            raise RuntimeError(
-                "--backend cpu is not permitted while a Vulkan compute adapter is "
-                "available; use --backend vulkan or --backend auto."
-            )
+    if mode == "cpu" and require_vulkan:
+        raise RuntimeError("SIFO_REQUIRE_VULKAN=1 conflicts with --backend cpu")
 
-    backend = None
     try:
         from sifo.runtime.vulkan_backend import VulkanComputeBackend
         backend = VulkanComputeBackend()
+    except Exception as exc:
+        if mode == "vulkan" or require_vulkan:
+            raise RuntimeError(
+                "Vulkan was explicitly required but no usable Vulkan adapter could "
+                f"be initialized: {exc}"
+            ) from exc
+        log(
+            "No usable Vulkan adapter (physical GPU or Mesa Lavapipe/llvmpipe); "
+            f"selecting the NumPy CPU inference graph as the final fallback. Cause: {exc}"
+        )
+        return None, {
+            "selected": True,
+            "reason": "cpu_fallback_no_usable_vulkan_adapter",
+            "weight_mode": "SQLite-streamed CPU",
+            "requested_mode": mode,
+            "fallback_cause": str(exc),
+        }
+
+    if mode == "cpu":
+        try:
+            backend.close()
+        finally:
+            raise RuntimeError(
+                "--backend cpu is only permitted when neither physical nor Mesa "
+                "software Vulkan can initialize; a Vulkan adapter is available."
+            )
+
+    try:
         log(f"Vulkan adapter: {backend.adapter_info}")
         log(f"Vulkan capabilities: {backend.capability_info}")
         if model.projection_weight_format == "int8":
@@ -144,13 +154,11 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
             log(
                 reason
                 + " SIFO will stream bounded weight tiles through Vulkan buffers; "
-                "model arithmetic remains on the GPU and CPU fallback is disabled."
+                "model arithmetic remains on the GPU."
             )
             weight_mode = "streamed"
 
-        selection_prefix = (
-            "vulkan_forced" if mode == "vulkan" or require_vulkan else "vulkan_auto"
-        )
+        selection_prefix = "vulkan_forced" if mode == "vulkan" or require_vulkan else "vulkan_auto"
         return backend, {
             "selected": True,
             "reason": (
@@ -161,30 +169,12 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
             "required_weight_cache_bytes": working_set_bytes,
             "configured_weight_cache_bytes": int(cache_limit or 0),
         }
-    except Exception as exc:
-        if backend is not None:
-            try:
-                backend.close()
-            except Exception:
-                pass
-        # A missing adapter means there is no compatible Vulkan compute device
-        # available to this runtime. Any other failure (software adapter,
-        # missing wgpu package, bad memory telemetry, shader/device failure)
-        # is an operational error, not permission to silently run model math
-        # on the CPU.
-        no_adapter = str(exc).strip() == "no Vulkan adapter was returned"
-        if no_adapter:
-            detail = (
-                "No Vulkan adapter was returned. Install/enable Mesa Vulkan Lavapipe "
-                "when no physical Vulkan GPU is available; CPU model-arithmetic fallback "
-                "is disabled."
-            )
-        else:
-            detail = f"Vulkan adapter selection or execution failed: {exc}"
-        raise RuntimeError(
-            f"Vulkan is required but unavailable or unsafe: {detail}"
-        ) from exc
-
+    except Exception:
+        try:
+            backend.close()
+        except Exception:
+            pass
+        raise
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="sifo", description="Local-first deterministic orchestration")
@@ -386,15 +376,15 @@ def main() -> None:
     model_setup_virtual_gguf.add_argument("--read-bytes", type=int, default=4 * 1024 * 1024)
     generate_olmo3 = sub.add_parser(
         "model-generate-olmo3",
-        help="native SQLite OLMo 3 generation; Vulkan projections are required by default (no Ollama)",
+        help="native SQLite OLMo 3 generation; physical Vulkan, Mesa software Vulkan, then CPU fallback (no Ollama)",
     )
     generate_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     generate_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     generate_olmo3.add_argument("--prompt", required=True)
     generate_olmo3.add_argument(
         "--backend", choices=("auto", "cpu", "vulkan"),
-        default=os.environ.get("SIFO_BACKEND", "vulkan"),
-        help="inference backend (default: Vulkan; CPU arithmetic is never an automatic fallback)",
+        default=os.environ.get("SIFO_BACKEND", "auto"),
+        help="auto: physical Vulkan, then Mesa software Vulkan, then CPU only if Vulkan cannot initialize",
     )
     generate_olmo3.add_argument("--max-tokens", type=int, default=128)
     generate_olmo3.add_argument("--temperature", type=float, default=0.7)
@@ -410,11 +400,6 @@ def main() -> None:
     generate_olmo3.add_argument(
         "--profile-json",
         help="write a reproducible runtime profile JSON (prompt is represented by SHA-256 only)",
-    )
-    generate_olmo3.add_argument(
-        "--backend", choices=("auto", "vulkan"),
-        default=os.environ.get("SIFO_BACKEND", "vulkan"),
-        help="physical Vulkan GPU first; Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists; fail closed, never use CPU model arithmetic",
     )
 
     ollama_native_serve = sub.add_parser(
@@ -433,9 +418,9 @@ def main() -> None:
     )
     ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=32)
     ollama_native_serve.add_argument(
-        "--backend", choices=("auto", "vulkan"),
-        default=os.environ.get("SIFO_BACKEND", "vulkan"),
-        help="physical Vulkan GPU first; Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists; fail closed, never use CPU model arithmetic",
+        "--backend", choices=("auto", "cpu", "vulkan"),
+        default=os.environ.get("SIFO_BACKEND", "auto"),
+        help="auto: physical Vulkan, then Mesa software Vulkan, then CPU only if Vulkan cannot initialize",
     )
 
     package_export = sub.add_parser(
@@ -629,70 +614,63 @@ def main() -> None:
                 flush=True,
             )
             selected_backend = getattr(graph, "backend", None)
-            if selected_backend is None:
-                raise SystemExit(
-                    "Native OLMo service has no Vulkan backend; refusing CPU model inference."
-                )
-            gpu_stats = selected_backend.cache_stats()
-            if int(gpu_stats.get("dispatches", 0)) < 1:
-                raise SystemExit(
-                    "Vulkan selected but the startup smoke test produced no GPU dispatch; "
-                    "refusing to start a misleading GPU-backed service."
-                )
-            required_operator_counters = (
-                "operator_rms_norm_dispatches",
-                "operator_silu_dispatches",
-                "operator_binary_dispatches",
-                "operator_rope_dispatches",
-                "operator_attention_dispatches",
-                "operator_sample_dispatches",
-            )
-            missing_gpu_ops = [
-                name for name in required_operator_counters
-                if int(gpu_stats.get(name, 0)) < 1
-            ]
-            if missing_gpu_ops:
-                raise SystemExit(
-                    "Vulkan-only startup rejected: mandatory model operators did not "
-                    "dispatch on Vulkan: " + ", ".join(missing_gpu_ops)
-                )
-            cache_bypasses = int(gpu_stats.get("model_cache_bypasses", 0))
-            resident_bytes = int(gpu_stats.get("weight_cache_bytes", 0))
-            if resident_bytes < 1 and cache_bypasses < 1:
-                raise SystemExit(
-                    "Vulkan dispatched but neither resident model weights nor the "
-                    "bounded streaming-weight path was observed."
-                )
-            weight_mode = "streamed tiles" if cache_bypasses else "resident weights"
-            print(
-                "Verifikasi Vulkan nyata lulus: "
-                f"{gpu_stats['dispatches']} dispatch compute, "
-                f"{resident_bytes / (1024 * 1024):.1f} MiB resident, "
-                f"{gpu_stats['weight_cache_hits']} cache hit, "
-                f"weight mode={weight_mode}.",
-                flush=True,
-            )
             warm_cache_stats = model.cache_stats()
             print(
                 "Cache setelah pemanasan jalur chat: "
                 + json.dumps(warm_cache_stats, sort_keys=True),
                 flush=True,
             )
-            selected_backend = getattr(graph, "backend", None)
             if selected_backend is None:
-                raise SystemExit(
-                    "Native OLMo service lost its Vulkan backend; refusing CPU model inference."
+                runtime_backend = "NumPy CPU inference (last-resort fallback; SQLite-streamed weights)"
+                runtime_device = os.environ.get("PROCESSOR_IDENTIFIER") or "CPU"
+                print(
+                    "Vulkan hardware dan Mesa software tidak tersedia. "
+                    "Fallback CPU aktif; seluruh operasi model berjalan melalui graph NumPy.",
+                    flush=True,
                 )
-            gpu_stats = selected_backend.cache_stats()
-            weight_mode = (
-                "streamed projection tiles"
-                if int(gpu_stats.get("model_cache_bypasses", 0)) > 0
-                else "resident projection weights"
-            )
-            runtime_backend = (
-                f"Vulkan-only model compute ({weight_mode}); CPU handles I/O/tokenizer"
-            )
-            runtime_device = str(selected_backend.adapter_info)
+            else:
+                gpu_stats = selected_backend.cache_stats()
+                if int(gpu_stats.get("dispatches", 0)) < 1:
+                    raise SystemExit(
+                        "Vulkan selected but the startup smoke test produced no GPU dispatch."
+                    )
+                required_operator_counters = (
+                    "operator_rms_norm_dispatches",
+                    "operator_silu_dispatches",
+                    "operator_binary_dispatches",
+                    "operator_rope_dispatches",
+                    "operator_attention_dispatches",
+                    "operator_sample_dispatches",
+                )
+                missing_gpu_ops = [
+                    name for name in required_operator_counters
+                    if int(gpu_stats.get(name, 0)) < 1
+                ]
+                if missing_gpu_ops:
+                    raise SystemExit(
+                        "Vulkan startup rejected: mandatory model operators did not "
+                        "dispatch on Vulkan: " + ", ".join(missing_gpu_ops)
+                    )
+                cache_bypasses = int(gpu_stats.get("model_cache_bypasses", 0))
+                resident_bytes = int(gpu_stats.get("weight_cache_bytes", 0))
+                if resident_bytes < 1 and cache_bypasses < 1:
+                    raise SystemExit(
+                        "Vulkan dispatched but neither resident model weights nor the "
+                        "bounded streaming-weight path was observed."
+                    )
+                weight_mode = "streamed tiles" if cache_bypasses else "resident weights"
+                print(
+                    "Verifikasi Vulkan nyata lulus: "
+                    f"{gpu_stats['dispatches']} dispatch compute, "
+                    f"{resident_bytes / (1024 * 1024):.1f} MiB resident, "
+                    f"{gpu_stats['weight_cache_hits']} cache hit, "
+                    f"weight mode={weight_mode}.",
+                    flush=True,
+                )
+                runtime_backend = (
+                    f"Vulkan model compute ({weight_mode}); CPU handles I/O/tokenizer"
+                )
+                runtime_device = str(selected_backend.adapter_info)
             server = create_native_ollama_server(
                 args.host, args.port,
                 models={args.model_id: {
@@ -707,18 +685,22 @@ def main() -> None:
             print(f"SIFO native Ollama-compatible API listening at http://{args.host}:{args.port}")
             print(f"Use: OLLAMA_HOST=http://{args.host}:{args.port} ollama list")
             print(f"Run: OLLAMA_HOST=http://{args.host}:{args.port} ollama run {args.name}")
-            print(
-                "Vulkan operator verification passed: dense projections, RMSNorm, SiLU, "
-                "residual/binary operations, RoPE, grouped causal attention, and token "
-                "sampling all dispatched on the selected Vulkan device. "
-                "Model weights stay resident when admitted, otherwise bounded tiles stream "
-                "through Vulkan. CPU work is limited to SQLite/checkpoint I/O, BF16 data "
-                "staging, KV-cache storage/transfer, tokenizer, and HTTP orchestration. "
-                "Operator outputs currently cross the host boundary between dispatches; "
-                "this is Vulkan-compute-only, not yet a fully GPU-resident tensor graph. "
-                "The Ollama daemon is not started or modified.",
-                flush=True,
-            )
+            if selected_backend is None:
+                print(
+                    "CPU fallback chat path verified: OLMo 3 projections, normalization, "
+                    "RoPE, grouped attention, logits and sampling ran through the NumPy "
+                    "CPU graph. The Ollama daemon is not started or modified.",
+                    flush=True,
+                )
+            else:
+                print(
+                    "Vulkan operator verification passed: dense projections, RMSNorm, SiLU, "
+                    "residual/binary operations, RoPE, grouped causal attention, and token "
+                    "sampling all dispatched on the selected Vulkan device. Model weights "
+                    "stay resident when admitted, otherwise bounded tiles stream through Vulkan. "
+                    "The Ollama daemon is not started or modified.",
+                    flush=True,
+                )
             try:
                 server.serve_forever()
             except KeyboardInterrupt:
