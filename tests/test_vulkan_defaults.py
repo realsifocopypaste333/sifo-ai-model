@@ -1190,6 +1190,7 @@ def test_vulkan_allocation_guard_rejects_request_above_aggregate_budget():
 def test_requested_vulkan_fails_closed_when_adapter_initialization_fails(monkeypatch):
     import sys
     import types
+    import pytest
     from sifo.cli import _select_olmo3_backend
 
     module = types.ModuleType("sifo.runtime.vulkan_backend")
@@ -1532,7 +1533,6 @@ def test_explicit_cpu_inference_is_rejected_when_no_vulkan_adapter_exists(monkey
 def test_explicit_cpu_inference_fails_closed_when_vulkan_probe_is_unsafe(monkeypatch):
     import sys
     import types
-    import pytest
     from sifo.cli import _select_olmo3_backend
 
     module = types.ModuleType("sifo.runtime.vulkan_backend")
