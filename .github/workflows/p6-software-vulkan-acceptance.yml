@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - sifo-ai-native-004
+      - vulkan-software-cache-experiment
     paths:
       - .github/workflows/p6-software-vulkan-acceptance.yml
       - scripts/acceptance/olmo3_full_checkpoint_software_vulkan.py
