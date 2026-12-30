@@ -311,3 +311,49 @@ def test_concurrent_tensor_close_and_factory_shutdown_do_not_deadlock():
     assert tensor.closed
     assert tensor.buffer.destroyed
     assert factory._live_tensors == {}
+
+def test_readback_and_tensor_close_serialize_buffer_lifetime():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    read_entered = Event()
+    allow_read = Event()
+    close_started = Event()
+
+    class BlockingReadQueue(FakeQueue):
+        def read_buffer(self, buffer, offset, size):
+            read_entered.set()
+            assert allow_read.wait(timeout=5)
+            return super().read_buffer(buffer, offset, size)
+
+    class TrackingBuffer(FakeBuffer):
+        def destroy(self):
+            assert allow_read.is_set(), "buffer destroyed while readback was in flight"
+            super().destroy()
+
+    class TrackingDevice(FakeDevice):
+        def create_buffer(self, *, size, usage, label):
+            return TrackingBuffer(size, usage, label)
+
+    queue = BlockingReadQueue()
+    factory = DeviceTensorFactory(TrackingDevice(), queue, FakeWgpu)
+    source = np.arange(8, dtype=np.float32)
+    tensor = factory.upload(source)
+
+    def close_tensor():
+        close_started.set()
+        tensor.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        read_future = pool.submit(factory.readback, tensor)
+        assert read_entered.wait(timeout=5)
+        close_future = pool.submit(close_tensor)
+        assert close_started.wait(timeout=5)
+        assert not tensor.buffer.destroyed
+        allow_read.set()
+        np.testing.assert_array_equal(read_future.result(timeout=5), source)
+        close_future.result(timeout=5)
+
+    assert tensor.closed
+    assert tensor.buffer.destroyed
+
