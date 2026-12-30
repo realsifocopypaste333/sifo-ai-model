@@ -87,7 +87,7 @@ def test_olmo3_checkpoint_adapter_exposes_model_metadata_and_layers(tmp_path):
     repeated_report = SQLiteOLMo3Checkpoint(store).verify_integrity()
     assert repeated_report["ok"] is True
     assert repeated_report["verified_tensor_count"] == 21
-    assert repeated_report["verified_asset_count"] == 2
+    assert repeated_report["verified_asset_count"] == 3
 
 
 def test_olmo3_checkpoint_integrity_detects_corrupted_tensor(tmp_path):
