@@ -631,43 +631,43 @@ def main() -> None:
                 )
             gpu_stats = selected_backend.cache_stats()
             if int(gpu_stats.get("dispatches", 0)) < 1:
-                    raise SystemExit(
-                        "Vulkan selected but the startup smoke test produced no GPU dispatch; "
-                        "refusing to start a misleading GPU-backed service."
-                    )
-                required_operator_counters = (
-                    "operator_rms_norm_dispatches",
-                    "operator_silu_dispatches",
-                    "operator_binary_dispatches",
-                    "operator_rope_dispatches",
-                    "operator_attention_dispatches",
-                    "operator_sample_dispatches",
+                raise SystemExit(
+                    "Vulkan selected but the startup smoke test produced no GPU dispatch; "
+                    "refusing to start a misleading GPU-backed service."
                 )
-                missing_gpu_ops = [
-                    name for name in required_operator_counters
-                    if int(gpu_stats.get(name, 0)) < 1
-                ]
-                if missing_gpu_ops:
-                    raise SystemExit(
-                        "Vulkan-only startup rejected: mandatory model operators did not "
-                        "dispatch on Vulkan: " + ", ".join(missing_gpu_ops)
-                    )
-                cache_bypasses = int(gpu_stats.get("model_cache_bypasses", 0))
-                resident_bytes = int(gpu_stats.get("weight_cache_bytes", 0))
-                if resident_bytes < 1 and cache_bypasses < 1:
-                    raise SystemExit(
-                        "Vulkan dispatched but neither resident model weights nor the "
-                        "bounded streaming-weight path was observed."
-                    )
-                weight_mode = "streamed tiles" if cache_bypasses else "resident weights"
-                print(
-                    "Verifikasi Vulkan nyata lulus: "
-                    f"{gpu_stats['dispatches']} dispatch compute, "
-                    f"{resident_bytes / (1024 * 1024):.1f} MiB resident, "
-                    f"{gpu_stats['weight_cache_hits']} cache hit, "
-                    f"weight mode={weight_mode}.",
-                    flush=True,
+            required_operator_counters = (
+                "operator_rms_norm_dispatches",
+                "operator_silu_dispatches",
+                "operator_binary_dispatches",
+                "operator_rope_dispatches",
+                "operator_attention_dispatches",
+                "operator_sample_dispatches",
+            )
+            missing_gpu_ops = [
+                name for name in required_operator_counters
+                if int(gpu_stats.get(name, 0)) < 1
+            ]
+            if missing_gpu_ops:
+                raise SystemExit(
+                    "Vulkan-only startup rejected: mandatory model operators did not "
+                    "dispatch on Vulkan: " + ", ".join(missing_gpu_ops)
                 )
+            cache_bypasses = int(gpu_stats.get("model_cache_bypasses", 0))
+            resident_bytes = int(gpu_stats.get("weight_cache_bytes", 0))
+            if resident_bytes < 1 and cache_bypasses < 1:
+                raise SystemExit(
+                    "Vulkan dispatched but neither resident model weights nor the "
+                    "bounded streaming-weight path was observed."
+                )
+            weight_mode = "streamed tiles" if cache_bypasses else "resident weights"
+            print(
+                "Verifikasi Vulkan nyata lulus: "
+                f"{gpu_stats['dispatches']} dispatch compute, "
+                f"{resident_bytes / (1024 * 1024):.1f} MiB resident, "
+                f"{gpu_stats['weight_cache_hits']} cache hit, "
+                f"weight mode={weight_mode}.",
+                flush=True,
+            )
             warm_cache_stats = model.cache_stats()
             print(
                 "Cache setelah pemanasan jalur chat: "
