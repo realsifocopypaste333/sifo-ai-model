@@ -715,7 +715,8 @@ def main() -> None:
                 backend.close()
             model.close()
     elif args.command == "model-generate-olmo3":
-        from sifo.runtime.olmo3_graph import OLMo3CPUReferenceGraph
+        import sys
+        import numpy as np
         from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
         from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
         from sifo.storage.model_store import SQLiteModelStore
@@ -726,55 +727,67 @@ def main() -> None:
         model = SQLiteNativeOLMo3Model(
             checkpoint, tensor_cache_bytes=args.tensor_cache_mib * 1024 * 1024
         )
+        backend = None
         try:
-            backend = None
             try:
                 backend, backend_probe = _select_olmo3_backend(
                     model, args.backend, log=lambda message: print(message, flush=True)
                 )
             except Exception as exc:
                 raise SystemExit(str(exc)) from exc
-            graph = OLMo3CPUReferenceGraph(
-                model, context_tokens=args.context_tokens, backend=backend
-            )
-            import sys
+            if backend is None:
+                raise SystemExit(
+                    "Vulkan-only generation refused: no Vulkan backend was selected; "
+                    "CPU model-inference fallback is disabled."
+                )
 
             def report_progress(event):
+                payload = dict(event)
+                payload.setdefault("phase", "vulkan_generation")
                 print(
-                    "SIFO_PROGRESS " + json.dumps(dict(event), sort_keys=True),
+                    "SIFO_PROGRESS " + json.dumps(payload, sort_keys=True),
                     file=sys.stderr,
                     flush=True,
                 )
 
-            def stream_token(fragment):
-                sys.stderr.write(fragment)
-                sys.stderr.flush()
-
             print(
                 "SIFO_PROGRESS " + json.dumps({
                     "phase": "generation_start",
-                    "detail": "Starting OLMo 3 generation on the selected Vulkan backend",
+                    "detail": "Starting resident OLMo 3 Vulkan device graph",
                     "max_new_tokens": int(args.max_tokens),
                     "context_tokens": int(args.context_tokens),
                 }, sort_keys=True),
                 file=sys.stderr,
                 flush=True,
             )
-            print("SIFO_STREAM ", end="", file=sys.stderr, flush=True)
-            profile_started = time.perf_counter()
-            result = graph.generate(
-                args.prompt, max_new_tokens=args.max_tokens,
-                temperature=args.temperature, top_k=args.top_k,
-                top_p=args.top_p, seed=args.seed,
-                progress_callback=report_progress,
-                token_callback=stream_token,
+            prompt_ids = checkpoint.encode(args.prompt)
+            if not prompt_ids:
+                raise SystemExit("Tokenizer produced an empty prompt.")
+            eos_value = checkpoint.config.get("eos_token_id")
+            eos_ids = eos_value if isinstance(eos_value, list) else [eos_value]
+            eos_id = next(
+                (int(value) for value in eos_ids if value is not None), None
             )
+            profile_started = time.perf_counter()
+            generated_ids = model.generate_device(
+                prompt_ids,
+                backend=backend,
+                max_new_tokens=int(args.max_tokens),
+                context_tokens=int(args.context_tokens),
+                temperature=float(args.temperature),
+                top_k=int(args.top_k),
+                top_p=float(args.top_p),
+                eos_token_id=eos_id,
+                rng=np.random.default_rng(args.seed),
+                telemetry_callback=report_progress,
+            )
+            result = checkpoint.decode(generated_ids, skip_special_tokens=True)
             profile_elapsed = time.perf_counter() - profile_started
-            print(file=sys.stderr, flush=True)
             print(
                 "SIFO_PROGRESS " + json.dumps({
                     "phase": "generation_complete",
-                    "detail": "Generation finished",
+                    "detail": "Resident Vulkan device-graph generation finished",
+                    "generated_tokens": len(generated_ids),
                     "generated_characters": len(result),
                     "elapsed_seconds": round(profile_elapsed, 3),
                 }, sort_keys=True),
@@ -783,11 +796,13 @@ def main() -> None:
             )
             if args.profile_json:
                 profile = {
-                    "schema_version": 1,
+                    "schema_version": 2,
+                    "execution_path": "resident-vulkan-device-graph",
                     "model_id": args.model_id,
                     "database": str(Path(args.db).expanduser().resolve()),
                     "prompt_sha256": hashlib.sha256(args.prompt.encode("utf-8")).hexdigest(),
                     "max_new_tokens": int(args.max_tokens),
+                    "generated_tokens": len(generated_ids),
                     "context_tokens": int(args.context_tokens),
                     "sampling": {
                         "temperature": float(args.temperature),
@@ -796,11 +811,11 @@ def main() -> None:
                         "seed": args.seed,
                     },
                     "backend_selection": backend_probe,
-                    "adapter_info": dict(backend.adapter_info) if backend is not None else None,
-                    "capability_info": dict(backend.capability_info) if backend is not None else None,
+                    "adapter_info": dict(backend.adapter_info),
+                    "capability_info": dict(backend.capability_info),
                     "elapsed_seconds": float(profile_elapsed),
                     "generated_text_sha256": hashlib.sha256(result.encode("utf-8")).hexdigest(),
-                    "vulkan_stats": backend.cache_stats() if backend is not None else None,
+                    "vulkan_stats": backend.cache_stats(),
                     "model_cache_stats": model.cache_stats(),
                 }
                 profile_path = Path(args.profile_json).expanduser()
@@ -810,25 +825,27 @@ def main() -> None:
                     encoding="utf-8",
                 )
                 print(f"Runtime profile written: {profile_path}", flush=True)
-            if backend is not None and args.max_tokens > 0:
-                gpu_stats = backend.cache_stats()
-                required_operator_counters = (
-                    "operator_rms_norm_dispatches",
-                    "operator_silu_dispatches",
-                    "operator_binary_dispatches",
-                    "operator_rope_dispatches",
-                    "operator_attention_dispatches",
-                    "operator_sample_dispatches",
+
+            gpu_stats = backend.cache_stats()
+            required_gpu_counters = (
+                "matmul_device_dispatches",
+                "device_tensor_dispatches",
+                "operator_rms_norm_dispatches",
+                "operator_silu_dispatches",
+                "operator_binary_dispatches",
+                "operator_rope_dispatches",
+                "operator_attention_device_dispatches",
+                "operator_sample_dispatches",
+            )
+            missing_gpu_ops = [
+                name for name in required_gpu_counters
+                if int(gpu_stats.get(name, 0)) < 1
+            ]
+            if args.max_tokens > 0 and missing_gpu_ops:
+                raise SystemExit(
+                    "Resident Vulkan generation rejected: required device-resident "
+                    "operators did not dispatch: " + ", ".join(missing_gpu_ops)
                 )
-                missing_gpu_ops = [
-                    name for name in required_operator_counters
-                    if int(gpu_stats.get(name, 0)) < 1
-                ]
-                if missing_gpu_ops:
-                    raise SystemExit(
-                        "Vulkan-only generation rejected: mandatory model operators "
-                        "did not dispatch on Vulkan: " + ", ".join(missing_gpu_ops)
-                    )
             print(result)
         finally:
             if backend is not None:
