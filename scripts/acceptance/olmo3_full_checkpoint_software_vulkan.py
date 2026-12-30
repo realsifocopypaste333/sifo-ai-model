@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Qualify full SQLite-backed OLMo 3 inference on Mesa software Vulkan.
 
-This is an interim P6 software-driver check. It exercises the actual resident
+This is the full-checkpoint P6 software-driver acceptance entry point; It exercises the actual resident
 DeviceTensor graph, compares hidden states/logits with the independent SIFO CPU
 reference, and compares deterministic generated token IDs. It is not physical
 GPU qualification and must never be reported as hardware acceleration.
