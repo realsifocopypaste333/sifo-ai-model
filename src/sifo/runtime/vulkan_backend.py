@@ -197,7 +197,7 @@ def _request_vulkan_adapter(
     if fallback is not None and _is_mesa_software_adapter(fallback):
         return fallback, True
 
-    if preferred is not None:
+    if preferred is not None or fallback is not None:
         raise VulkanBackendError(
             "no physical Vulkan compute GPU is available and the software fallback "
             "is not Mesa Lavapipe/llvmpipe"
