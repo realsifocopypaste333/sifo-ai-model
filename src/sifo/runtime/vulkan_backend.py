@@ -432,6 +432,7 @@ class VulkanComputeBackend:
                 "operator_rope_dispatches": 0,
                 "operator_attention_dispatches": 0,
                 "operator_sample_dispatches": 0,
+                "matmul_device_dispatches": 0,
                 "device_tensor_dispatches": 0,
                 "device_tensor_input_bytes": 0,
                 "device_tensor_output_bytes": 0,
@@ -965,6 +966,126 @@ class VulkanComputeBackend:
     def multiply(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
         return self.binary_op(left, right, operation="multiply")
 
+
+    def apply_rope_device(
+        self, query: DeviceTensor, key: DeviceTensor, inv_freq: DeviceTensor,
+        *, start_position: int, attention_factor: float = 1.0,
+    ) -> tuple[DeviceTensor, DeviceTensor]:
+        """Apply RoPE while query, key, and inverse frequencies stay GPU-resident."""
+        for tensor in (query, key, inv_freq):
+            tensor.require_device(self.device)
+        if any(t.dtype != np.dtype(np.float32) for t in (query, key, inv_freq)):
+            raise ValueError("Vulkan resident RoPE inputs must be FP32")
+        if query.ndim != 3 or key.ndim != 3 or inv_freq.ndim != 1:
+            raise ValueError("Vulkan resident RoPE expects Q/K [tokens,heads,dim] and 1-D frequencies")
+        if query.shape[0] != key.shape[0] or query.shape[-1] != key.shape[-1]:
+            raise ValueError("Vulkan resident RoPE Q/K token and head dimensions must match")
+        dim = int(query.shape[-1])
+        if dim % 2 or inv_freq.shape[0] * 2 != dim or start_position < 0:
+            raise ValueError("Vulkan resident RoPE frequencies, position, or head dimension are invalid")
+        params = np.asarray([
+            int(np.prod(query.shape)), int(np.prod(key.shape)),
+            int(query.shape[1]), int(key.shape[1]), dim, int(start_position),
+            np.asarray([attention_factor], dtype=np.float32).view(np.uint32)[0], 0,
+        ], dtype=np.uint32)
+        groups = (max(int(np.prod(query.shape)), int(np.prod(key.shape))) + 255) // 256
+        q_out, k_out = self.dispatch_device_operator(
+            "rope", (query, key, inv_freq), params, (query.shape, key.shape), groups
+        )
+        return q_out, k_out
+
+    def grouped_attention_device(
+        self, query: DeviceTensor, keys: DeviceTensor, values: DeviceTensor, *,
+        num_query_heads: int, query_start_position: int = 0,
+        key_start_position: int = 0, sliding_window: int | None = None,
+    ) -> DeviceTensor:
+        """Grouped-query causal attention over GPU-resident FP16 KV pages."""
+        for tensor in (query, keys, values):
+            tensor.require_device(self.device)
+        if query.dtype != np.dtype(np.float32):
+            raise ValueError("Vulkan resident attention query must be FP32")
+        if keys.dtype != np.dtype(np.float16) or values.dtype != np.dtype(np.float16):
+            raise ValueError("Vulkan resident attention KV pages must be FP16")
+        if query.ndim != 3 or keys.ndim != 3 or values.shape != keys.shape:
+            raise ValueError("Vulkan resident attention expects Q [T,H,D] and K/V [Hkv,T,D]")
+        q_tokens, q_heads, dim = map(int, query.shape)
+        kv_heads, key_tokens, key_dim = map(int, keys.shape)
+        if (
+            q_tokens < 1 or key_tokens < 1 or dim != key_dim
+            or q_heads != int(num_query_heads) or kv_heads < 1
+            or q_heads % kv_heads
+        ):
+            raise ValueError("Vulkan resident attention head mapping or tensor dimensions are invalid")
+        if dim > 256:
+            raise VulkanBackendError(
+                f"Vulkan attention head dimension {dim} exceeds the current 256-lane kernel limit"
+            )
+        if keys.nbytes % 4 or values.nbytes % 4:
+            raise ValueError("Vulkan resident FP16 KV buffers must contain pairs of half values")
+        if query_start_position < 0 or key_start_position < 0:
+            raise ValueError("Vulkan resident attention positions must be non-negative")
+        if sliding_window is not None and sliding_window < 1:
+            raise ValueError("Vulkan resident attention sliding window must be positive")
+        params = np.asarray([
+            q_tokens, key_tokens, q_heads, kv_heads, dim,
+            int(query_start_position), int(key_start_position),
+            0 if sliding_window is None else int(sliding_window),
+        ], dtype=np.uint32)
+        return self.dispatch_device_operator(
+            "attention", (query, keys, values), params, (query.shape,),
+            q_tokens * q_heads,
+        )[0]
+
+    def sample_logits_device(
+        self, logits: DeviceTensor, *, temperature: float, top_k: int, top_p: float,
+        repeat_token_ids: list[int] | tuple[int, ...] | None,
+        repeat_penalty: float, random_value: float,
+    ) -> int:
+        """Sample on Vulkan; only the final four-byte token ID crosses to the host."""
+        logits.require_device(self.device)
+        if logits.dtype != np.dtype(np.float32) or logits.ndim != 1 or logits.shape[0] < 1:
+            raise ValueError("Vulkan resident sampler logits must be a non-empty FP32 vector")
+        if (
+            temperature < 0 or top_k < 0 or not 0 < top_p <= 1
+            or repeat_penalty <= 0 or not 0.0 <= random_value < 1.0
+        ):
+            raise ValueError("Vulkan sampling parameters are invalid")
+        count = int(logits.shape[0])
+        repeats = sorted({
+            int(token) for token in (repeat_token_ids or ())
+            if 0 <= int(token) < count
+        })
+        if temperature > 0 and min(top_k or count, count) > 1024:
+            raise VulkanBackendError(
+                "Vulkan sampler supports Top-K up to 1024 candidates"
+            )
+        repeat_tensor = self.upload_tensor(
+            np.asarray(repeats if repeats else [0], dtype=np.uint32),
+            label="sifo-sampling-repeat-ids",
+        )
+        output = None
+        try:
+            params = np.asarray([
+                count, len(repeats), min(top_k or count, count),
+                np.asarray([temperature], dtype=np.float32).view(np.uint32)[0],
+                np.asarray([top_p], dtype=np.float32).view(np.uint32)[0],
+                np.asarray([repeat_penalty], dtype=np.float32).view(np.uint32)[0],
+                np.asarray([random_value], dtype=np.float32).view(np.uint32)[0], 0,
+            ], dtype=np.uint32)
+            output = self.dispatch_device_operator(
+                "sample", (logits, repeat_tensor), params, ((1,),), 1
+            )[0]
+            token_id = int(self.readback_tensor(output)[0])
+            if not 0 <= token_id < count:
+                raise VulkanBackendError(
+                    f"Vulkan sampler returned invalid token ID {token_id} for vocabulary {count}"
+                )
+            return token_id
+        finally:
+            if output is not None:
+                output.close()
+            repeat_tensor.close()
+
     def apply_rope(
         self, query: np.ndarray, key: np.ndarray, inv_freq: np.ndarray,
         *, start_position: int, attention_factor: float = 1.0,
@@ -1296,8 +1417,113 @@ class VulkanComputeBackend:
         )
         return buffer, packed, size
 
-    def matmul(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
-        """Compute FP32 A @ B using reusable device buffers."""
+    def matmul_device(
+        self,
+        left: DeviceTensor,
+        right: DeviceTensor,
+        *,
+        weight_format: str = "float32",
+        output_features: int | None = None,
+    ) -> DeviceTensor:
+        """Multiply resident Vulkan tensors without host upload or readback.
+
+        FP32/BF16 weights are [K,N]. INT8 weights are packed uint32 words:
+        ceil(K*N/4) signed-byte words followed by N FP32 scale words.
+        The output remains a DeviceTensor. This bounded direct-dispatch path
+        rejects oversized bindings rather than silently reading back to CPU.
+        """
+        with self._lock:
+            if weight_format not in {"float32", "bfloat16", "int8"}:
+                raise ValueError("weight_format must be float32, bfloat16, or int8")
+            left.require_device(self.device)
+            right.require_device(self.device)
+            if left.dtype != np.dtype(np.float32) or left.ndim != 2:
+                raise ValueError("Vulkan resident MatMul left input must be FP32 [M,K]")
+            m, k = map(int, left.shape)
+            if weight_format == "float32":
+                if right.dtype != np.dtype(np.float32) or right.ndim != 2:
+                    raise ValueError("FP32 resident weights must be FP32 [K,N]")
+                n = int(right.shape[1])
+                if right.shape[0] != k:
+                    raise ValueError("resident MatMul K dimensions do not match")
+                format_id = 0
+            elif weight_format == "bfloat16":
+                if right.dtype != np.dtype(np.uint16) or right.ndim != 2:
+                    raise ValueError("BF16 resident weights must be uint16 [K,N]")
+                n = int(right.shape[1])
+                if right.shape[0] != k or (k * n) % 2:
+                    raise ValueError("BF16 resident weight shape is invalid or not word aligned")
+                format_id = 1
+            else:
+                if right.dtype != np.dtype(np.uint32) or right.ndim != 1:
+                    raise ValueError("INT8 resident weights must be packed uint32 words")
+                if output_features is None or int(output_features) < 1:
+                    raise ValueError("INT8 resident MatMul requires positive output_features")
+                n = int(output_features)
+                expected_words = (k * n + 3) // 4 + n
+                if right.shape[0] != expected_words:
+                    raise ValueError(f"packed INT8 weight buffer must contain {expected_words} uint32 words")
+                format_id = 2
+            if m < 1 or n < 1 or k < 1:
+                raise ValueError("resident MatMul dimensions must be positive")
+            output_bytes = m * n * 4
+            if max(left.nbytes, right.nbytes, output_bytes) > self.safe_binding_bytes:
+                raise VulkanBackendError(
+                    "resident MatMul tensor exceeds the safe storage-binding budget; "
+                    "use resident tiled MatMul"
+                )
+            if (n + 15) // 16 > self._max_workgroups or (m > 1 and (m + 15) // 16 > self._max_workgroups):
+                raise VulkanBackendError("resident MatMul dispatch exceeds Vulkan workgroup limits")
+
+            output = self._tensor_factory.empty(
+                (m, n), np.float32, label="sifo-matmul-device-output"
+            )
+            try:
+                params = np.asarray([m, n, k, format_id], dtype=np.uint32)
+                params_buffer = self._ensure_scratch(
+                    "matmul-device-params", params.nbytes,
+                    self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST,
+                )
+                self.queue.write_buffer(params_buffer, 0, params)
+                bind_group = self.device.create_bind_group(
+                    layout=self._pipeline[0],
+                    entries=[
+                        {"binding": 0, "resource": {"buffer": left.buffer, "offset": 0, "size": left.nbytes}},
+                        {"binding": 1, "resource": {"buffer": right.buffer, "offset": 0, "size": right.nbytes}},
+                        {"binding": 2, "resource": {"buffer": output.buffer, "offset": 0, "size": output.nbytes}},
+                        {"binding": 3, "resource": {"buffer": params_buffer, "offset": 0, "size": 16}},
+                    ],
+                )
+                encoder = self.device.create_command_encoder(label="sifo-matmul-device-resident")
+                compute_pass = encoder.begin_compute_pass()
+                compute_pass.set_pipeline(self._pipeline[3] if m == 1 else self._pipeline[2])
+                compute_pass.set_bind_group(0, bind_group)
+                if m == 1:
+                    compute_pass.dispatch_workgroups((n + 15) // 16, 1, 1)
+                else:
+                    compute_pass.dispatch_workgroups((n + 15) // 16, (m + 15) // 16, 1)
+                compute_pass.end()
+                self.queue.submit([encoder.finish()])
+                self._stats["dispatches"] += 1
+                self._stats["matmul_device_dispatches"] += 1
+                self._stats["device_tensor_dispatches"] += 1
+                self._stats["device_tensor_input_bytes"] += left.nbytes + right.nbytes
+                self._stats["device_tensor_output_bytes"] += output.nbytes
+                return output
+            except Exception as exc:
+                output.close()
+                if isinstance(exc, (DeviceTensorError, VulkanBackendError, ValueError, TypeError)):
+                    raise
+                raise VulkanBackendError(f"resident Vulkan MatMul dispatch failed: {exc}") from exc
+
+    def matmul(
+        self, left: np.ndarray | DeviceTensor, right: np.ndarray | DeviceTensor
+    ) -> np.ndarray | DeviceTensor:
+        """Compute FP32 A @ B; preserve DeviceTensor inputs and outputs on GPU."""
+        if isinstance(left, DeviceTensor) or isinstance(right, DeviceTensor):
+            if not isinstance(left, DeviceTensor) or not isinstance(right, DeviceTensor):
+                raise TypeError("Vulkan MatMul requires both inputs to be DeviceTensor or both to be NumPy")
+            return self.matmul_device(left, right, weight_format="float32")
         return self._matmul(left, right, cache_key=None, weight_format="float32")
 
     def matmul_weighted(
