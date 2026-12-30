@@ -79,12 +79,12 @@ def initialize(home: Path) -> None:
 
 
 def _select_olmo3_backend(model, mode: str, *, log=print):
-    """Select Vulkan whenever a compatible physical Vulkan adapter is available.
+    """Select physical Vulkan first and Mesa software Vulkan second.
 
     Cache admission and benchmark speed affect residency/performance, never the
-    production backend policy. Oversized model weights are streamed through
-    bounded Vulkan buffers; only the absence of a Vulkan adapter permits the
-    automatic CPU hardware-compatibility path.
+    backend policy. Oversized model weights are streamed through bounded Vulkan
+    buffers. CPU model arithmetic is never an automatic fallback: if neither a
+    usable physical adapter nor Mesa Lavapipe/llvmpipe is available, fail closed.
     """
     if mode not in {"auto", "cpu", "vulkan"}:
         raise ValueError("backend mode must be auto, cpu, or vulkan")
