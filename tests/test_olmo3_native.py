@@ -883,7 +883,7 @@ def test_device_generation_reuses_graph_and_reads_only_sampled_token_ids():
             self.tokens = iter((2, 3, 1))
             self.closed = False
 
-        def forward(self, tensor):
+        def forward(self, tensor, *, cancel_event=None):
             assert not tensor.closed
             return _Tensor(tensor.values)
 
