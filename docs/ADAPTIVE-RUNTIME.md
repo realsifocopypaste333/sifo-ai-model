@@ -1,6 +1,6 @@
 # Adaptive runtime controller
 
-> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+> **Mandatory inference backend policy:** Prefer a compatible physical Vulkan GPU; only when none exists, use Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan remains the compute API. Never switch model arithmetic to ordinary CPU, OpenGL or SwiftShader. If Mesa Vulkan is unavailable or Vulkan admission/dispatch fails, stop with a clear diagnostic. CPU remains for SQLite/file I/O, bounded staging, tokenization/control flow and independent reference tests.
 
 Implemented: src/sifo/runtime/adaptive.py provides deterministic admission planning from injected hardware measurements, KV-cache estimation, separate host/device budgets, shared UMA admission, safety margins, CPU hardware-compatibility fallback only when host capacity fits, and explicit rejection.
 
