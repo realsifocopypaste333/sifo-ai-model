@@ -93,7 +93,7 @@ jobs:
             --host 127.0.0.1 \
             --port 11435 \
             --tensor-cache-mib 8 \
-            --context-tokens 256 \
+            --context-tokens 4096 \
             --backend vulkan \
             > "$RUNNER_TEMP/sifo-native-webchat.log" 2>&1 < /dev/null &
           echo $! > "$RUNNER_TEMP/sifo-native-webchat.pid"
