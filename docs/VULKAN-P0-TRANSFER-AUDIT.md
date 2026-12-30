@@ -84,3 +84,33 @@ The P0 exit gate is not met until an instrumented, reproducible run records thes
 - [ ] Verify required-Vulkan fail-closed behavior with a regression test.
 
 **P0 status: PARTIAL.** Static transfer map is documented; quantitative runtime baseline is still outstanding.
+
+
+## Transfer telemetry implementation (2026-12-30)
+
+The first instrumentation slice is now committed:
+
+- `VulkanBackend.set_telemetry_phase("prefill" | "decode")` labels subsequent transfer counters. The OLMo graph sets this at the start of `prefill_tokens` and `forward_token`.
+- NumPy-backed Vulkan operator dispatch records tensor input upload calls/bytes and output readback calls/bytes by phase and operator.
+- Explicit `DeviceTensor` upload/readback boundaries are counted.
+- The legacy NumPy MatMul path records activation upload, streamed weight upload (when present), and output readback. Uniform/parameter uploads are tracked separately as `parameter_upload_bytes`.
+- `cache_stats()` exposes the counters with the existing backend telemetry.
+- Added `tests/test_vulkan_transfer_stats.py` for aggregation, phase separation, and invalid input handling.
+
+Counter names include:
+- Aggregate: `upload_calls`, `upload_bytes`, `readback_calls`, `readback_bytes`, `parameter_upload_bytes`.
+- Per phase/operator: `transfer_{phase}_{operator}_{upload|readback}_{calls|bytes}`.
+
+**Limitations / remaining work:**
+- Counters measure host tensor payload transfers at the instrumented Vulkan backend boundaries; they do not yet measure wall-clock transfer latency, queue wait/synchronization time, or peak host staging memory.
+- Dense weight uploads performed through all specialized cached/tiled projection paths still need a complete audit; `weight_uploads` remains a separate existing counter.
+- Prefill/decode labels are applied at graph entry points. Prompt logits and sampling may inherit the current graph phase; sampling-specific attribution needs its own phase label.
+- This environment did not execute pytest locally. GitHub Actions push run is pending; results must be checked before declaring tests green.
+- No full-checkpoint runtime profile has been collected, so P0 remains PARTIAL.
+
+Commits:
+- Backend transfer counters: `94f0292202b07ae25300c15150f29499987ffb41`
+- Readback double-count correction: `28d28b624bdf14fcbd23b9d7cc4dd45611de65ce`
+- MatMul transfer coverage: `596ee4cf17214099dbff50b68017409529638a0f`
+- Graph prefill/decode phase labels: `48cf6f328563e37f719fe150e89f39e05a420095`
+- Counter tests: `187781a09d7618e78ad6b9483245866a8026510e`
