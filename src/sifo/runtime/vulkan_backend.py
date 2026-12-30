@@ -966,129 +966,6 @@ class VulkanComputeBackend:
     def multiply(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
         return self.binary_op(left, right, operation="multiply")
 
-
-    def apply_rope_device(
-        self, query: DeviceTensor, key: DeviceTensor, inv_freq: DeviceTensor,
-        *, start_position: int, attention_factor: float = 1.0,
-    ) -> tuple[DeviceTensor, DeviceTensor]:
-        """Apply RoPE while query, key, and inverse frequencies stay GPU-resident."""
-        for tensor in (query, key, inv_freq):
-            tensor.require_device(self.device)
-        if any(t.dtype != np.dtype(np.float32) for t in (query, key, inv_freq)):
-            raise ValueError("Vulkan resident RoPE inputs must be FP32")
-        if query.ndim != 3 or key.ndim != 3 or inv_freq.ndim != 1:
-            raise ValueError("Vulkan resident RoPE expects Q/K [tokens,heads,dim] and 1-D frequencies")
-        if query.shape[0] != key.shape[0] or query.shape[-1] != key.shape[-1]:
-            raise ValueError("Vulkan resident RoPE Q/K token and head dimensions must match")
-        dim = int(query.shape[-1])
-        if dim % 2 or inv_freq.shape[0] * 2 != dim or start_position < 0:
-            raise ValueError("Vulkan resident RoPE frequencies, position, or head dimension are invalid")
-        params = np.asarray([
-            int(np.prod(query.shape)), int(np.prod(key.shape)),
-            int(query.shape[1]), int(key.shape[1]), dim, int(start_position),
-            np.asarray([attention_factor], dtype=np.float32).view(np.uint32)[0], 0,
-        ], dtype=np.uint32)
-        groups = (max(int(np.prod(query.shape)), int(np.prod(key.shape))) + 255) // 256
-        q_out, k_out = self.dispatch_device_operator(
-            "rope", (query, key, inv_freq), params, (query.shape, key.shape), groups
-        )
-        return q_out, k_out
-
-    def grouped_attention_device(
-        self, query: DeviceTensor, keys: DeviceTensor, values: DeviceTensor, *,
-        num_query_heads: int, query_start_position: int = 0,
-        key_start_position: int = 0, sliding_window: int | None = None,
-        key_tokens: int | None = None,
-    ) -> DeviceTensor:
-        """Grouped-query causal attention over GPU-resident FP16 KV pages."""
-        for tensor in (query, keys, values):
-            tensor.require_device(self.device)
-        if query.dtype != np.dtype(np.float32):
-            raise ValueError("Vulkan resident attention query must be FP32")
-        if keys.dtype != np.dtype(np.float16) or values.dtype != np.dtype(np.float16):
-            raise ValueError("Vulkan resident attention KV pages must be FP16")
-        if query.ndim != 3 or keys.ndim != 3 or values.shape != keys.shape:
-            raise ValueError("Vulkan resident attention expects Q [T,H,D] and K/V [Hkv,T,D]")
-        q_tokens, q_heads, dim = map(int, query.shape)
-        kv_heads, key_capacity, key_dim = map(int, keys.shape)
-        logical_key_tokens = key_capacity if key_tokens is None else int(key_tokens)
-        if (
-            q_tokens < 1 or logical_key_tokens < 1 or logical_key_tokens > key_capacity or dim != key_dim
-            or q_heads != int(num_query_heads) or kv_heads < 1
-            or q_heads % kv_heads
-        ):
-            raise ValueError("Vulkan resident attention head mapping or tensor dimensions are invalid")
-        if dim > 256:
-            raise VulkanBackendError(
-                f"Vulkan attention head dimension {dim} exceeds the current 256-lane kernel limit"
-            )
-        if keys.nbytes % 4 or values.nbytes % 4:
-            raise ValueError("Vulkan resident FP16 KV buffers must contain pairs of half values")
-        if query_start_position < 0 or key_start_position < 0:
-            raise ValueError("Vulkan resident attention positions must be non-negative")
-        if sliding_window is not None and sliding_window < 1:
-            raise ValueError("Vulkan resident attention sliding window must be positive")
-        params = np.asarray([
-            q_tokens, logical_key_tokens, q_heads, kv_heads, dim,
-            int(query_start_position), int(key_start_position),
-            0 if sliding_window is None else int(sliding_window),
-            key_capacity,
-        ], dtype=np.uint32)
-        return self.dispatch_device_operator(
-            "attention", (query, keys, values), params, (query.shape,),
-            q_tokens * q_heads,
-        )[0]
-
-    def sample_logits_device(
-        self, logits: DeviceTensor, *, temperature: float, top_k: int, top_p: float,
-        repeat_token_ids: list[int] | tuple[int, ...] | None,
-        repeat_penalty: float, random_value: float,
-    ) -> int:
-        """Sample on Vulkan; only the final four-byte token ID crosses to the host."""
-        logits.require_device(self.device)
-        if logits.dtype != np.dtype(np.float32) or logits.ndim != 1 or logits.shape[0] < 1:
-            raise ValueError("Vulkan resident sampler logits must be a non-empty FP32 vector")
-        if (
-            temperature < 0 or top_k < 0 or not 0 < top_p <= 1
-            or repeat_penalty <= 0 or not 0.0 <= random_value < 1.0
-        ):
-            raise ValueError("Vulkan sampling parameters are invalid")
-        count = int(logits.shape[0])
-        repeats = sorted({
-            int(token) for token in (repeat_token_ids or ())
-            if 0 <= int(token) < count
-        })
-        if temperature > 0 and min(top_k or count, count) > 1024:
-            raise VulkanBackendError(
-                "Vulkan sampler supports Top-K up to 1024 candidates"
-            )
-        repeat_tensor = self.upload_tensor(
-            np.asarray(repeats if repeats else [0], dtype=np.uint32),
-            label="sifo-sampling-repeat-ids",
-        )
-        output = None
-        try:
-            params = np.asarray([
-                count, len(repeats), min(top_k or count, count),
-                np.asarray([temperature], dtype=np.float32).view(np.uint32)[0],
-                np.asarray([top_p], dtype=np.float32).view(np.uint32)[0],
-                np.asarray([repeat_penalty], dtype=np.float32).view(np.uint32)[0],
-                np.asarray([random_value], dtype=np.float32).view(np.uint32)[0], 0,
-            ], dtype=np.uint32)
-            output = self.dispatch_device_operator(
-                "sample", (logits, repeat_tensor), params, ((1,),), 1
-            )[0]
-            token_id = int(self.readback_tensor(output)[0])
-            if not 0 <= token_id < count:
-                raise VulkanBackendError(
-                    f"Vulkan sampler returned invalid token ID {token_id} for vocabulary {count}"
-                )
-            return token_id
-        finally:
-            if output is not None:
-                output.close()
-            repeat_tensor.close()
-
     def apply_rope(
         self, query: np.ndarray, key: np.ndarray, inv_freq: np.ndarray,
         *, start_position: int, attention_factor: float = 1.0,
@@ -1223,7 +1100,6 @@ class VulkanComputeBackend:
             q.shape[0], key_tokens, num_query_heads, kv_heads, dim,
             query_start_position, key_start_position,
             0 if sliding_window is None else int(sliding_window),
-            key_tokens,
         ], dtype=np.uint32)
         return self._dispatch_operator(
             "attention",
@@ -2301,8 +2177,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 _ATTENTION_WGSL = r"""
 struct Params {
     q_tokens: u32, k_tokens: u32, q_heads: u32, kv_heads: u32,
-    dim: u32, query_start: u32, key_start: u32, window: u32,
-    key_capacity: u32
+    dim: u32, query_start: u32, key_start: u32, window: u32
 };
 @group(0) @binding(0) var<storage, read> q: array<f32>;
 @group(0) @binding(1) var<storage, read> k: array<u32>;
@@ -2361,7 +2236,7 @@ fn main(
             allowed = key_position <= query_position
                 && (p.window == 0u || key_position + p.window > query_position);
             if (allowed) {
-                let key_base = (kv_head * p.key_capacity + key_index) * p.dim;
+                let key_base = (kv_head * p.k_tokens + key_index) * p.dim;
                 var dot = 0.0;
                 for (var d = 0u; d < p.dim; d = d + 1u) {
                     dot = dot + q[query_base + d] * load_half(key_base + d, false);
@@ -2422,7 +2297,7 @@ fn main(
         if (lane < p.dim) {
             var tile_value = 0.0;
             for (var token = 0u; token < tile_count; token = token + 1u) {
-                let key_base = (kv_head * p.key_capacity + tile_start + token) * p.dim;
+                let key_base = (kv_head * p.k_tokens + tile_start + token) * p.dim;
                 tile_value = tile_value
                     + probabilities[token] * load_half(key_base + lane, true);
             }

@@ -1516,6 +1516,7 @@ def test_explicit_cpu_inference_fails_closed_when_vulkan_probe_is_unsafe(monkeyp
 
 def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
     from types import SimpleNamespace
+    from threading import RLock
     import numpy as np
     from sifo.runtime.device_tensor import DeviceTensor
     from sifo.runtime.vulkan_backend import VulkanComputeBackend
@@ -1570,7 +1571,7 @@ def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
     device = Device()
     queue = Queue()
     backend = object.__new__(VulkanComputeBackend)
-    backend._lock = __import__("threading").RLock()
+    backend._lock = RLock()
     backend.device = device
     backend.queue = queue
     backend.wgpu = SimpleNamespace(BufferUsage=SimpleNamespace(UNIFORM=1, COPY_DST=2))
@@ -1612,6 +1613,7 @@ def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
 
 def test_vulkan_matmul_device_accepts_bf16_and_packed_int8_weights():
     from types import SimpleNamespace
+    from threading import RLock
     import numpy as np
     from sifo.runtime.device_tensor import DeviceTensor
     from sifo.runtime.vulkan_backend import VulkanComputeBackend
@@ -1642,7 +1644,7 @@ def test_vulkan_matmul_device_accepts_bf16_and_packed_int8_weights():
 
     device = Device()
     backend = object.__new__(VulkanComputeBackend)
-    backend._lock = __import__("threading").RLock()
+    backend._lock = RLock()
     backend.device = device
     backend.queue = Queue()
     backend.wgpu = SimpleNamespace(BufferUsage=SimpleNamespace(UNIFORM=1, COPY_DST=2))
@@ -1668,16 +1670,3 @@ def test_vulkan_matmul_device_accepts_bf16_and_packed_int8_weights():
     assert backend.matmul_device(
         left, packed_int8, weight_format="int8", output_features=1
     ).shape == (1, 1)
-
-
-def test_vulkan_backend_exposes_gpu_resident_transformer_operator_entrypoints():
-    from sifo.runtime.vulkan_backend import VulkanComputeBackend
-
-    assert callable(VulkanComputeBackend.matmul_device)
-    assert callable(VulkanComputeBackend.rms_norm_device)
-    assert callable(VulkanComputeBackend.silu_device)
-    assert callable(VulkanComputeBackend.binary_op_device)
-    assert callable(VulkanComputeBackend.apply_rope_device)
-    assert callable(VulkanComputeBackend.grouped_attention_device)
-    assert callable(VulkanComputeBackend.sample_logits_device
-)

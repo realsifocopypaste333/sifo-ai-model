@@ -13,8 +13,6 @@ from typing import Any, Callable, Iterable, Mapping
 
 import numpy as np
 
-from sifo.runtime.device_tensor import DeviceTensor
-
 
 _ATTENTION_KV_TILE_TOKENS = 256
 _STREAM_DECODE_INTERVAL = 4
@@ -30,20 +28,8 @@ class GenerationCancelledError(RuntimeError):
 
 
 def rms_norm(
-    x: np.ndarray | DeviceTensor, weight: np.ndarray | DeviceTensor,
-    eps: float, backend: Any | None = None,
-) -> np.ndarray | DeviceTensor:
-    if isinstance(x, DeviceTensor) or isinstance(weight, DeviceTensor):
-        if not isinstance(x, DeviceTensor) or not isinstance(weight, DeviceTensor):
-            raise OLMo3OperatorError("GPU RMSNorm requires both activation and scale to be DeviceTensor")
-        if backend is None:
-            raise OLMo3OperatorError("GPU RMSNorm requires the owning Vulkan backend")
-        operation = getattr(backend, "rms_norm_device", None)
-        if not callable(operation):
-            raise OLMo3OperatorError("selected Vulkan backend does not implement resident RMSNorm")
-        if x.ndim < 1 or weight.ndim != 1 or x.shape[-1] != weight.shape[0] or eps <= 0:
-            raise OLMo3OperatorError("RMSNorm input/weight dimensions or epsilon are invalid")
-        return operation(x, weight, eps)
+    x: np.ndarray, weight: np.ndarray, eps: float, backend: Any | None = None
+) -> np.ndarray:
     x32 = np.asarray(x, dtype=np.float32)
     w32 = np.asarray(weight, dtype=np.float32)
     if x32.ndim < 1 or x32.shape[-1] != w32.shape[-1] or eps <= 0:
@@ -132,21 +118,9 @@ def rope_parameters(config: Mapping[str, Any], layer_type: str) -> tuple[np.ndar
 
 
 def apply_rope(
-    q: np.ndarray | DeviceTensor, k: np.ndarray | DeviceTensor, position: int,
-    inv_freq: np.ndarray | DeviceTensor, attention_factor: float = 1.0,
-    backend: Any | None = None,
-) -> tuple[np.ndarray | DeviceTensor, np.ndarray | DeviceTensor]:
-    if isinstance(q, DeviceTensor) or isinstance(k, DeviceTensor) or isinstance(inv_freq, DeviceTensor):
-        if not all(isinstance(value, DeviceTensor) for value in (q, k, inv_freq)):
-            raise OLMo3OperatorError("GPU RoPE requires Q, K, and frequencies to be DeviceTensor")
-        if backend is None:
-            raise OLMo3OperatorError("GPU RoPE requires the owning Vulkan backend")
-        operation = getattr(backend, "apply_rope_device", None)
-        if not callable(operation):
-            raise OLMo3OperatorError("selected Vulkan backend does not implement resident RoPE")
-        if position < 0 or q.ndim != 3 or k.ndim != 3 or inv_freq.ndim != 1 or q.shape[-1] != k.shape[-1] or q.shape[-1] != 2 * inv_freq.shape[0]:
-            raise OLMo3OperatorError("RoPE position or tensor dimensions are invalid")
-        return operation(q, k, inv_freq, start_position=position, attention_factor=attention_factor)
+    q: np.ndarray, k: np.ndarray, position: int, inv_freq: np.ndarray,
+    attention_factor: float = 1.0, backend: Any | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
     if position < 0 or q.shape[-1] != k.shape[-1] or q.shape[-1] != 2 * len(inv_freq):
         raise OLMo3OperatorError("RoPE position or tensor dimensions are invalid")
     if backend is not None:
@@ -178,19 +152,6 @@ def apply_rope_sequence(
     backend: Any | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Apply checkpoint RoPE to all positions in a prompt batch."""
-    if isinstance(q, DeviceTensor) or isinstance(k, DeviceTensor) or isinstance(inv_freq, DeviceTensor):
-        if not all(isinstance(value, DeviceTensor) for value in (q, k, inv_freq)):
-            raise OLMo3OperatorError("GPU sequence RoPE requires Q, K, and frequencies to be DeviceTensor")
-        if backend is None:
-            raise OLMo3OperatorError("GPU sequence RoPE requires the owning Vulkan backend")
-        operation = getattr(backend, "apply_rope_device", None)
-        if not callable(operation):
-            raise OLMo3OperatorError("selected Vulkan backend does not implement resident RoPE")
-        if (q.ndim != 3 or k.ndim != 3 or q.shape[0] != k.shape[0]
-                or q.shape[-1] != k.shape[-1] or inv_freq.ndim != 1
-                or q.shape[-1] != 2 * inv_freq.shape[0] or start_position < 0):
-            raise OLMo3OperatorError("batched RoPE position or tensor dimensions are invalid")
-        return operation(q, k, inv_freq, start_position=start_position, attention_factor=attention_factor)
     if (
         q.ndim != 3 or k.ndim != 3 or q.shape[0] != k.shape[0]
         or q.shape[-1] != k.shape[-1] or q.shape[-1] != 2 * len(inv_freq)
@@ -218,14 +179,7 @@ def apply_rope_sequence(
     )
 
 
-def silu(x: np.ndarray | DeviceTensor, backend: Any | None = None) -> np.ndarray | DeviceTensor:
-    if isinstance(x, DeviceTensor):
-        if backend is None:
-            raise OLMo3OperatorError("GPU SiLU requires the owning Vulkan backend")
-        operation = getattr(backend, "silu_device", None)
-        if not callable(operation):
-            raise OLMo3OperatorError("selected Vulkan backend does not implement resident SiLU")
-        return operation(x)
+def silu(x: np.ndarray, backend: Any | None = None) -> np.ndarray:
     x32 = np.asarray(x, dtype=np.float32)
     if backend is not None:
         operation = getattr(backend, "silu", None)
@@ -235,22 +189,7 @@ def silu(x: np.ndarray | DeviceTensor, backend: Any | None = None) -> np.ndarray
     return x32 / (1.0 + np.exp(-np.clip(x32, -80.0, 80.0)))
 
 
-def _add(
-    left: np.ndarray | DeviceTensor,
-    right: np.ndarray | DeviceTensor,
-    backend: Any | None = None,
-) -> np.ndarray | DeviceTensor:
-    if isinstance(left, DeviceTensor) or isinstance(right, DeviceTensor):
-        if not isinstance(left, DeviceTensor) or not isinstance(right, DeviceTensor):
-            raise OLMo3OperatorError("GPU residual addition requires both inputs to be DeviceTensor")
-        if backend is None:
-            raise OLMo3OperatorError("GPU residual addition requires the owning Vulkan backend")
-        operation = getattr(backend, "add_device", None)
-        if not callable(operation):
-            raise OLMo3OperatorError("selected Vulkan backend does not implement resident addition")
-        if left.shape != right.shape:
-            raise OLMo3OperatorError("GPU residual addition requires identical tensor shapes")
-        return operation(left, right)
+def _add(left: np.ndarray, right: np.ndarray, backend: Any | None = None) -> np.ndarray:
     if backend is not None:
         operation = getattr(backend, "add", None)
         if not callable(operation):
@@ -259,22 +198,7 @@ def _add(
     return np.add(left, right, dtype=np.float32)
 
 
-def _multiply(
-    left: np.ndarray | DeviceTensor,
-    right: np.ndarray | DeviceTensor,
-    backend: Any | None = None,
-) -> np.ndarray | DeviceTensor:
-    if isinstance(left, DeviceTensor) or isinstance(right, DeviceTensor):
-        if not isinstance(left, DeviceTensor) or not isinstance(right, DeviceTensor):
-            raise OLMo3OperatorError("GPU elementwise multiplication requires both inputs to be DeviceTensor")
-        if backend is None:
-            raise OLMo3OperatorError("GPU elementwise multiplication requires the owning Vulkan backend")
-        operation = getattr(backend, "multiply_device", None)
-        if not callable(operation):
-            raise OLMo3OperatorError("selected Vulkan backend does not implement resident multiplication")
-        if left.shape != right.shape:
-            raise OLMo3OperatorError("GPU elementwise multiplication requires identical tensor shapes")
-        return operation(left, right)
+def _multiply(left: np.ndarray, right: np.ndarray, backend: Any | None = None) -> np.ndarray:
     if backend is not None:
         operation = getattr(backend, "multiply", None)
         if not callable(operation):

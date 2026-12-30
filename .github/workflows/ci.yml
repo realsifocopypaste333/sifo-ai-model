@@ -20,11 +20,11 @@ on:
       - sifo-ai-native-004
       - sifo-wikipro-vulkan-max
 
-# New commits supersede older checks on the same branch; do not waste runners
-# validating stale trees while the newest commit waits in the queue.
+# Keep in-progress checks running when newer commits arrive on the same ref.
+# GitHub queues the newer run instead of cancelling the active run.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   python:
