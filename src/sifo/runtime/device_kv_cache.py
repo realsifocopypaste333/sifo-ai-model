@@ -151,6 +151,10 @@ class DeviceKVCache:
         self.start_slot = 0
         self.write_slot = 0
 
+    def cancel(self) -> None:
+        """Discard the active request's logical KV state without host readback."""
+        self.reset(start_position=self.next_position)
+
     def close(self) -> None:
         if self._closed:
             return
