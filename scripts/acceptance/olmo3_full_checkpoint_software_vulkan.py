@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Qualify full SQLite-backed OLMo 3 inference on Mesa software Vulkan.
 
-This is the full-checkpoint P6 software-driver acceptance entry point; It exercises the actual resident
-DeviceTensor graph, compares hidden states/logits with the independent SIFO CPU
-reference, and compares deterministic generated token IDs. It is not physical
-GPU qualification and must never be reported as hardware acceleration.
+This is the full-checkpoint P6 software-driver acceptance entry point. It exercises
+the actual resident DeviceTensor graph, compares hidden states/logits with the
+independent SIFO CPU reference, and compares deterministic generated token IDs.
+It is not physical GPU qualification and must never be reported as hardware acceleration.
 """
 from __future__ import annotations
 
@@ -83,10 +83,26 @@ def main() -> int:
         )
         adapter = dict(backend.adapter_info)
         adapter_type = str(adapter.get("adapter_type", "unknown")).strip().lower()
+        backend_type = str(adapter.get("backend_type", "")).strip().lower()
+        adapter_identity = " ".join(
+            str(adapter.get(field, "")) for field in ("description", "device", "vendor")
+        ).casefold()
+        if backend_type != "vulkan":
+            raise RuntimeError(
+                "P6-SOFTWARE requires the Vulkan backend; "
+                f"selected backend_type={backend_type!r}"
+            )
         if adapter_type not in {"cpu", "software"}:
             raise RuntimeError(
                 "P6-SOFTWARE requires a software Vulkan adapter; "
                 f"selected adapter_type={adapter_type!r}"
+            )
+        if "mesa" not in adapter_identity or not any(
+            driver in adapter_identity for driver in ("lavapipe", "llvmpipe")
+        ):
+            raise RuntimeError(
+                "P6-SOFTWARE requires Mesa Lavapipe/llvmpipe; "
+                f"selected adapter identity={adapter_identity!r}"
             )
 
         checkpoint = SQLiteOLMo3Checkpoint(SQLiteModelStore(args.db), args.model_id)
