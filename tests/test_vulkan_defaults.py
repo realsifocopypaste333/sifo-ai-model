@@ -876,6 +876,7 @@ def test_int8_cached_matmul_returns_cache_miss_without_reading_dummy_weights():
     from sifo.runtime.vulkan_backend import VulkanComputeBackend
 
     backend = object.__new__(VulkanComputeBackend)
+    backend._closed = False
     backend._lock = RLock()
     backend._model_cache_policy = {}
     backend._weight_cache = {}
@@ -910,6 +911,7 @@ def test_int8_matmul_rejects_minimum_padded_weight_tile_before_device_dispatch()
     from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
 
     backend = object.__new__(VulkanComputeBackend)
+    backend._closed = False
     backend._lock = RLock()
     backend._closed = False
     backend.safe_binding_bytes = 7
@@ -1304,6 +1306,7 @@ def test_vulkan_resident_cache_allocation_pressure_retries_on_gpu_tiles():
     from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
 
     backend = object.__new__(VulkanComputeBackend)
+    backend._closed = False
     backend._lock = RLock()
     backend.weight_cache_limit_bytes = 1024
     backend._model_cache_policy = {}
@@ -1592,6 +1595,7 @@ def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
     device = Device()
     queue = Queue()
     backend = object.__new__(VulkanComputeBackend)
+    backend._closed = False
     backend._lock = RLock()
     backend.device = device
     backend.queue = queue
@@ -1671,6 +1675,7 @@ def test_vulkan_matmul_device_accepts_bf16_and_packed_int8_weights():
 
     device = Device()
     backend = object.__new__(VulkanComputeBackend)
+    backend._closed = False
     backend._lock = RLock()
     backend.device = device
     backend.queue = Queue()
