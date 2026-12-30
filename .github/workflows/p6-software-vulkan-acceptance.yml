@@ -5,6 +5,7 @@ on:
     branches:
       - sifo-ai-native-004
       - vulkan-software-cache-experiment
+      - vulkan-inference-performance-p7
     paths:
       - .github/workflows/p6-software-vulkan-acceptance.yml
       - scripts/acceptance/olmo3_full_checkpoint_software_vulkan.py
@@ -101,6 +102,7 @@ jobs:
           WGPU_BACKEND_TYPE: Vulkan
           SIFO_VULKAN_ALLOW_SOFTWARE: "1"
           SIFO_REQUIRE_VULKAN: "1"
+          SIFO_VULKAN_SOFTWARE_RAM_BUDGET_MIB: "4096"
           PYTHONUNBUFFERED: "1"
           SIFO_HOME: ${{ runner.temp }}/sifo-p6-software
           MODEL_DB: ${{ runner.temp }}/sifo-p6-software/models/olmo3.sqlite3
@@ -145,6 +147,7 @@ jobs:
         env:
           WGPU_BACKEND_TYPE: Vulkan
           SIFO_VULKAN_ALLOW_SOFTWARE: "1"
+          SIFO_VULKAN_SOFTWARE_RAM_BUDGET_MIB: "4096"
           SIFO_HOME: ${{ runner.temp }}/sifo-p6-software
           MODEL_DB: ${{ runner.temp }}/sifo-p6-software/models/olmo3.sqlite3
         run: |
