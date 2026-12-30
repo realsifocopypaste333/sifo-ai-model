@@ -657,6 +657,13 @@ class SQLiteNativeOLMo3Model:
             (inputs.shape[0], output_rows), np.float32,
             label=f"sifo-projection-{tensor_name.rsplit('.', 1)[0]}",
         )
+        # Retain the complete model working set only when it fits inside the
+        # backend's guarded persistent-weight budget. A partial cyclic cache
+        # would thrash on every autoregressive token and is deliberately avoided.
+        cache_entire_projection_set = (
+            int(getattr(backend, "weight_cache_limit_bytes", 0))
+            >= int(getattr(self, "device_projection_cache_bytes_bf16", 0))
+        )
         try:
             for start in range(0, output_rows, tile_rows):
                 stop = min(output_rows, start + tile_rows)
@@ -669,31 +676,27 @@ class SQLiteNativeOLMo3Model:
                         f"SQLite returned invalid resident projection tile for {tensor_name}: {tile.shape}"
                     )
                 if tile.dtype == np.uint16:
-                    # BF16 is stored as uint16 bit patterns. Keep it compressed
-                    # when the Vulkan storage word alignment permits it.
+                    # Keep source BF16 compressed on Vulkan whenever the
+                    # packed storage words are aligned.
                     if (input_columns * (stop - start)) % 2 == 0:
-                        device_weight = backend.upload_tensor(
-                            np.ascontiguousarray(tile.T),
-                            label=f"sifo-bf16-weight-{start}-{stop}",
-                        )
+                        weight_values = np.ascontiguousarray(tile.T)
                         weight_format = "bfloat16"
                     else:
                         tile32 = (tile.astype(np.uint32) << 16).view(np.float32)
-                        device_weight = backend.upload_tensor(
-                            np.ascontiguousarray(tile32.T),
-                            label=f"sifo-fp32-weight-{start}-{stop}",
-                        )
+                        weight_values = np.ascontiguousarray(tile32.T)
                         weight_format = "float32"
                 else:
-                    device_weight = backend.upload_tensor(
-                        np.ascontiguousarray(tile.T, dtype=np.float32),
-                        label=f"sifo-fp32-weight-{start}-{stop}",
-                    )
+                    weight_values = np.ascontiguousarray(tile.T, dtype=np.float32)
                     weight_format = "float32"
+                cache_key = (
+                    (self.checkpoint.model_id, tensor_name, start, stop)
+                    if cache_entire_projection_set else None
+                )
                 shard = None
                 try:
                     shard = backend.matmul_device(
-                        inputs, device_weight, weight_format=weight_format,
+                        inputs, weight_values, weight_format=weight_format,
+                        cache_key=cache_key,
                     )
                     row_bytes = (stop - start) * np.dtype(np.float32).itemsize
                     for row in range(inputs.shape[0]):
@@ -708,7 +711,6 @@ class SQLiteNativeOLMo3Model:
                 finally:
                     if shard is not None:
                         shard.close()
-                    device_weight.close()
             return output
         except Exception:
             output.close()
