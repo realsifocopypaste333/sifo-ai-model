@@ -10,7 +10,7 @@ This is the design and implementation boundary for constrained inference.
 - The backend supplies verified layer, activation, and workspace estimates.
 - KV cache estimate for standard K/V storage: 2 * layers * context * batch * KV heads * head dimension * bytes per element. Confirm the exact OLMo cache layout and dtype first.
 - Vulkan allocation still validates alignment, memoryTypeBits, allocation requirements and dispatch limits. Passing admission is not a guarantee that the driver allocates successfully.
-- CPU model-inference fallback is allowed only when no compatible physical Vulkan GPU exists and host RAM independently fits the active CPU layer, activations, KV cache, and runtime reserve. On Vulkan-capable systems, insufficient VRAM is a Vulkan admission error; it must not trigger CPU inference.
+- Ordinary CPU model-arithmetic fallback is never allowed. If no compatible physical Vulkan GPU exists, initialize Mesa Lavapipe/llvmpipe and use its Vulkan working budget. If that software Vulkan device cannot safely admit the active working set, reject the request with an explicit memory-admission error.
 
 Benchmark separately across representative RAM/VRAM tiers, including 4 GB RAM + 2 GB discrete VRAM, 2 GB RAM + 2 GB discrete VRAM, and UMA. These are measurement configurations, not minimum VRAM requirements. Record RSS, page-cache effects, device heap budget/usage, SQLite I/O, context, prefill/decode latency and tokens/second.
 
