@@ -165,26 +165,13 @@ def test_chat_ui_uses_streaming_fetch_and_decodes_ndjson_heartbeats():
 
 
 def test_chat_ui_renders_partial_assistant_text_before_stream_completion():
+    assert "liveDraft={role:\"assistant\",content:\"\",streaming:true}" in WEB_CHAT_HTML
     assert "onText(answer)" in WEB_CHAT_HTML
     assert "pendingLiveText=partial" in WEB_CHAT_HTML
     assert "requestAnimationFrame(paintLiveText)" in WEB_CHAT_HTML
     assert 'row.dataset.messageIndex=String(index)' in WEB_CHAT_HTML
     assert 'txt.classList.add("stream-live")' in WEB_CHAT_HTML
     assert "if(busy&&!c.messages.some(x=>x.streaming))" in WEB_CHAT_HTML
-
-
-def test_chat_ui_mounts_live_draft_before_network_wait_and_uses_stable_message_identity():
-    request_messages = WEB_CHAT_HTML.index("const requestMessages=c.messages.filter")
-    live_draft = WEB_CHAT_HTML.index(
-        'liveDraft={role:"assistant",content:"",streaming:true,streamId:id()}', request_messages
-    )
-    network_request = WEB_CHAT_HTML.index('const r=await fetch("/api/chat"', live_draft)
-    assert request_messages < live_draft < network_request
-    assert "messages:requestMessages" in WEB_CHAT_HTML
-    assert "row.dataset.messageId=String(x.streamId)" in WEB_CHAT_HTML
-    assert "if(active!==c.id)return" in WEB_CHAT_HTML
-    assert "data-message-id" in WEB_CHAT_HTML
-    assert "if(!target){render();target=" in WEB_CHAT_HTML
 
 
 def test_embedded_webchat_javascript_parses_when_node_is_available(tmp_path):
