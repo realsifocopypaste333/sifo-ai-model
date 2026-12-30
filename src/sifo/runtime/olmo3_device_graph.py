@@ -230,10 +230,20 @@ class OLMo3DeviceGraph:
                 if tensor is not result and not tensor.closed:
                     tensor.close()
 
-    def forward(self, hidden: DeviceTensor, *, start_position: int | None = None) -> DeviceTensor:
+    def forward(
+        self, hidden: DeviceTensor, *, start_position: int | None = None,
+        cancel_event: Any | None = None,
+    ) -> DeviceTensor:
         """Run one causal prefill chunk; return final-layer hidden states on-device."""
         if self._closed:
             raise OLMo3DeviceGraphError("device graph is closed")
+        if cancel_event is not None and not callable(getattr(cancel_event, "is_set", None)):
+            raise TypeError("cancel_event must expose an is_set() method")
+        from .olmo3_graph import GenerationCancelledError
+
+        def check_cancelled() -> None:
+            if cancel_event is not None and cancel_event.is_set():
+                raise GenerationCancelledError("Vulkan generation cancelled")
         hidden.require_device(self.backend.device)
         if hidden.dtype != np.dtype(np.float32) or hidden.ndim != 2:
             raise ValueError("graph input must be FP32 [tokens,hidden_size]")
@@ -251,11 +261,13 @@ class OLMo3DeviceGraph:
         owns_current = False
         try:
             for layer in range(self.profile.layers):
+                check_cancelled()
                 next_hidden = self._run_layer(layer, current, position)
                 if owns_current:
                     current.close()
                 current = next_hidden
                 owns_current = True
+            check_cancelled()
             # Match the complete decoder output contract: the final model RMSNorm
             # is part of the transformer graph and must remain on the device.
             normalized = self.backend.rms_norm_device(
