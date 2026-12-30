@@ -528,10 +528,24 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             def embedding_rows(self, token_ids):
                 return token_embeddings[np.asarray(tuple(token_ids), dtype=np.int64)]
 
+            output_vocab_tensor_name = "lm_head.weight"
+
+            @property
+            def output_vocab_size(self):
+                return 4
+
+            def output_rows(self, start, stop):
+                return tiny_bf16_tiles["lm_head.weight"][start:stop]
+
             def final_norm(self):
                 return np.ones(profile.hidden_size, dtype=np.float32)
 
         token_embeddings = tiny_rng.standard_normal((4, 8), dtype=np.float32) * 0.2
+        tiny_config.update({"vocab_size": 4, "true_vocab_size": 4})
+        tiny_output_head = tiny_rng.standard_normal((4, 8), dtype=np.float32) * 0.15
+        tiny_weights["lm_head.weight"] = tiny_output_head
+        tiny_bf16_tiles["lm_head.weight"] = _bf16(tiny_output_head)
+
         tiny_cpu = OLMo3CPUReferenceGraph(
             TinyModel(), context_tokens=profile.max_context, kv_dtype=np.float16,
         )
@@ -590,6 +604,60 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             )
             assert tiny_device.position == 3
             tiny_device_output.close()
+
+            # P5 end-to-end synthetic generation: final prompt row selection,
+            # SQLite-style bounded BF16 output-head tiles, resident sampling,
+            # then repeated one-token decode through the same KV cache.
+            tiny_device.reset()
+            tiny_cpu_generation = OLMo3CPUReferenceGraph(
+                TinyModel(), context_tokens=profile.max_context, kv_dtype=np.float16,
+            )
+            prompt_ids = [0, 1, 2]
+            cpu_hidden = tiny_cpu_generation.prefill_tokens(prompt_ids)
+            prompt_device = backend.upload_tensor(
+                token_embeddings[prompt_ids], label="p5-tiny-prompt",
+            )
+            gpu_hidden = tiny_device.forward(prompt_device)
+            prompt_device.close()
+            prompt_device = None
+            history = list(prompt_ids)
+            try:
+                for decode_index in range(3):
+                    cpu_logits = tiny_cpu_generation.logits(cpu_hidden[-1:])
+                    expected_token = tiny_cpu_generation._sample(
+                        cpu_logits, temperature=0.0, top_k=0, top_p=1.0,
+                        rng=np.random.default_rng(20261230 + decode_index),
+                        repeat_token_ids=history, repeat_penalty=1.25,
+                    )
+                    readbacks_before_sample = backend.cache_stats()["readback_calls"]
+                    actual_token = tiny_device.sample_next_token(
+                        gpu_hidden, output_head_name="lm_head.weight",
+                        temperature=0.0, top_k=0, top_p=1.0,
+                        repeat_token_ids=history, repeat_penalty=1.25,
+                        random_value=0.5, vocabulary_size=4,
+                    )
+                    assert actual_token == expected_token
+                    # Exactly one scalar token-ID readback per generation step.
+                    assert backend.cache_stats()["readback_calls"] == readbacks_before_sample + 1
+                    history.append(actual_token)
+                    if decode_index < 2:
+                        gpu_hidden.close()
+                        cpu_hidden = tiny_cpu_generation.forward_token(
+                            actual_token, tiny_cpu_generation.cache.length(0),
+                        )[None, :]
+                        next_input = backend.upload_tensor(
+                            token_embeddings[actual_token:actual_token + 1],
+                            label=f"p5-tiny-decode-{decode_index}",
+                        )
+                        gpu_hidden = tiny_device.forward(next_input)
+                        next_input.close()
+                assert tiny_device.position == 6
+            finally:
+                if gpu_hidden is not None and not gpu_hidden.closed:
+                    gpu_hidden.close()
+                if prompt_device is not None and not prompt_device.closed:
+                    prompt_device.close()
+
 
             # Exercise incremental prefill followed by a one-token decode
             # through the same layer graph and device-resident KV state.
