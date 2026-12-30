@@ -712,7 +712,6 @@ class VulkanComputeBackend:
                     resolved.append(
                         np.frombuffer(raw, dtype=np.float32).reshape(shape).copy()
                     )
-                    self._stats["readback_bytes"] += byte_count
                     self._record_transfer(name, "readback", byte_count)
                 self._stats["dispatches"] += 1
                 self._stats["operator_dispatches"] += 1
@@ -759,7 +758,6 @@ class VulkanComputeBackend:
             if self._closed:
                 raise VulkanBackendError("Vulkan backend is closed")
             result = self._tensor_factory.readback(tensor)
-            self._stats["readback_bytes"] += tensor.nbytes
             self._record_transfer("device_tensor", "readback", tensor.nbytes)
             return result
 
