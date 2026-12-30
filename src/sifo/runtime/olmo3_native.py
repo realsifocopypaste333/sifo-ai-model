@@ -1033,12 +1033,18 @@ class SQLiteNativeOLMo3Model:
                 )
                 owned.append(frequencies[kind])
                 factors[kind] = float(factor)
+            final_norm = backend.upload_tensor(
+                np.asarray(self.final_norm(), dtype=np.float32),
+                label="olmo3-final-norm",
+            )
+            owned.append(final_norm)
             graph = OLMo3DeviceGraph(
                 backend, self.profile,
                 projector=lambda name, hidden: self.linear_device(
                     name, hidden, backend=backend,
                 ),
                 layer_weights=layer_weights,
+                final_norm_weight=final_norm,
                 rope_frequencies=frequencies,
                 rope_attention_factors=factors,
                 context_tokens=context_tokens,
