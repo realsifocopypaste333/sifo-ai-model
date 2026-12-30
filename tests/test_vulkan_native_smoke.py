@@ -352,6 +352,8 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             decode_query.close()
             kv_key_c.close()
             kv_value_c.close()
+            kv_cache.cancel()
+            assert kv_cache.length == 0 and kv_cache.next_position == 7
             kv_cache.reset(start_position=0)
             assert kv_cache.length == 0 and kv_cache.next_position == 0
         finally:
