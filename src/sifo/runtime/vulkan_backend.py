@@ -577,6 +577,8 @@ class VulkanComputeBackend:
         """Free persistent model weight buffers when operator scratch needs room."""
         for policy_key, (size, _admitted) in tuple(self._model_cache_policy.items()):
             self._model_cache_policy[policy_key] = (size, False)
+        if self._weight_cache:
+            self._tensor_factory._wait_for_queue()
         for buffer, size in tuple(self._weight_cache.values()):
             self._weight_cache_bytes -= int(size)
             self._stats["weight_cache_evictions"] += 1
@@ -1343,6 +1345,13 @@ class VulkanComputeBackend:
                 f"Vulkan allocation of {required} bytes exceeds the safe device budget "
                 f"of {self.device_allocation_limit_bytes} bytes"
             )
+        needs_eviction = (
+            self._device_buffer_bytes() + required > self.device_allocation_limit_bytes
+            and allow_weight_eviction
+            and bool(self._weight_cache)
+        )
+        if needs_eviction:
+            self._tensor_factory._wait_for_queue()
         while (
             self._device_buffer_bytes() + required > self.device_allocation_limit_bytes
             and allow_weight_eviction
@@ -1386,6 +1395,8 @@ class VulkanComputeBackend:
         if current is not None and current[1] >= capacity:
             return current[0]
         if current is not None:
+            # A prior dispatch may still reference this scratch allocation.
+            self._tensor_factory._wait_for_queue()
             self._scratch_buffers.pop(name, None)
             try:
                 current[0].destroy()
@@ -1467,6 +1478,13 @@ class VulkanComputeBackend:
                     "actual packed model weights exceed the admitted Vulkan cache budget; "
                     "using CPU avoids repeated weight eviction and upload"
                 )
+            needs_cache_eviction = (
+                not full_model_cache_active
+                and bool(self._weight_cache)
+                and self._weight_cache_bytes + size > self.weight_cache_limit_bytes
+            )
+            if needs_cache_eviction:
+                self._tensor_factory._wait_for_queue()
             while (
                 not full_model_cache_active
                 and self._weight_cache
@@ -1911,9 +1929,13 @@ class VulkanComputeBackend:
         for policy_key, (size, _) in tuple(self._model_cache_policy.items()):
             if str(policy_key[0]) in related_names:
                 self._model_cache_policy[policy_key] = (size, False)
-        for cached_key in tuple(self._weight_cache):
-            if not cached_key or str(cached_key[0]) not in related_names:
-                continue
+        keys_to_demote = [
+            cached_key for cached_key in self._weight_cache
+            if cached_key and str(cached_key[0]) in related_names
+        ]
+        if keys_to_demote:
+            self._tensor_factory._wait_for_queue()
+        for cached_key in keys_to_demote:
             buffer, size = self._weight_cache.pop(cached_key)
             self._weight_cache_bytes -= int(size)
             self._stats["weight_cache_evictions"] += 1
@@ -2274,9 +2296,13 @@ class VulkanComputeBackend:
             # A narrow storage-binding limit may split this temporary matrix
             # into multiple cached column tiles. Remove every tile and bind
             # group that still references those disposable startup buffers.
-            for full_key in tuple(self._weight_cache):
-                if full_key[:len(cache_key)] != cache_key:
-                    continue
+            disposable_keys = [
+                full_key for full_key in self._weight_cache
+                if full_key[:len(cache_key)] == cache_key
+            ]
+            if disposable_keys:
+                self._tensor_factory._wait_for_queue()
+            for full_key in disposable_keys:
                 cached = self._weight_cache.pop(full_key)
                 self._weight_cache_bytes -= int(cached[1])
                 try:
