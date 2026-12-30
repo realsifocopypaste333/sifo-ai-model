@@ -354,8 +354,37 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             kv_value_c.close()
             kv_cache.cancel()
             assert kv_cache.length == 0 and kv_cache.next_position == 7
-            kv_cache.reset(start_position=0)
-            assert kv_cache.length == 0 and kv_cache.next_position == 0
+            kv_cache.reset(start_position=100)
+            assert kv_cache.length == 0 and kv_cache.next_position == 100
+
+            # A single prefill chunk larger than capacity keeps only its newest
+            # capacity tokens and preserves their logical order.
+            large_keys = backend.upload_tensor(kv_keys, label="p3-kv-large-prefill-k")
+            large_values = backend.upload_tensor(kv_values, label="p3-kv-large-prefill-v")
+            boundary_query_data = rng.standard_normal((1, 4, 8), dtype=np.float32)
+            boundary_query = backend.upload_tensor(boundary_query_data, label="p3-kv-boundary-query")
+            readbacks_before_boundary = backend.cache_stats()["readback_calls"]
+            kv_cache.append(large_keys, large_values, start_position=100)
+            boundary_output = kv_cache.attend(
+                boundary_query, num_query_heads=4,
+                query_start_position=105, sliding_window=None,
+            )
+            assert backend.cache_stats()["readback_calls"] == readbacks_before_boundary
+            boundary_expected = cpu_attention(
+                boundary_query_data, kv_keys[-4:], kv_values[-4:],
+                num_query_heads=4, query_start_position=105,
+                key_start_position=102, sliding_window=None,
+            )
+            boundary_actual = backend.readback_tensor(boundary_output)
+            np.testing.assert_allclose(
+                boundary_actual, boundary_expected, rtol=5e-3, atol=5e-3
+            )
+            boundary_output.close()
+            boundary_query.close()
+            large_keys.close()
+            large_values.close()
+            kv_cache.cancel()
+            assert kv_cache.length == 0 and kv_cache.next_position == 106
         finally:
             kv_cache.close()
             kv_query_device.close()
