@@ -144,16 +144,19 @@ class DeviceTensorFactory:
         nbytes = prod(shape) * dtype.itemsize
         if nbytes <= 0:
             raise DeviceTensorError("device tensor allocation must be non-empty")
+        # WebGPU buffer sizes are four-byte aligned. Account the physical
+        # allocation, not only the logical tensor payload, against live VRAM.
+        allocation_nbytes = (nbytes + 3) & ~3
         usage = self.wgpu.BufferUsage.STORAGE | self.wgpu.BufferUsage.COPY_SRC | self.wgpu.BufferUsage.COPY_DST
         reserved = False
         with self._lock:
             self._check_open()
             if callable(self._on_allocate):
-                self._on_allocate(nbytes)
+                self._on_allocate(allocation_nbytes)
                 reserved = True
             try:
                 buffer = self.device.create_buffer(
-                    size=(nbytes + 3) & ~3,
+                    size=allocation_nbytes,
                     usage=usage,
                     label=label or "sifo-device-tensor",
                 )
@@ -167,7 +170,7 @@ class DeviceTensorFactory:
                     with self._lock:
                         self._live_tensors.pop(tensor_key, None)
                     if reserved and callable(self._on_release):
-                        self._on_release(nbytes)
+                        self._on_release(allocation_nbytes)
 
                 tensor._on_close = release
                 # Register before releasing the factory lock. Otherwise close()
