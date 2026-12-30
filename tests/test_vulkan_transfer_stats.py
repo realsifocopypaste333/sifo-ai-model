@@ -163,8 +163,8 @@ def test_backend_close_waits_for_queue_before_destroying_cached_and_scratch_buff
         def _wait_for_queue(self):
             events.append("queue-idle")
 
-        def close(self, *, queue_already_idle=False):
-            assert queue_already_idle
+        def close(self):
+            self._wait_for_queue()
             events.append("tensor-factory-close")
 
     class TrackingDevice:
@@ -205,6 +205,7 @@ def test_backend_close_preserves_buffers_when_queue_completion_fails():
             raise RuntimeError("queue completion unavailable")
 
         def close(self):
+            self._wait_for_queue()
             events.append("tensor-factory-close")
 
     class TrackingBuffer:
@@ -305,8 +306,8 @@ def test_backend_close_releases_backend_lock_before_tensor_factory_callbacks():
         def _wait_for_queue(self):
             events.append("queue-idle")
 
-        def close(self, *, queue_already_idle=False):
-            assert queue_already_idle
+        def close(self):
+            self._wait_for_queue()
 
             def release_callback_lock():
                 with backend._lock:
@@ -350,8 +351,8 @@ def test_backend_close_preserves_caches_and_allows_retry_when_tensor_retirement_
         def _wait_for_queue(self):
             events.append("queue-idle")
 
-        def close(self, *, queue_already_idle=False):
-            assert queue_already_idle
+        def close(self):
+            self._wait_for_queue()
             events.append("tensor-factory-close")
             if self.fail_once:
                 self.fail_once = False
