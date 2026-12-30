@@ -128,7 +128,8 @@ def test_media_search_renders_lazy_official_players_for_multiple_platforms():
 
 def test_direct_search_user_requests_and_results_never_enter_the_native_ai_prompt():
     assert 'directSearch:true' in WEB_CHAT_HTML
-    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'const requestMessages=c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert "messages:requestMessages" in WEB_CHAT_HTML
     assert 'if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}' in WEB_CHAT_HTML
 
 
@@ -147,7 +148,8 @@ def test_web_search_can_add_readable_source_pages_to_chat():
     assert "function renderWebPageMessage(item)" in WEB_CHAT_HTML
     assert "SOURCE PAGE · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
     assert 'if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}' in WEB_CHAT_HTML
-    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'const requestMessages=c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert "messages:requestMessages" in WEB_CHAT_HTML
     renderer = WEB_CHAT_HTML.split("function renderWebSearchMessage(item){", 1)[1].split(
         "function detectDirectSearch", 1
     )[0]
@@ -165,13 +167,26 @@ def test_chat_ui_uses_streaming_fetch_and_decodes_ndjson_heartbeats():
 
 
 def test_chat_ui_renders_partial_assistant_text_before_stream_completion():
-    assert "liveDraft={role:\"assistant\",content:\"\",streaming:true}" in WEB_CHAT_HTML
     assert "onText(answer)" in WEB_CHAT_HTML
     assert "pendingLiveText=partial" in WEB_CHAT_HTML
     assert "requestAnimationFrame(paintLiveText)" in WEB_CHAT_HTML
     assert 'row.dataset.messageIndex=String(index)' in WEB_CHAT_HTML
     assert 'txt.classList.add("stream-live")' in WEB_CHAT_HTML
     assert "if(busy&&!c.messages.some(x=>x.streaming))" in WEB_CHAT_HTML
+
+
+def test_chat_ui_mounts_live_draft_before_network_wait_and_uses_stable_message_identity():
+    request_messages = WEB_CHAT_HTML.index("const requestMessages=c.messages.filter")
+    live_draft = WEB_CHAT_HTML.index(
+        'liveDraft={role:"assistant",content:"",streaming:true,streamId:id()}', request_messages
+    )
+    network_request = WEB_CHAT_HTML.index('const r=await fetch("/api/chat"', live_draft)
+    assert request_messages < live_draft < network_request
+    assert "messages:requestMessages" in WEB_CHAT_HTML
+    assert "row.dataset.messageId=String(x.streamId)" in WEB_CHAT_HTML
+    assert "if(active!==c.id)return" in WEB_CHAT_HTML
+    assert "data-message-id" in WEB_CHAT_HTML
+    assert "if(!target){render();target=" in WEB_CHAT_HTML
 
 
 def test_embedded_webchat_javascript_parses_when_node_is_available(tmp_path):
@@ -270,7 +285,8 @@ def test_wikipedia_queries_are_direct_searches_and_excluded_from_ai_prompts():
     assert 'if(direct){' in WEB_CHAT_HTML
     assert 'fetch("/api/web-search?"' in WEB_CHAT_HTML
     assert 'fetch("/api/chat"' in WEB_CHAT_HTML
-    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'const requestMessages=c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert "messages:requestMessages" in WEB_CHAT_HTML
 
 
 def test_direct_search_classifier_routes_web_wikipedia_audio_images_video_and_games_without_ai(tmp_path):
