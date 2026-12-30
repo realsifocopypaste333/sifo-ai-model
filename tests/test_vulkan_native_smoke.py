@@ -813,3 +813,63 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         assert backend.capability_info["backend"] == "Vulkan"
     finally:
         backend.close()
+
+
+def test_resident_matmul_uploads_and_reuses_cacheable_bf16_weight_tiles():
+    if os.environ.get("SIFO_RUN_VULKAN_SMOKE") != "1":
+        pytest.skip("set SIFO_RUN_VULKAN_SMOKE=1 to execute a real Vulkan adapter")
+
+    os.environ["SIFO_VULKAN_ALLOW_SOFTWARE"] = "1"
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    backend = VulkanComputeBackend(
+        force_fallback_adapter=True,
+        allow_software_adapter=True,
+        weight_cache_bytes=32 * 1024 * 1024,
+        max_binding_bytes=8 * 1024 * 1024,
+        available_device_memory_bytes=512 * 1024 * 1024,
+    )
+    left = first = second = None
+    try:
+        rng = np.random.default_rng(20261230)
+        left_np = rng.standard_normal((1, 20), dtype=np.float32)
+        source = rng.standard_normal((20, 24), dtype=np.float32)
+        weight_bf16 = _bf16(source)
+        reference_weight = (
+            weight_bf16.astype(np.uint32) << np.uint32(16)
+        ).view(np.float32)
+        left = backend.upload_tensor(left_np, label="cacheable-resident-left")
+        key = ("resident-cache-test", "lm_head.weight", 0, 24)
+
+        first = backend.matmul_device(
+            left, np.ascontiguousarray(weight_bf16),
+            weight_format="bfloat16", cache_key=key,
+        )
+        first_result = backend.readback_tensor(first)
+        first.close()
+        first = None
+
+        before = backend.cache_stats()
+        second = backend.matmul_device(
+            left, np.ascontiguousarray(weight_bf16),
+            weight_format="bfloat16", cache_key=key,
+        )
+        second_result = backend.readback_tensor(second)
+        after = backend.cache_stats()
+
+        np.testing.assert_allclose(
+            first_result, left_np @ reference_weight, rtol=3e-3, atol=3e-3
+        )
+        np.testing.assert_allclose(
+            second_result, left_np @ reference_weight, rtol=3e-3, atol=3e-3
+        )
+        assert after["weight_cache_hits"] > before["weight_cache_hits"]
+        assert after["upload_bytes"] == before["upload_bytes"] + 16
+    finally:
+        if second is not None:
+            second.close()
+        if first is not None:
+            first.close()
+        if left is not None:
+            left.close()
+        backend.close()
