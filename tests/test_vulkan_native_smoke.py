@@ -705,9 +705,12 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             invalid_parameters = (
                 {"temperature": float("nan")},
                 {"temperature": float("inf")},
+                {"temperature": 1.0e100},
                 {"top_p": float("nan")},
+                {"top_p": 1.0e-100},
                 {"repeat_penalty": float("nan")},
                 {"random_value": float("nan")},
+                {"random_value": 0.99999999},
                 {"top_k": 1.5},
             )
             readbacks_before_invalid = backend.cache_stats()["readback_calls"]
