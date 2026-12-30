@@ -137,3 +137,20 @@ reproducible qualification report.
 - P6 is qualification of the unchanged P5 architecture on real checkpoint and
   physical hardware. It must not silently expand into a redesign.
 - P4 remains unchanged and must continue passing its existing regression tests.
+
+
+## P5 implementation progress — 2026-12-30
+
+The first implementation slice is committed: `sample_logits_device()` accepts
+resident FP32 logits, uploads only bounded repeat-token metadata, dispatches the
+existing Vulkan sample kernel without reading logits back, and returns a
+one-element DeviceTensor token ID. The Mesa smoke test now asserts zero
+readbacks during the sampling dispatch and reads back only the explicit scalar
+result. Commits: `4d950849e252ff9653914a8f609be0600a74d065` and
+`cb4dc2651c08c3224d7dadd377cb1695527fb379`.
+
+This slice is **not yet CI-verified** on the current branch head and does not
+complete P5. GPU vocabulary projection, last-prompt-position extraction,
+end-to-end prefill/decode integration, and deterministic CPU-reference parity
+remain required. Continue Mesa software Vulkan testing first; do not use this
+result as physical-GPU qualification.
