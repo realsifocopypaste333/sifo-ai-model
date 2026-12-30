@@ -716,3 +716,71 @@ def test_factory_shutdown_runs_backend_release_callbacks_after_tensor_leases():
     assert tensor.buffer.destroyed
     assert tensor_lock_blocked.is_set()
     assert callback_finished.is_set()
+
+
+
+def test_factory_shutdown_releases_successfully_retired_tensors_when_one_destroy_fails():
+    allocated = []
+    released = []
+    factory = DeviceTensorFactory(
+        FakeDevice(), FakeQueue(), FakeWgpu,
+        on_allocate=allocated.append, on_release=released.append,
+    )
+    first = factory.empty((4,), np.float32)
+    failing = factory.empty((8,), np.float32)
+    last = factory.empty((12,), np.float32)
+
+    original_destroy = failing.buffer.destroy
+    attempts = []
+
+    def fail_once():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("injected buffer destroy failure")
+        original_destroy()
+
+    failing.buffer.destroy = fail_once
+
+    with pytest.raises(RuntimeError, match="injected buffer destroy failure"):
+        factory.close()
+
+    assert first.closed and first.buffer.destroyed
+    assert not failing.closed and not failing.buffer.destroyed
+    assert last.closed and last.buffer.destroyed
+    assert sorted(released) == sorted([allocated[0], allocated[2]])
+    assert factory._live_tensors == {id(failing): failing}
+    assert not factory._closed
+
+    # A retry retires the remaining handle and releases its reservation once.
+    factory.close()
+    assert failing.closed and failing.buffer.destroyed
+    assert sorted(released) == sorted(allocated)
+    assert factory._live_tensors == {}
+    assert factory._closed
+
+
+def test_factory_shutdown_runs_all_release_callbacks_when_one_callback_raises():
+    allocated = []
+    released = []
+    callback_attempts = []
+
+    def release(size):
+        callback_attempts.append(size)
+        if len(callback_attempts) == 1:
+            raise RuntimeError("injected accounting callback failure")
+        released.append(size)
+
+    factory = DeviceTensorFactory(
+        FakeDevice(), FakeQueue(), FakeWgpu,
+        on_allocate=allocated.append, on_release=release,
+    )
+    tensors = [factory.empty((4,), np.float32) for _ in range(3)]
+
+    with pytest.raises(RuntimeError, match="injected accounting callback failure"):
+        factory.close()
+
+    assert all(tensor.closed and tensor.buffer.destroyed for tensor in tensors)
+    assert len(callback_attempts) == 3
+    assert released == allocated[1:]
+    assert factory._live_tensors == {}
+    assert factory._closed
