@@ -120,7 +120,7 @@ Mulailah dari [Panduan Memulai](wiki/id/02-Mulai-Menggunakan-SIFO.md), lalu baca
 
 ## Kemampuan saat ini dan batas yang perlu diketahui
 
-Target referensi native SIFO saat ini adalah **OLMo 3 1B Stage 4 Instruct**. Graf CPU dipertahankan sebagai jalur referensi/kebenaran dan fallback kompatibilitas perangkat keras hanya ketika tidak ada GPU fisik kompatibel Vulkan. Pada sistem yang memiliki GPU Vulkan, inferensi model produksi wajib memilih Vulkan.
+Target referensi native SIFO saat ini adalah **OLMo 3 1B Stage 4 Instruct**. Graf CPU dipertahankan hanya sebagai oracle referensi/kebenaran. Runtime mengutamakan GPU fisik kompatibel Vulkan dan menggunakan Mesa Lavapipe/llvmpipe hanya jika GPU fisik tidak tersedia; jika Vulkan tidak tersedia atau gagal, inferensi berhenti.
 
 Graf CPU dipertahankan sebagai oracle referensi kebenaran, bukan fallback inferensi. Runtime mengutamakan GPU fisik kompatibel Vulkan; hanya jika tidak tersedia, runtime menggunakan Mesa Vulkan software (Lavapipe/llvmpipe). Jika keduanya tidak tersedia atau operasi Vulkan wajib gagal, inferensi berhenti dengan diagnostik yang jelas. CPU tetap menangani I/O SQLite/file, staging RAM host terbatas, pengambilan embedding, tokenisasi, dan alur kontrol. Aktivasi OLMo 3, intermediate attention/MLP, KV-cache, logits, dan sampling tersambung di Vulkan; bobot model di-cache jika memenuhi anggaran memori aman, atau dialirkan dari SQLite dalam tile terbatas. P5 dan P6-SOFTWARE telah diverifikasi; kualifikasi GPU fisik tetap merupakan pengujian terpisah dan berstatus NOT_RUN. Lihat [gerbang penerimaan Vulkan GPU-resident end-to-end](docs/VULKAN-SHADER-SPEC.md#end-to-end-olmo-3-gpu-resident-execution-gate).
 
