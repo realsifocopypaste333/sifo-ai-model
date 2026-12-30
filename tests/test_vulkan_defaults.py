@@ -1421,3 +1421,53 @@ def test_vulkan_integrated_gpu_keeps_a_conservative_shared_memory_budget(monkeyp
         assert backend.weight_cache_limit_bytes < backend.device_allocation_limit_bytes
     finally:
         backend.close()
+
+def test_drm_vram_probe_does_not_borrow_same_vendor_memory_for_wrong_device(monkeypatch, tmp_path):
+    import sys
+
+    from sifo.runtime import vulkan_backend as module
+
+    device_path = tmp_path / "card0" / "device"
+    device_path.mkdir(parents=True)
+    (device_path / "vendor").write_text("0x1002", encoding="ascii")
+    (device_path / "device").write_text("0x1234", encoding="ascii")
+    (device_path / "mem_info_vram_total").write_text(str(4 * 1024**3), encoding="ascii")
+    (device_path / "mem_info_vram_used").write_text(str(1024**3), encoding="ascii")
+
+    monkeypatch.setattr(module.sys, "platform", "linux")
+    monkeypatch.setattr(
+        module.Path, "glob",
+        lambda self, pattern: [device_path] if str(self) == "/sys/class/drm" else [],
+    )
+
+    # wgpu selected a different AMD device (for example, an APU), while the
+    # only DRM node with dedicated-VRAM counters belongs to another GPU.
+    assert module._probe_linux_vulkan_memory({
+        "vendor": "0x1002",
+        "device": "0x9999",
+        "adapter_type": "DiscreteGpu",
+    }) is None
+
+
+def test_drm_vram_probe_prefers_exact_device_id(monkeypatch, tmp_path):
+    from sifo.runtime import vulkan_backend as module
+
+    device_path = tmp_path / "card0" / "device"
+    device_path.mkdir(parents=True)
+    (device_path / "vendor").write_text("0x1002", encoding="ascii")
+    (device_path / "device").write_text("0x1234", encoding="ascii")
+    (device_path / "mem_info_vram_total").write_text(str(4 * 1024**3), encoding="ascii")
+    (device_path / "mem_info_vram_used").write_text(str(1024**3), encoding="ascii")
+
+    monkeypatch.setattr(module.sys, "platform", "linux")
+    monkeypatch.setattr(
+        module.Path, "glob",
+        lambda self, pattern: [device_path] if str(self) == "/sys/class/drm" else [],
+    )
+
+    assert module._probe_linux_vulkan_memory({
+        "vendor": "0x1002",
+        "device": "0x1234",
+        "adapter_type": "DiscreteGpu",
+    }) == (4 * 1024**3, 3 * 1024**3, f"drm:{device_path}")
+
