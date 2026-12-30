@@ -918,6 +918,121 @@ class VulkanComputeBackend:
             "rms_norm", (values, weight), params, (values.shape,), rows
         )[0]
 
+    def add_bias_device(self, values: DeviceTensor, bias: DeviceTensor) -> DeviceTensor:
+        """Add a resident last-dimension bias without staging either tensor."""
+        return self.binary_op_device(
+            values, bias, operation="add", broadcast_last_dim=True
+        )
+
+    def apply_rope_device(
+        self, query: DeviceTensor, key: DeviceTensor, inv_freq: DeviceTensor,
+        *, start_position: int, attention_factor: float = 1.0,
+    ) -> tuple[DeviceTensor, DeviceTensor]:
+        """Apply RoPE to resident [tokens, heads, dim] query and key tensors."""
+        query.require_device(self.device)
+        key.require_device(self.device)
+        inv_freq.require_device(self.device)
+        if any(t.dtype != np.dtype(np.float32) for t in (query, key, inv_freq)):
+            raise ValueError("Vulkan resident RoPE inputs must be FP32")
+        if query.ndim != 3 or key.ndim != 3 or inv_freq.ndim != 1:
+            raise ValueError("Vulkan resident RoPE expects Q/K [tokens,heads,dim] and 1-D frequencies")
+        if (
+            query.shape[0] != key.shape[0] or query.shape[2] != key.shape[2]
+            or query.shape[2] % 2 or inv_freq.shape[0] * 2 != query.shape[2]
+            or start_position < 0 or not np.isfinite(attention_factor)
+        ):
+            raise ValueError("Vulkan resident RoPE dimensions or parameters are invalid")
+        q_count, k_count = int(np.prod(query.shape)), int(np.prod(key.shape))
+        groups = (max(q_count, k_count) + 255) // 256
+        params = np.asarray([
+            q_count, k_count, int(query.shape[1]), int(key.shape[1]),
+            int(query.shape[2]), int(start_position),
+            np.asarray([attention_factor], dtype=np.float32).view(np.uint32)[0], 0,
+        ], dtype=np.uint32)
+        outputs = self.dispatch_device_operator(
+            "rope", (query, key, inv_freq), params,
+            (query.shape, key.shape), groups,
+        )
+        return outputs[0], outputs[1]
+
+    def grouped_attention_device(
+        self, query: DeviceTensor, keys_packed: DeviceTensor,
+        values_packed: DeviceTensor, *, num_query_heads: int,
+        num_kv_heads: int, key_tokens: int, head_dim: int,
+        query_start_position: int = 0, key_start_position: int = 0,
+        sliding_window: int | None = None,
+    ) -> DeviceTensor:
+        """GQA over resident FP16-packed KV tensors (two values per uint32)."""
+        query.require_device(self.device)
+        keys_packed.require_device(self.device)
+        values_packed.require_device(self.device)
+        if query.dtype != np.dtype(np.float32) or query.ndim != 3:
+            raise ValueError("Vulkan resident attention query must be FP32 [tokens,heads,dim]")
+        if keys_packed.dtype != np.dtype(np.uint32) or values_packed.dtype != np.dtype(np.uint32):
+            raise ValueError("Vulkan resident attention KV tensors must be packed uint32")
+        q_tokens, q_heads, dim = map(int, query.shape)
+        if (
+            q_tokens < 1 or q_heads != int(num_query_heads)
+            or dim != int(head_dim) or int(num_kv_heads) < 1
+            or q_heads % int(num_kv_heads) or int(key_tokens) < 1
+            or dim < 1 or dim > 256
+            or query_start_position < 0 or key_start_position < 0
+            or (sliding_window is not None and sliding_window < 1)
+        ):
+            raise ValueError("Vulkan resident attention dimensions or positions are invalid")
+        packed_words = (int(num_kv_heads) * int(key_tokens) * dim + 1) // 2
+        if keys_packed.ndim != 1 or values_packed.ndim != 1 or (
+            keys_packed.shape[0] != packed_words or values_packed.shape[0] != packed_words
+        ):
+            raise ValueError("Vulkan resident attention KV packed-buffer lengths are invalid")
+        workgroups = q_tokens * q_heads
+        if workgroups > self._max_workgroups:
+            raise VulkanBackendError("Vulkan resident attention exceeds workgroup limits")
+        params = np.asarray([
+            q_tokens, int(key_tokens), q_heads, int(num_kv_heads), dim,
+            int(query_start_position), int(key_start_position),
+            0 if sliding_window is None else int(sliding_window),
+        ], dtype=np.uint32)
+        return self.dispatch_device_operator(
+            "attention", (query, keys_packed, values_packed), params,
+            (query.shape,), workgroups,
+        )[0]
+
+    def sample_logits_device(
+        self, logits: DeviceTensor, repeated_ids: DeviceTensor, *,
+        repeat_count: int, temperature: float, top_k: int, top_p: float,
+        repeat_penalty: float, random_value: float,
+    ) -> DeviceTensor:
+        """GPU sampling that returns a resident one-element token-id tensor."""
+        logits.require_device(self.device)
+        repeated_ids.require_device(self.device)
+        if logits.dtype != np.dtype(np.float32) or logits.ndim != 1 or logits.shape[0] < 1:
+            raise ValueError("Vulkan resident sampler logits must be non-empty FP32")
+        if repeated_ids.dtype != np.dtype(np.uint32) or repeated_ids.ndim != 1 or repeated_ids.shape[0] < 1:
+            raise ValueError("Vulkan resident sampler repeated IDs must be a non-empty uint32 vector")
+        count = int(logits.shape[0])
+        repeat_count = int(repeat_count)
+        if (
+            repeat_count < 0 or repeat_count > int(repeated_ids.shape[0])
+            or temperature < 0 or top_k < 0 or not 0 < top_p <= 1
+            or repeat_penalty <= 0 or not 0.0 <= random_value < 1.0
+            or not all(np.isfinite(v) for v in (temperature, top_p, repeat_penalty, random_value))
+        ):
+            raise ValueError("Vulkan resident sampling parameters are invalid")
+        effective_k = min(int(top_k) or count, count)
+        if temperature > 0 and effective_k > 1024:
+            raise VulkanBackendError("Vulkan sampler supports Top-K up to 1024 candidates")
+        params = np.asarray([
+            count, repeat_count, effective_k,
+            np.asarray([temperature], dtype=np.float32).view(np.uint32)[0],
+            np.asarray([top_p], dtype=np.float32).view(np.uint32)[0],
+            np.asarray([repeat_penalty], dtype=np.float32).view(np.uint32)[0],
+            np.asarray([random_value], dtype=np.float32).view(np.uint32)[0], 0,
+        ], dtype=np.uint32)
+        return self.dispatch_device_operator(
+            "sample", (logits, repeated_ids), params, ((1,),), 1
+        )[0]
+
     def rms_norm(
         self, values: np.ndarray | DeviceTensor, weight: np.ndarray | DeviceTensor,
         eps: float,
