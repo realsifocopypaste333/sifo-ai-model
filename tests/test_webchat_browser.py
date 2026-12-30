@@ -1,0 +1,89 @@
+"""Real Chromium coverage for the SIFO Web Chat streaming experience."""
+
+import threading
+
+import pytest
+
+from sifo.runtime.ollama_native_bridge import create_native_ollama_server
+
+
+def test_chromium_renders_live_assistant_text_and_persists_completed_answer(tmp_path, monkeypatch):
+    playwright_api = pytest.importorskip("playwright.sync_api")
+    from playwright.sync_api import expect
+
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    first_token_sent = threading.Event()
+    allow_completion = threading.Event()
+    answer = "Browser-visible first chunk and final chunk."
+
+    def executor(model, messages, options):
+        callback = options.get("_sifo_token_callback")
+        assert callable(callback)
+        callback("Browser-visible first chunk")
+        first_token_sent.set()
+        if not allow_completion.wait(timeout=15):
+            raise RuntimeError("browser test did not release the streaming executor")
+        callback(" and final chunk.")
+        return answer
+
+    executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1",
+        0,
+        models={"fixture": {"name": "sifo/olmo3:stage4", "family": "OLMo 3"}},
+        executor=executor,
+        runtime_info={"backend": "Browser E2E", "device": "Test executor"},
+    )
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    browser = None
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page()
+            page.add_init_script(
+                """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                    autoWebSearch: false,
+                    memoryEnabled: false,
+                    memoryReviewedOnly: true,
+                    autoSaveChats: false
+                }));"""
+            )
+            host, port = server.server_address
+            page.goto(f"http://{host}:{port}/", wait_until="domcontentloaded")
+            prompt = page.locator("#prompt")
+            prompt.fill("Reply with the streaming test sentence.")
+            page.locator("#form").evaluate("(form) => form.requestSubmit()")
+
+            assistant = page.locator("#messages .msg.assistant").last
+            expect(assistant).to_be_visible(timeout=5000)
+            expect(assistant.locator(".text")).to_have_class("text stream-live", timeout=5000)
+
+            assert first_token_sent.wait(timeout=10), "native executor never emitted its first token"
+            live_text = assistant.locator(".text")
+            expect(live_text).to_contain_text("Browser-visible first chunk", timeout=5000)
+            assert "final chunk" not in live_text.inner_text()
+
+            allow_completion.set()
+            expect(live_text).to_have_text(answer, timeout=10000)
+            expect(live_text).not_to_have_class("text stream-live", timeout=5000)
+
+            stored = page.evaluate(
+                """() => JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")"""
+            )
+            assistant_messages = [
+                message
+                for conversation in stored
+                for message in conversation.get("messages", [])
+                if message.get("role") == "assistant"
+            ]
+            assert assistant_messages, "completed assistant message was not saved"
+            assert assistant_messages[-1]["content"] == answer
+            assert assistant_messages[-1].get("streaming") is not True
+    finally:
+        allow_completion.set()
+        if browser is not None:
+            browser.close()
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=3)
