@@ -1,6 +1,6 @@
 # SIFO — A Native AI Platform Built Around SQLite
 
-> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+> **Mandatory inference backend policy:** Prefer a compatible physical Vulkan compute GPU. Only when no compatible physical Vulkan GPU exists, use Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan remains the compute API in both cases. Never switch model arithmetic to ordinary CPU, OpenGL, SwiftShader or another backend. If Mesa Vulkan is unavailable or a mandatory Vulkan operation fails, stop with a clear diagnostic. CPU may perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow and independent reference tests.
 
 **Bahasa / Language:** [Bahasa Indonesia — README](README.id.md) · [Wiki Indonesia](wiki/id/Home.md) | [English README](README.md) · [English Wiki](wiki/Home.md)
 
