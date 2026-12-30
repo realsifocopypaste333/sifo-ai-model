@@ -1573,6 +1573,8 @@ class VulkanComputeBackend:
                     self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST,
                 )
                 self.queue.write_buffer(params_buffer, 0, params)
+                self._stats["parameter_upload_bytes"] += params.nbytes
+                self._record_transfer("matmul_params", "upload", params.nbytes)
                 bind_group = self.device.create_bind_group(
                     layout=self._pipeline[0],
                     entries=[
