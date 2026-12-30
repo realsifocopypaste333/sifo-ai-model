@@ -13,7 +13,7 @@ class _CompletedQueue:
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_native_launcher_requires_physical_first_vulkan_or_mesa_without_cpu_fallback():
+def test_native_launcher_prefers_vulkan_then_cpu_fallback():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     startup = (ROOT / "packaging/start.sh").read_text(encoding="utf-8")
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
@@ -23,12 +23,13 @@ def test_native_launcher_requires_physical_first_vulkan_or_mesa_without_cpu_fall
     assert "physical Vulkan, then Mesa software Vulkan, then CPU" in cli
     assert 'BACKEND="auto"' in startup
     assert 'SIFO_BACKEND || true' in startup
-    assert 'GPU policy: physical Vulkan first' in startup
+    assert 'Backend policy: physical Vulkan' in startup
     assert 'SIFO_BACKEND="${SIFO_BACKEND:-auto}"' in installer
     assert 'auto|cpu|vulkan) ;;' in installer
     assert 'auto|cpu|vulkan) ;;' in startup
     assert "CPU inference fallback enabled" in installer
     assert "CPU fallback on memory" not in startup
+    assert "SIFO_REQUIRE_VULKAN" not in installer
     assert 'export SIFO_BACKEND' in installer
     assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
     assert "free-VRAM" in installer
