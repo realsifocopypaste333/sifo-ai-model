@@ -1,6 +1,14 @@
-# Anggaran Memori Adaptif
+> **KEBIJAKAN RUNTIME ABSOLUT — SEMUA FASE P0–P6**  
+> 1. Jika GPU fisik kompatibel Vulkan tersedia, runtime WAJIB memilih GPU fisik tersebut.  
+> 2. Jika tidak ada GPU fisik kompatibel Vulkan, runtime WAJIB otomatis menggunakan Mesa Lavapipe/llvmpipe (Software Vulkan). Ini fallback operasional wajib, bukan opsi khusus CI.  
+> 3. Jika kedua jalur Vulkan gagal diinisialisasi atau dieksekusi dengan aman, runtime WAJIB berhenti (fail-closed) dengan error yang jelas dan dapat ditindaklanjuti.  
+> 4. Fallback komputasi aritmetika/inferensi model ke CPU DILARANG. CPU hanya untuk tokenisasi, I/O SQLite/bobot dan staging terbatas, scheduling/alur kontrol, API, serta decoding teks.  
+> 5. Dilarang diam-diam beralih ke CPU untuk aritmetika model, OpenGL, SwiftShader, atau backend non-Vulkan lain.  
+> 6. Aturan ini berlaku tanpa pengecualian pada P0, P1, P2, P3, P4, P5, P6, pengembangan, tes, CI, packaging, installer, dan runtime produksi.  
+>
+> Aturan ini normatif dan mengesampingkan teks historis atau instruksi fase yang bertentangan. Software Vulkan adalah fallback runtime wajib saat GPU fisik kompatibel tidak tersedia; hasilnya tidak boleh disebut akselerasi GPU fisik.
 
-> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+# Anggaran Memori Adaptif
 
 Dokumen ini menjelaskan batas desain dan implementasi untuk inferensi pada perangkat terbatas.
 
@@ -10,7 +18,7 @@ Dokumen ini menjelaskan batas desain dan implementasi untuk inferensi pada peran
 - Backend memasok estimasi layer, aktivasi, dan workspace yang telah diverifikasi.
 - Estimasi KV cache untuk penyimpanan K/V standar: 2 × layer × konteks × batch × KV heads × dimensi head × byte per elemen. Pastikan tata letak dan dtype cache OLMo yang tepat terlebih dahulu.
 - Alokasi Vulkan tetap memvalidasi alignment, memoryTypeBits, kebutuhan alokasi, dan batas dispatch. Lolos admission bukan jaminan driver berhasil mengalokasikan memori.
-- Fallback inferensi CPU hanya diizinkan bila GPU fisik kompatibel Vulkan tidak tersedia dan RAM host secara independen cukup untuk layer CPU aktif, aktivasi, KV cache, serta cadangan runtime. Pada sistem dengan GPU Vulkan, VRAM yang tidak cukup harus menghasilkan error admission Vulkan, bukan inferensi CPU.
+- Jika tidak ada GPU fisik kompatibel Vulkan, gunakan Mesa Lavapipe/llvmpipe. Jika software Vulkan gagal atau anggaran memorinya tidak aman, hentikan dengan error admission; jangan beralih ke komputasi model CPU.
 
 Benchmark secara terpisah pada beberapa tingkat RAM/VRAM representatif, termasuk RAM 4 GB + VRAM diskret 2 GB, RAM 2 GB + VRAM diskret 2 GB, dan UMA. Ini adalah konfigurasi pengukuran, bukan persyaratan minimum VRAM. Catat RSS, efek page-cache, anggaran/penggunaan heap perangkat, I/O SQLite, konteks, latensi prefill/decode, dan token per detik.
 
