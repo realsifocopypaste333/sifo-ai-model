@@ -15,6 +15,7 @@ _MODULE = runpy.run_path(
 _parse_budgets = _MODULE["_parse_budgets"]
 _validate_report = _MODULE["_validate_report"]
 _compact_result = _MODULE["_compact_result"]
+_validate_comparison = _MODULE["_validate_comparison"]
 
 
 def _passing_report():
@@ -110,3 +111,63 @@ def test_cache_sweep_compacts_cache_and_transfer_metrics():
     assert result["upload_bytes"] == 4096
     assert result["generation_tokens_per_second"] == 1.0
     assert result["generated_token_ids"] == [11, 22, 33, 44, 55]
+
+
+
+def _comparison_result(budget, *, uploads, resident, hit_rate, evictions):
+    return {
+        "budget_mib": budget,
+        "ok": True,
+        "metrics": {
+            "upload_bytes": uploads,
+            "cache_resident_bytes": resident,
+            "cache_hit_rate": hit_rate,
+            "cache_evictions": evictions,
+        },
+    }
+
+
+def test_cache_sweep_requires_measured_benefit_from_larger_budget():
+    results = [
+        _comparison_result(512, uploads=1000, resident=100, hit_rate=0.50, evictions=8),
+        _comparison_result(2048, uploads=800, resident=100, hit_rate=0.50, evictions=8),
+        _comparison_result(4096, uploads=1000, resident=150, hit_rate=0.60, evictions=4),
+    ]
+    comparison = _validate_comparison(results)
+    assert comparison["gate"] == "passed"
+    assert comparison["baseline_budget_mib"] == 512
+    assert comparison["improved_budgets"] == [
+        {"budget_mib": 2048, "evidence": ["reduced_upload_bytes"]},
+        {
+            "budget_mib": 4096,
+            "evidence": [
+                "increased_cache_residency",
+                "improved_cache_hit_rate",
+                "reduced_cache_evictions",
+            ],
+        },
+    ]
+
+
+def test_cache_sweep_rejects_larger_budgets_without_measured_benefit():
+    results = [
+        _comparison_result(512, uploads=1000, resident=100, hit_rate=0.50, evictions=8),
+        _comparison_result(2048, uploads=1000, resident=100, hit_rate=0.50, evictions=8),
+        _comparison_result(4096, uploads=1100, resident=90, hit_rate=0.40, evictions=10),
+    ]
+    with pytest.raises(RuntimeError, match="no measured benefit"):
+        _validate_comparison(results)
+
+
+@pytest.mark.parametrize(
+    "results, message",
+    [
+        ([_comparison_result(2048, uploads=800, resident=120, hit_rate=0.6, evictions=2)],
+         "exactly one passing 512 MiB baseline"),
+        ([_comparison_result(512, uploads=1000, resident=100, hit_rate=0.5, evictions=8)],
+         "at least one passing budget above 512 MiB"),
+    ],
+)
+def test_cache_sweep_requires_comparable_baseline_and_larger_budget(results, message):
+    with pytest.raises(RuntimeError, match=message):
+        _validate_comparison(results)
