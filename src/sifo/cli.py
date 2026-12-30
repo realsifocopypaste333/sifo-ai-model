@@ -21,6 +21,28 @@ OLMO3_DEFAULT_CONTEXT_TOKENS = 32768
 OLMO3_MAX_CONTEXT_TOKENS = 65536
 OLMO3_NATIVE_DB = DEFAULT_HOME / "models" / "olmo3-native.sqlite3"
 OLMO3_DEFAULT_REVISION = "927c7e727f830e647007195de7c3cdb6508b5d87"
+
+
+def format_olmo3_chat_prompt(prompt: str, *, system_prompt: str | None = None) -> str:
+    """Render one user turn with the OLMo 3 Instruct chat protocol.
+
+    The tokenizer is intentionally kept as the only tokenizer: special chat
+    markers are passed through the checkpoint tokenizer as part of the prompt.
+    """
+    if not isinstance(prompt, str) or not prompt.strip():
+        raise ValueError("chat prompt must be a non-empty string")
+    system = system_prompt or (
+        "You are a helpful function-calling AI assistant. "
+        "You do not currently have access to any functions. "
+        "<functions></functions>"
+    )
+    if not isinstance(system, str) or not system.strip():
+        raise ValueError("system prompt must be a non-empty string")
+    return (
+        "<|im_start|>system\\n" + system + "<|im_end|>\\n"
+        "<|im_start|>user\\n" + prompt.strip() + "<|im_end|>\\n"
+        "<|im_start|>assistant\\n"
+    )
 def _parse_native_context_tokens(value: str) -> int:
     try:
         tokens = int(value)
@@ -381,6 +403,10 @@ def main() -> None:
     generate_olmo3.add_argument("--db", default=str(OLMO3_NATIVE_DB))
     generate_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     generate_olmo3.add_argument("--prompt", required=True)
+    generate_olmo3.add_argument(
+        "--raw-prompt", action="store_true",
+        help="disable the default OLMo 3 Instruct chat template and tokenize the prompt verbatim",
+    )
     generate_olmo3.add_argument(
         "--backend", choices=("auto", "cpu", "vulkan"),
         default=os.environ.get("SIFO_BACKEND", "auto"),
@@ -760,7 +786,11 @@ def main() -> None:
                 file=sys.stderr,
                 flush=True,
             )
-            prompt_ids = checkpoint.encode(args.prompt)
+            formatted_prompt = (
+                args.prompt if args.raw_prompt
+                else format_olmo3_chat_prompt(args.prompt)
+            )
+            prompt_ids = checkpoint.encode(formatted_prompt)
             if not prompt_ids:
                 raise SystemExit("Tokenizer produced an empty prompt.")
             eos_value = checkpoint.config.get("eos_token_id")
@@ -782,6 +812,11 @@ def main() -> None:
                 telemetry_callback=report_progress,
             )
             result = checkpoint.decode(generated_ids, skip_special_tokens=True)
+            if not result.strip():
+                raise SystemExit(
+                    "OLMo 3 Vulkan generation produced no visible response text; "
+                    f"generated_token_ids={generated_ids!r}. Refusing an empty-success result."
+                )
             profile_elapsed = time.perf_counter() - profile_started
             print(
                 "SIFO_PROGRESS " + json.dumps({
@@ -800,7 +835,8 @@ def main() -> None:
                     "execution_path": "resident-vulkan-device-graph",
                     "model_id": args.model_id,
                     "database": str(Path(args.db).expanduser().resolve()),
-                    "prompt_sha256": hashlib.sha256(args.prompt.encode("utf-8")).hexdigest(),
+                    "prompt_sha256": hashlib.sha256(formatted_prompt.encode("utf-8")).hexdigest(),
+                    "prompt_format": "olmo3-instruct-chat" if not args.raw_prompt else "raw",
                     "max_new_tokens": int(args.max_tokens),
                     "generated_tokens": len(generated_ids),
                     "context_tokens": int(args.context_tokens),
