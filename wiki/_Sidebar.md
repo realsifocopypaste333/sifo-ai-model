@@ -13,6 +13,7 @@
 - [Model Storage and Packages](04-Model-Storage-and-Packages.md)
 - [Inference and Architecture](05-Inference-and-Architecture.md)
 - [Vulkan GPU-Resident Inference](23-Vulkan-GPU-Resident-Inference.md)\n- [P6-SOFTWARE: Mesa Vulkan Qualification](24-P6-Software-Vulkan-Mesa.md)
+- [Real OLMo 3 Chat Runner — Vulkan Software Test](25-Real-OLMo3-Chat-Runner.md)
 - [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md)
 - [Answer Orchestration](22-Answer-Orchestration.md)
 - [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md)
