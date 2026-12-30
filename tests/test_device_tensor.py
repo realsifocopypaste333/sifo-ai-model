@@ -487,3 +487,21 @@ def test_factory_enforces_shared_device_budget_and_releases_reservation_on_close
     tensor.close()
     assert budget._resident_tensor_bytes == 0
     factory.close()
+
+
+def test_factory_accounts_four_byte_aligned_physical_buffer_size():
+    allocated = []
+    released = []
+    factory = DeviceTensorFactory(
+        FakeDevice(), FakeQueue(), FakeWgpu,
+        on_allocate=allocated.append, on_release=released.append,
+    )
+
+    tensor = factory.empty((1,), np.uint8, label="padded-byte-tensor")
+
+    assert tensor.nbytes == 1
+    assert tensor.buffer.size == 4
+    assert allocated == [4]
+    tensor.close()
+    assert released == [4]
+    factory.close()
