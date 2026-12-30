@@ -925,3 +925,71 @@ def test_chunked_sliding_attention_matches_full_sequence_absolute_positions():
     )
 
     np.testing.assert_allclose(chunk, full[5:8], rtol=1e-6, atol=1e-6)
+
+
+def test_olmo3_graph_dispatches_resident_norm_silu_and_rope_without_host_conversion():
+    from sifo.runtime.device_tensor import DeviceTensor
+    from sifo.runtime.olmo3_graph import silu
+
+    class Backend:
+        def __init__(self):
+            self.device = object()
+            self.calls = []
+
+        def rms_norm_device(self, values, weight, eps):
+            self.calls.append(("rms_norm", values, weight, eps))
+            return values
+
+        def silu_device(self, values):
+            self.calls.append(("silu", values))
+            return values
+
+        def apply_rope_device(self, query, key, inv_freq, **kwargs):
+            self.calls.append(("rope", query, key, inv_freq, kwargs))
+            return query, key
+
+    backend = Backend()
+
+    def tensor(shape, label):
+        count = int(np.prod(shape))
+        return DeviceTensor(
+            object(), shape, np.dtype(np.float32), count * 4,
+            id(backend.device), label,
+        )
+
+    activation = tensor((2, 4), "activation")
+    scale = tensor((4,), "scale")
+    query = tensor((2, 2, 2), "query")
+    key = tensor((2, 1, 2), "key")
+    frequencies = tensor((1,), "frequencies")
+
+    assert rms_norm(activation, scale, 1e-6, backend) is activation
+    assert silu(activation, backend) is activation
+    assert apply_rope(
+        query, key, 3, frequencies, backend=backend
+    ) == (query, key)
+    assert apply_rope_sequence(
+        query, key, frequencies, start_position=3, backend=backend
+    ) == (query, key)
+
+    assert [call[0] for call in backend.calls] == [
+        "rms_norm", "silu", "rope", "rope",
+    ]
+    assert backend.calls[0][1] is activation
+    assert backend.calls[0][2] is scale
+    assert backend.calls[2][1] is query
+    assert backend.calls[2][2] is key
+    assert backend.calls[2][3] is frequencies
+
+
+def test_olmo3_graph_rejects_mixed_host_and_device_norm_inputs():
+    import pytest
+    from sifo.runtime.device_tensor import DeviceTensor
+    from sifo.runtime.olmo3_graph import OLMo3OperatorError
+
+    device = object()
+    activation = DeviceTensor(
+        object(), (1, 4), np.dtype(np.float32), 16, id(device), "activation",
+    )
+    with pytest.raises(OLMo3OperatorError, match="both activation and scale"):
+        rms_norm(activation, np.ones(4, dtype=np.float32), 1e-6, object())
