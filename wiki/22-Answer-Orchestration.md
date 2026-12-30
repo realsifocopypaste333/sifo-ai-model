@@ -84,3 +84,20 @@ A post-generation format audit checks the title, Markdown table, section structu
 ## WikiPro table of contents for substantial reference articles
 
 Substantial WikiPro articles place a compact two-column table of contents near the upper-right after the lead and facts table. Each entry links to a real section heading, with three to six useful entries. At narrow widths, the block becomes full-width above the first section. Short answers, translations, copy-ready drafts, code-only responses, and explicit user formats remain exempt. The structural audit checks headings and anchors only; it does not prove factual accuracy.
+
+
+## Speed-first answers with WikiPro quality
+
+The default Native Chat behaviour is **fast and direct first, detailed when the question deserves it**. The opening sentence should answer the newest question rather than introduce a long preamble or narrate internal planning.
+
+- Simple facts and definitions: concise answer followed by only the context needed.
+- Substantial knowledge questions: professional WikiPro reference article, with a clear lead, useful overview, structured sections, and sources/limitations.
+- Current or disputed questions: direct summary supported by dated, retrieved evidence and clear qualifications.
+- Programming and troubleshooting: concrete diagnosis or implementation first, followed by verification steps and an honest statement of what has or has not been tested.
+- Follow-ups: retain the active topic and known project context; do not make the user repeat information already available.
+
+Search is a tool for evidence, not a ritual. Use local reviewed knowledge first when enabled, and use bounded web research when freshness, explicit sourcing, or weak local coverage makes it necessary. Do not delay simple answers with unnecessary searches. Never invent citations or imply that snippets/pages were checked when they were not.
+
+The model should distinguish facts, interpretation, and uncertainty. When only part of an answer is supported, provide that part immediately and identify the precise evidence gap. Match the user's language and requested depth. WikiPro article formatting applies to substantial reference articles, not to short conversational replies, translations, code-only responses, calculations, or copy-ready drafts.
+
+Performance evaluation must measure time to first useful answer and end-to-end latency separately from pre-inference routing latency, alongside factual accuracy, source integrity, relevance, completeness, language quality, and format compliance. This is a documented target and acceptance contract, not a claim that every target is already achieved.
