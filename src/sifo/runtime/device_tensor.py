@@ -68,23 +68,25 @@ class DeviceTensor:
             if id(device) != self.device_identity:
                 raise DeviceTensorError("device tensor belongs to a different Vulkan device")
 
-    def _close_after_idle(self) -> None:
-        # Serialize destruction and accounting so concurrent close/shutdown
-        # cannot destroy the same buffer or release its reservation twice.
-        # Run the accounting callback after releasing the lifecycle lock:
-        # backend callbacks acquire the backend lock, while dispatch acquires
-        # the backend lock before leasing tensor lifetimes.
+    def _close_after_idle(self) -> tuple[Any, int] | None:
+        """Destroy under the caller's lifecycle lease and defer accounting.
+
+        Factory shutdown holds multiple tensor leases at once. Invoking the
+        release callback here would acquire the backend lock while those
+        leases are still held, inverting dispatch's backend -> tensor order.
+        Return the callback so the factory can invoke it after releasing every
+        tensor lease.
+        """
         with self._lifecycle_lock:
             if self._closed:
-                return
+                return None
             destroy = getattr(self.buffer, "destroy", None)
             if callable(destroy):
                 destroy()
             self._closed = True
             callback = self._on_close
             self._on_close = None
-        if callable(callback):
-            callback(self.nbytes)
+            return (callback, self.nbytes) if callable(callback) else None
 
     def close(self) -> None:
         """Retire this allocation only after all previously submitted queue work."""
@@ -238,6 +240,7 @@ class DeviceTensorFactory:
         # after the wait returns but before its tensor is retired.
         ordered_tensors = tuple(sorted(live_tensors, key=id))
         acquired = []
+        release_callbacks = []
         try:
             for tensor in ordered_tensors:
                 tensor._lifecycle_lock.acquire()
@@ -249,7 +252,9 @@ class DeviceTensorFactory:
                 # may still be referenced by queued commands.
                 self._wait_for_queue()
             for tensor in ordered_tensors:
-                tensor._close_after_idle()
+                callback = tensor._close_after_idle()
+                if callback is not None:
+                    release_callbacks.append(callback)
         except Exception:
             # A failed completion wait must not destroy buffers or permanently
             # strand the factory in a closed state; allow a safe retry.
@@ -259,3 +264,9 @@ class DeviceTensorFactory:
         finally:
             for lock in reversed(acquired):
                 lock.release()
+
+        # Release backend allocation accounting only after all tensor leases
+        # are gone. Dispatch acquires backend -> tensor, so callbacks must
+        # never acquire backend while shutdown still owns tensor locks.
+        for callback, nbytes in release_callbacks:
+            callback(nbytes)
