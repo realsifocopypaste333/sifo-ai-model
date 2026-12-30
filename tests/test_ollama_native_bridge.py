@@ -2736,21 +2736,38 @@ def test_compact_orchestration_guidance_preserves_wikipro_at_low_token_cost():
     assert len(guidance) < 1_300
 
 
-def test_compact_orchestration_guidance_cannot_downgrade_brief_person_requests():
+def test_compact_person_follow_up_stays_fast_and_does_not_force_wikipro():
+    from sifo.runtime.ollama_native_bridge import _plan_requires_wikipro
+
+    plan = {
+        "intent": "person",
+        "format_profile": "compact",
+        "follow_up": True,
+        "variation": {"depth": "brief"},
+    }
     guidance = _compact_orchestration_guidance(
-        {
-            "intent": "person",
-            "format_profile": "compact",
-            "follow_up": True,
-            "variation": {"depth": "brief"},
-        },
-        {"evidence_status": "insufficient"},
+        plan, {"evidence_status": "insufficient"}
     )
-    assert "WIKIPRO BIOGRAPHY FORMAT" in guidance
-    assert "two-column facts table" in guidance
-    assert "final H2 Sources and information limitations" in guidance
+    assert _plan_requires_wikipro(plan) is False
+    assert "FAST ANSWER" in guidance
+    assert "1–3 short paragraphs" in guidance
+    assert "WIKIPRO BIOGRAPHY FORMAT" not in guidance
+    assert "two-column facts table" not in guidance
     assert "Resolve references using the conversation history" in guidance
     assert "No relevant evidence was retrieved" in guidance
+
+
+def test_explicit_wikipro_route_keeps_professional_article_contract():
+    from sifo.runtime.ollama_native_bridge import _plan_requires_wikipro
+
+    plan = {"intent": "definition", "format_profile": "wikipro"}
+    guidance = _compact_orchestration_guidance(
+        plan, {"evidence_status": "partial"}
+    )
+    assert _plan_requires_wikipro(plan) is True
+    assert "WIKIPRO ARTICLE FORMAT" in guidance
+    assert "direct-answer lead" in guidance
+    assert "250–500 words" in guidance
 
 
 
