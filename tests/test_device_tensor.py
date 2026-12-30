@@ -695,7 +695,10 @@ def test_factory_shutdown_runs_backend_release_callbacks_after_tensor_leases():
             backend_lock_held.set()
             # Mirror backend dispatch's backend-lock -> tensor-lease order.
             with tensor._lifecycle_lock:
-                tensor_lock_blocked.set()
+                # Resident operator dispatch may allocate/register an output
+                # while holding backend and tensor locks.
+                with factory._lock:
+                    tensor_lock_blocked.set()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         close_future = pool.submit(factory.close)
