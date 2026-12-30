@@ -177,10 +177,15 @@ class DeviceTensorFactory:
                     # callback first, then the factory registry lock. Taking
                     # factory -> backend here can deadlock with dispatch, which
                     # holds backend while registering an output tensor.
-                    if reserved and callable(self._on_release):
-                        self._on_release(allocation_nbytes)
-                    with self._lock:
-                        self._live_tensors.pop(tensor_key, None)
+                    try:
+                        if reserved and callable(self._on_release):
+                            self._on_release(allocation_nbytes)
+                    finally:
+                        # Registry cleanup must happen even if backend
+                        # accounting reports an error; a destroyed tensor
+                        # must never remain as a live factory handle.
+                        with self._lock:
+                            self._live_tensors.pop(tensor_key, None)
 
                 tensor._on_close = release
                 # Register before releasing the factory lock. Otherwise close()
@@ -245,6 +250,8 @@ class DeviceTensorFactory:
         ordered_tensors = tuple(sorted(live_tensors, key=id))
         acquired = []
         release_callbacks = []
+        first_error = None
+        retirement_failed = False
         try:
             for tensor in ordered_tensors:
                 tensor._lifecycle_lock.acquire()
@@ -255,22 +262,46 @@ class DeviceTensorFactory:
                 # Wait even with no live tensors because cached backend buffers
                 # may still be referenced by queued commands.
                 self._wait_for_queue()
-            for tensor in ordered_tensors:
-                callback = tensor._close_after_idle()
-                if callback is not None:
-                    release_callbacks.append(callback)
         except Exception:
-            # A failed completion wait must not destroy buffers or permanently
-            # strand the factory in a closed state; allow a safe retry.
+            # A failed completion wait (or failed lease acquisition) proves
+            # nothing about queue idleness. No tensor has been retired yet.
             with self._lock:
                 self._closed = False
             raise
+        else:
+            # A buffer destroy can fail partway through shutdown. Continue
+            # retiring the remaining independent handles, and always run every
+            # callback already collected so successful destroys cannot leak
+            # allocator reservations.
+            for tensor in ordered_tensors:
+                try:
+                    callback = tensor._close_after_idle()
+                    if callback is not None:
+                        release_callbacks.append(callback)
+                except Exception as exc:
+                    retirement_failed = True
+                    if first_error is None:
+                        first_error = exc
         finally:
             for lock in reversed(acquired):
                 lock.release()
 
         # Release backend allocation accounting only after all tensor leases
         # are gone. Dispatch acquires backend -> tensor, so callbacks must
-        # never acquire backend while shutdown still owns tensor locks.
+        # never acquire backend while shutdown still owns tensor locks. Run all
+        # callbacks even if one fails, so one bad release cannot strand others.
         for callback, nbytes in release_callbacks:
-            callback(nbytes)
+            try:
+                callback(nbytes)
+            except Exception as exc:
+                if first_error is None:
+                    first_error = exc
+
+        if retirement_failed:
+            # Failed buffers remain registered and may be retried after the
+            # caller resolves the destroy error. Successfully retired handles
+            # have already been removed by their callbacks.
+            with self._lock:
+                self._closed = False
+        if first_error is not None:
+            raise first_error
