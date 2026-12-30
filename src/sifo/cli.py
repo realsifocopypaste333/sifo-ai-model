@@ -39,9 +39,9 @@ def format_olmo3_chat_prompt(prompt: str, *, system_prompt: str | None = None) -
     if not isinstance(system, str) or not system.strip():
         raise ValueError("system prompt must be a non-empty string")
     return (
-        "<|im_start|>system\\n" + system + "<|im_end|>\\n"
-        "<|im_start|>user\\n" + prompt.strip() + "<|im_end|>\\n"
-        "<|im_start|>assistant\\n"
+        "<|im_start|>system\n" + system + "<|im_end|>\n"
+        "<|im_start|>user\n" + prompt.strip() + "<|im_end|>\n"
+        "<|im_start|>assistant\n"
     )
 def _parse_native_context_tokens(value: str) -> int:
     try:
@@ -883,6 +883,14 @@ def main() -> None:
                     "operators did not dispatch: " + ", ".join(missing_gpu_ops)
                 )
             print(result)
+            print(
+                "SIFO_RESPONSE_JSON " + json.dumps({
+                    "text": result,
+                    "generated_tokens": len(generated_ids),
+                    "prompt_format": "raw" if args.raw_prompt else "olmo3-instruct-chat",
+                }, ensure_ascii=False, sort_keys=True),
+                flush=True,
+            )
         finally:
             if backend is not None:
                 print(f"Vulkan cache stats: {backend.cache_stats()}", flush=True)
