@@ -108,6 +108,59 @@ def _compact_result(budget_mib: int, report: dict[str, Any], wall_seconds: float
     }
 
 
+
+def _validate_comparison(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Require measured benefit from at least one larger budget vs. 512 MiB."""
+    passing = [item for item in results if item.get("ok") is True and isinstance(item.get("metrics"), dict)]
+    baseline_items = [item for item in passing if int(item.get("budget_mib", 0)) == 512]
+    if len(baseline_items) != 1:
+        raise RuntimeError("cache comparison requires exactly one passing 512 MiB baseline")
+    larger = [item for item in passing if int(item.get("budget_mib", 0)) > 512]
+    if not larger:
+        raise RuntimeError("cache comparison requires at least one passing budget above 512 MiB")
+
+    baseline = baseline_items[0]["metrics"]
+    required_metrics = ("upload_bytes", "cache_resident_bytes", "cache_hit_rate", "cache_evictions")
+    missing = [key for key in required_metrics if key not in baseline]
+    if missing:
+        raise RuntimeError(f"512 MiB baseline is missing comparison metrics: {', '.join(missing)}")
+
+    improvements: list[dict[str, Any]] = []
+    for item in larger:
+        metrics = item["metrics"]
+        missing = [key for key in required_metrics if key not in metrics]
+        if missing:
+            raise RuntimeError(
+                f"{item['budget_mib']} MiB result is missing comparison metrics: {', '.join(missing)}"
+            )
+        evidence = []
+        if int(metrics["upload_bytes"]) < int(baseline["upload_bytes"]):
+            evidence.append("reduced_upload_bytes")
+        if int(metrics["cache_resident_bytes"]) > int(baseline["cache_resident_bytes"]):
+            evidence.append("increased_cache_residency")
+        if float(metrics["cache_hit_rate"]) > float(baseline["cache_hit_rate"]):
+            evidence.append("improved_cache_hit_rate")
+        if int(metrics["cache_evictions"]) < int(baseline["cache_evictions"]):
+            evidence.append("reduced_cache_evictions")
+        if evidence:
+            improvements.append({
+                "budget_mib": int(item["budget_mib"]),
+                "evidence": evidence,
+            })
+
+    if not improvements:
+        raise RuntimeError(
+            "larger cache budgets showed no measured benefit over 512 MiB "
+            "(upload bytes, resident bytes, hit rate, or eviction count)"
+        )
+    return {
+        "baseline_budget_mib": 512,
+        "baseline_metrics": {key: baseline[key] for key in required_metrics},
+        "improved_budgets": improvements,
+        "gate": "passed",
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--db", required=True, type=Path, help="verified SQLite OLMo 3 checkpoint")
@@ -188,10 +241,19 @@ def main() -> int:
             failed = True
             break
 
+    comparison: dict[str, Any] | None = None
+    if not failed and len(results) == len(args.budgets_mib):
+        try:
+            comparison = _validate_comparison(results)
+        except Exception as exc:
+            failed = True
+            comparison = {"gate": "failed", "error": f"{type(exc).__name__}: {exc}"}
+
     summary = {
         "profile": "olmo3_mesa_software_vulkan_cache_budget_sweep",
         "classification": "Mesa llvmpipe/Lavapipe software Vulkan; not physical GPU performance",
         "ok": not failed and len(results) == len(args.budgets_mib),
+        "comparison": comparison,
         "model_id": args.model_id,
         "checkpoint_db": str(args.db.resolve()),
         "prompt": args.prompt,
