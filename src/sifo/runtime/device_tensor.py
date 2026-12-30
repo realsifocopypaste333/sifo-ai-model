@@ -222,7 +222,10 @@ class DeviceTensorFactory:
             self._closed = True
             live_tensors = tuple(self._live_tensors.values())
         try:
-            if live_tensors and not queue_already_idle:
+            if not queue_already_idle:
+                # Always close the submission gate before waiting, even when
+                # there are no live tensors: cached backend buffers may still
+                # be referenced by queued commands.
                 self._wait_for_queue()
             for tensor in live_tensors:
                 tensor._close_after_idle()
