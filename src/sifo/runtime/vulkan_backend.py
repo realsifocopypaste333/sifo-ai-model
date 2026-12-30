@@ -438,7 +438,12 @@ class VulkanComputeBackend:
             }
             self._pipeline = self._create_pipeline()
             self._operator_pipelines = None
-            self._tensor_factory = DeviceTensorFactory(self.device, self.queue, self.wgpu)
+            self._resident_tensor_bytes = 0
+            self._tensor_factory = DeviceTensorFactory(
+                self.device, self.queue, self.wgpu,
+                on_allocate=self._reserve_device_tensor,
+                on_release=self._release_device_tensor,
+            )
         except VulkanBackendError:
             device = getattr(self, "device", None)
             if device is not None:
@@ -1103,9 +1108,23 @@ class VulkanComputeBackend:
             attention_workgroups,
         )[0]
 
+    def _reserve_device_tensor(self, nbytes: int) -> None:
+        """Account caller-owned resident tensors against the same VRAM budget."""
+        size = int(nbytes)
+        with self._lock:
+            self._make_device_room(size)
+            self._resident_tensor_bytes += size
+
+    def _release_device_tensor(self, nbytes: int) -> None:
+        with self._lock:
+            self._resident_tensor_bytes = max(
+                0, self._resident_tensor_bytes - int(nbytes)
+            )
+
     def _device_buffer_bytes(self) -> int:
         return int(
             self._weight_cache_bytes
+            + self._resident_tensor_bytes
             + sum(size for _, size in self._scratch_buffers.values())
         )
 
