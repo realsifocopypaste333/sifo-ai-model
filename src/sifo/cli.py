@@ -384,10 +384,6 @@ def main() -> None:
     generate_olmo3.add_argument("--model-id", default=OLMO3_MODEL_ID)
     generate_olmo3.add_argument("--prompt", required=True)
     generate_olmo3.add_argument(
-        "--raw-prompt", action="store_true",
-        help="disable the default OLMo 3 Instruct chat template and tokenize the prompt verbatim",
-    )
-    generate_olmo3.add_argument(
         "--backend", choices=("auto", "cpu", "vulkan"),
         default=os.environ.get("SIFO_BACKEND", "auto"),
         help="auto: physical Vulkan, then Mesa software Vulkan, then CPU only if Vulkan cannot initialize",
@@ -766,10 +762,7 @@ def main() -> None:
                 file=sys.stderr,
                 flush=True,
             )
-            formatted_prompt = (
-                args.prompt if args.raw_prompt
-                else checkpoint.format_chat_prompt(args.prompt)
-            )
+            formatted_prompt = checkpoint.format_chat_prompt(args.prompt)
             prompt_ids = checkpoint.encode(formatted_prompt)
             if not prompt_ids:
                 raise SystemExit("Tokenizer produced an empty prompt.")
@@ -816,7 +809,7 @@ def main() -> None:
                     "model_id": args.model_id,
                     "database": str(Path(args.db).expanduser().resolve()),
                     "prompt_sha256": hashlib.sha256(formatted_prompt.encode("utf-8")).hexdigest(),
-                    "prompt_format": "olmo3-instruct-chat" if not args.raw_prompt else "raw",
+                    "prompt_format": "olmo3-instruct-chat",
                     "max_new_tokens": int(args.max_tokens),
                     "generated_tokens": len(generated_ids),
                     "context_tokens": int(args.context_tokens),
@@ -867,7 +860,7 @@ def main() -> None:
                 "SIFO_RESPONSE_JSON " + json.dumps({
                     "text": result,
                     "generated_tokens": len(generated_ids),
-                    "prompt_format": "raw" if args.raw_prompt else "olmo3-instruct-chat",
+                    "prompt_format": "olmo3-instruct-chat",
                 }, ensure_ascii=False, sort_keys=True),
                 flush=True,
             )
