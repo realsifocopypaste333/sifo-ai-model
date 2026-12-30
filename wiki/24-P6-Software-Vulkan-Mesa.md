@@ -10,9 +10,9 @@ Only the absence of a usable physical Vulkan GPU permits software-adapter select
 
 ## Current status
 
-**PARTIAL PASS — not complete.** The repository has a full-checkpoint Mesa Vulkan acceptance workflow and tests that validate Mesa Lavapipe/llvmpipe identity and Vulkan backend selection. Prior full-checkpoint evidence covers SQLite integrity, hidden-state/logits parity and deterministic generated-token parity.
+**PARTIAL PASS — not complete.** The previous full-checkpoint run covers SQLite integrity, final hidden-state/logits parity and deterministic generated-token parity. Follow-up code now adds all-layer intermediate parity capture, physical-first/Mesa-second adapter selection, fail-closed Vulkan adapter policy, fault-propagation unit tests, and cold/warm prefill plus decode/sampling timing capture.
 
-Remaining P6 gates include per-layer intermediate parity, fail-closed fault injection, lifecycle/cancellation cleanup and a reproducible performance report. In addition, normal launcher automatic selection of Mesa software Vulkan when physical Vulkan hardware is absent is not yet proven by the acceptance workflow. See the engineering document before making completion claims.
+These follow-up changes still require exact-commit CI evidence. Full-checkpoint fault injection, repeated-session/cancellation cleanup with allocation accounting, and review of a sufficiently sampled software-driver benchmark remain acceptance gates. Do not claim P6 complete until the current branch workflow and its artifact pass every gate.
 
 ## Entry points
 
