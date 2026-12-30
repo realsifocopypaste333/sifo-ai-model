@@ -509,6 +509,7 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         class TinyCheckpoint:
             def __init__(self):
                 self.config = tiny_config
+                self.model_id = "tiny-p4-p5-smoke"
 
         class TinyModel:
             def __init__(self):
@@ -572,6 +573,9 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         # in-memory tile reader stands in for the SQLite range API while
         # preserving BF16 source representation and bounded row reads.
         native_model = object.__new__(SQLiteNativeOLMo3Model)
+        # linear_device uses checkpoint identity to namespace resident weight
+        # cache entries. The synthetic range-reader still needs that identity.
+        native_model.checkpoint = TinyCheckpoint()
         native_model._tensor_shapes = {
             name: matrix.shape for name, matrix in tiny_weights.items()
         }
