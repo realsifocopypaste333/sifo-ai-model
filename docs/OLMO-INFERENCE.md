@@ -24,9 +24,7 @@ Do not pass OLMo 3 checkpoints to `OLMoEngine`. The CLI blocks the selected OLMo
 
 ## Existing Vulkan adapter
 
-The `VulkanComputeBackend` is the required production inference backend whenever a compatible physical Vulkan GPU is available. Every implemented model operator must execute on Vulkan; an operator not yet implemented is a blocking error, not a CPU fallback. The CPU graph is retained as a correctness reference and as a hardware fallback only when no compatible Vulkan GPU exists. Attention masks, sliding-window attention, RoPE/YaRN, KV cache, normalization, MLP orchestration, sampling and tokenization are not thereby GPU-accelerated.
-
-Vulkan is mandatory whenever a compatible physical Vulkan GPU exists. A missing adapter, device, memory allocation or required operator must fail explicitly; CPU model inference is permitted only when no compatible physical Vulkan GPU exists.
+The `VulkanComputeBackend` is the required model-compute backend. Adapter selection prefers a compatible physical Vulkan GPU and selects Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists. The CPU graph is a correctness oracle, never a runtime fallback. The OLMo 3 DeviceTensor path keeps transformer activations, attention/MLP intermediates, KV cache, logits and sampling on Vulkan while reading bounded embedding and weight tiles from SQLite. Missing Vulkan adapters, failed allocations, unsupported operators, shader errors and dispatch/device failures stop inference with explicit diagnostics. P5 and P6-SOFTWARE have passed; physical-GPU qualification remains NOT_RUN.
 
 ## Required OLMo 3 acceptance sequence
 
