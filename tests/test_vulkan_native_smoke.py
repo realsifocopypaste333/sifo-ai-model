@@ -645,6 +645,29 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         )
         assert top_one == 1
 
+        # P5 kickoff: sample directly from a resident logits buffer. The
+        # sampling dispatch must not read logits back; only the explicit
+        # one-element token-ID boundary is permitted.
+        resident_logits = backend.upload_tensor(
+            np.array([0.5, 1.0, 3.0, 2.0], dtype=np.float32),
+            label="p5-resident-logits",
+        )
+        resident_token = None
+        try:
+            resident_readbacks_before = backend.cache_stats()["readback_calls"]
+            resident_token = backend.sample_logits_device(
+                resident_logits,
+                temperature=0.0, top_k=0, top_p=1.0,
+                repeat_token_ids=[], repeat_penalty=1.0, random_value=0.5,
+            )
+            assert backend.cache_stats()["readback_calls"] == resident_readbacks_before
+            assert resident_token.shape == (1,)
+            assert backend.readback_tensor(resident_token).tolist() == [2.0]
+        finally:
+            if resident_token is not None:
+                resident_token.close()
+            resident_logits.close()
+
         stats = backend.cache_stats()
         assert stats["dispatches"] >= 14
         assert stats["operator_dispatches"] >= 10
