@@ -685,6 +685,7 @@ def test_factory_shutdown_runs_backend_release_callbacks_after_tensor_leases():
 
     factory = DeviceTensorFactory(
         FakeDevice(), PausingQueue(), FakeWgpu,
+        on_allocate=lambda _size: None,
         on_release=release,
     )
     tensor = factory.empty((4,), np.float32)
