@@ -461,7 +461,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  </div>
  <div class="setting-group">
   <div class="group-title">AI GENERATION</div>
-  <label class="setting"><span>Temperature</span><input id="temp" type="number" min="0" max="2" step=".1" value=".7"></label>
+  <label class="setting"><span>Temperature</span><input id="temp" type="number" min="0" max="2" step=".1" value="0"></label>
+  <label class="setting"><span>Repeat penalty</span><input id="repeatPenalty" type="number" min="1" max="2" step=".01" value="1.15"></label>
+  <label class="setting"><span>Request context tokens<small>Request limit; model architecture capacity remains unchanged</small></span><input id="contextTokens" type="number" min="1" max="32768" step="128" value="4096"></label>
   <label class="setting"><span>Maximum new tokens</span><input id="tokens" type="number" min="1" max="1024" step="16" value="512"></label>
   <label class="setting"><span>Top-p</span><input id="topP" type="number" min=".01" max="1" step=".05" value=".95"></label>
  </div>
@@ -494,7 +496,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null,pendingFiles=[];
  let activeRequestId=null,requestController=null,statusPoller=null,statusHideTimer=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO",liveGeneratedText="";
- const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false,autoWebSearch:true};
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:0,repeatPenalty:1.15,contextTokens:4096,generationProfileVersion:2,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false,autoWebSearch:true};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
@@ -892,6 +894,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   $("fontValue").textContent=fontSize+" px";
   document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));
   $("temp").value=prefs.temperature;
+  $("repeatPenalty").value=prefs.repeatPenalty;
+  $("contextTokens").value=prefs.contextTokens;
   $("topP").value=prefs.topP;
   $("tokens").value=prefs.tokens;
   $("autoWebSearch").checked=prefs.autoWebSearch!==false;
@@ -1783,7 +1787,7 @@ function safeExternalUrl(value){
     c.messages.push(liveDraft);save();if(active===c.id)render();
     let pendingLiveText="",livePaint=0;
     const paintLiveText=()=>{livePaint=0;if(active!==c.id)return;let target=$("messages").querySelector('[data-message-id="'+liveDraft.streamId+'"] .text');if(!target){render();target=$("messages").querySelector('[data-message-id="'+liveDraft.streamId+'"] .text')}if(target){target.textContent=pendingLiveText;target.classList.add("stream-live");scrollToLatest()}};
-    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:requestMessages,memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,auto_web_search:prefs.autoWebSearch!==false,auto_save_search_sources:prefs.autoSaveSearchSources===true,stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||512))}})});
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:requestMessages,memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,auto_web_search:prefs.autoWebSearch!==false,auto_save_search_sources:prefs.autoSaveSearchSources===true,stream:true,options:{temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0)),repeat_penalty:Math.max(1,Math.min(2,Number.isFinite(Number($("repeatPenalty").value))?Number($("repeatPenalty").value):1.15)),num_ctx:Math.max(1,Math.min(32768,Math.round(Number.isFinite(Number($("contextTokens").value))?Number($("contextTokens").value):4096))),top_p:Math.max(.01,Math.min(1,Number.isFinite(Number($("topP").value))?Number($("topP").value):.95)),num_predict:Math.max(1,Math.min(1024,Number.isFinite(Number($("tokens").value))?Number($("tokens").value):512))}})});
     const data=await readChatStream(r,partial=>{liveDraft.content=partial;pendingLiveText=partial;updateGeneratedCharacterMetric(partial);if(!livePaint)livePaint=requestAnimationFrame(paintLiveText)});
     if(livePaint)cancelAnimationFrame(livePaint);
     const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");
@@ -1829,10 +1833,10 @@ function safeExternalUrl(value){
   $("rememberChat").onclick=rememberCurrentConversation;$("memorySearchButton").onclick=searchMemory;$("memoryQuery").onkeydown=event=>{if(event.key==="Enter"){event.preventDefault();searchMemory()}};
   $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value||"system";applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Math.max(13,Math.min(48,Number($("fontSize").value)||15));applyPrefs();savePrefs()};
  document.querySelectorAll(".accent-choice").forEach(b=>b.onclick=()=>{prefs.accent=b.dataset.value;applyPrefs();savePrefs()});
- ["temp","topP","tokens"].forEach((key)=>$(key).onchange=()=>{const v=Number($(key).value);if(!Number.isFinite(v))return;if(key==="temp")prefs.temperature=Math.max(0,Math.min(2,v));if(key==="topP")prefs.topP=Math.max(.01,Math.min(1,v));if(key==="tokens")prefs.tokens=Math.max(1,Math.min(1024,Math.round(v)));applyPrefs();savePrefs()});
+ ["temp","repeatPenalty","contextTokens","topP","tokens"].forEach((key)=>$(key).onchange=()=>{const v=Number($(key).value);if(!Number.isFinite(v))return;if(key==="temp")prefs.temperature=Math.max(0,Math.min(2,v));if(key==="repeatPenalty")prefs.repeatPenalty=Math.max(1,Math.min(2,v));if(key==="contextTokens")prefs.contextTokens=Math.max(1,Math.min(32768,Math.round(v)));if(key==="topP")prefs.topP=Math.max(.01,Math.min(1,v));if(key==="tokens")prefs.tokens=Math.max(1,Math.min(1024,Math.round(v)));applyPrefs();savePrefs()});
  window.addEventListener("resize",scrollToLatest,{passive:true});if(window.visualViewport)window.visualViewport.addEventListener("resize",scrollToLatest,{passive:true});
  try{const parsed=JSON.parse(localStorage.getItem(CHAT_KEY)||"[]");if(Array.isArray(parsed))chats=parsed.map(c=>({...c,hidden:Boolean(c.hidden),messages:Array.isArray(c.messages)?c.messages:[]}))}catch{chats=[]}
- try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})}}catch{prefs={...defaults}}
+ try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})};if(!stored||stored.generationProfileVersion!==2){if(stored?.temperature===undefined||stored.temperature===.7)prefs.temperature=0;if(stored?.repeatPenalty===undefined)prefs.repeatPenalty=1.15;if(stored?.contextTokens===undefined)prefs.contextTokens=4096;prefs.generationProfileVersion=2;savePrefs()}}catch{prefs={...defaults}}
  applyPrefs();render();refreshMemoryStats();refreshAnswerOrchestrationStats();loadSystemFonts()
 })();
 </script>
