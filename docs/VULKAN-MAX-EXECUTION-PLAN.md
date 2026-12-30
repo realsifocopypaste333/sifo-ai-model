@@ -204,3 +204,9 @@ The new verification is committed in `tests/test_vulkan_native_smoke.py`. CI mus
 Added explicit DeviceTensor entry points for last-dimension bias, RoPE, grouped-query attention, and GPU sampling in `src/sifo/runtime/vulkan_backend.py`. RoPE returns resident Q/K outputs; GQA consumes resident FP32 queries plus FP16 KV payloads packed into uint32 words; sampling returns a resident one-element token-ID tensor so the only required host boundary is explicit scalar readback for tokenization. The real Vulkan smoke test now checks CPU-reference parity for these operators and asserts no readback occurs during their dispatch.
 
 This extends P2 operator API coverage; it does not claim a complete OLMo graph or GPU KV-cache implementation. Those belong to stopped later phases. The new commits require CI execution before being marked verified.
+
+## P2 remaining-work continuation (2026-12-30)
+
+P2 scope is limited to the DeviceTensor operator API and resident tiled projection. This increment adds direct resident chaining coverage for RMSNorm -> SiLU -> residual add -> last-dimension bias -> multiply, checks that the readback counter remains unchanged throughout the chain, compares the final result against a NumPy reference, and verifies invalid bias width is rejected. RoPE resident dispatch remains covered separately. FP32 and BF16 resident tiled projection parity remains covered.
+
+To keep phase boundaries explicit, newly introduced resident GQA/KV and resident sampling entry points/tests were removed from the P2 implementation; those are outside the active P2 scope. Existing NumPy compatibility tests for attention/sampling remain unchanged. P0 and P3-P6 remain stopped by explicit project direction.
