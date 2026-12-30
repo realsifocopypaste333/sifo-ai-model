@@ -81,7 +81,7 @@ P6-SOFTWARE is **not complete** merely because a Mesa adapter is detected or one
 
 The previously recorded full-checkpoint run established a **partial pass**. The current branch now adds per-layer parity instrumentation for all transformer layers, physical-first/Mesa-second adapter selection, fail-closed adapter policy tests, Vulkan fault-propagation tests, and prefill/decode/sampling timing capture. These additions are not yet accepted until the exact-commit P6 workflow runs successfully and its artifact contains all 16 layer results and the timing report.
 
-Still required for final PASS: full-checkpoint fault injection proving missing-kernel, allocation, dispatch and device-loss failures never invoke CPU model arithmetic; repeated full-checkpoint session/cancellation/exception cleanup evidence with bounded allocation accounting; and a sufficiently sampled reproducible benchmark report.
+The current full-checkpoint runner now executes all four injected Vulkan failures while guarding CPU projection entry points, checks resident-tensor accounting after each failure, repeats a successful generation session, and verifies cancellation/exception cleanup. It also emits cold/warm prefill, decode/sampling p50/p95, throughput, transfer, dispatch, queue-wait and memory measurements. Final PASS is still contingent on the exact current commit's workflow succeeding and its artifact showing all 16 layer matches, four fault-injection passes, stable lifecycle accounting, and a sufficiently sampled benchmark.
 
 ## Adapter-selection implementation
 
