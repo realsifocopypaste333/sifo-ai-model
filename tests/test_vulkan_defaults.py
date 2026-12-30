@@ -1423,8 +1423,6 @@ def test_vulkan_integrated_gpu_keeps_a_conservative_shared_memory_budget(monkeyp
         backend.close()
 
 def test_drm_vram_probe_does_not_borrow_same_vendor_memory_for_wrong_device(monkeypatch, tmp_path):
-    import sys
-
     from sifo.runtime import vulkan_backend as module
 
     device_path = tmp_path / "card0" / "device"
