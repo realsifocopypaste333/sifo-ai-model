@@ -766,9 +766,10 @@ def test_factory_shutdown_runs_all_release_callbacks_when_one_callback_raises():
 
     def release(size):
         callback_attempts.append(size)
+        # Simulate an error after the allocator has committed its release.
+        released.append(size)
         if len(callback_attempts) == 1:
             raise RuntimeError("injected accounting callback failure")
-        released.append(size)
 
     factory = DeviceTensorFactory(
         FakeDevice(), FakeQueue(), FakeWgpu,
@@ -781,6 +782,6 @@ def test_factory_shutdown_runs_all_release_callbacks_when_one_callback_raises():
 
     assert all(tensor.closed and tensor.buffer.destroyed for tensor in tensors)
     assert len(callback_attempts) == 3
-    assert released == allocated[1:]
+    assert released == allocated
     assert factory._live_tensors == {}
     assert factory._closed
