@@ -36,6 +36,7 @@ class DeviceTensor:
     label: str = ""
     _closed: bool = False
     _on_close: Any = field(default=None, repr=False, compare=False)
+    _wait_for_completion: Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.shape = tuple(int(d) for d in self.shape)
@@ -65,17 +66,26 @@ class DeviceTensor:
         if id(device) != self.device_identity:
             raise DeviceTensorError("device tensor belongs to a different Vulkan device")
 
-    def close(self) -> None:
+    def _close_after_idle(self) -> None:
         if self._closed:
             return
-        self._closed = True
         destroy = getattr(self.buffer, "destroy", None)
         if callable(destroy):
             destroy()
+        self._closed = True
         callback = self._on_close
         self._on_close = None
         if callable(callback):
             callback(self.nbytes)
+
+    def close(self) -> None:
+        """Retire this allocation only after all previously submitted queue work."""
+        if self._closed:
+            return
+        wait = self._wait_for_completion
+        if callable(wait):
+            wait()
+        self._close_after_idle()
 
 
 class DeviceTensorFactory:
@@ -92,6 +102,16 @@ class DeviceTensorFactory:
         self._on_release = on_release
         self._lock = RLock()
         self._closed = False
+        self._live_tensors: dict[int, DeviceTensor] = {}
+
+    def _wait_for_queue(self) -> None:
+        """Wait for all queue submissions before retiring referenced buffers."""
+        wait = getattr(self.queue, "on_submitted_work_done_sync", None)
+        if not callable(wait):
+            raise DeviceTensorError(
+                "queue does not expose synchronous submission completion; refusing unsafe buffer retirement"
+            )
+        wait()
 
     def _check_open(self) -> None:
         if self._closed:
@@ -125,10 +145,14 @@ class DeviceTensorFactory:
                 if reserved and callable(self._on_release):
                     self._on_release(nbytes)
                 raise
-        return DeviceTensor(
+        tensor = DeviceTensor(
             buffer, shape, dtype, nbytes, id(self.device), label,
             _on_close=self._on_release if reserved else None,
+            _wait_for_completion=self._wait_for_queue,
         )
+        with self._lock:
+            self._live_tensors[id(tensor)] = tensor
+        return tensor
 
     def upload(self, values: Any, *, label: str = "") -> DeviceTensor:
         self._check_open()
@@ -155,4 +179,11 @@ class DeviceTensorFactory:
 
     def close(self) -> None:
         with self._lock:
+            if self._closed:
+                return
+            # Do not free any caller-owned buffer until all submitted work retires.
+            self._wait_for_queue()
+            for tensor in tuple(self._live_tensors.values()):
+                tensor._close_after_idle()
+            self._live_tensors.clear()
             self._closed = True
