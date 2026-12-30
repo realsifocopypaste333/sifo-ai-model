@@ -35,6 +35,33 @@ def _metrics(actual: np.ndarray, expected: np.ndarray) -> dict[str, float]:
     }
 
 
+def _validate_software_adapter(adapter_info: dict[str, Any]) -> None:
+    """Require Mesa's CPU Vulkan driver, never a generic CPU/non-Vulkan adapter."""
+    adapter_type = str(adapter_info.get("adapter_type", "unknown")).strip().lower()
+    backend_type = str(adapter_info.get("backend_type", "")).strip().lower()
+    adapter_identity = " ".join(
+        str(adapter_info.get(field, ""))
+        for field in ("description", "device", "vendor")
+    ).casefold()
+    if backend_type != "vulkan":
+        raise RuntimeError(
+            "P6-SOFTWARE requires the Vulkan backend; "
+            f"selected backend_type={backend_type!r}"
+        )
+    if adapter_type not in {"cpu", "software"}:
+        raise RuntimeError(
+            "P6-SOFTWARE requires a software Vulkan adapter; "
+            f"selected adapter_type={adapter_type!r}"
+        )
+    if "mesa" not in adapter_identity or not any(
+        driver in adapter_identity for driver in ("lavapipe", "llvmpipe")
+    ):
+        raise RuntimeError(
+            "P6-SOFTWARE requires Mesa Lavapipe/llvmpipe; "
+            f"selected adapter identity={adapter_identity!r}"
+        )
+
+
 def _peak_rss_bytes() -> int:
     value = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
     return value if sys.platform == "darwin" else value * 1024
@@ -82,28 +109,7 @@ def main() -> int:
             allow_software_adapter=True,
         )
         adapter = dict(backend.adapter_info)
-        adapter_type = str(adapter.get("adapter_type", "unknown")).strip().lower()
-        backend_type = str(adapter.get("backend_type", "")).strip().lower()
-        adapter_identity = " ".join(
-            str(adapter.get(field, "")) for field in ("description", "device", "vendor")
-        ).casefold()
-        if backend_type != "vulkan":
-            raise RuntimeError(
-                "P6-SOFTWARE requires the Vulkan backend; "
-                f"selected backend_type={backend_type!r}"
-            )
-        if adapter_type not in {"cpu", "software"}:
-            raise RuntimeError(
-                "P6-SOFTWARE requires a software Vulkan adapter; "
-                f"selected adapter_type={adapter_type!r}"
-            )
-        if "mesa" not in adapter_identity or not any(
-            driver in adapter_identity for driver in ("lavapipe", "llvmpipe")
-        ):
-            raise RuntimeError(
-                "P6-SOFTWARE requires Mesa Lavapipe/llvmpipe; "
-                f"selected adapter identity={adapter_identity!r}"
-            )
+        _validate_software_adapter(adapter)
 
         checkpoint = SQLiteOLMo3Checkpoint(SQLiteModelStore(args.db), args.model_id)
         prompt_ids = checkpoint.encode(args.prompt)[: args.max_prompt_tokens]
