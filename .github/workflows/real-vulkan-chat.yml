@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     env:
-      SIFO_HOME: ${{ runner.temp }}/sifo-home
+      SIFO_HOME: /tmp/sifo-home
       WGPU_BACKEND_TYPE: Vulkan
       SIFO_VULKAN_ALLOW_SOFTWARE: "1"
       SIFO_REQUIRE_VULKAN: "1"
@@ -28,7 +28,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libvulkan1 mesa-vulkan-drivers vulkan-tools
           ls -la /usr/share/vulkan/icd.d/
-          vulkaninfo --summary
+          vulkaninfo --summary || true
       - name: Install SIFO native inference dependencies
         run: |
           python -m pip install --upgrade pip
