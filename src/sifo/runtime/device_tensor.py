@@ -37,6 +37,7 @@ class DeviceTensor:
     _closed: bool = False
     _on_close: Any = field(default=None, repr=False, compare=False)
     _wait_for_completion: Any = field(default=None, repr=False, compare=False)
+    _lifecycle_lock: Any = field(default_factory=RLock, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.shape = tuple(int(d) for d in self.shape)
@@ -67,25 +68,29 @@ class DeviceTensor:
             raise DeviceTensorError("device tensor belongs to a different Vulkan device")
 
     def _close_after_idle(self) -> None:
-        if self._closed:
-            return
-        destroy = getattr(self.buffer, "destroy", None)
-        if callable(destroy):
-            destroy()
-        self._closed = True
-        callback = self._on_close
-        self._on_close = None
-        if callable(callback):
-            callback(self.nbytes)
+        # Serialize destruction and accounting so concurrent close/shutdown
+        # cannot destroy the same buffer or release its reservation twice.
+        with self._lifecycle_lock:
+            if self._closed:
+                return
+            destroy = getattr(self.buffer, "destroy", None)
+            if callable(destroy):
+                destroy()
+            self._closed = True
+            callback = self._on_close
+            self._on_close = None
+            if callable(callback):
+                callback(self.nbytes)
 
     def close(self) -> None:
         """Retire this allocation only after all previously submitted queue work."""
-        if self._closed:
-            return
-        wait = self._wait_for_completion
-        if callable(wait):
-            wait()
-        self._close_after_idle()
+        with self._lifecycle_lock:
+            if self._closed:
+                return
+            wait = self._wait_for_completion
+            if callable(wait):
+                wait()
+            self._close_after_idle()
 
 
 class DeviceTensorFactory:
@@ -141,24 +146,27 @@ class DeviceTensorFactory:
                     usage=usage,
                     label=label or "sifo-device-tensor",
                 )
+                tensor = DeviceTensor(
+                    buffer, shape, dtype, nbytes, id(self.device), label,
+                    _wait_for_completion=self._wait_for_queue,
+                )
+                tensor_key = id(tensor)
+
+                def release(_released_bytes: int) -> None:
+                    with self._lock:
+                        self._live_tensors.pop(tensor_key, None)
+                    if reserved and callable(self._on_release):
+                        self._on_release(nbytes)
+
+                tensor._on_close = release
+                # Register before releasing the factory lock. Otherwise close()
+                # could destroy the device between buffer creation and tracking.
+                self._live_tensors[tensor_key] = tensor
+                return tensor
             except Exception:
                 if reserved and callable(self._on_release):
                     self._on_release(nbytes)
                 raise
-        tensor = DeviceTensor(
-            buffer, shape, dtype, nbytes, id(self.device), label,
-            _wait_for_completion=self._wait_for_queue,
-        )
-        tensor_key = id(tensor)
-        def release(_released_bytes: int) -> None:
-            with self._lock:
-                self._live_tensors.pop(tensor_key, None)
-            if reserved and callable(self._on_release):
-                self._on_release(nbytes)
-        tensor._on_close = release
-        with self._lock:
-            self._live_tensors[tensor_key] = tensor
-        return tensor
 
     def upload(self, values: Any, *, label: str = "") -> DeviceTensor:
         self._check_open()
