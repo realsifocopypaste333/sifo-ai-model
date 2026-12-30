@@ -184,3 +184,59 @@ P5 status: **PASS** for the synthetic/CI acceptance scope defined above.
 P6 remains separate and still requires the pinned full SQLite checkpoint and
 a compatible physical Vulkan GPU. P4 architecture and reference-parity
 boundaries remain unchanged.
+
+## P6-SOFTWARE evidence and remaining gates — 2026-12-30
+
+**Status: PARTIAL PASS.** The full-checkpoint Mesa software-Vulkan workflow
+passed on source commit `30bdf47345800910047d2109c079863f789fe62e`,
+GitHub Actions run
+[52743239738](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52743239738).
+This run is evidence for the software-Vulkan scope only; it is not evidence
+that every P6-SOFTWARE exit criterion below has passed.
+
+Verified by the uploaded run artifact:
+
+- Pinned checkpoint revision
+  `927c7e727f830e647007195de7c3cdb6508b5d87`; 179 weight tensors, 13
+  assets, 192 verified SQLite storage entries, 12 upstream SHA-256 checksums,
+  and tokenizer vocabulary size 100278.
+- SQLite integrity check passed with no foreign-key violations.
+- Mesa Vulkan backend selected a CPU/software adapter
+  (`llvmpipe (LLVM 22.1.2, 256 bits)`); backend type was Vulkan.
+- Full-checkpoint prompt prefill produced hidden-state parity
+  (shape 4 x 2048; max absolute error 0.0008011) and logits parity
+  (vocabulary size 100278; max absolute error 0.0006838) against the CPU
+  reference at rtol/atol 0.01.
+- Two generated token IDs matched the CPU reference:
+  `[10552, 279]`; generated text was ` explain the`.
+- Runtime counters reported zero host KV bytes, zero peak host KV bytes,
+  and zero model-cache runtime fallbacks. The generation boundary read back
+  only two scalar token IDs (8 bytes total). Separate hidden-state/logits
+  readbacks in this acceptance script are deliberate CPU-parity instrumentation,
+  not the normal generation boundary.
+- Peak process RSS was 747995136 bytes; peak host staging was 8388608 bytes;
+  peak accounted device buffers were 10863200 bytes; elapsed time was about
+  145.91 seconds. These are software-run observations, not hardware benchmarks.
+
+**Already passed — leave intact:** checkpoint import/integrity, full-checkpoint
+software-Vulkan execution, final hidden/logits parity, two-token deterministic
+generation parity, host-KV-zero check, no-runtime-fallback check, and the
+workflow run above. Do not rerun this successful acceptance job merely to
+restate its result.
+
+**Still not run / not proven by run 52743239738:**
+
+1. Intermediate hidden-state parity for each transformer layer 0–15.
+2. Full-checkpoint fail-closed fault injection for missing kernel, allocation
+   failure, dispatch failure, and device loss, with explicit proof that CPU
+   model arithmetic is never invoked.
+3. Full-checkpoint cancellation, exception-path cleanup, and repeated
+   generation/session lifecycle tests with allocation accounting.
+4. A reproducible software-driver benchmark covering cold/warm prefill,
+   decode p50/p95, tokens/second, and per-token transfer/dispatch/queue-wait
+   attribution.
+
+These are the remaining P6-SOFTWARE exit gates. Do not mark P6-SOFTWARE
+complete until they have dedicated tests, exact-commit CI evidence, and a
+reproducible report. No physical-GPU test is requested or implied by this
+software-only phase.
