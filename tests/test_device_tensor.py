@@ -174,3 +174,46 @@ def test_factory_close_releases_allocation_accounting_for_open_and_preclosed_ten
     factory.close()
     assert sum(allocated) == sum(released)
     assert first.closed and second.closed
+
+
+def test_repeated_tensor_lifecycles_and_exception_cleanup_return_accounting_to_baseline():
+    allocated = 0
+    released = 0
+    queue_waits = 0
+
+    def on_allocate(size):
+        nonlocal allocated
+        allocated += size
+
+    def on_release(size):
+        nonlocal released
+        released += size
+
+    class TrackingQueue(FakeQueue):
+        def on_submitted_work_done_sync(self):
+            nonlocal queue_waits
+            queue_waits += 1
+
+    factory = DeviceTensorFactory(
+        FakeDevice(), TrackingQueue(), FakeWgpu,
+        on_allocate=on_allocate, on_release=on_release,
+    )
+
+    for iteration in range(25):
+        tensor = factory.upload(np.full((iteration + 1, 4), iteration, dtype=np.float32))
+        assert allocated - released == tensor.nbytes
+        try:
+            if iteration % 3 == 0:
+                raise RuntimeError("simulated request cancellation")
+        except RuntimeError:
+            pass
+        finally:
+            tensor.close()
+        assert tensor.closed
+        assert tensor.buffer.destroyed
+        assert allocated == released
+
+    assert allocated == released
+    assert queue_waits == 25
+    factory.close()
+    assert allocated == released
