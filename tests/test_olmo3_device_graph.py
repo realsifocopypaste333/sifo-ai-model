@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from threading import Event
 from types import SimpleNamespace
 
 import numpy as np
@@ -7,6 +8,7 @@ import pytest
 
 from sifo.runtime.device_tensor import DeviceTensor
 from sifo.runtime.olmo3_device_graph import OLMo3DeviceGraph, OLMo3DeviceGraphError
+from sifo.runtime.olmo3_graph import GenerationCancelledError
 
 
 class _TrackedBuffer:
@@ -77,3 +79,35 @@ def test_reshape_closes_output_when_shape_contract_fails() -> None:
     assert result.closed
     assert buffer.destroyed
     source.close()
+
+
+
+def test_forward_cancellation_resets_device_kv_state_before_returning() -> None:
+    device = object()
+    hidden, _ = _tensor(device, (1, 4), np.float32)
+    graph = _bare_graph(device)
+    graph._closed = False
+    graph.profile = SimpleNamespace(hidden_size=4, layers=2, rms_norm_eps=1e-5)
+    graph.context_tokens = 8
+    graph._position = 0
+
+    class _Cache:
+        def __init__(self) -> None:
+            self.reset_positions: list[int] = []
+
+        def reset(self, *, start_position: int = 0) -> None:
+            self.reset_positions.append(start_position)
+
+    graph._caches = [_Cache(), _Cache()]
+    graph._run_layer = lambda *_args: pytest.fail(
+        "a pre-cancelled graph must not submit a transformer layer"
+    )
+    cancelled = Event()
+    cancelled.set()
+
+    with pytest.raises(GenerationCancelledError, match="cancelled"):
+        graph.forward(hidden, cancel_event=cancelled)
+
+    assert graph.position == 0
+    assert all(cache.reset_positions == [0] for cache in graph._caches)
+    hidden.close()
