@@ -46,7 +46,7 @@ Benchmark desain utama adalah RAM sistem 4 GB + VRAM diskret 2 GB; RAM 2 GB + VR
 
 ## Generasi OLMo-1 legacy
 
-Jalur generasi CLI lama tetap tersedia hanya untuk checkpoint hf_olmo legacy yang diimpor sesuai format tersebut. Jalur ini bukan model terpilih dan bukan fallback untuk OLMo 3.
+Jalur generasi CLI lama diisolasi khusus untuk checkpoint hf_olmo legacy yang diimpor sendiri dan bukan fallback backend untuk jalur OLMo 3 yang dipilih.
 
 ## Anggaran konteks native dan default server
 
