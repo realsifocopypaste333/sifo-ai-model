@@ -115,24 +115,52 @@ class OLMo3DeviceGraph:
         output = self.project(weight_name, hidden)
         if not isinstance(output, DeviceTensor):
             raise OLMo3DeviceGraphError(f"projector returned a non-device result for {weight_name}")
-        output.require_device(self.backend.device)
-        if output.dtype != np.dtype(np.float32) or output.ndim != 2:
-            raise OLMo3DeviceGraphError(f"{weight_name} must return FP32 [tokens,features]")
-        bias_name = f"model.layers.{layer}.{name}.bias"
-        bias = self.layer_weights[layer].get(bias_name)
-        if bias is not None:
-            bias.require_device(self.backend.device)
-            biased = self.backend.add_bias_device(output, bias)
-            output.close()
-            output = biased
-        return output
+        try:
+            output.require_device(self.backend.device)
+            if output.dtype != np.dtype(np.float32) or output.ndim != 2:
+                raise OLMo3DeviceGraphError(
+                    f"{weight_name} must return FP32 [tokens,features]"
+                )
+            bias_name = f"model.layers.{layer}.{name}.bias"
+            bias = self.layer_weights[layer].get(bias_name)
+            if bias is not None:
+                bias.require_device(self.backend.device)
+                biased = self.backend.add_bias_device(output, bias)
+                if not isinstance(biased, DeviceTensor):
+                    raise OLMo3DeviceGraphError(
+                        f"bias operator returned a non-device result for {weight_name}"
+                    )
+                try:
+                    biased.require_device(self.backend.device)
+                    if biased.dtype != np.dtype(np.float32) or biased.ndim != 2:
+                        raise OLMo3DeviceGraphError(
+                            f"biased {weight_name} must return FP32 [tokens,features]"
+                        )
+                except Exception:
+                    if not biased.closed:
+                        biased.close()
+                    raise
+                output.close()
+                output = biased
+            return output
+        except Exception:
+            if not output.closed:
+                output.close()
+            raise
 
     def _reshape(self, tensor: DeviceTensor, shape: tuple[int, ...]) -> DeviceTensor:
         result = self.backend.reshape_device(tensor, shape)
-        if not isinstance(result, DeviceTensor) or result.shape != shape:
-            raise OLMo3DeviceGraphError("resident reshape returned an invalid shape")
-        result.require_device(self.backend.device)
-        return result
+        if not isinstance(result, DeviceTensor):
+            raise OLMo3DeviceGraphError("resident reshape returned a non-device result")
+        try:
+            if result.shape != shape:
+                raise OLMo3DeviceGraphError("resident reshape returned an invalid shape")
+            result.require_device(self.backend.device)
+            return result
+        except Exception:
+            if not result.closed:
+                result.close()
+            raise
 
     def _run_layer(self, index: int, hidden: DeviceTensor, position: int) -> DeviceTensor:
         p = self.profile
@@ -293,11 +321,21 @@ class OLMo3DeviceGraph:
                     "output head must return resident FP32 [1,vocabulary] logits"
                 )
             logits = self.backend.reshape_device(projected, (projected.shape[1],))
-            logits.require_device(self.backend.device)
-            if logits.dtype != np.dtype(np.float32) or logits.ndim != 1:
-                logits.close()
-                raise OLMo3DeviceGraphError("output-head reshape returned invalid resident logits")
-            return logits
+            if not isinstance(logits, DeviceTensor):
+                raise OLMo3DeviceGraphError(
+                    "output-head reshape returned a non-device logits result"
+                )
+            try:
+                logits.require_device(self.backend.device)
+                if logits.dtype != np.dtype(np.float32) or logits.ndim != 1:
+                    raise OLMo3DeviceGraphError(
+                        "output-head reshape returned invalid resident logits"
+                    )
+                return logits
+            except Exception:
+                if not logits.closed:
+                    logits.close()
+                raise
         finally:
             selected.close()
             if projected is not None and not projected.closed:
