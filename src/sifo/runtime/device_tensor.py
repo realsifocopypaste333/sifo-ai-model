@@ -187,8 +187,11 @@ class DeviceTensorFactory:
         with self._lock:
             if self._closed:
                 return
-            # Do not free any caller-owned buffer until all submitted work retires.
-            self._wait_for_queue()
+            # No tensor means this factory owns no asynchronously consumed
+            # activation buffers; synchronous NumPy dispatches already read back.
+            # If caller-owned tensors remain, retire the whole queue before freeing.
+            if self._live_tensors:
+                self._wait_for_queue()
             for tensor in tuple(self._live_tensors.values()):
                 tensor._close_after_idle()
             self._live_tensors.clear()
