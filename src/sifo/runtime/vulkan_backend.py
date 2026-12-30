@@ -1396,8 +1396,14 @@ class VulkanComputeBackend:
                     raise
                 raise VulkanBackendError(f"resident Vulkan MatMul dispatch failed: {exc}") from exc
 
-    def matmul(self, left: np.ndarray, right: np.ndarray) -> np.ndarray:
-        """Compute FP32 A @ B using reusable device buffers."""
+    def matmul(
+        self, left: np.ndarray | DeviceTensor, right: np.ndarray | DeviceTensor
+    ) -> np.ndarray | DeviceTensor:
+        """Compute FP32 A @ B; preserve DeviceTensor inputs and outputs on GPU."""
+        if isinstance(left, DeviceTensor) or isinstance(right, DeviceTensor):
+            if not isinstance(left, DeviceTensor) or not isinstance(right, DeviceTensor):
+                raise TypeError("Vulkan MatMul requires both inputs to be DeviceTensor or both to be NumPy")
+            return self.matmul_device(left, right, weight_format="float32")
         return self._matmul(left, right, cache_key=None, weight_format="float32")
 
     def matmul_weighted(
