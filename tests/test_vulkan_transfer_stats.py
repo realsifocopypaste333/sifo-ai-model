@@ -79,6 +79,19 @@ def test_operator_latency_and_queue_wait_counters_are_phase_and_operator_scoped(
     assert backend._stats["queue_wait_unspecified_rms_norm_calls"] == 1
     assert backend._stats["queue_wait_unspecified_rms_norm_us"] > 0
 
+def test_parameter_upload_bytes_are_included_in_transfer_totals():
+    backend = _counter_backend()
+    VulkanComputeBackend.set_telemetry_phase(backend, "prefill")
+    VulkanComputeBackend._record_transfer("rms_norm_params", "upload", 16)
+    VulkanComputeBackend.set_telemetry_phase(backend, "decode")
+    VulkanComputeBackend._record_transfer("matmul_params", "upload", 16)
+
+    assert backend._stats["upload_calls"] == 2
+    assert backend._stats["upload_bytes"] == 32
+    assert backend._stats["transfer_prefill_rms_norm_params_upload_bytes"] == 16
+    assert backend._stats["transfer_decode_matmul_params_upload_bytes"] == 16
+
+
 def test_weight_upload_paths_are_separately_attributed_by_phase():
     backend = _counter_backend()
     VulkanComputeBackend.set_telemetry_phase(backend, "prefill")
