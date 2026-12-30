@@ -479,7 +479,7 @@ def test_factory_enforces_shared_device_budget_and_releases_reservation_on_close
     assert budget._resident_tensor_bytes == 16
     assert budget._stats["peak_device_buffer_bytes"] == 16
 
-    with pytest.raises(VulkanBackendError, match="exceeds the safe device budget"):
+    with pytest.raises(VulkanBackendError, match="exceeds the guarded device-buffer budget"):
         factory.empty((1,), np.float32, label="over-budget")
 
     assert device.created == 1
