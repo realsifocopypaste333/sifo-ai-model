@@ -157,3 +157,31 @@ Remaining P1 qualification:
 - Backend shutdown must continue to be exercised by the backend-level suite on the exact new commit.
 
 **P1 verdict: PARTIAL pending CI for the new repeated-lifecycle regression and backend-level lifecycle verification.**
+
+
+## P0/P1 implementation follow-up (2026-12-30)
+
+### P0 telemetry code added
+
+The latest implementation adds distinct phase/operator upload attribution for:
+- `matmul_weight_cached`: packed weight buffers created directly from host data and retained in the resident weight cache.
+- `matmul_weight_tiled`: streamed tile uploads through the bounded scratch buffer path.
+
+The backend now also exposes:
+- `peak_host_staging_bytes`: largest explicitly observed simultaneous NumPy input/weight staging sample at instrumented operator boundaries.
+- `peak_device_buffer_bytes`: high-water mark of backend-accounted cached weights + resident DeviceTensor allocations + scratch buffers.
+- `host_kv_bytes` and `peak_host_kv_bytes`: current and high-water host K/V allocation reported by the OLMo graph.
+- Sampling phase labels `sampling_prefill` and `sampling_decode`, separate from transformer prefill/decode work.
+
+These are instrumentation values, not yet a checkpoint-backed performance profile. The host-staging high-water value is the maximum observed staging sample at instrumented boundaries; it is not a process-wide RSS measurement. Peak device bytes are backend-accounted allocations, not a vendor driver's total VRAM usage.
+
+### P1 lifecycle race fixes
+
+- Individual tensor retirement is serialized with a per-handle lifecycle lock so concurrent `close()` calls cannot destroy or release the same allocation twice.
+- Factory allocation and live-handle registration now happen under the same lock, preventing shutdown from missing a just-created buffer.
+- Factory shutdown marks itself closed and snapshots live handles under lock, then waits/retires outside that lock. This avoids lock inversion with a concurrent caller-owned tensor close.
+- A failed queue-completion wait reopens the factory for a safe retry and does not destroy buffers.
+
+Regression tests cover concurrent double-close, allocation racing with factory shutdown, concurrent tensor/factory close, repeated lifecycle cleanup and accounting balance.
+
+**Verification boundary:** these changes require the new head's Python suite and Vulkan smoke CI. P0 still requires a reproducible checkpoint-backed profile on the intended runtime/device. P1 physical-GPU lifetime qualification remains separate from CI.
