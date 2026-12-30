@@ -82,14 +82,21 @@ def _probe_linux_vulkan_memory(adapter_info: dict[str, Any]):
         except (OSError, ValueError):
             continue
 
-    if len(drm_devices) == 1:
-        _, total, available, source = drm_devices[0]
-        return total, available, "drm:" + source
+    # Match the exact adapter when wgpu exposes a PCI/device ID. A
+    # vendor-only match is unsafe: systems can contain an integrated and a
+    # discrete GPU from the same vendor, and the sole DRM node exposing VRAM
+    # counters is not necessarily the adapter selected by wgpu.
     if device_id is not None:
         matched = [item for item in drm_devices if item[0] == device_id]
         if len(matched) == 1:
             _, total, available, source = matched[0]
             return total, available, "drm:" + source
+        # Missing or ambiguous exact matches must not borrow another device's
+        # memory budget. Continue only to a separately exact NVIDIA match or
+        # fail closed below.
+    elif len(drm_devices) == 1:
+        _, total, available, source = drm_devices[0]
+        return total, available, "drm:" + source
 
     # nvidia-smi has a live free-memory counter on proprietary NVIDIA drivers.
     if vendor == 0x10DE:
