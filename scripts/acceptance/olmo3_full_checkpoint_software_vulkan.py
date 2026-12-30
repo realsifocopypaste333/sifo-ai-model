@@ -126,19 +126,31 @@ def main() -> int:
         cpu_graph = OLMo3CPUReferenceGraph(
             model, context_tokens=selected_context, kv_dtype=np.float16,
         )
-        cpu_hidden = cpu_graph.prefill_tokens(prompt_ids)
+        cpu_layer_outputs: list[np.ndarray] = []
+        cpu_hidden = cpu_graph.prefill_tokens(
+            prompt_ids,
+            layer_callback=lambda _index, value: cpu_layer_outputs.append(
+                np.asarray(value, dtype=np.float32).copy()
+            ),
+        )
         cpu_logits = cpu_graph.logits(cpu_hidden[-1:])
 
         device_graph = model.create_device_graph(
             backend, context_tokens=selected_context,
         )
         prompt_tensor = hidden_tensor = logits_tensor = None
+        device_layer_outputs: list[np.ndarray] = []
         try:
             embeddings = np.asarray(model.embedding_rows(prompt_ids), dtype=np.float32)
             prompt_tensor = backend.upload_tensor(
                 embeddings, label="p6-software-full-checkpoint-prompt",
             )
-            hidden_tensor = device_graph.forward(prompt_tensor)
+            hidden_tensor = device_graph.forward(
+                prompt_tensor,
+                layer_callback=lambda _index, value: device_layer_outputs.append(
+                    backend.readback_tensor(value)
+                ),
+            )
             device_hidden = backend.readback_tensor(hidden_tensor)
             logits_tensor = device_graph.project_logits(
                 hidden_tensor, output_head_name=model.output_vocab_tensor_name,
@@ -169,6 +181,33 @@ def main() -> int:
         logits_match = bool(np.allclose(
             device_logits, cpu_logits, rtol=args.rtol, atol=args.atol,
         ))
+        expected_layers = int(model.profile.layers)
+        if len(cpu_layer_outputs) != expected_layers or len(device_layer_outputs) != expected_layers:
+            raise RuntimeError(
+                "per-layer parity instrumentation count mismatch: "
+                f"expected {expected_layers}, CPU={len(cpu_layer_outputs)}, "
+                f"Vulkan={len(device_layer_outputs)}"
+            )
+        layer_parity = []
+        for layer_index, (cpu_layer, device_layer) in enumerate(
+            zip(cpu_layer_outputs, device_layer_outputs)
+        ):
+            if cpu_layer.shape != device_layer.shape:
+                raise RuntimeError(
+                    f"layer {layer_index} shape mismatch: CPU {cpu_layer.shape}, "
+                    f"Vulkan {device_layer.shape}"
+                )
+            metrics = _metrics(device_layer, cpu_layer)
+            matched = bool(np.allclose(
+                device_layer, cpu_layer, rtol=args.rtol, atol=args.atol,
+            ))
+            layer_parity.append({
+                "layer_index": layer_index,
+                "shape": list(device_layer.shape),
+                **metrics,
+                "match": matched,
+            })
+        all_layers_match = all(item["match"] for item in layer_parity)
 
         cpu_generation = OLMo3CPUReferenceGraph(
             model, context_tokens=selected_context, kv_dtype=np.float16,
@@ -223,7 +262,7 @@ def main() -> int:
             raise RuntimeError("host-resident KV state was observed on the device path")
 
         report.update({
-            "ok": bool(hidden_match and logits_match and token_match),
+            "ok": bool(hidden_match and logits_match and all_layers_match and token_match),
             "upstream_revision": checkpoint.provenance.get("upstream_revision"),
             "checkpoint_identity": checkpoint.provenance,
             "prompt_token_ids": [int(token) for token in prompt_ids],
@@ -242,6 +281,8 @@ def main() -> int:
             "logits": logits_metrics,
             "hidden_states_match": hidden_match,
             "logits_match": logits_match,
+            "layer_parity": layer_parity,
+            "layer_parity_match": all_layers_match,
             "adapter": adapter,
             "device_limits": dict(backend.device_limits),
             "memory_budget_source": backend.memory_budget_source,
