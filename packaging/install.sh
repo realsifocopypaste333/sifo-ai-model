@@ -6,8 +6,8 @@ BIN_DIR="$HOME/.local/bin"
 DB="$SIFO_HOME/models/olmo3-native.sqlite3"
 SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"
 case "$SIFO_BACKEND" in
-  auto|cpu|vulkan) ;;
-  *) printf "Unsupported SIFO_BACKEND: %s (use auto, cpu or vulkan).\n" "$SIFO_BACKEND" >&2; exit 2 ;;
+  auto|vulkan) ;;
+  *) printf "Unsupported SIFO_BACKEND: %s (use auto or vulkan).\n" "$SIFO_BACKEND" >&2; exit 2 ;;
 esac
 export SIFO_BACKEND
 RELEASE_JSON="$SIFO_HOME/downloads/release.json"
@@ -190,10 +190,7 @@ try:
             "Forced Vulkan streams bounded weight tiles when the full model "
             "does not fit."
         )
-        print(
-            "Dedicated GPU eligibility: at least 2048 MiB physical VRAM "
-            "(override SIFO_VULKAN_MIN_VRAM_MIB only for diagnostics)."
-        )
+        print("Adapter policy: physical Vulkan first; Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists.")
     finally:
         backend.close()
 except Exception as exc:
@@ -202,18 +199,15 @@ except Exception as exc:
 PY
 then
   VULKAN_AVAILABLE=1
-  ok "Vulkan hardware, minimum VRAM, live free-memory budget, and compute pipeline initialized."
+  ok "Vulkan compute initialized using physical-first selection and Mesa software fallback only when physical Vulkan is unavailable."
   ok "Default inference policy: Vulkan REQUIRED; resident weights when they fit, otherwise bounded GPU tile streaming."
 else
   VULKAN_AVAILABLE=0
-  printf '  %sVulkan GPU not ready or safe memory could not be verified. Auto mode may use CPU; forced Vulkan will fail closed.%s\n' "$Y" "$N"
-  printf '  Debian/Ubuntu AMD/Intel: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
-  printf '  NVIDIA: install the matching vendor driver for this kernel, then reboot.\n'
+  printf '  %sNo usable Vulkan compute adapter was initialized. CPU model-arithmetic fallback is disabled.%s\n' "$Y" "$N"
+  printf '  If no compatible physical Vulkan GPU is present, install Mesa software Vulkan: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
+  printf '  For physical GPUs, install/repair the matching vendor Vulkan driver.\n'
   printf '  Check with: vulkaninfo --summary\n'
-  if [[ "$SIFO_BACKEND" == "vulkan" || "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
-    die "Vulkan is required, but GPU initialization, the 2 GiB dedicated-VRAM gate, or live memory admission failed. Install/fix the GPU driver or free VRAM, then rerun install.sh."
-  fi
-  ok "Vulkan is unavailable; auto mode may use the CPU reference backend."
+  die "SIFO requires Vulkan. Physical GPU is preferred; Mesa Lavapipe/llvmpipe is mandatory when physical Vulkan is unavailable. Fix Vulkan and rerun install.sh."
 fi
 
 say "3/7 · Download and assemble the SIFO SQLite release (resumable)"
