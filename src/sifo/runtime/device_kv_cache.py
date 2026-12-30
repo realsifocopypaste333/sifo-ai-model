@@ -37,6 +37,19 @@ class DeviceKVCache:
         self.dtype = np.dtype(np.float16)
         self.bytes_per_tensor = self.kv_heads * self.capacity * self.head_dim * 2
         self.total_bytes = self.bytes_per_tensor * 2
+        # Vulkan storage bindings are limited per buffer, not per allocation.
+        # Reject unsupported layouts before allocating either half of the cache.
+        binding_limit = int(getattr(backend, "safe_binding_bytes", 0) or 0)
+        if binding_limit and self.bytes_per_tensor > binding_limit:
+            raise DeviceKVCacheError(
+                f"each KV buffer requires {self.bytes_per_tensor} bytes; "
+                f"Vulkan storage-binding limit is {binding_limit}"
+            )
+        # The attention shader loads packed pairs of FP16 values as u32.
+        if self.bytes_per_tensor % 4:
+            raise DeviceKVCacheError(
+                "KV buffer byte length must be divisible by 4 for packed FP16 attention"
+            )
         if max_bytes is not None and self.total_bytes > int(max_bytes):
             raise DeviceKVCacheError(
                 f"KV cache requires {self.total_bytes} bytes; device budget is {int(max_bytes)}"

@@ -101,3 +101,19 @@ def test_device_kv_cache_attention_passes_logical_length_without_readback():
     assert captured["key_tokens"] == 3
     assert captured["sliding_window"] is None
     cache.close()
+
+
+def test_device_kv_cache_rejects_storage_binding_overflow_before_allocation():
+    backend = SimpleNamespace(
+        _tensor_factory=FakeFactory(), queue=FakeQueue(), safe_binding_bytes=100
+    )
+    with pytest.raises(DeviceKVCacheError, match="storage-binding limit"):
+        DeviceKVCache(backend, kv_heads=2, capacity=8, head_dim=4)
+
+
+def test_device_kv_cache_rejects_unaligned_packed_fp16_buffer():
+    backend = SimpleNamespace(
+        _tensor_factory=FakeFactory(), queue=FakeQueue(), safe_binding_bytes=4096
+    )
+    with pytest.raises(DeviceKVCacheError, match="divisible by 4"):
+        DeviceKVCache(backend, kv_heads=1, capacity=1, head_dim=1)
