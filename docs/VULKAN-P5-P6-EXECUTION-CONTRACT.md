@@ -224,19 +224,17 @@ generation parity, host-KV-zero check, no-runtime-fallback check, and the
 workflow run above. Do not rerun this successful acceptance job merely to
 restate its result.
 
-**Still not run / not proven by run 52743239738:**
+**Follow-up implementation on the current branch:**
 
-1. Intermediate hidden-state parity for each transformer layer 0–15.
-2. Full-checkpoint fail-closed fault injection for missing kernel, allocation
-   failure, dispatch failure, and device loss, with explicit proof that CPU
-   model arithmetic is never invoked.
-3. Full-checkpoint cancellation, exception-path cleanup, and repeated
-   generation/session lifecycle tests with allocation accounting.
-4. A reproducible software-driver benchmark covering cold/warm prefill,
-   decode p50/p95, tokens/second, and per-token transfer/dispatch/queue-wait
-   attribution.
+- `OLMo3CPUReferenceGraph.prefill_tokens()` and `OLMo3DeviceGraph.forward()` now expose synchronous per-layer parity hooks. The full-checkpoint acceptance runner captures and compares all 16 pre-final-normalization layer outputs.
+- Normal backend selection now requests physical Vulkan first and Mesa Lavapipe/llvmpipe second; non-Mesa software adapters are rejected. CLI CPU model-arithmetic fallback is disabled when Vulkan selection fails.
+- Unit tests now cover physical-first/Mesa-second selection, rejection of SwiftShader, CPU fallback rejection, injected Vulkan fault propagation, cancellation state reset, and callback exception cleanup.
+- The full-checkpoint runner now records cold/warm prefill, decode-forward and sampling latency samples, throughput, transfer bytes, dispatches, queue waits, and memory high-water observations.
 
-These are the remaining P6-SOFTWARE exit gates. Do not mark P6-SOFTWARE
-complete until they have dedicated tests, exact-commit CI evidence, and a
-reproducible report. No physical-GPU test is requested or implied by this
-software-only phase.
+**Still not accepted until exact-commit full-checkpoint CI evidence is available:**
+
+1. Full-checkpoint fault injection for missing kernel, allocation failure, dispatch failure and device loss, with explicit proof that CPU model arithmetic is never invoked.
+2. Repeated full-checkpoint generation/session lifecycle, cancellation and exception-path cleanup with bounded allocation accounting.
+3. A sufficiently sampled reproducible benchmark report. The new instrumentation records the requested measurements, but the report must be produced and reviewed on the pinned checkpoint.
+
+The earlier run `52743239738` remains historical evidence for the partial pass only; it does not validate the follow-up implementation. Do not mark P6-SOFTWARE complete until the exact current commit passes and its artifact closes every remaining gate. No physical-GPU test is requested or implied by this software-only phase.
