@@ -1003,6 +1003,9 @@ class OLMo3CPUReferenceGraph:
                             "generated_tokens": 0,
                         })
                 self.kv.append_many(layer_index, start_position, keys_full, values_full)
+                record_kv = getattr(self.backend, "record_host_kv_bytes", None)
+                if callable(record_kv):
+                    record_kv(self.kv.nbytes)
                 hidden = next_hidden
                 del keys_full, values_full
                 if progress_callback is not None:
@@ -1074,6 +1077,9 @@ class OLMo3CPUReferenceGraph:
                 q, k, position, inv_freq, attention_factor, backend=self.backend
             )
             self.kv.append(layer_index, position, k, v)
+            record_kv = getattr(self.backend, "record_host_kv_bytes", None)
+            if callable(record_kv):
+                record_kv(self.kv.nbytes)
             key_value_parts = self.kv.view_parts(layer_index)
             context = grouped_causal_attention_parts(
                 q, key_value_parts, num_query_heads=profile.attention_heads,
@@ -1445,6 +1451,9 @@ class OLMo3CPUReferenceGraph:
                     )
                 else:
                     repeated = []
+                set_phase = getattr(self.backend, "set_telemetry_phase", None)
+                if callable(set_phase):
+                    set_phase("sampling_prefill" if index == 0 else "sampling_decode")
                 token_id = self._sample(
                     logits, temperature=temperature, top_k=top_k, top_p=top_p, rng=rng,
                     repeat_token_ids=repeated, repeat_penalty=repeat_penalty,
