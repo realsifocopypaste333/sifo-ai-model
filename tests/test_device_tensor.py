@@ -505,3 +505,40 @@ def test_factory_accounts_four_byte_aligned_physical_buffer_size():
     tensor.close()
     assert released == [4]
     factory.close()
+
+
+def test_factory_shutdown_waits_for_inflight_upload_before_queue_idle_proof():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    write_entered = Event()
+    allow_write = Event()
+    write_finished = Event()
+    queue_waited = Event()
+
+    class BlockingWriteQueue(FakeQueue):
+        def write_buffer(self, buffer, offset, data):
+            write_entered.set()
+            assert allow_write.wait(timeout=5)
+            super().write_buffer(buffer, offset, data)
+            write_finished.set()
+
+        def on_submitted_work_done_sync(self):
+            assert write_finished.is_set(), "queue wait happened before in-flight upload completed"
+            queue_waited.set()
+
+    queue = BlockingWriteQueue()
+    factory = DeviceTensorFactory(FakeDevice(), queue, FakeWgpu)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        upload_future = pool.submit(factory.upload, np.arange(4, dtype=np.float32))
+        assert write_entered.wait(timeout=5)
+        close_future = pool.submit(factory.close)
+        assert not queue_waited.wait(timeout=0.1)
+        allow_write.set()
+        tensor = upload_future.result(timeout=5)
+        close_future.result(timeout=5)
+
+    assert queue_waited.is_set()
+    assert tensor.closed
+    assert tensor.buffer.destroyed
