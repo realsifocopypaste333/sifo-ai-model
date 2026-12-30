@@ -441,6 +441,9 @@ class VulkanComputeBackend:
                 "device_tensor_dispatches": 0,
                 "device_tensor_input_bytes": 0,
                 "device_tensor_output_bytes": 0,
+                "peak_device_buffer_bytes": 0,
+                "peak_host_staging_bytes": 0,
+                "host_staging_samples": 0,
             }
             self._telemetry_phase = "unspecified"
             self._pipeline = self._create_pipeline()
@@ -1287,6 +1290,7 @@ class VulkanComputeBackend:
         with self._lock:
             self._make_device_room(size)
             self._resident_tensor_bytes += size
+            self._record_device_high_water()
 
     def _release_device_tensor(self, nbytes: int) -> None:
         with self._lock:
@@ -1299,6 +1303,19 @@ class VulkanComputeBackend:
             self._weight_cache_bytes
             + self._resident_tensor_bytes
             + sum(size for _, size in self._scratch_buffers.values())
+        )
+
+    def _record_device_high_water(self) -> None:
+        self._stats["peak_device_buffer_bytes"] = max(
+            int(self._stats.get("peak_device_buffer_bytes", 0)),
+            self._device_buffer_bytes(),
+        )
+
+    def _record_host_staging(self, nbytes: int) -> None:
+        size = max(0, int(nbytes))
+        self._stats["host_staging_samples"] += 1
+        self._stats["peak_host_staging_bytes"] = max(
+            int(self._stats.get("peak_host_staging_bytes", 0)), size
         )
 
     def _make_device_room(
@@ -1377,6 +1394,7 @@ class VulkanComputeBackend:
             ) from exc
         self._scratch_buffers[name] = (buffer, capacity)
         self._stats["scratch_buffer_creations"] += 1
+        self._record_device_high_water()
         return buffer
 
     def _weight_buffer(
@@ -1461,7 +1479,8 @@ class VulkanComputeBackend:
                 ) from exc
             self._weight_cache[cache_key] = (buffer, size)
             self._weight_cache_bytes += size
-            self._record_transfer("matmul_weight", "upload", size)
+            self._record_device_high_water()
+            self._record_transfer("matmul_weight_cached", "upload", size)
             return buffer, None, size
 
         buffer = self._ensure_scratch(
@@ -2112,9 +2131,12 @@ class VulkanComputeBackend:
             )
             self.queue.write_buffer(a_buffer, 0, a)
             self._record_transfer("matmul", "upload", a.nbytes)
+            if weight_data is None:
+                self._record_host_staging(a.nbytes)
             if weight_data is not None:
                 self.queue.write_buffer(b_buffer, 0, weight_data)
-                self._record_transfer("matmul_weight", "upload", weight_data.nbytes)
+                self._record_transfer("matmul_weight_tiled", "upload", weight_data.nbytes)
+                self._record_host_staging(a.nbytes + weight_data.nbytes)
             format_id = {"float32": 0, "bfloat16": 1, "int8": 2}[weight_format]
             params = np.asarray([m, n, k, format_id], dtype=np.uint32)
             self.queue.write_buffer(params_buffer, 0, params)
@@ -2266,6 +2288,8 @@ class VulkanComputeBackend:
                 "weight_cache_limit_bytes": int(self.weight_cache_limit_bytes),
                 "scratch_buffer_bytes": int(sum(size for _, size in self._scratch_buffers.values())),
                 "device_buffer_bytes": self._device_buffer_bytes(),
+                "peak_device_buffer_bytes": int(self._stats.get("peak_device_buffer_bytes", 0)),
+                "peak_host_staging_bytes": int(self._stats.get("peak_host_staging_bytes", 0)),
                 "device_memory_budget_bytes": int(self.device_memory_budget_bytes),
                 "device_memory_available_bytes_at_start": int(self.device_memory_available_bytes),
                 "device_allocation_limit_bytes": int(self.device_allocation_limit_bytes),
