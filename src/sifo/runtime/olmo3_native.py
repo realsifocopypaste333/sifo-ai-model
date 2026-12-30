@@ -1002,6 +1002,57 @@ class SQLiteNativeOLMo3Model:
     def final_norm(self) -> np.ndarray:
         return self.stager.get("model.norm.weight")
 
+    def create_device_graph(self, backend: Any, *, context_tokens: int) -> Any:
+        """Create a resident OLMo 3 graph with bounded SQLite projection streaming.
+
+        Only small per-layer normalization/bias vectors and RoPE frequencies
+        are uploaded persistently. Dense matrices are fetched one bounded tile
+        at a time by linear_device().
+        """
+        from .olmo3_device_graph import OLMo3DeviceGraph
+        from .olmo3_graph import rope_parameters
+
+        owned = []
+        layer_weights: dict[int, dict[str, Any]] = {}
+        frequencies: dict[str, Any] = {}
+        factors: dict[str, float] = {}
+        try:
+            for index in range(self.profile.layers):
+                layer_weights[index] = {}
+                for name, array in self.layer(index).items():
+                    tensor = backend.upload_tensor(
+                        np.asarray(array, dtype=np.float32),
+                        label=f"olmo3-layer-{index}-" + name.rsplit(".", 2)[-2],
+                    )
+                    owned.append(tensor)
+                    layer_weights[index][name] = tensor
+            for kind in set(self.profile.layer_types):
+                inv_freq, factor = rope_parameters(self.checkpoint.config, kind)
+                frequencies[kind] = backend.upload_tensor(
+                    inv_freq, label=f"olmo3-rope-{kind}",
+                )
+                owned.append(frequencies[kind])
+                factors[kind] = float(factor)
+            graph = OLMo3DeviceGraph(
+                backend, self.profile,
+                projector=lambda name, hidden: self.linear_device(
+                    name, hidden, backend=backend,
+                ),
+                layer_weights=layer_weights,
+                rope_frequencies=frequencies,
+                rope_attention_factors=factors,
+                context_tokens=context_tokens,
+                owned_tensors=owned,
+            )
+            return graph
+        except Exception:
+            for tensor in reversed(owned):
+                try:
+                    tensor.close()
+                except Exception:
+                    pass
+            raise
+
     def close(self) -> None:
         self.stager.clear()
         cache = getattr(self, "_projection_cache", None)
