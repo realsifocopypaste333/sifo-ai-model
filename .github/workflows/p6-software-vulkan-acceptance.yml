@@ -155,6 +155,21 @@ jobs:
             --tensor-cache-mib 48 \
             --output "$SIFO_HOME/logs/vulkan-transfer-profile.json"
 
+      - name: Sweep 512/2048/4096 MiB software Vulkan cache budgets
+        env:
+          WGPU_BACKEND_TYPE: Vulkan
+          SIFO_VULKAN_ALLOW_SOFTWARE: "1"
+          SIFO_HOME: ${{ runner.temp }}/sifo-p6-software
+          MODEL_DB: ${{ runner.temp }}/sifo-p6-software/models/olmo3.sqlite3
+        run: |
+          python scripts/acceptance/olmo3_software_vulkan_cache_sweep.py \
+            --db "$MODEL_DB" \
+            --output-dir "$SIFO_HOME/logs/cache-sweep" \
+            --budgets-mib "512,2048,4096" \
+            --decode-tokens 5 \
+            --max-prompt-tokens 4 \
+            --tensor-cache-mib 48
+
       - name: Run P6 software Vulkan fail-closed and lifecycle regression suite
         env:
           WGPU_BACKEND_TYPE: Vulkan
