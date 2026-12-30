@@ -788,7 +788,9 @@ class VulkanComputeBackend:
         with self._lock:
             if self._closed:
                 raise VulkanBackendError("Vulkan backend is closed")
+            wait_started = perf_counter()
             result = self._tensor_factory.readback(tensor)
+            self._record_queue_wait("device_tensor", wait_started)
             self._record_transfer("device_tensor", "readback", tensor.nbytes)
             return result
 
@@ -2132,7 +2134,9 @@ class VulkanComputeBackend:
                 compute_pass.dispatch_workgroups((n + 15) // 16, (m + 15) // 16, 1)
             compute_pass.end()
             self.queue.submit([encoder.finish()])
+            wait_started = perf_counter()
             raw = self.queue.read_buffer(c_buffer, 0, output_bytes)
+            self._record_queue_wait("matmul", wait_started)
             self._stats["dispatches"] += 1
             self._record_transfer("matmul", "readback", output_bytes)
             return np.frombuffer(raw, dtype=np.float32).reshape(m, n)
