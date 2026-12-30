@@ -542,3 +542,33 @@ def test_factory_shutdown_waits_for_inflight_upload_before_queue_idle_proof():
     assert queue_waited.is_set()
     assert tensor.closed
     assert tensor.buffer.destroyed
+
+
+def test_factory_budget_callback_runs_without_factory_lock():
+    from threading import Event, Thread
+
+    factory_holder = {}
+    lock_acquired = Event()
+
+    def reserve(_nbytes):
+        factory = factory_holder["factory"]
+
+        def acquire_factory_lock():
+            with factory._lock:
+                lock_acquired.set()
+
+        worker = Thread(target=acquire_factory_lock)
+        worker.start()
+        worker.join(timeout=2)
+        assert not worker.is_alive(), "budget callback ran while factory lock was held"
+        assert lock_acquired.is_set()
+
+    factory = DeviceTensorFactory(
+        FakeDevice(), FakeQueue(), FakeWgpu, on_allocate=reserve,
+    )
+    factory_holder["factory"] = factory
+    tensor = factory.empty((4,), np.float32, label="lock-order-check")
+
+    assert lock_acquired.is_set()
+    tensor.close()
+    factory.close()
