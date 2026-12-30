@@ -378,7 +378,7 @@ class VulkanComputeBackend:
                     requested_software_budget = (
                         _env_mib("SIFO_VULKAN_SOFTWARE_RAM_BUDGET_MIB", 512) * _MIB
                     )
-                    safe_available_budget = max(64 * _MIB, available_ram * 3 // 4)
+                    safe_available_budget = available_ram * 3 // 4
                     host_budget = min(requested_software_budget, safe_available_budget)
                     memory_source = "linux-host-ram-software-cache-budget"
                 else:
