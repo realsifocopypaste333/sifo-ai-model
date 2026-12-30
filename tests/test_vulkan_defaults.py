@@ -188,7 +188,8 @@ def test_installer_probes_real_vulkan_adapter_without_installing_drivers():
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
     assert 'WGPU_BACKEND_TYPE=Vulkan' in installer
     assert 'from sifo.runtime.vulkan_backend import VulkanComputeBackend' in installer
-    assert 'SIFO_REQUIRE_VULKAN' in installer
+    assert 'SIFO_REQUIRE_VULKAN' not in installer
+    assert "CPU inference fallback enabled" in installer
     assert 'sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools' in installer
     assert 'apt-get install' not in installer
 
