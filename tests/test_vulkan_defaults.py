@@ -1516,6 +1516,7 @@ def test_explicit_cpu_inference_fails_closed_when_vulkan_probe_is_unsafe(monkeyp
 
 def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
     from types import SimpleNamespace
+    from threading import RLock
     import numpy as np
     from sifo.runtime.device_tensor import DeviceTensor
     from sifo.runtime.vulkan_backend import VulkanComputeBackend
@@ -1570,6 +1571,7 @@ def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
     device = Device()
     queue = Queue()
     backend = object.__new__(VulkanComputeBackend)
+    backend._lock = RLock()
     backend.device = device
     backend.queue = queue
     backend.wgpu = SimpleNamespace(BufferUsage=SimpleNamespace(UNIFORM=1, COPY_DST=2))
