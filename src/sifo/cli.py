@@ -407,9 +407,9 @@ def main() -> None:
         help="write a reproducible runtime profile JSON (prompt is represented by SHA-256 only)",
     )
     generate_olmo3.add_argument(
-        "--backend", choices=("auto", "cpu", "vulkan"),
+        "--backend", choices=("auto", "vulkan"),
         default=os.environ.get("SIFO_BACKEND", "vulkan"),
-        help="vulkan: require hardware Vulkan (resident weights when they fit, otherwise bounded GPU tile streaming; no CPU fallback); auto: benchmark and may fall back to CPU; cpu: force CPU",
+        help="physical Vulkan GPU first; Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists; fail closed, never use CPU model arithmetic",
     )
 
     ollama_native_serve = sub.add_parser(
@@ -428,9 +428,9 @@ def main() -> None:
     )
     ollama_native_serve.add_argument("--tensor-cache-mib", type=int, default=32)
     ollama_native_serve.add_argument(
-        "--backend", choices=("auto", "cpu", "vulkan"),
+        "--backend", choices=("auto", "vulkan"),
         default=os.environ.get("SIFO_BACKEND", "vulkan"),
-        help="vulkan: require hardware Vulkan (resident weights when they fit, otherwise bounded GPU tile streaming; no CPU fallback); auto: benchmark and may fall back to CPU; cpu: force CPU",
+        help="physical Vulkan GPU first; Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists; fail closed, never use CPU model arithmetic",
     )
 
     package_export = sub.add_parser(
@@ -625,9 +625,12 @@ def main() -> None:
                 flush=True,
             )
             selected_backend = getattr(graph, "backend", None)
-            if selected_backend is not None:
-                gpu_stats = selected_backend.cache_stats()
-                if int(gpu_stats.get("dispatches", 0)) < 1:
+            if selected_backend is None:
+                raise SystemExit(
+                    "Native OLMo service has no Vulkan backend; refusing CPU model inference."
+                )
+            gpu_stats = selected_backend.cache_stats()
+            if int(gpu_stats.get("dispatches", 0)) < 1:
                     raise SystemExit(
                         "Vulkan selected but the startup smoke test produced no GPU dispatch; "
                         "refusing to start a misleading GPU-backed service."
@@ -671,26 +674,21 @@ def main() -> None:
                 + json.dumps(warm_cache_stats, sort_keys=True),
                 flush=True,
             )
-            # The native executor may have switched to CPU during the startup
-            # smoke test after a Vulkan failure that occurred before any output.
             selected_backend = getattr(graph, "backend", None)
             if selected_backend is None:
-                runtime_backend = "CPU reference graph"
-            else:
-                gpu_stats = selected_backend.cache_stats()
-                weight_mode = (
-                    "streamed projection tiles"
-                    if int(gpu_stats.get("model_cache_bypasses", 0)) > 0
-                    else "resident projection weights"
+                raise SystemExit(
+                    "Native OLMo service lost its Vulkan backend; refusing CPU model inference."
                 )
-                runtime_backend = (
-                    f"Vulkan-only model compute ({weight_mode}); CPU handles I/O/tokenizer"
-                )
-            runtime_device = (
-                str(backend.adapter_info)
-                if selected_backend is not None and backend is selected_backend
-                else "CPU reference device"
+            gpu_stats = selected_backend.cache_stats()
+            weight_mode = (
+                "streamed projection tiles"
+                if int(gpu_stats.get("model_cache_bypasses", 0)) > 0
+                else "resident projection weights"
             )
+            runtime_backend = (
+                f"Vulkan-only model compute ({weight_mode}); CPU handles I/O/tokenizer"
+            )
+            runtime_device = str(selected_backend.adapter_info)
             server = create_native_ollama_server(
                 args.host, args.port,
                 models={args.model_id: {
