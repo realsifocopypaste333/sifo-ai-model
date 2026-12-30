@@ -16,7 +16,7 @@ on:
       - pyproject.toml
   pull_request:
     branches:
-      - vulkan-software-cache-experiment
+      - sifo-ai-native-004
     paths:
       - .github/workflows/p6-software-vulkan-acceptance.yml
       - scripts/acceptance/olmo3_full_checkpoint_software_vulkan.py
