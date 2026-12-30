@@ -1,6 +1,6 @@
 # Spesifikasi shader Vulkan
 
-> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+> **Kebijakan backend inferensi wajib:** Utamakan GPU komputasi Vulkan fisik yang kompatibel. Hanya jika GPU fisik kompatibel tidak tersedia, gunakan Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan tetap menjadi API komputasi pada kedua kondisi. Jangan pernah diam-diam memindahkan komputasi model ke CPU biasa, OpenGL, SwiftShader, atau backend lain. Jika Mesa Vulkan tidak tersedia atau operasi Vulkan wajib (operator, alokasi, shader, dispatch, atau perangkat) gagal, hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host terbatas, tokenisasi/alur kontrol, dan pengujian referensi CPU independen.
 
 ## Cakupan implementasi saat ini
 
@@ -53,7 +53,7 @@ matriks tersebut menggunakan buffer streaming yang dapat dipakai ulang. Percobaa
 ulang tetap menjalankan komputasi di Vulkan; hanya strategi residency bobot yang
 berubah. Runtime tidak melakukan overcommit VRAM.
 
-### Vulkan wajib dan fallback CPU khusus perangkat tanpa GPU kompatibel
+### Pemilihan Vulkan yang mengutamakan GPU fisik dan fallback Mesa software
 
 - Dalam mode \`vulkan\` yang dipaksa secara eksplisit (mode default), runtime
   tidak menolak model hanya karena seluruh bobot proyeksi + vocabulary lebih besar
