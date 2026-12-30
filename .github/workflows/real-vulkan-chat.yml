@@ -1,0 +1,61 @@
+name: SIFO real OLMo 3 Vulkan chat
+
+on:
+  push:
+    branches:
+      - sifo-ai-native-004
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real-vulkan-chat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      SIFO_HOME: ${{ runner.temp }}/sifo-home
+      WGPU_BACKEND_TYPE: Vulkan
+      SIFO_VULKAN_ALLOW_SOFTWARE: "1"
+      SIFO_REQUIRE_VULKAN: "1"
+    steps:
+      - name: Check out selected branch
+        uses: actions/checkout@v4
+        with:
+          ref: sifo-ai-native-004
+      - name: Install Mesa software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan1 mesa-vulkan-drivers vulkan-tools
+          ls -la /usr/share/vulkan/icd.d/
+          vulkaninfo --summary
+      - name: Install SIFO native inference dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[import,inference,vulkan]"
+      - name: Download and import pinned OLMo 3 weights into SQLite
+        run: |
+          python -m sifo.cli model-setup-native-olmo3 \
+            --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
+            --download-cache "$SIFO_HOME/downloads/huggingface"
+      - name: Run a real model chat prompt through Vulkan
+        run: |
+          python -m sifo.cli model-generate-olmo3 \
+            --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
+            --prompt "What is GNU/Linux OS? Answer clearly and briefly." \
+            --max-tokens 32 \
+            --context-tokens 256 \
+            --tensor-cache-mib 8 \
+            --backend vulkan \
+            --profile-json "$RUNNER_TEMP/sifo-vulkan-chat-profile.json" \
+            2>&1 | tee "$RUNNER_TEMP/sifo-vulkan-chat.log"
+      - name: Upload real inference output and runtime profile
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sifo-real-vulkan-chat
+          path: |
+            ${{ runner.temp }}/sifo-vulkan-chat.log
+            ${{ runner.temp }}/sifo-vulkan-chat-profile.json
+          if-no-files-found: warn
+          retention-days: 7
