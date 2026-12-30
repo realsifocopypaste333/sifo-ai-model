@@ -69,19 +69,50 @@ Use the exact checkpoint revision and verification procedure in the workflow; do
 
 ## Acceptance gates and status
 
-P6-SOFTWARE is **not complete** merely because a Mesa adapter is detected or one short generation succeeds. PASS requires exact-commit evidence for:
+<badge color="success">PASS — P6-SOFTWARE</badge>
 
-- pinned full-checkpoint identity and SQLite integrity;
-- full-checkpoint prefill and multi-token decode;
-- per-layer intermediate parity and final hidden/logits/token parity against the pinned CPU reference;
-- proof that Mesa Lavapipe/llvmpipe was selected as Vulkan software rendering;
-- fail-closed fault injection for missing kernels, allocation, dispatch and device loss;
-- cancellation, exception cleanup, repeated-session lifecycle and bounded resource accounting;
-- reproducible software-driver performance report (cold/warm prefill, decode p50/p95, tokens/s, host RSS/staging, device allocations, transfer bytes, dispatches and queue waits).
+The full-checkpoint Mesa software-Vulkan qualification passed on source commit
+`d0d33b5a231d31917df27c1c819a10f3a262ddef`, GitHub Actions run
+[52750533197](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52750533197).
+The run completed all workflow steps, including the full-checkpoint runner,
+fail-closed/lifecycle regression suite, and evidence artifact upload.
 
-The previously recorded full-checkpoint run established a **partial pass**. The current branch now adds per-layer parity instrumentation for all transformer layers, physical-first/Mesa-second adapter selection, fail-closed adapter policy tests, Vulkan fault-propagation tests, and prefill/decode/sampling timing capture. These additions are not yet accepted until the exact-commit P6 workflow runs successfully and its artifact contains all 16 layer results and the timing report.
+Verified evidence:
 
-The current full-checkpoint runner now executes all four injected Vulkan failures while guarding CPU projection entry points, checks resident-tensor accounting after each failure, repeats a successful generation session, and verifies cancellation/exception cleanup. It also emits cold/warm prefill, decode/sampling p50/p95, wall/measured-operation throughput, per-token transfer/dispatch/queue-wait attribution, and memory measurements. Final PASS is still contingent on the exact current commit's workflow succeeding and its artifact showing all 16 layer matches, four fault-injection passes, stable lifecycle accounting, and a sufficiently sampled benchmark.
+- Pinned OLMo 3 1B Stage 4 Instruct SQLite checkpoint integrity and tensor inventory.
+- Vulkan backend selected Mesa software adapter
+  `llvmpipe (LLVM 22.1.2, 256 bits)`, Mesa 26.2.4; physical-GPU qualification
+  is explicitly `NOT_RUN`.
+- All 16 transformer layers matched the CPU reference; final hidden-state and
+  logits parity also passed at rtol/atol 0.01. Hidden-state max absolute error
+  was 0.00206852 and logits max absolute error was 0.00086212.
+- Five generated token IDs matched the CPU reference:
+  `[10552, 279, 1920, 315, 6968]`.
+- Missing-kernel, allocation, dispatch, and device-loss fault injections all
+  passed. CPU projection guards recorded zero fallback calls; resident tensor
+  accounting returned to zero after every injected failure.
+- Repeated successful generation matched token `10552`. Exception-path and
+  cancellation cleanup both returned resident tensor accounting to zero.
+- Per-token transfer/dispatch/queue-wait attribution passed for all generated
+  tokens.
+
+Software-driver benchmark (correctness/portability data only, not physical-GPU
+performance):
+
+- Cold/warm prefill: 36.17 s / 35.76 s.
+- Decode-forward latency: p50 13.15 s, p95 13.26 s (4 samples).
+- Sampling latency: p50 2.44 s, p95 2.47 s (5 samples).
+- Five-token generation: 100.73 s wall time, approximately 0.04964 tokens/s.
+- 5,278 dispatches; 5 queue waits totalling 1,175 microseconds.
+- Upload/readback: 12,791,750,968 bytes / 20 bytes.
+- Peak host RSS: 745,623,552 bytes; peak host staging: 8,388,608 bytes;
+  peak accounted device buffers: 11,256,416 bytes.
+
+The independent SIFO checks also passed on the branch's subsequent
+documentation-only head: 670 tests passed, 2 skipped; real Vulkan shader/
+dispatch smoke and OLMo 3 reference parity succeeded. P6-SOFTWARE is accepted
+for Mesa software Vulkan only. This does not qualify physical GPU execution,
+hardware acceleration, or physical-GPU performance.
 
 ## Adapter-selection implementation
 
