@@ -2009,3 +2009,52 @@ def test_olmo3_cli_backend_options_are_not_registered_twice():
     )
     assert result.returncode == 0, result.stderr
     assert "--backend {auto,cpu,vulkan}" in result.stdout
+
+
+def test_vulkan_weight_cache_eviction_preserves_accounting_when_destroy_fails():
+    from collections import OrderedDict
+    from types import SimpleNamespace
+
+    import numpy as np
+    import pytest
+
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class BrokenBuffer:
+        def destroy(self):
+            raise RuntimeError("driver refused cached buffer destruction")
+
+    old_buffer = BrokenBuffer()
+    backend = object.__new__(VulkanComputeBackend)
+    backend.weight_cache_limit_bytes = 8
+    backend._model_cache_policy = {}
+    backend._weight_cache = OrderedDict([(("old-weight",), (old_buffer, 8))])
+    backend._weight_cache_bytes = 8
+    backend._stats = {
+        "weight_uploads": 0,
+        "weight_cache_evictions": 0,
+    }
+    backend._bind_group_cache = {"old-bind-group": object()}
+    backend._tensor_factory = SimpleNamespace(_wait_for_queue=lambda: None)
+    backend.device = SimpleNamespace(
+        create_buffer_with_data=lambda **kwargs: pytest.fail(
+            "must not allocate a replacement after failed eviction"
+        )
+    )
+    backend.wgpu = SimpleNamespace(
+        BufferUsage=SimpleNamespace(STORAGE=1)
+    )
+
+    with pytest.raises(VulkanBackendError, match="keeping its allocation reserved"):
+        backend._weight_buffer(
+            ("new-weight",),
+            np.ones((1, 2), dtype=np.float32),
+            weight_format="float32",
+        )
+
+    assert list(backend._weight_cache) == [("old-weight",)]
+    assert backend._weight_cache_bytes == 8
+    assert backend._weight_cache[("old-weight",)][0] is old_buffer
+    assert backend._stats["weight_cache_evictions"] == 0
+    assert backend._bind_group_cache == {}
+
