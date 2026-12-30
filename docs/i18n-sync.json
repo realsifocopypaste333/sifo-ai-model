@@ -15,7 +15,7 @@
     {
       "source": "docs/ANSWER-ORCHESTRATION.md",
       "translation": "docs/id/ANSWER-ORCHESTRATION.md",
-      "source_blob_sha": "3048180ef3420352b795c52bb8a1e69fe6479557"
+      "source_blob_sha": "560b5176f8783ba86cfdbe62585f28b0cd48df0e"
     },
     {
       "source": "docs/ARCHITECTURE.md",
@@ -310,12 +310,12 @@
     {
       "source": "wiki/22-Answer-Orchestration.md",
       "translation": "wiki/id/22-Orkestrasi-Jawaban.md",
-      "source_blob_sha": "08e4996f7eebd340a7a0a7a60a41b375c33e71c4"
+      "source_blob_sha": "fe8e1cf84be748e1c701348390d023bc7e1e798d"
     },
     {
       "source": "wiki/Home.md",
       "translation": "wiki/id/Home.md",
-      "source_blob_sha": "8ea2ed68c18711061abda7ad79dab80c310bcfc9"
+      "source_blob_sha": "f4483d0ae3ab2a4be11ec78b6e7c45b2f72e0990"
     },
     {
       "source": "workflows/README.md",
