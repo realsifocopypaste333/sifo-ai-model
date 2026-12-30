@@ -476,36 +476,44 @@ The debugging changes corrected missing architecture fields in the synthetic fix
 
 P4 is complete at the graph/component level verified above. This is **not** end-to-end GPU-resident inference acceptance. The Vulkan graph test uses a synthetic four-layer model and an in-memory tile source stand-in, not the pinned OLMo 3 1B SQLite checkpoint. Physical-GPU qualification, full-checkpoint SQLite streaming/parity, token embeddings, GPU vocabulary logits and sampling, and full prompt-to-text generation remain outside this P4 result and must not be inferred from the Mesa software run.
 
-## P5 kickoff — resident sampling slice (2026-12-30)
+## P5 — PASS (resident generation and sampling)
 
-P5 implementation has started without changing its locked phase definition.
-Added `VulkanComputeBackend.sample_logits_device()`: it consumes the existing
-FP32 logits DeviceTensor directly, uploads only bounded repeat-token metadata,
-dispatches the existing Vulkan sampling kernel, and returns a one-element
-DeviceTensor token ID. The caller's explicit token-ID readback remains the only
-sampling result boundary. Added an opt-in Mesa Vulkan smoke assertion proving
-that the resident sampling dispatch itself does not increment readback counters.
+**Verified commit:** `2b941c03c9f5af501dfe7379397a2bad713725df`  
+**GitHub Actions:** [52739628379](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52739628379)
 
-Commits: `4d950849e252ff9653914a8f609be0600a74d065` (implementation) and
-`cb4dc2651c08c3224d7dadd377cb1695527fb379` (smoke assertion). The branch head
-currently points to the latter. CI has not yet reported a run for this exact
-head. This is an initial P5 implementation slice, not P5 PASS. Vocabulary
-projection integration, on-device final-position selection, repeated decode
-integration, and CPU-reference sampling parity remain open.
+P5 is complete for the documented synthetic/CI acceptance scope. The implementation includes:
 
+- Device-resident final-position extraction from the normalized hidden-state tensor.
+- SQLite-streamed output-head projection (`lm_head.weight`, including tied embedding weights where configured) into resident FP32 logits.
+- Vulkan-resident sampling with scalar token-ID readback only.
+- Prompt prefill, repeated one-token decode, KV reuse, output-head projection and sampling integrated in `generate_device()`.
+- Per-phase telemetry for prefill, decode, vocabulary projection and sampling.
+- Deterministic CPU-reference token parity in the Mesa Vulkan smoke test.
 
-## P5 verification update — 2026-12-30
+All three CI jobs passed: Python/lint (**650 passed, 2 skipped**), Mesa software Vulkan smoke, and OLMo 3 Transformers reference parity. This is software-Vulkan qualification of the P5 scope, not physical-GPU qualification.
 
-The current branch head `b406fde7cd343ccf584ffc661f265dbeeb7a2133` passed
-GitHub Actions run `52733823400`. All three jobs passed: the Mesa software
-Vulkan smoke job (including `tests/test_vulkan_native_smoke.py`, 1 passed),
-the OLMo 3 CPU-reference parity job, and the Python test/lint job. This verifies
-the initial resident-sampler slice only; it does not pass the P5 phase gate.
+## P6-SOFTWARE — PASS (full pinned OLMo 3 checkpoint)
 
-The branch is seven commits ahead of P4 code baseline
-`a68994d510d28a2fc7be1bb68564feef0a6efca7`, with no divergence behind it.
-P5 remains IN PROGRESS. Output-head projection from the P4 final hidden state,
-on-device last-position extraction, generation-loop integration, multi-token
-prefill/decode, and full deterministic CPU-reference sampling parity remain
-unimplemented/unverified. Mesa is software Vulkan coverage, not physical-GPU
-qualification.
+**Verified source commit:** `d0d33b5a231d31917df27c1c819a10f3a262ddef`  
+**GitHub Actions:** [52750533197](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52750533197)
+
+- Full pinned OLMo 3 1B Stage 4 Instruct SQLite checkpoint exercised on Mesa Vulkan (llvmpipe).
+- All 16 transformer layers passed CPU-reference parity.
+- Final hidden-state max absolute error: 0.00206852; logits max absolute error: 0.00086212; tolerance rtol/atol 0.01.
+- Five generated token IDs matched the CPU reference.
+- Missing-kernel, allocation, dispatch and device-loss fault injection passed fail-closed checks; no CPU model-arithmetic retry occurred.
+- Repeated sessions, cancellation and exception cleanup passed.
+- Token-level upload/readback, dispatch and queue-wait telemetry passed.
+
+The recorded five-token Mesa run took 100.73 seconds (approximately 0.04964 tokens/s), with 5,278 dispatches, 12,791,750,968 upload bytes and 20 readback bytes. These are software-driver measurements, not physical-GPU performance claims.
+
+**P6-SOFTWARE is PASS. Physical-GPU qualification remains NOT_RUN.** It is a separate hardware validation and is not required to relabel the software result.
+
+## Remaining work after P6
+
+- P0 remains PARTIAL until a reproducible full-checkpoint prefill + multi-token decode profile is captured with complete per-operator/per-phase transfer attribution and peak memory metrics.
+- P1 remains PARTIAL until the exact current branch-head Python and Vulkan CI results, plus the required lifecycle coverage, are verified together.
+- Physical Vulkan GPU qualification remains NOT_RUN until tested on compatible physical hardware.
+- Weight streaming/cache performance and GPU residency should be improved only with parity, memory-pressure and fail-closed regression coverage.
+
+The adapter policy is unchanged: use a compatible physical Vulkan GPU first; only when none is available, use Mesa Lavapipe/llvmpipe. If neither is available or Vulkan fails, fail closed. Do not silently use CPU model arithmetic, OpenGL or SwiftShader.
