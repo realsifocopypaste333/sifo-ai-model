@@ -172,3 +172,14 @@ Every benchmark report must identify whether it used Mesa software Vulkan or a p
 - [ ] Benchmark report separates software Vulkan from physical GPU.
 
 **Completion rule:** SIFO Vulkan Max is complete only when every checklist item is checked with reproducible test evidence. CI success alone is not the completion criterion.
+
+## P2 implementation progress (2026-12-30)
+
+P0 profiling is paused by project direction; engineering focus has moved to P2.
+
+The resident operator surface already accepts `DeviceTensor`: RMSNorm, SiLU, binary add/multiply, and MatMul dispatch without converting tensor payloads to NumPy. The Vulkan native smoke test chains resident operations and checks numerical parity after a single explicit output readback.
+
+This increment adds `matmul_device_tiled()`: it accepts an ordered set of resident FP32 or BF16 weight-column tiles, validates device identity, K dimensions, dtype, and per-tile storage-binding limits, and returns resident output shards. It does not read activations, weights, or outputs back to the host. The new opt-in Vulkan smoke coverage checks two-tile projection parity and asserts that readback counters do not increase during the tiled dispatch itself.
+
+**Verification boundary:** implementation and test have been committed, but this new smoke assertion is not marked passed until the corresponding GitHub Actions run completes. This does not claim full OLMo graph integration, KV-cache residency, physical-GPU qualification, or P2 completion of every future projection format. P0 remains paused rather than being reported complete.
+
