@@ -1074,13 +1074,26 @@ class SQLiteNativeOLMo3Model:
         repeat_last_n: int = 64,
         eos_token_id: int | None = None,
         rng: np.random.Generator | None = None,
+        cancel_event: Any | None = None,
     ) -> list[int]:
         """Generate token IDs through the resident P5 Vulkan path.
 
         SQLite supplies bounded embedding rows and output-head weight tiles.
         Hidden states, KV state, logits, and sampling remain on Vulkan. The
         only tensor readback is the selected scalar token ID per decode step.
+        Cancellation is checked between bounded SQLite reads and GPU dispatches;
+        in-flight work is retired by the graph/backend before owned buffers close.
         """
+        from .olmo3_graph import GenerationCancelledError
+
+        if cancel_event is not None and not callable(getattr(cancel_event, "is_set", None)):
+            raise TypeError("cancel_event must expose an is_set() method")
+
+        def check_cancelled() -> None:
+            if cancel_event is not None and cancel_event.is_set():
+                raise GenerationCancelledError("Vulkan generation cancelled")
+
+        check_cancelled()
         prompt = tuple(int(value) for value in token_ids)
         if not prompt:
             raise ValueError("device generation requires at least one prompt token")
@@ -1117,15 +1130,18 @@ class SQLiteNativeOLMo3Model:
         generated: list[int] = []
         history = list(prompt)
         try:
+            check_cancelled()
             embeddings = np.asarray(self.embedding_rows(prompt), dtype=np.float32)
+            check_cancelled()
             if embeddings.shape != (len(prompt), self.profile.hidden_size):
                 raise NativeRuntimeError("SQLite prompt embeddings have an invalid shape")
             input_tensor = backend.upload_tensor(embeddings, label="olmo3-p5-prompt-embeddings")
-            hidden = graph.forward(input_tensor)
+            hidden = graph.forward(input_tensor, cancel_event=cancel_event)
             input_tensor.close()
             input_tensor = None
 
             for index in range(max_new_tokens):
+                check_cancelled()
                 token_id = graph.sample_next_token(
                     hidden, output_head_name=self.output_vocab_tensor_name,
                     temperature=temperature, top_k=top_k, top_p=top_p,
@@ -1134,6 +1150,7 @@ class SQLiteNativeOLMo3Model:
                     random_value=float(random_source.random()),
                     vocabulary_size=vocabulary_size,
                 )
+                check_cancelled()
                 generated.append(token_id)
                 history.append(token_id)
                 if eos_token_id is not None and token_id == int(eos_token_id):
@@ -1149,7 +1166,7 @@ class SQLiteNativeOLMo3Model:
                 input_tensor = backend.upload_tensor(
                     embedding.reshape(1, -1), label=f"olmo3-p5-decode-embedding-{index}",
                 )
-                hidden = graph.forward(input_tensor)
+                hidden = graph.forward(input_tensor, cancel_event=cancel_event)
                 input_tensor.close()
                 input_tensor = None
             return generated
