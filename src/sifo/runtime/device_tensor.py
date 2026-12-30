@@ -7,7 +7,7 @@ debugging/output boundary.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from math import prod
 from threading import RLock
 from typing import Any
@@ -35,6 +35,7 @@ class DeviceTensor:
     device_identity: int
     label: str = ""
     _closed: bool = False
+    _on_close: Any = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.shape = tuple(int(d) for d in self.shape)
@@ -71,15 +72,24 @@ class DeviceTensor:
         destroy = getattr(self.buffer, "destroy", None)
         if callable(destroy):
             destroy()
+        callback = self._on_close
+        self._on_close = None
+        if callable(callback):
+            callback(self.nbytes)
 
 
 class DeviceTensorFactory:
     """Creates device storage tensors and explicit transfer boundaries."""
 
-    def __init__(self, device: Any, queue: Any, wgpu: Any):
+    def __init__(
+        self, device: Any, queue: Any, wgpu: Any, *,
+        on_allocate: Any = None, on_release: Any = None,
+    ):
         self.device = device
         self.queue = queue
         self.wgpu = wgpu
+        self._on_allocate = on_allocate
+        self._on_release = on_release
         self._lock = RLock()
         self._closed = False
 
@@ -99,14 +109,26 @@ class DeviceTensorFactory:
         if nbytes <= 0:
             raise DeviceTensorError("device tensor allocation must be non-empty")
         usage = self.wgpu.BufferUsage.STORAGE | self.wgpu.BufferUsage.COPY_SRC | self.wgpu.BufferUsage.COPY_DST
+        reserved = False
         with self._lock:
             self._check_open()
-            buffer = self.device.create_buffer(
-                size=(nbytes + 3) & ~3,
-                usage=usage,
-                label=label or "sifo-device-tensor",
-            )
-        return DeviceTensor(buffer, shape, dtype, nbytes, id(self.device), label)
+            if callable(self._on_allocate):
+                self._on_allocate(nbytes)
+                reserved = True
+            try:
+                buffer = self.device.create_buffer(
+                    size=(nbytes + 3) & ~3,
+                    usage=usage,
+                    label=label or "sifo-device-tensor",
+                )
+            except Exception:
+                if reserved and callable(self._on_release):
+                    self._on_release(nbytes)
+                raise
+        return DeviceTensor(
+            buffer, shape, dtype, nbytes, id(self.device), label,
+            _on_close=self._on_release if reserved else None,
+        )
 
     def upload(self, values: Any, *, label: str = "") -> DeviceTensor:
         self._check_open()
