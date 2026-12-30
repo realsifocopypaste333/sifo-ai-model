@@ -1,0 +1,93 @@
+"""Tests for the isolated Mesa software-Vulkan cache sweep harness."""
+from __future__ import annotations
+
+import argparse
+import runpy
+from pathlib import Path
+
+import pytest
+
+
+_MODULE = runpy.run_path(
+    str(Path(__file__).resolve().parents[1]
+        / "scripts" / "acceptance" / "olmo3_software_vulkan_cache_sweep.py")
+)
+_parse_budgets = _MODULE["_parse_budgets"]
+_validate_report = _MODULE["_validate_report"]
+_compact_result = _MODULE["_compact_result"]
+
+
+def _passing_report():
+    return {
+        "ok": True,
+        "qualification_scope": "P6-SOFTWARE",
+        "hidden_states_match": True,
+        "logits_match": True,
+        "layer_parity_match": True,
+        "generated_token_ids_match": True,
+        "fault_injection_match": True,
+        "per_token_attribution_match": True,
+        "adapter": {
+            "description": "Mesa llvmpipe",
+            "device": "llvmpipe (LLVM)",
+            "vendor": "Mesa",
+        },
+        "backend_stats": {
+            "weight_cache_hits": 10,
+            "weight_cache_misses": 2,
+            "weight_cache_evictions": 0,
+            "weight_cache_bytes": 1024,
+            "weight_cache_limit_bytes": 2048,
+            "model_cache_runtime_fallbacks": 0,
+            "host_kv_bytes": 0,
+        },
+        "software_driver_benchmark": {
+            "upload_bytes": 4096,
+            "readback_bytes": 128,
+            "dispatches": 100,
+            "peak_host_staging_bytes": 512,
+            "peak_device_buffer_bytes": 2048,
+            "generation_wall_seconds": 5.0,
+            "generation_tokens_per_second": 1.0,
+        },
+        "peak_process_rss_bytes": 8192,
+        "software_vulkan_generated_token_ids": [11, 22, 33, 44, 55],
+        "software_vulkan_generated_text": "SQLite is a database.",
+    }
+
+
+def test_cache_sweep_parses_distinct_positive_budgets():
+    assert _parse_budgets("512, 2048,4096") == [512, 2048, 4096]
+
+
+@pytest.mark.parametrize("value", ["", "512,512", "0,512", "32", "abc", "512,,2048"])
+def test_cache_sweep_rejects_invalid_budgets(value):
+    with pytest.raises(argparse.ArgumentTypeError):
+        _parse_budgets(value)
+
+
+def test_cache_sweep_accepts_full_p6_mesa_report():
+    _validate_report(_passing_report(), 2048)
+
+
+def test_cache_sweep_rejects_failed_parity_gate():
+    report = _passing_report()
+    report["logits_match"] = False
+    with pytest.raises(RuntimeError, match="logits_match"):
+        _validate_report(report, 2048)
+
+
+def test_cache_sweep_rejects_cache_demotion():
+    report = _passing_report()
+    report["backend_stats"]["model_cache_runtime_fallbacks"] = 1
+    with pytest.raises(RuntimeError, match="demoted"):
+        _validate_report(report, 4096)
+
+
+def test_cache_sweep_compacts_cache_and_transfer_metrics():
+    result = _compact_result(2048, _passing_report(), 7.5)
+    assert result["cache_hit_rate"] == pytest.approx(10 / 12)
+    assert result["cache_resident_bytes"] == 1024
+    assert result["upload_bytes"] == 4096
+    assert result["generation_tokens_per_second"] == 1.0
+    assert result["generated_token_ids"] == [11, 22, 33, 44, 55]
