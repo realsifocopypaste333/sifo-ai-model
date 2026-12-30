@@ -136,3 +136,24 @@ def test_invalid_snapshots_and_demands_are_rejected():
         ))
     with pytest.raises(ValueError, match="cannot be negative"):
         CacheCandidate("bad", MemoryTier.HOST, -1, 1)
+
+
+def test_uma_without_separate_vulkan_heap_uses_host_budget_once():
+    manager = HierarchicalMemoryManager(
+        MemorySnapshot(host_available_bytes=1000, device_budget_bytes=0,
+                       is_uma=True),
+        host_safety_fraction=0,
+        device_safety_fraction=0,
+        disk_reserve_bytes=0,
+    )
+    plan = manager.plan(MemoryDemand(
+        host_staging_bytes=100,
+        device_kv_bytes=200,
+        optional_caches=(
+            CacheCandidate("device-cache", MemoryTier.DEVICE, 300, priority=1),
+        ),
+    ))
+    assert plan.device_budget_bytes == 1000
+    assert plan.admitted_caches == ("device-cache",)
+    assert plan.remaining_host_bytes == 400
+    assert plan.remaining_device_bytes == 400
