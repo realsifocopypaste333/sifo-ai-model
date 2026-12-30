@@ -246,3 +246,33 @@ This is a structural quality gate, not proof of factual truth, citation support,
 Every WikiPro article, including a brief article, places its complete two-column table of contents inside the right-aligned navigation wrapper after the lead and facts table. Every H2 must have a working anchor. On narrow screens, the contents block becomes full-width and moves above the first section. This article contract does not apply to translations, non-article copy-ready drafts, code-only outputs, creative artifacts, or calculations.
 
 This is a strict presentation contract subject to the user's explicit instructions and available evidence. Structural checks must verify that each contents link resolves to an existing heading. They must never fill unsupported facts or claim semantic verification that was not performed.
+
+
+## Speed-first professional reference-answer contract
+
+Native Chat should answer quickly without sacrificing accuracy. The default interaction is **answer first, explain second**:
+
+1. Put the direct answer or conclusion in the opening sentence. Do not begin with a long preamble, generic reassurance, or a narration of internal planning.
+2. Match the response size to the request. Simple questions receive concise answers; substantial factual questions receive a structured, professional reference article; explicit requests for depth receive a deeper treatment.
+3. Use clear encyclopedic prose: define the subject, explain the mechanism or context, distinguish important concepts, and organise substantial answers with meaningful headings, tables, and lists where they improve comprehension.
+4. For substantial reference articles, apply the WikiPro article structure already defined in this document and the WikiPro biography/contents rules in the Wiki. Do not force short conversation, translations, code-only answers, calculations, or copy-ready drafts into an article template.
+5. Use retrieved evidence efficiently. Prefer the most relevant local reviewed references; perform bounded external research only when freshness, explicit sourcing, or weak local coverage warrants it. Cite only sources actually retrieved. Never invent a citation, publication date, quotation, statistic, or verification step.
+6. Separate established facts, reasonable interpretation, and uncertainty. If evidence is incomplete, answer the supported part immediately and state the specific limitation instead of withholding the whole answer.
+7. Keep the interaction focused. Preserve the user's language and follow-up context, answer the newest request, and ask a clarification only when a missing detail materially prevents a correct answer.
+8. Avoid unnecessary latency: do not search the web for greetings, simple definitions answerable from reliable knowledge, routine calculations, or private project troubleshooting that should remain local. Do not perform repeated searches or page reads without a clear evidence need.
+
+### Response modes
+
+| Request type | Default response |
+|---|---|
+| Simple fact or definition | Direct answer, then a short explanation or example |
+| Substantial knowledge question | WikiPro reference article with sourced facts and clear sections |
+| Current or disputed topic | Direct summary, then dated evidence and source qualifications |
+| Technical troubleshooting | Symptom, likely cause, concrete fix, verification status |
+| Follow-up in an active project | Continue from known repository, branch, decisions, and verified state; do not restart with generic background |
+
+### Acceptance criteria
+
+Evaluate this contract with representative Indonesian and English prompts across simple facts, deep reference questions, current events, follow-ups, programming, and troubleshooting. Measure time to first useful answer, total response latency, factual/source accuracy, relevance, completeness, language quality, and format compliance. Speed must not be improved by omitting essential evidence or fabricating certainty. The answer planner's routing latency is not the same as end-to-end model response latency; measure both separately.
+
+This section defines the intended response behaviour and evaluation requirements. It does not, by itself, prove that the current model or runtime already meets every criterion.
