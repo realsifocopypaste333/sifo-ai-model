@@ -1,6 +1,7 @@
 """Real Chromium coverage for the SIFO Web Chat streaming experience."""
 
 import threading
+import time
 
 import pytest
 
@@ -128,17 +129,54 @@ def test_chromium_displays_real_native_inference_answer(monkeypatch):
             page.locator("#prompt").fill(
                 "What is GNU/Linux? Answer in one concise factual sentence."
             )
+            started_at = time.monotonic()
             page.locator("#form").evaluate("(form) => form.requestSubmit()")
             assistant = page.locator("#messages .msg.assistant").last
             expect(assistant).to_be_visible(timeout=30000)
             live_text = assistant.locator(".text")
+
+            page.wait_for_function(
+                """() => {
+                    const nodes = document.querySelectorAll("#messages .msg.assistant .text");
+                    const element = nodes[nodes.length - 1];
+                    if (!element) return false;
+                    const text = (element.innerText || "").trim();
+                    return text.length >= 4 && !text.includes("● ● ●");
+                }""",
+                timeout=300000,
+            )
+            first_visible_seconds = time.monotonic() - started_at
             expect(live_text).not_to_have_class("text stream-live", timeout=300000)
 
             answer_text = live_text.inner_text().strip()
+            total_seconds = time.monotonic() - started_at
             assert len(answer_text) >= 20, (
                 f"real Vulkan chat returned too little visible text: {answer_text!r}"
             )
             assert not answer_text.startswith("Request failed:"), answer_text
             assert not answer_text.startswith("SIFO returned an invalid response"), answer_text
+
+            stored = page.evaluate(
+                """() => JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")"""
+            )
+            assistant_messages = [
+                message
+                for conversation in stored
+                for message in conversation.get("messages", [])
+                if message.get("role") == "assistant"
+            ]
+            assert assistant_messages, "real Vulkan assistant answer was not persisted"
+            assert assistant_messages[-1].get("content", "").strip() == answer_text
+            assert assistant_messages[-1].get("streaming") is not True
+
+            page.reload(wait_until="domcontentloaded")
+            persisted_answer = page.locator("#messages .msg.assistant .text").last
+            expect(persisted_answer).to_be_visible(timeout=30000)
+            expect(persisted_answer).to_have_text(answer_text, timeout=10000)
+            print(
+                "Real Vulkan Web Chat timing: "
+                f"first_visible_token={first_visible_seconds:.3f}s, "
+                f"total_answer={total_seconds:.3f}s"
+            )
         finally:
             browser.close()
