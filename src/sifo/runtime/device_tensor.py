@@ -148,13 +148,16 @@ class DeviceTensorFactory:
         # allocation, not only the logical tensor payload, against live VRAM.
         allocation_nbytes = (nbytes + 3) & ~3
         usage = self.wgpu.BufferUsage.STORAGE | self.wgpu.BufferUsage.COPY_SRC | self.wgpu.BufferUsage.COPY_DST
+
+        # The budget callback acquires the backend lock. Never invoke it while
+        # holding the factory lock: dispatch takes backend -> factory locks.
         reserved = False
-        with self._lock:
-            self._check_open()
-            if callable(self._on_allocate):
-                self._on_allocate(allocation_nbytes)
-                reserved = True
-            try:
+        if callable(self._on_allocate):
+            self._on_allocate(allocation_nbytes)
+            reserved = True
+        try:
+            with self._lock:
+                self._check_open()
                 buffer = self.device.create_buffer(
                     size=allocation_nbytes,
                     usage=usage,
@@ -177,10 +180,10 @@ class DeviceTensorFactory:
                 # could destroy the device between buffer creation and tracking.
                 self._live_tensors[tensor_key] = tensor
                 return tensor
-            except Exception:
-                if reserved and callable(self._on_release):
-                    self._on_release(nbytes)
-                raise
+        except Exception:
+            if reserved and callable(self._on_release):
+                self._on_release(allocation_nbytes)
+            raise
 
     def upload(self, values: Any, *, label: str = "") -> DeviceTensor:
         self._check_open()
