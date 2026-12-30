@@ -456,6 +456,10 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             ),
         )
         tiny_config = {
+            # rope_parameters() needs the same architecture dimensions as the CPU graph.
+            "hidden_size": profile.hidden_size,
+            "num_attention_heads": profile.attention_heads,
+            "head_dim": profile.head_dim,
             "hidden_act": "silu",
             "qk_norm_mode": "full_projection",
             "rope_theta": 500000.0,
