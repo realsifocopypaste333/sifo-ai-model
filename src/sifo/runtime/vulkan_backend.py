@@ -786,6 +786,7 @@ class VulkanComputeBackend:
                     f"safe storage-binding budget is {self.safe_binding_bytes}"
                 )
             self._stats["device_tensor_input_bytes"] += tensor.nbytes
+            self._record_host_staging(tensor.nbytes)
             self._record_transfer("device_tensor", "upload", tensor.nbytes)
             return tensor
 
@@ -1491,6 +1492,7 @@ class VulkanComputeBackend:
             self._weight_cache[cache_key] = (buffer, size)
             self._weight_cache_bytes += size
             self._record_device_high_water()
+            self._record_host_staging(size)
             self._record_transfer("matmul_weight_cached", "upload", size)
             return buffer, None, size
 
