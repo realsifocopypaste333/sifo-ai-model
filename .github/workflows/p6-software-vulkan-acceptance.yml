@@ -104,18 +104,18 @@ jobs:
           MODEL_DB: ${{ runner.temp }}/sifo-p6-software/models/olmo3.sqlite3
         run: |
           set -o pipefail
-          python -u -m sifo.cli model-generate-olmo3 \\
-            --db "$MODEL_DB" \\
-            --prompt "What is SQLite? Explain what it is used for in two or three clear sentences." \\
-            --max-tokens 96 \\
-            --temperature 0 \\
-            --top-k 1 \\
-            --top-p 1 \\
-            --seed 20261230 \\
-            --context-tokens 256 \\
-            --tensor-cache-mib 8 \\
-            --backend vulkan \\
-            --profile-json "$SIFO_HOME/logs/ai-chat-vulkan-profile.json" \\
+          python -u -m sifo.cli model-generate-olmo3 \
+            --db "$MODEL_DB" \
+            --prompt "What is SQLite? Explain what it is used for in two or three clear sentences." \
+            --max-tokens 96 \
+            --temperature 0 \
+            --top-k 1 \
+            --top-p 1 \
+            --seed 20261230 \
+            --context-tokens 256 \
+            --tensor-cache-mib 8 \
+            --backend vulkan \
+            --profile-json "$SIFO_HOME/logs/ai-chat-vulkan-profile.json" \
             2>&1 | tee "$SIFO_HOME/logs/ai-chat-vulkan.log"
           python - "$SIFO_HOME/logs/ai-chat-vulkan.log" <<'PY'
           import json, sys
