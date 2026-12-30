@@ -2344,34 +2344,41 @@ class VulkanComputeBackend:
             }
 
     def close(self) -> None:
-        """Release cache/scratch buffers and the logical wgpu device."""
+        """Release GPU resources without holding the backend lock across tensor callbacks."""
         with self._lock:
             if self._closed:
                 return
-            # Cached weights and scratch buffers may still be referenced by
-            # submitted command buffers. Prove queue completion before
-            # destroying any backend-owned GPU allocation.
+            # Prevent new dispatches/allocations, then release the backend lock
+            # before queue waits and tensor retirement. A tensor close callback
+            # acquires this same lock to release its VRAM reservation.
+            self._closed = True
+        try:
             self._tensor_factory._wait_for_queue()
-            for buffer, _ in self._weight_cache.values():
-                try:
-                    buffer.destroy()
-                except Exception:
-                    pass
+        except Exception:
+            with self._lock:
+                self._closed = False
+            raise
+
+        with self._lock:
+            weight_buffers = tuple(buffer for buffer, _ in self._weight_cache.values())
+            scratch_buffers = tuple(buffer for buffer, _ in self._scratch_buffers.values())
             self._weight_cache.clear()
             self._weight_cache_bytes = 0
             self._bind_group_cache.clear()
-            for buffer, _ in self._scratch_buffers.values():
-                try:
-                    buffer.destroy()
-                except Exception:
-                    pass
             self._scratch_buffers.clear()
-            self._tensor_factory.close()
+
+        for buffer in (*weight_buffers, *scratch_buffers):
             try:
-                self.device.destroy()
+                buffer.destroy()
             except Exception:
                 pass
-            self._closed = True
+        # The queue was synchronized above. Avoid a second wait while the
+        # factory retires tensors and invokes backend allocation callbacks.
+        self._tensor_factory.close(queue_already_idle=True)
+        try:
+            self.device.destroy()
+        except Exception:
+            pass
 
 
 
