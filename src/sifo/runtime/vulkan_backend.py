@@ -2618,6 +2618,7 @@ class VulkanComputeBackend:
                 "weight_cache_limit_bytes": int(self.weight_cache_limit_bytes),
                 "scratch_buffer_bytes": int(sum(size for _, size in self._scratch_buffers.values())),
                 "device_buffer_bytes": self._device_buffer_bytes(),
+                "resident_tensor_bytes": int(self._resident_tensor_bytes),
                 "peak_device_buffer_bytes": int(self._stats.get("peak_device_buffer_bytes", 0)),
                 "peak_host_staging_bytes": int(self._stats.get("peak_host_staging_bytes", 0)),
                 "host_kv_bytes": int(self._stats.get("host_kv_bytes", 0)),
