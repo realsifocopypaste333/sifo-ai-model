@@ -423,6 +423,10 @@ class VulkanComputeBackend:
                 "bind_group_misses": 0,
                 "dispatches": 0,
                 "readback_bytes": 0,
+                "upload_calls": 0,
+                "upload_bytes": 0,
+                "readback_calls": 0,
+                "parameter_upload_bytes": 0,
                 "device_budget_evictions": 0,
                 "model_cache_runtime_fallbacks": 0,
                 "operator_dispatches": 0,
@@ -437,6 +441,7 @@ class VulkanComputeBackend:
                 "device_tensor_input_bytes": 0,
                 "device_tensor_output_bytes": 0,
             }
+            self._telemetry_phase = "unspecified"
             self._pipeline = self._create_pipeline()
             self._operator_pipelines = None
             self._resident_tensor_bytes = 0
@@ -576,6 +581,34 @@ class VulkanComputeBackend:
         self._weight_cache_bytes = 0
         self._bind_group_cache.clear()
 
+    def set_telemetry_phase(self, phase: str) -> None:
+        """Label subsequent transfer counters with a caller-defined phase."""
+        value = str(phase).strip().lower().replace("-", "_")
+        if not value or not value.replace("_", "").isalnum():
+            raise ValueError("telemetry phase must contain only letters, digits, and underscores")
+        with self._lock:
+            self._telemetry_phase = value
+
+    def _record_transfer(self, operator: str, direction: str, nbytes: int) -> None:
+        """Record tensor payload movement without retaining tensor contents."""
+        if direction not in {"upload", "readback"}:
+            raise ValueError("transfer direction must be upload or readback")
+        size = int(nbytes)
+        if size < 0:
+            raise ValueError("transfer byte count cannot be negative")
+        phase = getattr(self, "_telemetry_phase", "unspecified")
+        safe_operator = str(operator).strip().lower().replace("-", "_")
+        if not safe_operator or not safe_operator.replace("_", "").isalnum():
+            safe_operator = "other"
+        self._stats[f"{direction}_calls"] += 1
+        self._stats[f"{direction}_bytes"] = self._stats.get(f"{direction}_bytes", 0) + size
+        self._stats[f"transfer_{phase}_{safe_operator}_{direction}_calls"] = (
+            self._stats.get(f"transfer_{phase}_{safe_operator}_{direction}_calls", 0) + 1
+        )
+        self._stats[f"transfer_{phase}_{safe_operator}_{direction}_bytes"] = (
+            self._stats.get(f"transfer_{phase}_{safe_operator}_{direction}_bytes", 0) + size
+        )
+
     def _dispatch_operator(
         self,
         name: str,
@@ -614,6 +647,7 @@ class VulkanComputeBackend:
                         f"op-input-{index}", array.nbytes, usage
                     )
                     self.queue.write_buffer(buffer, 0, array)
+                    self._record_transfer(name, "upload", array.nbytes)
                     buffers.append(buffer)
                     bind_entries.append({
                         "binding": index,
@@ -649,6 +683,7 @@ class VulkanComputeBackend:
                     self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST,
                 )
                 self.queue.write_buffer(params_buffer, 0, packed_params)
+                self._stats["parameter_upload_bytes"] += packed_params.nbytes
                 bind_entries.append({
                     "binding": len(inputs) + len(output_shapes),
                     "resource": {
@@ -678,6 +713,7 @@ class VulkanComputeBackend:
                         np.frombuffer(raw, dtype=np.float32).reshape(shape).copy()
                     )
                     self._stats["readback_bytes"] += byte_count
+                    self._record_transfer(name, "readback", byte_count)
                 self._stats["dispatches"] += 1
                 self._stats["operator_dispatches"] += 1
                 self._stats[f"operator_{name}_dispatches"] += 1
@@ -714,6 +750,7 @@ class VulkanComputeBackend:
                     f"safe storage-binding budget is {self.safe_binding_bytes}"
                 )
             self._stats["device_tensor_input_bytes"] += tensor.nbytes
+            self._record_transfer("device_tensor", "upload", tensor.nbytes)
             return tensor
 
     def readback_tensor(self, tensor: DeviceTensor) -> np.ndarray:
@@ -723,6 +760,7 @@ class VulkanComputeBackend:
                 raise VulkanBackendError("Vulkan backend is closed")
             result = self._tensor_factory.readback(tensor)
             self._stats["readback_bytes"] += tensor.nbytes
+            self._record_transfer("device_tensor", "readback", tensor.nbytes)
             return result
 
     def dispatch_device_operator(
