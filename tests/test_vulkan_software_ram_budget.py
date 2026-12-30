@@ -3,8 +3,6 @@
 import sys
 import types
 
-import pytest
-
 
 def _make_software_backend(monkeypatch):
     from sifo.runtime import adaptive
