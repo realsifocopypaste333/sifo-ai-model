@@ -64,3 +64,17 @@ def test_transfer_counter_rejects_invalid_direction_and_negative_bytes():
         VulkanComputeBackend._record_transfer(backend, "attention", "copy", 1)
     with pytest.raises(ValueError, match="cannot be negative"):
         VulkanComputeBackend._record_transfer(backend, "attention", "upload", -1)
+
+
+
+def test_operator_latency_and_queue_wait_counters_are_phase_and_operator_scoped():
+    from time import perf_counter
+
+    backend = _counter_backend()
+    VulkanComputeBackend._record_timing(backend, "rms_norm", perf_counter() - 0.001)
+    VulkanComputeBackend._record_queue_wait(backend, "rms_norm", perf_counter() - 0.001)
+
+    assert backend._stats["operator_unspecified_rms_norm_latency_calls"] == 1
+    assert backend._stats["operator_unspecified_rms_norm_latency_us"] > 0
+    assert backend._stats["queue_wait_unspecified_rms_norm_calls"] == 1
+    assert backend._stats["queue_wait_unspecified_rms_norm_us"] > 0
