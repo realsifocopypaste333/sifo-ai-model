@@ -1809,61 +1809,101 @@ class VulkanComputeBackend:
     def matmul_device(
         self,
         left: DeviceTensor,
-        right: DeviceTensor,
+        right: DeviceTensor | np.ndarray,
         *,
         weight_format: str = "float32",
         output_features: int | None = None,
+        cache_key: tuple[Any, ...] | None = None,
     ) -> DeviceTensor:
-        """Multiply resident Vulkan tensors without host upload or readback.
+        """Multiply resident activations by resident or cacheable SQLite weight tiles.
 
-        FP32/BF16 weights are [K,N]. INT8 weights are packed uint32 words:
-        ceil(K*N/4) signed-byte words followed by N FP32 scale words.
-        The output remains a DeviceTensor. This bounded direct-dispatch path
-        rejects oversized bindings rather than silently reading back to CPU.
+        Passing a NumPy BF16/FP32 tile uploads it directly into a bounded Vulkan
+        buffer. When cache_key is supplied, the existing guarded GPU LRU retains
+        that buffer across decode steps. No host activation readback is used.
         """
-        with self._lock, self._hold_device_tensor_lifetimes((left, right)):
+        right_is_tensor = isinstance(right, DeviceTensor)
+        lease = (
+            self._hold_device_tensor_lifetimes((left, right))
+            if right_is_tensor else self._hold_device_tensor_lifetimes((left,))
+        )
+        with self._lock, lease:
             if getattr(self, "_closed", False):
                 raise VulkanBackendError("Vulkan backend is closed")
             if weight_format not in {"float32", "bfloat16", "int8"}:
                 raise ValueError("weight_format must be float32, bfloat16, or int8")
             left.require_device(self.device)
-            right.require_device(self.device)
             if left.dtype != np.dtype(np.float32) or left.ndim != 2:
                 raise ValueError("Vulkan resident MatMul left input must be FP32 [M,K]")
             m, k = map(int, left.shape)
+
+            packed = None
+            if right_is_tensor:
+                right.require_device(self.device)
+                right_buffer = right.buffer
+                right_bytes = int(right.nbytes)
+                right_dtype = right.dtype
+                right_shape = tuple(int(value) for value in right.shape)
+            else:
+                source = np.asarray(right)
+                if source.ndim != 2:
+                    raise ValueError("host weight tiles must be matrices [K,N]")
+                if weight_format == "float32" and source.dtype != np.dtype(np.float32):
+                    raise ValueError("FP32 weight tiles must use float32")
+                if weight_format == "bfloat16" and source.dtype != np.dtype(np.uint16):
+                    raise ValueError("BF16 weight tiles must use uint16 words")
+                if weight_format == "int8" and source.dtype != np.dtype(np.uint16):
+                    raise ValueError("INT8 source weight tiles must use BF16 uint16 words")
+                right_shape = tuple(int(value) for value in source.shape)
+                right_dtype = source.dtype
+                right_buffer, packed, right_bytes = self._weight_buffer(
+                    cache_key, source, weight_format=weight_format,
+                )
+                if packed is not None:
+                    self.queue.write_buffer(right_buffer, 0, packed)
+                    self._record_transfer("matmul_weight_tile", "upload", int(packed.nbytes))
+
             if weight_format == "float32":
-                if right.dtype != np.dtype(np.float32) or right.ndim != 2:
-                    raise ValueError("FP32 resident weights must be FP32 [K,N]")
-                n = int(right.shape[1])
-                if right.shape[0] != k:
+                if right_dtype != np.dtype(np.float32) or len(right_shape) != 2:
+                    raise ValueError("FP32 weights must be FP32 [K,N]")
+                n = int(right_shape[1])
+                if right_shape[0] != k:
                     raise ValueError("resident MatMul K dimensions do not match")
                 format_id = 0
             elif weight_format == "bfloat16":
-                if right.dtype != np.dtype(np.uint16) or right.ndim != 2:
-                    raise ValueError("BF16 resident weights must be uint16 [K,N]")
-                n = int(right.shape[1])
-                if right.shape[0] != k or (k * n) % 2:
-                    raise ValueError("BF16 resident weight shape is invalid or not word aligned")
+                if right_dtype != np.dtype(np.uint16) or len(right_shape) != 2:
+                    raise ValueError("BF16 weights must be uint16 [K,N]")
+                n = int(right_shape[1])
+                if right_shape[0] != k or (k * n) % 2:
+                    raise ValueError("BF16 weight shape is invalid or not word aligned")
                 format_id = 1
             else:
-                if right.dtype != np.dtype(np.uint32) or right.ndim != 1:
-                    raise ValueError("INT8 resident weights must be packed uint32 words")
-                if output_features is None or int(output_features) < 1:
-                    raise ValueError("INT8 resident MatMul requires positive output_features")
-                n = int(output_features)
-                expected_words = (k * n + 3) // 4 + n
-                if right.shape[0] != expected_words:
-                    raise ValueError(f"packed INT8 weight buffer must contain {expected_words} uint32 words")
+                if right_is_tensor:
+                    if right_dtype != np.dtype(np.uint32) or len(right_shape) != 1:
+                        raise ValueError("resident INT8 weights must be packed uint32 words")
+                    if output_features is None or int(output_features) < 1:
+                        raise ValueError("resident INT8 MatMul requires positive output_features")
+                    n = int(output_features)
+                    expected_words = (k * n + 3) // 4 + n
+                    if right_shape[0] != expected_words:
+                        raise ValueError(
+                            f"packed INT8 weight buffer must contain {expected_words} uint32 words"
+                        )
+                else:
+                    n = int(output_features) if output_features is not None else int(right_shape[1])
+                    if right_shape != (k, n):
+                        raise ValueError("INT8 source weight shape does not match MatMul dimensions")
                 format_id = 2
+
             if m < 1 or n < 1 or k < 1:
                 raise ValueError("resident MatMul dimensions must be positive")
             output_bytes = m * n * 4
-            if max(left.nbytes, right.nbytes, output_bytes) > self.safe_binding_bytes:
+            if max(left.nbytes, right_bytes, output_bytes) > self.safe_binding_bytes:
                 raise VulkanBackendError(
                     "resident MatMul tensor exceeds the safe storage-binding budget; "
                     "use resident tiled MatMul"
                 )
-            if (n + 15) // 16 > self._max_workgroups or (m > 1 and (m + 15) // 16 > self._max_workgroups):
+            if ((n + 15) // 16 > self._max_workgroups
+                    or (m > 1 and (m + 15) // 16 > self._max_workgroups)):
                 raise VulkanBackendError("resident MatMul dispatch exceeds Vulkan workgroup limits")
 
             output = self._tensor_factory.empty(
@@ -1882,7 +1922,7 @@ class VulkanComputeBackend:
                     layout=self._pipeline[0],
                     entries=[
                         {"binding": 0, "resource": {"buffer": left.buffer, "offset": 0, "size": left.nbytes}},
-                        {"binding": 1, "resource": {"buffer": right.buffer, "offset": 0, "size": right.nbytes}},
+                        {"binding": 1, "resource": {"buffer": right_buffer, "offset": 0, "size": right_bytes}},
                         {"binding": 2, "resource": {"buffer": output.buffer, "offset": 0, "size": output.nbytes}},
                         {"binding": 3, "resource": {"buffer": params_buffer, "offset": 0, "size": 16}},
                     ],
@@ -1900,7 +1940,7 @@ class VulkanComputeBackend:
                 self._stats["dispatches"] += 1
                 self._stats["matmul_device_dispatches"] += 1
                 self._stats["device_tensor_dispatches"] += 1
-                self._stats["device_tensor_input_bytes"] += left.nbytes + right.nbytes
+                self._stats["device_tensor_input_bytes"] += left.nbytes + right_bytes
                 self._stats["device_tensor_output_bytes"] += output.nbytes
                 return output
             except Exception as exc:
