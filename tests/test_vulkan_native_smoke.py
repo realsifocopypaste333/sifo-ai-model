@@ -440,7 +440,7 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
 
         # P4: run a synthetic four-layer OLMo 3 prefill through the full
         # resident graph and compare against the independent CPU reference.
-        from sifo.runtime.olmo3_native import OLMo3Profile
+        from sifo.runtime.olmo3_native import OLMo3Profile, SQLiteNativeOLMo3Model
         from sifo.runtime.olmo3_device_graph import OLMo3DeviceGraph
         from sifo.runtime.olmo3_graph import (
             OLMo3CPUReferenceGraph, rope_parameters,
@@ -468,7 +468,7 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         tiny_weights = {}
         tiny_norms = {}
         resident_norms = {}
-        resident_matrices = {}
+        tiny_bf16_tiles = {}
         owned_graph_tensors = []
         for layer_index in range(profile.layers):
             prefix = f"model.layers.{layer_index}."
@@ -486,10 +486,7 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
                 matrix = tiny_rng.standard_normal(shape, dtype=np.float32) * 0.12
                 full_name = prefix + name
                 tiny_weights[full_name] = matrix
-                resident_matrices[full_name] = backend.upload_tensor(
-                    np.ascontiguousarray(matrix.T),
-                    label=f"p4-tiny-{layer_index}-{name.rsplit('.', 2)[-2]}",
-                )
+                tiny_bf16_tiles[full_name] = _bf16(matrix)
             for name, width in (
                 ("self_attn.q_norm.weight", 8),
                 ("self_attn.k_norm.weight", 4),
@@ -536,10 +533,23 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             for kind, values in tiny_rope.items()
         }
         owned_graph_tensors.extend(rope_devices.values())
+        # Exercise the real SQLite-native bounded tile projector. The
+        # in-memory tile reader stands in for the SQLite range API while
+        # preserving BF16 source representation and bounded row reads.
+        native_model = object.__new__(SQLiteNativeOLMo3Model)
+        native_model._tensor_shapes = {
+            name: matrix.shape for name, matrix in tiny_weights.items()
+        }
+        native_model.projection_source_itemsize = 2
+        native_model.projection_tile_bytes = 48
+        native_model._projection_tile = (
+            lambda name, start, stop, *, max_read_bytes:
+            tiny_bf16_tiles[name][start:stop]
+        )
         tiny_device = OLMo3DeviceGraph(
             backend, profile,
-            projector=lambda name, hidden: backend.matmul_device(
-                hidden, resident_matrices[name], weight_format="float32",
+            projector=lambda name, hidden: native_model.linear_device(
+                name, hidden, backend=backend,
             ),
             layer_weights=resident_norms,
             rope_frequencies={kind: tensor for kind, tensor in rope_devices.items()},
@@ -563,8 +573,6 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         finally:
             tiny_device.close()
             tiny_hidden.close()
-            for tensor in resident_matrices.values():
-                tensor.close()
 
         greedy = backend.sample_logits(
             np.array([0.5, 1.0, 3.0, 2.0], dtype=np.float32),
