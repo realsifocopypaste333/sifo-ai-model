@@ -1,0 +1,136 @@
+"""GPU-owned tensor handles for Vulkan inference.
+
+A DeviceTensor is a logical view over a wgpu buffer. It deliberately does not
+expose NumPy storage: operators can pass the handle to later GPU dispatches
+without an implicit host readback. Explicit readback is a caller-requested
+debugging/output boundary.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import prod
+from threading import RLock
+from typing import Any
+
+import numpy as np
+
+
+class DeviceTensorError(RuntimeError):
+    """Invalid or expired device tensor."""
+
+
+@dataclass
+class DeviceTensor:
+    """Owned device allocation plus immutable tensor metadata.
+
+    The buffer is owned by this handle. The backend/device must outlive the
+    tensor. Callers must retire queued work before closing a tensor referenced
+    by an in-flight command buffer.
+    """
+
+    buffer: Any
+    shape: tuple[int, ...]
+    dtype: np.dtype
+    nbytes: int
+    device_identity: int
+    label: str = ""
+    _closed: bool = False
+
+    def __post_init__(self) -> None:
+        self.shape = tuple(int(d) for d in self.shape)
+        self.dtype = np.dtype(self.dtype)
+        if not self.shape or any(d <= 0 for d in self.shape):
+            raise DeviceTensorError("device tensor dimensions must be positive")
+        expected = prod(self.shape) * self.dtype.itemsize
+        if expected != int(self.nbytes):
+            raise DeviceTensorError(
+                f"device tensor byte length mismatch: shape/dtype require {expected}, got {self.nbytes}"
+            )
+        if self.dtype.kind not in "fiu":
+            raise DeviceTensorError(f"unsupported device tensor dtype: {self.dtype}")
+        self.nbytes = expected
+
+    @property
+    def ndim(self) -> int:
+        return len(self.shape)
+
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
+    def require_device(self, device: Any) -> None:
+        if self._closed:
+            raise DeviceTensorError("device tensor has been closed")
+        if id(device) != self.device_identity:
+            raise DeviceTensorError("device tensor belongs to a different Vulkan device")
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        destroy = getattr(self.buffer, "destroy", None)
+        if callable(destroy):
+            destroy()
+
+
+class DeviceTensorFactory:
+    """Creates device storage tensors and explicit transfer boundaries."""
+
+    def __init__(self, device: Any, queue: Any, wgpu: Any):
+        self.device = device
+        self.queue = queue
+        self.wgpu = wgpu
+        self._lock = RLock()
+        self._closed = False
+
+    def _check_open(self) -> None:
+        if self._closed:
+            raise DeviceTensorError("device tensor factory has been closed")
+
+    def empty(self, shape: tuple[int, ...], dtype: Any = np.float32, *, label: str = "") -> DeviceTensor:
+        self._check_open()
+        shape = tuple(int(d) for d in shape)
+        dtype = np.dtype(dtype)
+        if not shape or any(d <= 0 for d in shape):
+            raise DeviceTensorError("device tensor dimensions must be positive")
+        if dtype.kind not in "fiu":
+            raise DeviceTensorError(f"unsupported device tensor dtype: {dtype}")
+        nbytes = prod(shape) * dtype.itemsize
+        if nbytes <= 0:
+            raise DeviceTensorError("device tensor allocation must be non-empty")
+        usage = self.wgpu.BufferUsage.STORAGE | self.wgpu.BufferUsage.COPY_SRC | self.wgpu.BufferUsage.COPY_DST
+        with self._lock:
+            self._check_open()
+            buffer = self.device.create_buffer(
+                size=(nbytes + 3) & ~3,
+                usage=usage,
+                label=label or "sifo-device-tensor",
+            )
+        return DeviceTensor(buffer, shape, dtype, nbytes, id(self.device), label)
+
+    def upload(self, values: Any, *, label: str = "") -> DeviceTensor:
+        self._check_open()
+        array = np.ascontiguousarray(values)
+        if array.ndim == 0 or array.dtype.kind not in "fiu":
+            raise DeviceTensorError("upload requires a non-scalar numeric array")
+        tensor = self.empty(tuple(array.shape), array.dtype, label=label)
+        try:
+            with self._lock:
+                self._check_open()
+                self.queue.write_buffer(tensor.buffer, 0, array.tobytes(order="C"))
+            return tensor
+        except Exception:
+            tensor.close()
+            raise
+
+    def readback(self, tensor: DeviceTensor) -> np.ndarray:
+        """Explicitly copy a tensor to host memory; never called implicitly."""
+        tensor.require_device(self.device)
+        with self._lock:
+            self._check_open()
+            raw = self.queue.read_buffer(tensor.buffer, 0, tensor.nbytes)
+        return np.frombuffer(raw, dtype=tensor.dtype).copy().reshape(tensor.shape)
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
