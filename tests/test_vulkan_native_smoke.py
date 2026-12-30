@@ -505,11 +505,13 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             tiny_norms[layer_index] = layer_map
 
         class TinyCheckpoint:
-            config = tiny_config
+            def __init__(self):
+                self.config = tiny_config
 
         class TinyModel:
-            profile = profile
-            checkpoint = TinyCheckpoint()
+            def __init__(self):
+                self.profile = profile
+                self.checkpoint = TinyCheckpoint()
 
             def layer(self, index):
                 return tiny_norms[index]
