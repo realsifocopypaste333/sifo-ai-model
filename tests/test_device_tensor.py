@@ -256,3 +256,58 @@ def test_concurrent_tensor_close_destroys_buffer_and_releases_budget_once():
     assert destroy_calls == [1]
     assert queue_waits == [1]
     assert allocated == released == [tensor.nbytes]
+
+def test_factory_close_cannot_miss_tensor_being_registered_during_allocation():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    entered_create = Event()
+    allow_create = Event()
+
+    class PausingDevice(FakeDevice):
+        def create_buffer(self, *, size, usage, label):
+            entered_create.set()
+            assert allow_create.wait(timeout=5)
+            return super().create_buffer(size=size, usage=usage, label=label)
+
+    factory = DeviceTensorFactory(PausingDevice(), FakeQueue(), FakeWgpu)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        upload_future = pool.submit(
+            factory.upload, np.ones((8,), dtype=np.float32)
+        )
+        assert entered_create.wait(timeout=5)
+        close_future = pool.submit(factory.close)
+        allow_create.set()
+        tensor = upload_future.result(timeout=5)
+        close_future.result(timeout=5)
+
+    assert tensor.closed
+    assert tensor.buffer.destroyed
+    assert factory._live_tensors == {}
+
+
+def test_concurrent_tensor_close_and_factory_shutdown_do_not_deadlock():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    factory = DeviceTensorFactory(FakeDevice(), FakeQueue(), FakeWgpu)
+    tensor = factory.upload(np.ones((16,), dtype=np.float32))
+    start = Barrier(2)
+
+    def close_tensor():
+        start.wait(timeout=5)
+        tensor.close()
+
+    def close_factory():
+        start.wait(timeout=5)
+        factory.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(close_tensor)
+        second = pool.submit(close_factory)
+        first.result(timeout=5)
+        second.result(timeout=5)
+
+    assert tensor.closed
+    assert tensor.buffer.destroyed
+    assert factory._live_tensors == {}
