@@ -2,7 +2,7 @@
 
 > **Mandatory inference backend policy:** Prefer a compatible physical Vulkan GPU; only when none exists, use Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan remains the compute API. Never switch model arithmetic to ordinary CPU, OpenGL or SwiftShader. If Mesa Vulkan is unavailable or Vulkan admission/dispatch fails, stop with a clear diagnostic. CPU remains for SQLite/file I/O, bounded staging, tokenization/control flow and independent reference tests.
 
-Implemented: src/sifo/runtime/adaptive.py provides deterministic admission planning from injected hardware measurements, KV-cache estimation, separate host/device budgets, shared UMA admission, safety margins, CPU hardware-compatibility fallback only when host capacity fits, and explicit rejection.
+Implemented: src/sifo/runtime/adaptive.py provides deterministic Vulkan admission planning from injected hardware measurements, KV-cache estimation, separate host/device budgets, shared UMA admission, safety margins, and explicit rejection. It never selects CPU model arithmetic; when physical Vulkan is absent, the caller must initialize Mesa Lavapipe/llvmpipe and pass its working budget.
 
 Implemented: src/sifo/runtime/tiling.py estimates A/B/C scratch buffers for matrix tiles, element sizes, workspace and optional double buffering.
 
