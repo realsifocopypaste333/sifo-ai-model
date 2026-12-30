@@ -127,52 +127,66 @@ class OLMo3DeviceGraph:
 
     def _run_layer(self, index: int, hidden: DeviceTensor, position: int) -> DeviceTensor:
         p = self.profile
-        prefix = "self_attn."
-        residual = hidden
-        q0 = self._project(index, prefix + "q_proj", hidden)
-        k0 = self._project(index, prefix + "k_proj", hidden)
-        v0 = self._project(index, prefix + "v_proj", hidden)
-        qn = self.backend.rms_norm_device(
-            q0, self._weight(index, prefix + "q_norm.weight"), p.rms_norm_eps
-        )
-        kn = self.backend.rms_norm_device(
-            k0, self._weight(index, prefix + "k_norm.weight"), p.rms_norm_eps
-        )
-        q = self._reshape(qn, (hidden.shape[0], p.attention_heads, p.head_dim))
-        k = self._reshape(kn, (hidden.shape[0], p.kv_heads, p.head_dim))
-        v = self._reshape(v0, (hidden.shape[0], p.kv_heads, p.head_dim))
-        kind = p.layer_types[index]
-        q_rope, k_rope = self.backend.apply_rope_device(
-            q, k, self.rope_frequencies[kind],
-            start_position=position,
-            attention_factor=self.rope_attention_factors[kind],
-        )
-        k16 = self.backend.cast_device(k_rope, np.float16)
-        v16 = self.backend.cast_device(v, np.float16)
-        cache = self._caches[index]
-        cache.append(k16, v16, start_position=position)
-        context = cache.attend(
-            q_rope, num_query_heads=p.attention_heads,
-            query_start_position=position,
-            sliding_window=p.sliding_window if kind == "sliding_attention" else None,
-        )
-        context2d = self._reshape(context, (hidden.shape[0], p.hidden_size))
-        attention = self._project(index, prefix + "o_proj", context2d)
-        attention_norm = self.backend.rms_norm_device(
-            attention, self._weight(index, "post_attention_layernorm.weight"),
-            p.rms_norm_eps,
-        )
-        residual_out = self.backend.add_device(residual, attention_norm)
-        gate = self._project(index, "mlp.gate_proj", residual_out)
-        up = self._project(index, "mlp.up_proj", residual_out)
-        activated = self.backend.silu_device(gate)
-        gated = self.backend.multiply_device(activated, up)
-        mlp = self._project(index, "mlp.down_proj", gated)
-        mlp_norm = self.backend.rms_norm_device(
-            mlp, self._weight(index, "post_feedforward_layernorm.weight"),
-            p.rms_norm_eps,
-        )
-        return self.backend.add_device(residual_out, mlp_norm)
+        owned: list[DeviceTensor] = []
+        result = None
+
+        def own(tensor: DeviceTensor) -> DeviceTensor:
+            owned.append(tensor)
+            return tensor
+
+        try:
+            prefix = "self_attn."
+            q0 = own(self._project(index, prefix + "q_proj", hidden))
+            k0 = own(self._project(index, prefix + "k_proj", hidden))
+            v0 = own(self._project(index, prefix + "v_proj", hidden))
+            qn = own(self.backend.rms_norm_device(
+                q0, self._weight(index, prefix + "q_norm.weight"), p.rms_norm_eps
+            ))
+            kn = own(self.backend.rms_norm_device(
+                k0, self._weight(index, prefix + "k_norm.weight"), p.rms_norm_eps
+            ))
+            q = own(self._reshape(qn, (hidden.shape[0], p.attention_heads, p.head_dim)))
+            k = own(self._reshape(kn, (hidden.shape[0], p.kv_heads, p.head_dim)))
+            v = own(self._reshape(v0, (hidden.shape[0], p.kv_heads, p.head_dim)))
+            kind = p.layer_types[index]
+            q_rope, k_rope = self.backend.apply_rope_device(
+                q, k, self.rope_frequencies[kind],
+                start_position=position,
+                attention_factor=self.rope_attention_factors[kind],
+            )
+            own(q_rope)
+            own(k_rope)
+            k16 = own(self.backend.cast_device(k_rope, np.float16))
+            v16 = own(self.backend.cast_device(v, np.float16))
+            cache = self._caches[index]
+            cache.append(k16, v16, start_position=position)
+            context = own(cache.attend(
+                q_rope, num_query_heads=p.attention_heads,
+                query_start_position=position,
+                sliding_window=p.sliding_window if kind == "sliding_attention" else None,
+            ))
+            context2d = own(self._reshape(context, (hidden.shape[0], p.hidden_size)))
+            attention = own(self._project(index, prefix + "o_proj", context2d))
+            attention_norm = own(self.backend.rms_norm_device(
+                attention, self._weight(index, "post_attention_layernorm.weight"),
+                p.rms_norm_eps,
+            ))
+            residual_out = own(self.backend.add_device(hidden, attention_norm))
+            gate = own(self._project(index, "mlp.gate_proj", residual_out))
+            up = own(self._project(index, "mlp.up_proj", residual_out))
+            activated = own(self.backend.silu_device(gate))
+            gated = own(self.backend.multiply_device(activated, up))
+            mlp = own(self._project(index, "mlp.down_proj", gated))
+            mlp_norm = own(self.backend.rms_norm_device(
+                mlp, self._weight(index, "post_feedforward_layernorm.weight"),
+                p.rms_norm_eps,
+            ))
+            result = own(self.backend.add_device(residual_out, mlp_norm))
+            return result
+        finally:
+            for tensor in reversed(owned):
+                if tensor is not result and not tensor.closed:
+                    tensor.close()
 
     def forward(self, hidden: DeviceTensor, *, start_position: int | None = None) -> DeviceTensor:
         """Run one causal prefill chunk; return final-layer hidden states on-device."""
