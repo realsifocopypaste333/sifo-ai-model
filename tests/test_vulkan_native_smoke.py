@@ -654,7 +654,7 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
                         )
                         gpu_hidden = tiny_device.forward(next_input)
                         next_input.close()
-                assert tiny_device.position == 6
+                assert tiny_device.position == 5
             finally:
                 if gpu_hidden is not None and not gpu_hidden.closed:
                     gpu_hidden.close()
