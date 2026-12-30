@@ -2385,7 +2385,7 @@ _ATTENTION_WGSL = r"""
 struct Params {
     q_tokens: u32, k_tokens: u32, q_heads: u32, kv_heads: u32,
     dim: u32, query_start: u32, key_start: u32, window: u32,
-    layout: u32, cache_start_slot: u32, capacity: u32, pad: u32
+    cache_mode: u32, cache_start_slot: u32, capacity: u32, pad: u32
 };
 @group(0) @binding(0) var<storage, read> q: array<f32>;
 @group(0) @binding(1) var<storage, read> k: array<u32>;
@@ -2400,7 +2400,7 @@ var<workgroup> output_accumulator: array<f32, 256>;
 var<workgroup> state: array<f32, 5>;
 
 fn cache_base(kv_head: u32, key_index: u32) -> u32 {
-    if (p.layout == 1u) {
+    if (p.cache_mode == 1u) {
         let slot = (p.cache_start_slot + key_index) % p.capacity;
         return (slot * p.kv_heads + kv_head) * p.dim;
     }
