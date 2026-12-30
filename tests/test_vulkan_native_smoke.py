@@ -643,7 +643,7 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
                     if decode_index < 2:
                         gpu_hidden.close()
                         cpu_hidden = tiny_cpu_generation.forward_token(
-                            actual_token, tiny_cpu_generation.cache.length(0),
+                            actual_token, tiny_cpu_generation.kv.length(0),
                         )[None, :]
                         next_input = backend.upload_tensor(
                             token_embeddings[actual_token:actual_token + 1],
