@@ -40,6 +40,7 @@ jobs:
             --download-cache "$SIFO_HOME/downloads/huggingface"
       - name: Run a real model chat prompt through Vulkan
         run: |
+          set -o pipefail
           python -m sifo.cli model-generate-olmo3 \
             --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
             --prompt "What is GNU/Linux OS? Answer clearly and briefly." \
