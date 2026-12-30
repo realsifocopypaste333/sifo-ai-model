@@ -10,9 +10,27 @@ Only the absence of a usable physical Vulkan GPU permits software-adapter select
 
 ## Current status
 
-**PARTIAL PASS — not complete.** The previous full-checkpoint run covers SQLite integrity, final hidden-state/logits parity and deterministic generated-token parity. Follow-up code now adds all-layer intermediate parity capture, physical-first/Mesa-second adapter selection, fail-closed Vulkan adapter policy, fault-propagation unit tests, and cold/warm prefill, decode/sampling timing, and per-token transfer/dispatch/queue-wait attribution.
+<badge color="success">PASS — P6-SOFTWARE</badge>
 
-The full-checkpoint runner now includes four injected Vulkan failures with a CPU-arithmetic guard, resident-allocation accounting, repeated successful sessions, exception/cancellation cleanup, all-layer parity, and cold/warm prefill plus decode/sampling performance measurements. These gates are implemented but not yet accepted: the exact current commit's workflow must pass and its artifact must show all 16 layer matches, four fault-injection passes, stable lifecycle accounting, and adequate benchmark samples. Do not claim P6 complete before that evidence exists.
+The full-checkpoint Mesa software-Vulkan qualification passed on source commit
+`d0d33b5a231d31917df27c1c819a10f3a262ddef`, GitHub Actions run
+[52750533197](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52750533197).
+
+- All 16 transformer layers, final hidden states, logits, and five generated
+  token IDs matched the pinned CPU reference.
+- Mesa Vulkan / llvmpipe was selected; no physical-GPU qualification is claimed.
+- Missing-kernel, allocation, dispatch, and device-loss fault injections passed
+  without CPU model-arithmetic fallback.
+- Repeated sessions, cancellation, exception cleanup, and resident-tensor
+  accounting passed.
+- Cold/warm prefill, decode/sampling p50/p95, throughput, and per-token
+  transfer/dispatch/queue-wait attribution were recorded.
+
+Benchmark results are software-driver observations only: cold/warm prefill
+36.17/35.76 s, decode p50/p95 13.15/13.26 s (4 samples), sampling p50/p95
+2.44/2.47 s (5 samples), and five-token generation at approximately
+0.04964 tokens/s. This is not physical-GPU acceleration or performance
+qualification. Subsequent SIFO checks passed with 670 tests and 2 skips.
 
 ## Entry points
 
