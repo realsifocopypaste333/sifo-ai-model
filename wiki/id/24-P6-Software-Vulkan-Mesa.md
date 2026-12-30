@@ -10,9 +10,27 @@ Hanya ketiadaan GPU Vulkan fisik yang berfungsi yang mengizinkan pemilihan adapt
 
 ## Status saat ini
 
-**PARTIAL PASS — belum selesai.** Pengujian full-checkpoint sebelumnya mencakup integritas SQLite, parity hidden state/logits akhir, dan parity token generasi deterministik. Kode tindak lanjut kini menambahkan pengambilan parity intermediate seluruh layer, pemilihan adapter fisik lebih dahulu lalu Mesa, kebijakan Vulkan fail-closed, tes propagasi fault, serta pengukuran prefill cold/warm dan timing decode/sampling.
+<badge color="success">PASS — P6-SOFTWARE</badge>
 
-Runner full-checkpoint kini mencakup empat fault Vulkan yang diinjeksi dengan pelindung komputasi model CPU, pencatatan alokasi resident, sesi generasi berulang, cleanup exception/cancellation, parity seluruh layer, serta pengukuran performa prefill cold/warm, decode/sampling, dan atribusi transfer/dispatch/queue-wait per token. Gerbang tersebut sudah diimplementasikan tetapi belum diterima: workflow pada commit terbaru harus lulus dan artefaknya harus menunjukkan 16 layer cocok, empat fault injection lulus, pencatatan lifecycle stabil, serta jumlah sampel benchmark memadai. Jangan menyatakan P6 selesai sebelum bukti itu tersedia.
+Kualifikasi full-checkpoint Mesa software Vulkan lulus pada source commit
+`d0d33b5a231d31917df27c1c819a10f3a262ddef`, GitHub Actions run
+[52750533197](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52750533197).
+
+- Seluruh 16 layer transformer, hidden state akhir, logits, dan lima token
+  generasi cocok dengan referensi CPU yang dipatok.
+- Mesa Vulkan / llvmpipe berhasil dipilih; tidak ada klaim kualifikasi GPU fisik.
+- Fault missing-kernel, allocation, dispatch, dan device-loss lulus tanpa
+  fallback komputasi model CPU.
+- Sesi berulang, cancellation, cleanup exception, dan pencatatan tensor
+  resident lulus.
+- Pengukuran prefill cold/warm, decode/sampling p50/p95, throughput, serta
+  atribusi transfer/dispatch/queue-wait per token berhasil direkam.
+
+Hasil benchmark hanya pengamatan software-driver: prefill cold/warm
+36,17/35,76 detik, decode p50/p95 13,15/13,26 detik (4 sampel), sampling
+p50/p95 2,44/2,47 detik (5 sampel), dan generasi lima token sekitar
+0,04964 token/detik. Ini bukan kualifikasi akselerasi atau performa GPU fisik.
+Pemeriksaan SIFO berikutnya juga lulus dengan 670 tes dan 2 dilewati.
 
 ## Titik masuk
 
