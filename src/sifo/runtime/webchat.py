@@ -462,16 +462,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  <div class="setting-group">
   <div class="group-title">AI GENERATION</div>
   <label class="setting"><span>Temperature</span><input id="temp" type="number" min="0" max="2" step=".1" value="0"></label>
-  <label class="setting"><span>Repeat penalty</span><input id="repeatPenalty" type="number" min="1" max="2" step=".01" value="1.15"></label>
-  <label class="setting"><span>Context window (tokens)<small>1–65,536; actual limit is also bounded by the server and model</small></span><input id="contextTokens" type="number" min="1" max="65536" step="128" value="4096"></label>
-  <label class="setting"><span>Maximum new tokens</span><input id="tokens" type="number" min="1" max="8192" step="16" value="512"></label>
-  <label class="setting"><span>Temperature</span><input id="temp" type="number" min="0" max="2" step=".1" value="0"></label>
   <label class="setting"><span>Top-k<small>0 disables top-k filtering</small></span><input id="topK" type="number" min="0" max="1000" step="1" value="50"></label>
   <label class="setting"><span>Top-p</span><input id="topP" type="number" min=".01" max="1" step=".01" value=".95"></label>
   <label class="setting"><span>Repeat penalty</span><input id="repeatPenalty" type="number" min="1" max="2" step=".01" value="1.15"></label>
   <label class="setting"><span>Repeat last-N tokens<small>0 disables repetition penalty history</small></span><input id="repeatLastN" type="number" min="0" max="4096" step="1" value="64"></label>
   <label class="setting"><span>Random seed<small>-1 uses a non-fixed seed</small></span><input id="seed" type="number" min="-1" max="4294967295" step="1" value="-1"></label>
- </div>
+  <label class="setting"><span>Context window (tokens)<small>1–65,536; actual limit is also bounded by the server and model</small></span><input id="contextTokens" type="number" min="1" max="65536" step="128" value="4096"></label>
+  <label class="setting"><span>Maximum new tokens</span><input id="tokens" type="number" min="1" max="8192" step="16" value="512"></label>>
  <div class="setting-group">
    <div class="group-title">CONTINUOUS LEARNING & KNOWLEDGE MEMORY</div>
    <p class="settings-intro">Only items you save manually or explicitly opt into auto-saving enter local SQLite memory. New sources remain unverified until you review them. This does not retrain model weights.</p>
