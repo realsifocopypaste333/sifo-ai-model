@@ -232,3 +232,63 @@ def test_backend_close_preserves_buffers_when_queue_completion_fails():
     assert not backend._closed
     assert backend._weight_cache["weight"][0] is weight
     assert backend._scratch_buffers["activation"][0] is scratch
+
+
+def test_device_budget_eviction_waits_for_queue_before_destroying_weight_buffer():
+    events = []
+
+    class TrackingBuffer:
+        def destroy(self):
+            events.append("buffer-destroy")
+
+    class TrackingFactory:
+        def _wait_for_queue(self):
+            events.append("queue-idle")
+
+    backend = SimpleNamespace(
+        device_allocation_limit_bytes=64,
+        _weight_cache_bytes=64,
+        _resident_tensor_bytes=0,
+        _scratch_buffers={},
+        _weight_cache={"weight": (TrackingBuffer(), 64)},
+        _stats={"weight_cache_evictions": 0, "device_budget_evictions": 0},
+        _bind_group_cache={"group": object()},
+        _tensor_factory=TrackingFactory(),
+    )
+    backend._device_buffer_bytes = lambda: (
+        backend._weight_cache_bytes + backend._resident_tensor_bytes
+        + sum(size for _, size in backend._scratch_buffers.values())
+    )
+
+    VulkanComputeBackend._make_device_room(backend, 32)
+
+    assert events == ["queue-idle", "buffer-destroy"]
+    assert backend._weight_cache == {}
+    assert backend._weight_cache_bytes == 0
+
+
+def test_weight_demotion_waits_for_queue_before_destroying_model_buffers():
+    events = []
+
+    class TrackingBuffer:
+        def destroy(self):
+            events.append("buffer-destroy")
+
+    class TrackingFactory:
+        def _wait_for_queue(self):
+            events.append("queue-idle")
+
+    backend = SimpleNamespace(
+        _model_cache_policy={("model", "fp32"): (64, True)},
+        _weight_cache={("model", "layer0"): (TrackingBuffer(), 64)},
+        _weight_cache_bytes=64,
+        _stats={"weight_cache_evictions": 0, "device_budget_evictions": 0},
+        _bind_group_cache={"group": object()},
+        _tensor_factory=TrackingFactory(),
+    )
+
+    VulkanComputeBackend._demote_resident_model_weights(backend, ("model",))
+
+    assert events == ["queue-idle", "buffer-destroy"]
+    assert backend._weight_cache == {}
+    assert backend._weight_cache_bytes == 0
