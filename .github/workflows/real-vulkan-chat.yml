@@ -18,6 +18,7 @@ jobs:
       WGPU_BACKEND_TYPE: Vulkan
       SIFO_VULKAN_ALLOW_SOFTWARE: "1"
       SIFO_REQUIRE_VULKAN: "1"
+      PYTHONUNBUFFERED: "1"
     steps:
       - name: Check out selected branch
         uses: actions/checkout@v4
@@ -41,7 +42,9 @@ jobs:
       - name: Run a real model chat prompt through Vulkan
         run: |
           set -o pipefail
-          python -m sifo.cli model-generate-olmo3 \
+          echo "[SIFO] Starting real OLMo 3 chat; Python output is unbuffered."
+          echo "[SIFO] Live SIFO_PROGRESS events and generated text will appear below."
+          python -u -m sifo.cli model-generate-olmo3 \
             --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
             --prompt "What is GNU/Linux OS? Answer clearly and briefly." \
             --max-tokens 32 \
