@@ -98,12 +98,10 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
             from sifo.runtime.vulkan_backend import VulkanComputeBackend
             probe = VulkanComputeBackend()
         except Exception as exc:
-            if str(exc).strip() == "no Vulkan adapter was returned":
-                log("No compatible physical Vulkan adapter is available; CPU inference is permitted.")
-                return None, {"selected": False, "reason": "cpu_only_hardware"}
             raise RuntimeError(
-                "Cannot authorize CPU inference: Vulkan hardware detection failed safely: "
-                f"{exc}"
+                "Cannot authorize CPU model inference: P6 requires a Vulkan adapter; "
+                "physical-GPU absence must select Mesa Lavapipe/llvmpipe, not CPU arithmetic. "
+                f"Vulkan selection failed: {exc}"
             ) from exc
         else:
             probe.close()
@@ -175,18 +173,17 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
         # is an operational error, not permission to silently run model math
         # on the CPU.
         no_adapter = str(exc).strip() == "no Vulkan adapter was returned"
-        if mode == "auto" and not require_vulkan and no_adapter:
-            log(
-                "No compatible physical Vulkan compute adapter is available; "
-                "using the CPU hardware-compatibility backend."
+        if no_adapter:
+            detail = (
+                "No Vulkan adapter was returned. Install/enable Mesa Vulkan Lavapipe "
+                "when no physical Vulkan GPU is available; CPU model-arithmetic fallback "
+                "is disabled."
             )
-            return None, {
-                "selected": False,
-                "reason": "no_compatible_vulkan_adapter",
-                "requested_mode": mode,
-                "fallback": "cpu",
-            }
-        raise RuntimeError(f"Vulkan is required but unavailable or unsafe: {exc}") from exc
+        else:
+            detail = f"Vulkan adapter selection or execution failed: {exc}"
+        raise RuntimeError(
+            f"Vulkan is required but unavailable or unsafe: {detail}"
+        ) from exc
 
 
 def main() -> None:
