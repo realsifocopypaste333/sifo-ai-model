@@ -10,7 +10,7 @@
     {
       "source": "docs/ADAPTIVE-RUNTIME.md",
       "translation": "docs/id/ADAPTIVE-RUNTIME.md",
-      "source_blob_sha": "22e61ae0b5d7c83bc44ca24a7d8fc5f3048f29d4"
+      "source_blob_sha": "b5d791b488549f0e245e8ad19a00c4e0a33166ac"
     },
     {
       "source": "docs/ANSWER-ORCHESTRATION.md",
@@ -20,7 +20,7 @@
     {
       "source": "docs/ARCHITECTURE.md",
       "translation": "docs/id/ARCHITECTURE.md",
-      "source_blob_sha": "e8e067a07918b2568af522a166056a3fe9b4456b"
+      "source_blob_sha": "eae324be7ae81097ceb4ecb3d04e9c4767389862"
     },
     {
       "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
@@ -55,7 +55,7 @@
     {
       "source": "docs/INFERENCE-PIPELINE.md",
       "translation": "docs/id/INFERENCE-PIPELINE.md",
-      "source_blob_sha": "526ca6a9f99b48bdbf4e3c063b127a1153fb4b77"
+      "source_blob_sha": "24d7489bd1b81f187a91653069d13fe3cb49b8fa"
     },
     {
       "source": "docs/LEARNING-PIPELINE.md",
@@ -75,7 +75,7 @@
     {
       "source": "docs/MEMORY-BUDGET.md",
       "translation": "docs/id/MEMORY-BUDGET.md",
-      "source_blob_sha": "50f6242e0fdfd419ef97a8c6b3537b19c56ddfaf"
+      "source_blob_sha": "0613db83bf5f60f87186b0f50090efa9fe725d85"
     },
     {
       "source": "docs/models/OLMO3-1B-OLLAMA.md",
@@ -85,27 +85,27 @@
     {
       "source": "docs/MOLMO3-4B-PORTING.md",
       "translation": "docs/id/MOLMO3-4B-PORTING.md",
-      "source_blob_sha": "6bfea32c02e0c29ef7fb8e7d03b05dce60596abb"
+      "source_blob_sha": "fc223ede565aababa92f4c8f7bcd2663b6cad677"
     },
     {
       "source": "docs/OLLAMA-COMPATIBILITY.md",
       "translation": "docs/id/OLLAMA-COMPATIBILITY.md",
-      "source_blob_sha": "fac92a94f79025e140d4920b6e9c1f58438dd15f"
+      "source_blob_sha": "b5d00893fd1e8a9ed71833edd422aa881409535b"
     },
     {
       "source": "docs/OLLAMA-INTEGRATION.md",
       "translation": "docs/id/OLLAMA-INTEGRATION.md",
-      "source_blob_sha": "251911d3ac3f1f8edae7d6889b74b6c429070770"
+      "source_blob_sha": "974d9de1a3652779e2c08e68b3e0a2c92510ec71"
     },
     {
       "source": "docs/OLMO-1B-SQLITE-PIPELINE.md",
       "translation": "docs/id/OLMO-1B-SQLITE-PIPELINE.md",
-      "source_blob_sha": "20986eee1e81526553f20f55a72955854e3b9019"
+      "source_blob_sha": "bcfb59c7cf4db2ab2a574c5f65451be17e0aae6d"
     },
     {
       "source": "docs/OLMO-INFERENCE.md",
       "translation": "docs/id/OLMO-INFERENCE.md",
-      "source_blob_sha": "6211bdfc3c9a9403438eea7a3f8787e8d976b172"
+      "source_blob_sha": "bfc90156ddff2e93c15d674532d850c1ae18ef65"
     },
     {
       "source": "docs/OPERATIONS.md",
@@ -120,7 +120,7 @@
     {
       "source": "docs/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md",
       "translation": "docs/id/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md",
-      "source_blob_sha": "ab805145cb67a36343be7e4f1e4bac198d559b6e"
+      "source_blob_sha": "8d89b4cea802a977fb209a745b88d4531e678c1d"
     },
     {
       "source": "docs/SKILL-PLUGIN-SYSTEM.md",
@@ -145,22 +145,22 @@
     {
       "source": "docs/TIERED-STORAGE-AND-MEMORY.md",
       "translation": "docs/id/TIERED-STORAGE-AND-MEMORY.md",
-      "source_blob_sha": "622bdde7601229642cbf3d841b7be11f8fc9c142"
+      "source_blob_sha": "3e02a78ba5d336e7626c34f3e32dbdffb2fde8f6"
     },
     {
       "source": "docs/UNIVERSAL-MODEL-FACTORY.md",
       "translation": "docs/id/UNIVERSAL-MODEL-FACTORY.md",
-      "source_blob_sha": "42d8f199d413dcd6ae6aa7f31c524c05fab9ad50"
+      "source_blob_sha": "0a22f70dc0deaed66114ce99020c50c332e5b40a"
     },
     {
       "source": "docs/VULKAN-SHADER-SPEC.md",
       "translation": "docs/id/VULKAN-SHADER-SPEC.md",
-      "source_blob_sha": "7b979e4e9cf6d1dd0152bcd681d04ce61b0cbe0f"
+      "source_blob_sha": "bb91c0ad8d0b60c9b1ca197a1c016e218b386da8"
     },
     {
       "source": "docs/VULKAN-SQLITE-RUNTIME.md",
       "translation": "docs/id/VULKAN-SQLITE-RUNTIME.md",
-      "source_blob_sha": "9dc477ade7a28d706fb2a658fd5d6ac2faf85c53"
+      "source_blob_sha": "54d73d3d6b9e5f9aedbbfed5ac82f2c5c7332287"
     },
     {
       "source": "docs/WEBCHAT-SETTINGS.md",
@@ -175,12 +175,12 @@
     {
       "source": "README.md",
       "translation": "README.id.md",
-      "source_blob_sha": "94d5194ac3d5391802bed919416c2be88ccf0c8e"
+      "source_blob_sha": "8c165b52de78fa18b52400c2eb7d108e2a844d49"
     },
     {
       "source": "ROADMAP.md",
       "translation": "ROADMAP.id.md",
-      "source_blob_sha": "8b699b3c45ef091433b221dbf1579f8070ccbc08"
+      "source_blob_sha": "2cec948a047d45dbcca315dc848db1141078bc3d"
     },
     {
       "source": "SECURITY.md",
@@ -200,12 +200,12 @@
     {
       "source": "wiki/_Sidebar.md",
       "translation": "wiki/id/_Sidebar.md",
-      "source_blob_sha": "b872a95f516640cbf3c42dddd27994098303450f"
+      "source_blob_sha": "e4958b7c51d406ce85de4159dbf350ca59755e5f"
     },
     {
       "source": "wiki/01-Project-Overview.md",
       "translation": "wiki/id/01-Gambaran-Umum-Proyek.md",
-      "source_blob_sha": "70c7ccac4d0629c6fa2e613ace1d87b4e483dca2"
+      "source_blob_sha": "b80c43cff3ded84ad20be9c3d4533c301e09adf0"
     },
     {
       "source": "wiki/02-Getting-Started.md",
@@ -215,7 +215,7 @@
     {
       "source": "wiki/03-Installation-and-Operations.md",
       "translation": "wiki/id/03-Instalasi-dan-Operasional.md",
-      "source_blob_sha": "1c3fba44ce71056a130ebc72674223f798e904a6"
+      "source_blob_sha": "ca4f66eb1f38336af0d24b9d0f06ff99dd35ede8"
     },
     {
       "source": "wiki/04-Model-Storage-and-Packages.md",
@@ -225,7 +225,7 @@
     {
       "source": "wiki/05-Inference-and-Architecture.md",
       "translation": "wiki/id/05-Inferensi-dan-Arsitektur.md",
-      "source_blob_sha": "28e686ddd1ec92b4c3687f500483d33552377b23"
+      "source_blob_sha": "378f6d89e52b0b0d526fec20a3f17113193be4fd"
     },
     {
       "source": "wiki/06-Web-and-Media-Search.md",
@@ -250,12 +250,12 @@
     {
       "source": "wiki/10-Future-Designs-and-Roadmap.md",
       "translation": "wiki/id/10-Rancangan-Masa-Depan-dan-Peta-Jalan.md",
-      "source_blob_sha": "21c35a6f0c9b52eb2699edd8e819526abf533ac8"
+      "source_blob_sha": "f3579b951e65b0cf4b932768a317e0b46b0e4ad9"
     },
     {
       "source": "wiki/11-Troubleshooting.md",
       "translation": "wiki/id/11-Pemecahan-Masalah.md",
-      "source_blob_sha": "81e4827c17cbc034cfca198ae4e9a89a48b6cfac"
+      "source_blob_sha": "5eea7c878c4f711febdfc32736e4c3dd75eadf74"
     },
     {
       "source": "wiki/12-Glossary.md",
@@ -265,12 +265,12 @@
     {
       "source": "wiki/13-Engineering-Reference-Index.md",
       "translation": "wiki/id/13-Indeks-Referensi-Rekayasa.md",
-      "source_blob_sha": "d091228a9eb0fc4022ac26a7a40f2d5a1597403b"
+      "source_blob_sha": "16b942adadf753ab02455bd2d712bfe50e3951d3"
     },
     {
       "source": "wiki/14-Why-SIFO-Is-Different.md",
       "translation": "wiki/id/14-Mengapa-SIFO-Berbeda.md",
-      "source_blob_sha": "83bbb4348f67518ebf4bafdac47a0ad1fe308526"
+      "source_blob_sha": "863f7580abbe74b40063eafdc436ed7f7163999b"
     },
     {
       "source": "wiki/15-SQLite-Git-Orchestration.md",
@@ -285,7 +285,7 @@
     {
       "source": "wiki/17-Building-SIFO-from-Scratch.md",
       "translation": "wiki/id/17-Membangun-SIFO-dari-Nol.md",
-      "source_blob_sha": "d975bef4f01898884ca8f7903a88acfc28f37b1a"
+      "source_blob_sha": "fde85e165e57f76005bd76b0ed6523cce60fae22"
     },
     {
       "source": "wiki/18-Continuous-Learning-and-Knowledge-Memory.md",
@@ -300,7 +300,7 @@
     {
       "source": "wiki/20-Settings-and-Configuration.md",
       "translation": "wiki/id/20-Pengaturan-dan-Konfigurasi.md",
-      "source_blob_sha": "16464e16851954265daf1d464753ad788039358e"
+      "source_blob_sha": "cf4e03a7cec0b5bb5256586f4be77429522d39a1"
     },
     {
       "source": "wiki/21-Licenses-and-Third-Party-Notices.md",
@@ -315,7 +315,7 @@
     {
       "source": "wiki/Home.md",
       "translation": "wiki/id/Home.md",
-      "source_blob_sha": "3b2f3faa8b5d8a4468b299f3a94b43e57e2a220b"
+      "source_blob_sha": "b1bb43de84a1ddd69b23b4175d50ac13763da8db"
     },
     {
       "source": "workflows/README.md",
