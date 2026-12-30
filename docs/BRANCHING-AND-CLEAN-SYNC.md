@@ -350,7 +350,7 @@ If the installer stops before the service starts, installation is not complete e
 | Python is too old | Python below 3.11 | Install supported Python and its venv package. |
 | curl/wget missing | Download tools are absent | Install Debian prerequisites. |
 | Insufficient disk | Download and assembly workspace will not fit | Free space or use a larger filesystem; trust installer preflight. |
-| Vulkan probe fails | Driver, loader, or adapter unavailable | Use CPU fallback unless Vulkan is mandatory. |
+| Vulkan probe fails | Driver, loader, or adapter unavailable | Install/fix the physical Vulkan driver or Mesa Lavapipe/llvmpipe; SIFO does not fall back to CPU model arithmetic. |
 | Port already in use | Another process occupies the configured port | Inspect the process before choosing another SIFO_PORT. |
 | Model verification fails | Incomplete/corrupt download or database | Preserve logs and downloaded parts for diagnosis. |
 | sifo-start not found | ~/.local/bin is not on PATH | Add it to PATH or use its full path. |
