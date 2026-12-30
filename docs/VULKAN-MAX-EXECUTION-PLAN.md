@@ -186,3 +186,10 @@ This increment adds `matmul_device_tiled()`: it accepts an ordered set of reside
 ### P2 CI follow-up
 
 The first run after the tiled projection change executed the real wgpu/Vulkan smoke job successfully on Mesa software Vulkan. The overall Python job failed during test collection because the existing transfer telemetry test imported the obsolete class name `VulkanBackend`; the implementation class is `VulkanComputeBackend`. The test import and references have now been corrected. A new CI run is required to verify the corrected suite and the tiled projection assertion together.
+
+## Current execution directive (2026-12-30)
+
+**Single active workstream: P2 only.** The previously verified P2 baseline remains **PASSED**; do not downgrade it because other phases are stopped. Continue only P2-level code work and P2 regression tests when requested.
+
+**Stopped by explicit project direction (not pending/queued):** P0 profiling/audit follow-up, P1 follow-up, P3 KV-cache, P4 full graph integration, P5 logits/sampling, and P6 end-to-end qualification. Do not start, schedule, or describe these as pending work while P2 is the sole focus. Historical P0 audit notes above record what was done at the time; this directive supersedes their former “pending” wording as a current work queue.
+
