@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Qualify full SQLite-backed OLMo 3 inference on Mesa software Vulkan.
+
+This is an interim P6 software-driver check. It exercises the actual resident
+DeviceTensor graph, compares hidden states/logits with the independent SIFO CPU
+reference, and compares deterministic generated token IDs. It is not physical
+GPU qualification and must never be reported as hardware acceleration.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import resource
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+
+def _metrics(actual: np.ndarray, expected: np.ndarray) -> dict[str, float]:
+    actual = np.asarray(actual, dtype=np.float32)
+    expected = np.asarray(expected, dtype=np.float32)
+    difference = actual - expected
+    left = actual.reshape(-1)
+    right = expected.reshape(-1)
+    denominator = float(np.linalg.norm(left) * np.linalg.norm(right))
+    cosine = float(np.dot(left, right) / denominator) if denominator else 1.0
+    return {
+        "max_absolute_error": float(np.max(np.abs(difference))),
+        "mean_absolute_error": float(np.mean(np.abs(difference))),
+        "rms_error": float(np.sqrt(np.mean(np.square(difference)))),
+        "cosine_similarity": cosine,
+    }
+
+
+def _peak_rss_bytes() -> int:
+    value = int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+    return value if sys.platform == "darwin" else value * 1024
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--db", required=True, type=Path, help="verified SQLite checkpoint store")
+    parser.add_argument("--model-id", default="olmo3-1b-stage4-instruct")
+    parser.add_argument("--prompt", default="Hello. Briefly explain what SQLite is.")
+    parser.add_argument("--max-prompt-tokens", type=int, default=4)
+    parser.add_argument("--decode-tokens", type=int, default=2)
+    parser.add_argument("--tensor-cache-mib", type=int, default=48)
+    parser.add_argument("--rtol", type=float, default=1e-2)
+    parser.add_argument("--atol", type=float, default=1e-2)
+    parser.add_argument("--seed", type=int, default=20261230)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+
+    if min(args.max_prompt_tokens, args.decode_tokens, args.tensor_cache_mib) < 1:
+        parser.error("prompt, decode and cache limits must be positive")
+    if not args.db.is_file():
+        parser.error(f"SQLite model store does not exist: {args.db}")
+
+    from sifo.runtime.olmo3_graph import OLMo3CPUReferenceGraph
+    from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
+    from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+    from sifo.storage.model_store import SQLiteModelStore
+
+    started = time.perf_counter()
+    backend = None
+    model = None
+    report: dict[str, Any] = {
+        "qualification_scope": "P6-SOFTWARE",
+        "physical_gpu_qualification": "NOT_RUN",
+        "ok": False,
+        "model_id": args.model_id,
+        "prompt": args.prompt,
+        "command": " ".join(sys.argv),
+    }
+    try:
+        backend = VulkanComputeBackend(
+            force_fallback_adapter=True,
+            allow_software_adapter=True,
+        )
+        adapter = dict(backend.adapter_info)
+        adapter_type = str(adapter.get("adapter_type", "unknown")).strip().lower()
+        if adapter_type not in {"cpu", "software"}:
+            raise RuntimeError(
+                "P6-SOFTWARE requires a software Vulkan adapter; "
+                f"selected adapter_type={adapter_type!r}"
+            )
+
+        checkpoint = SQLiteOLMo3Checkpoint(SQLiteModelStore(args.db), args.model_id)
+        prompt_ids = checkpoint.encode(args.prompt)[: args.max_prompt_tokens]
+        if not prompt_ids:
+            raise RuntimeError("checkpoint tokenizer returned an empty prompt")
+        selected_context = len(prompt_ids) + args.decode_tokens
+        if selected_context > checkpoint.max_context:
+            raise RuntimeError("prompt plus decode length exceeds checkpoint context")
+
+        model = SQLiteNativeOLMo3Model(
+            checkpoint,
+            tensor_cache_bytes=args.tensor_cache_mib * 1024 * 1024,
+        )
+        cpu_graph = OLMo3CPUReferenceGraph(
+            model, context_tokens=selected_context, kv_dtype=np.float16,
+        )
+        cpu_hidden = cpu_graph.prefill_tokens(prompt_ids)
+        cpu_logits = cpu_graph.logits(cpu_hidden[-1:])
+
+        device_graph = model.create_device_graph(
+            backend, context_tokens=selected_context,
+        )
+        prompt_tensor = hidden_tensor = logits_tensor = None
+        try:
+            embeddings = np.asarray(model.embedding_rows(prompt_ids), dtype=np.float32)
+            prompt_tensor = backend.upload_tensor(
+                embeddings, label="p6-software-full-checkpoint-prompt",
+            )
+            hidden_tensor = device_graph.forward(prompt_tensor)
+            device_hidden = backend.readback_tensor(hidden_tensor)
+            logits_tensor = device_graph.project_logits(
+                hidden_tensor, output_head_name=model.output_vocab_tensor_name,
+            )
+            device_logits = backend.readback_tensor(logits_tensor)
+        finally:
+            if logits_tensor is not None and not logits_tensor.closed:
+                logits_tensor.close()
+            if hidden_tensor is not None and not hidden_tensor.closed:
+                hidden_tensor.close()
+            if prompt_tensor is not None and not prompt_tensor.closed:
+                prompt_tensor.close()
+            device_graph.close()
+
+        hidden_metrics = _metrics(device_hidden, cpu_hidden)
+        logits_metrics = _metrics(device_logits, cpu_logits)
+        hidden_match = bool(np.allclose(
+            device_hidden, cpu_hidden, rtol=args.rtol, atol=args.atol,
+        ))
+        logits_match = bool(np.allclose(
+            device_logits, cpu_logits, rtol=args.rtol, atol=args.atol,
+        ))
+
+        cpu_generation = OLMo3CPUReferenceGraph(
+            model, context_tokens=selected_context, kv_dtype=np.float16,
+        )
+        cpu_text = cpu_generation.generate(
+            args.prompt,
+            prompt_token_ids=prompt_ids,
+            max_new_tokens=args.decode_tokens,
+            temperature=0.0,
+            top_k=1,
+            top_p=1.0,
+            repeat_penalty=1.0,
+            seed=args.seed,
+        )
+        cpu_token_ids = [int(token) for token in cpu_generation.last_generated_token_ids]
+
+        eos_token_id = checkpoint.config.get("eos_token_id")
+        device_token_ids = model.generate_device(
+            prompt_ids,
+            backend=backend,
+            max_new_tokens=args.decode_tokens,
+            context_tokens=selected_context,
+            temperature=0.0,
+            top_k=1,
+            top_p=1.0,
+            repeat_penalty=1.0,
+            eos_token_id=eos_token_id,
+            rng=np.random.default_rng(args.seed),
+        )
+        device_token_ids = [int(token) for token in device_token_ids]
+        cpu_text_from_ids = checkpoint.decode(cpu_token_ids)
+        device_text = checkpoint.decode(device_token_ids)
+        token_match = cpu_token_ids == device_token_ids
+
+        stats = backend.cache_stats()
+        report.update({
+            "ok": bool(hidden_match and logits_match and token_match),
+            "upstream_revision": checkpoint.provenance.get("upstream_revision"),
+            "checkpoint_identity": checkpoint.provenance,
+            "prompt_token_ids": [int(token) for token in prompt_ids],
+            "prompt_token_count": len(prompt_ids),
+            "decode_tokens_requested": args.decode_tokens,
+            "cpu_generated_token_ids": cpu_token_ids,
+            "software_vulkan_generated_token_ids": device_token_ids,
+            "generated_token_ids_match": token_match,
+            "cpu_generated_text": cpu_text,
+            "cpu_text_decoded_from_token_ids": cpu_text_from_ids,
+            "software_vulkan_generated_text": device_text,
+            "hidden_state_shape": list(device_hidden.shape),
+            "logits_shape": list(device_logits.shape),
+            "tolerance": {"rtol": args.rtol, "atol": args.atol},
+            "hidden_states": hidden_metrics,
+            "logits": logits_metrics,
+            "hidden_states_match": hidden_match,
+            "logits_match": logits_match,
+            "adapter": adapter,
+            "device_limits": dict(backend.device_limits),
+            "memory_budget_source": backend.memory_budget_source,
+            "device_memory_total_bytes": backend.device_memory_total_bytes,
+            "device_memory_available_bytes_at_start": backend.device_memory_available_bytes,
+            "backend_stats": stats,
+            "peak_process_rss_bytes": _peak_rss_bytes(),
+            "elapsed_seconds": time.perf_counter() - started,
+            "note": (
+                "Mesa software Vulkan correctness coverage only; this report does not "
+                "qualify physical GPU execution, hardware performance, or acceleration."
+            ),
+        })
+        return 0 if report["ok"] else 1
+    except Exception as exc:
+        report.update({
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+            "elapsed_seconds": time.perf_counter() - started,
+        })
+        return 1
+    finally:
+        if model is not None:
+            model.close()
+        if backend is not None:
+            report.setdefault("backend_stats", backend.cache_stats())
+            report.setdefault("adapter", dict(backend.adapter_info))
+            backend.close()
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(
+            json.dumps(report, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        print(json.dumps(report, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
