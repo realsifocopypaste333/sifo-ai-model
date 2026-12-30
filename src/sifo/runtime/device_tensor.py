@@ -199,7 +199,7 @@ class DeviceTensorFactory:
                 raw = self.queue.read_buffer(tensor.buffer, 0, tensor.nbytes)
         return np.frombuffer(raw, dtype=tensor.dtype).copy().reshape(tensor.shape)
 
-    def close(self) -> None:
+    def close(self, *, queue_already_idle: bool = False) -> None:
         # Stop new allocations while not holding the factory lock across queue
         # waits or tensor callbacks. This avoids lock inversion with a caller
         # concurrently closing an individual tensor.
@@ -209,7 +209,7 @@ class DeviceTensorFactory:
             self._closed = True
             live_tensors = tuple(self._live_tensors.values())
         try:
-            if live_tensors:
+            if live_tensors and not queue_already_idle:
                 self._wait_for_queue()
             for tensor in live_tensors:
                 tensor._close_after_idle()
