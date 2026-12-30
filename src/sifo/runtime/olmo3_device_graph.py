@@ -241,6 +241,111 @@ class OLMo3DeviceGraph:
             self._position = 0
             raise
 
+
+    def select_last_position(self, hidden: DeviceTensor) -> DeviceTensor:
+        """Select the newest [hidden_size] row with a GPU-to-GPU copy."""
+        if self._closed:
+            raise OLMo3DeviceGraphError("device graph is closed")
+        hidden.require_device(self.backend.device)
+        if hidden.dtype != np.dtype(np.float32) or hidden.ndim != 2:
+            raise ValueError("final hidden state must be FP32 [tokens,hidden_size]")
+        if hidden.shape[0] < 1 or hidden.shape[1] != self.profile.hidden_size:
+            raise ValueError("final hidden state shape does not match OLMo 3 profile")
+        row_bytes = self.profile.hidden_size * np.dtype(np.float32).itemsize
+        selected = self.backend._tensor_factory.empty(
+            (1, self.profile.hidden_size), np.float32,
+            label="olmo3-final-prompt-position",
+        )
+        try:
+            self.backend.copy_device_tensor_range(
+                hidden, selected,
+                source_offset_bytes=(hidden.shape[0] - 1) * row_bytes,
+                destination_offset_bytes=0, size_bytes=row_bytes,
+            )
+            return selected
+        except Exception:
+            selected.close()
+            raise
+
+    def project_logits(
+        self, hidden: DeviceTensor, *, output_head_name: str,
+    ) -> DeviceTensor:
+        """Project only the newest normalized hidden row to resident FP32 logits."""
+        selected = self.select_last_position(hidden)
+        projected = None
+        try:
+            projected = self.project(output_head_name, selected)
+            if not isinstance(projected, DeviceTensor):
+                raise OLMo3DeviceGraphError("output-head projector returned a non-device tensor")
+            projected.require_device(self.backend.device)
+            if (
+                projected.dtype != np.dtype(np.float32)
+                or projected.ndim != 2 or projected.shape[0] != 1
+                or projected.shape[1] < 1
+            ):
+                raise OLMo3DeviceGraphError(
+                    "output head must return resident FP32 [1,vocabulary] logits"
+                )
+            logits = self.backend.reshape_device(projected, (projected.shape[1],))
+            logits.require_device(self.backend.device)
+            if logits.dtype != np.dtype(np.float32) or logits.ndim != 1:
+                logits.close()
+                raise OLMo3DeviceGraphError("output-head reshape returned invalid resident logits")
+            return logits
+        finally:
+            selected.close()
+            if projected is not None and not projected.closed:
+                projected.close()
+
+    def sample_next_token(
+        self, hidden: DeviceTensor, *, output_head_name: str,
+        temperature: float, top_k: int, top_p: float,
+        repeat_token_ids: list[int] | tuple[int, ...] | None = None,
+        repeat_penalty: float = 1.0, random_value: float = 0.5,
+        vocabulary_size: int | None = None,
+    ) -> int:
+        """Project and sample on Vulkan; read back only the scalar token ID."""
+        logits = self.project_logits(hidden, output_head_name=output_head_name)
+        bounded_logits = logits
+        token_tensor = None
+        try:
+            if vocabulary_size is not None:
+                count = int(vocabulary_size)
+                if isinstance(vocabulary_size, bool) or not 1 <= count <= logits.shape[0]:
+                    raise ValueError("vocabulary_size must fit the output-head logits")
+                if count != logits.shape[0]:
+                    bounded_logits = self.backend._tensor_factory.empty(
+                        (count,), np.float32, label="olmo3-true-vocabulary-logits",
+                    )
+                    try:
+                        self.backend.copy_device_tensor_range(
+                            logits, bounded_logits, source_offset_bytes=0,
+                            destination_offset_bytes=0,
+                            size_bytes=count * np.dtype(np.float32).itemsize,
+                        )
+                    except Exception:
+                        bounded_logits.close()
+                        raise
+            token_tensor = self.backend.sample_logits_device(
+                bounded_logits, temperature=temperature, top_k=top_k, top_p=top_p,
+                repeat_token_ids=repeat_token_ids, repeat_penalty=repeat_penalty,
+                random_value=random_value,
+            )
+            token_values = self.backend.readback_tensor(token_tensor)
+            if token_values.shape != (1,) or not np.isfinite(token_values[0]):
+                raise OLMo3DeviceGraphError("resident sampler returned an invalid token boundary")
+            token_id = int(token_values[0])
+            if float(token_id) != float(token_values[0]) or not 0 <= token_id < bounded_logits.shape[0]:
+                raise OLMo3DeviceGraphError("resident sampler returned an out-of-range token ID")
+            return token_id
+        finally:
+            if token_tensor is not None:
+                token_tensor.close()
+            if bounded_logits is not logits and not bounded_logits.closed:
+                bounded_logits.close()
+            if not logits.closed:
+                logits.close()
+
     def reset(self, *, start_position: int = 0) -> None:
         if self._closed:
             raise OLMo3DeviceGraphError("device graph is closed")
