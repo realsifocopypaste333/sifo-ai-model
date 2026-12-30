@@ -140,7 +140,7 @@ def _compact_orchestration_guidance(
                 "WIKIPRO BIOGRAPHY FORMAT: one H1, 2–3 sentence lead, two-column facts table and TOC; "
                 "sections Background and early life, Career, Major work and contributions, Influence and legacy; "
                 "final H2 Sources and information limitations. Aim for 250–450 words when evidence supports it. "
-                "Answer benign public biographies directly; resolve former names only with evidence; state evidence gaps."
+                "Answer benign public biography requests directly; resolve former names only with evidence; state evidence gaps."
             )
         else:
             lines.append(
