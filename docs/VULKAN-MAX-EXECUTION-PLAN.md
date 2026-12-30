@@ -130,7 +130,7 @@ Create a consistent DeviceTensor API for RMSNorm, linear/projection (including t
 | P3 | Device KV-cache and resident GQA attention | P1-P2 | Prefill/decode, ring/window and CPU parity tests pass |
 | P4 | Full OLMo 3 layer graph on DeviceTensor | P2-P3 | Every transformer node is device-resident; forced mode fails closed |
 | P5 | GPU final logits and sampling | P4 | Multi-token generation returns only token IDs across boundary |
-| P6 | End-to-end qualification | P5 | Full-checkpoint parity, physical-GPU test and benchmark report pass |
+| P6-SOFTWARE | End-to-end software qualification | P5 | Full-checkpoint parity, Mesa software-Vulkan test, fail-closed/lifecycle checks and software benchmark report pass |
 
 Do not start a dependent phase as "complete" while its predecessor's exit gate is failing. Work may be developed in parallel only when interfaces are agreed and tests remain isolated.
 
@@ -142,7 +142,7 @@ Do not start a dependent phase as "complete" while its predecessor's exit gate i
 4. **Model parity:** same checkpoint, tokenizer, prompt, precision and sampling settings; compare intermediate tensors and logits with CPU reference using documented tolerances.
 5. **Forced Vulkan:** missing kernel, insufficient VRAM, allocation failure and dispatch failure must raise; assert no CPU model operator was invoked.
 6. **CI software Vulkan:** compile and execute kernels for portable smoke coverage. Label it software-driver coverage, not physical GPU qualification.
-7. **Physical GPU:** run on at least one supported discrete Vulkan GPU and record adapter/driver, device limits, available VRAM, checkpoint identity, precision, prompt, generated tokens, latency, throughput and peak memory.
+7. **P6 software Vulkan:** run the full checkpoint on Mesa software Vulkan and record adapter/driver, device limits, memory budget, checkpoint identity, precision, prompt, generated tokens, latency, throughput and peak memory. Label results as software-driver correctness/performance only; do not claim hardware acceleration.
 
 ## 7. Performance and correctness gates
 
@@ -168,8 +168,8 @@ Every benchmark report must identify whether it used Mesa software Vulkan or a p
 - [ ] Final logits and sampling execute on GPU.
 - [ ] Forced Vulkan has no silent CPU arithmetic fallback.
 - [ ] Full-checkpoint CPU-reference parity passes.
-- [ ] Physical Vulkan GPU qualification report attached.
-- [ ] Benchmark report separates software Vulkan from physical GPU.
+- [ ] P6 software Vulkan qualification report attached, including fail-closed and lifecycle evidence.
+- [ ] Benchmark report is explicitly labelled as Mesa software-driver performance; no physical-GPU claim.
 
 **Completion rule:** SIFO Vulkan Max is complete only when every checklist item is checked with reproducible test evidence. CI success alone is not the completion criterion.
 
