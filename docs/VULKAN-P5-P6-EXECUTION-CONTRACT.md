@@ -149,8 +149,26 @@ readbacks during the sampling dispatch and reads back only the explicit scalar
 result. Commits: `4d950849e252ff9653914a8f609be0600a74d065` and
 `cb4dc2651c08c3224d7dadd377cb1695527fb379`.
 
-This slice is **not yet CI-verified** on the current branch head and does not
+This slice has now passed CI on the current branch head, but does not
 complete P5. GPU vocabulary projection, last-prompt-position extraction,
 end-to-end prefill/decode integration, and deterministic CPU-reference parity
 remain required. Continue Mesa software Vulkan testing first; do not use this
 result as physical-GPU qualification.
+
+
+## P5 CI verification — 2026-12-30
+
+Verified on branch head `b406fde7cd343ccf584ffc661f265dbeeb7a2133` by GitHub
+Actions run `52733823400`: all three jobs passed. The Mesa software Vulkan
+job executed `tests/test_vulkan_native_smoke.py` and reported `1 passed`; the
+OLMo 3 CPU-reference parity job and the complete Python test/lint job also
+passed. This validates the initial resident sampler entry point and its smoke
+cases only. It is not P5 acceptance.
+
+Remaining P5 work: connect the P4 final hidden state to on-device final-position
+selection and bounded SQLite output-head projection; wire resident logits into
+resident sampling; integrate prefill plus repeated one-token decode; add
+comprehensive CPU-reference parity for Top-P, temperature, Top-K, repetition
+penalty and edge cases; and prove the token-ID-only output boundary end to end.
+P5 remains **IN PROGRESS**. The CI Vulkan run used Mesa software Vulkan; no
+physical GPU performance or qualification claim is made.
