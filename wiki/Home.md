@@ -24,7 +24,7 @@ The current implementation is an experimental OLMo 3 reference path. The long-te
 
 - [Model Storage and Packages](04-Model-Storage-and-Packages.md) — SQLite tensor storage, model integrity and .sifomodel packages.
 - [Inference and Architecture](05-Inference-and-Architecture.md) — native execution path, CPU/Vulkan boundaries and service routing.
-- [Vulkan GPU-Resident Inference](23-Vulkan-GPU-Resident-Inference.md) — what GPU residency means, current status, streaming, KV-cache and acceptance gates.
+- [Vulkan GPU-Resident Inference](23-Vulkan-GPU-Resident-Inference.md) — what GPU residency means, current status, streaming, KV-cache and acceptance gates.\n- [P6-SOFTWARE: Mesa Vulkan Qualification](24-P6-Software-Vulkan-Mesa.md) — physical-GPU-first, Lavapipe/llvmpipe fallback policy, qualification evidence and remaining gates.
 - [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md) — durable plans, task records, audit events and controlled Git actions.
 - [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md) — file uploads, document extraction and media understanding roadmap.
 - [Web and Media Search](06-Web-and-Media-Search.md) — web, news, Wikipedia, images, video, music and audio.
