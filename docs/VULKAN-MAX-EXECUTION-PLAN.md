@@ -1,0 +1,166 @@
+# Vulkan Max: GPU-Resident OLMo 3 Execution Design
+
+**Status:** Engineering design / implementation plan  
+**Target branch:** `sifo-ai-native-004`  
+**Baseline commit:** `77f155e0b73bc56a2b3f00397d812fb9d0a9f45e`  
+**Scope:** OLMo 3 native inference on wgpu/WGSL over Vulkan. This document defines work to be done; it does not claim the target is implemented.
+
+## 1. Goal and definition of done
+
+When a compatible physical Vulkan GPU is available, all transformer model arithmetic for OLMo 3 must execute on that GPU. Activations and KV state must remain in device buffers between operators. The CPU may perform tokenization, SQLite reads, bounded source-weight staging, scheduling/control flow, and the final token/result boundary.
+
+**GPU-resident** means:
+- A graph operator consumes and returns device tensor handles, not NumPy arrays.
+- The output buffer of one operator can be bound directly as the input of the next operator.
+- No routine device-to-host readback occurs between transformer operators.
+- KV keys and values are allocated and updated on the device and consumed by attention without copying the cache to host.
+- The only normal generation readback is the minimal sampled token ID (or another explicitly documented API output).
+- Any unsupported operator, failed allocation, or dispatch error in forced/required Vulkan mode fails with an actionable error. It never silently executes model arithmetic on CPU.
+
+This does **not** require the entire checkpoint to fit in VRAM. SQLite remains the source of truth; weights may be staged in bounded tiles and cached on the GPU within an explicit memory budget.
+
+## 2. Verified baseline and constraints
+
+At baseline commit `77f155e`:
+- CI has three successful jobs, including a Vulkan shader/dispatch smoke job using Mesa's software Vulkan driver and an OLMo 3 CPU-reference parity job.
+- The existing shader specification explicitly describes the current execution path as Vulkan-compute-only rather than a GPU-resident graph: operator inputs are staged from host and results are read back between graph operations; host KV storage/ordering remains in use.
+- `DeviceTensor` and `DeviceTensorFactory` provide owned GPU buffer handles and explicit upload/readback boundaries.
+- PR #16 added a bounded resident MatMul dispatch foundation for DeviceTensor inputs. Its own scope statement says projection routing, resident tiling, KV/attention, sampling, and end-to-end forced-Vulkan inference remain outstanding.
+- `olmo3_graph.py` is documented as a NumPy CPU reference layer, not a qualified end-to-end generator.
+
+Therefore CI-green is not evidence of physical-GPU full-model inference or a GPU-resident transformer.
+
+## 3. Target architecture and data flow
+
+```text
+Prompt
+  -> CPU tokenizer / token IDs
+  -> CPU embedding lookup + bounded SQLite weight tile staging
+  -> Vulkan upload boundary
+  -> GPU DeviceTensor hidden state
+  -> [per transformer layer, entirely on GPU]
+       input RMSNorm
+       Q/K/V projections
+       Q/K RMSNorm
+       RoPE
+       GPU KV-cache append
+       causal / sliding-window GQA attention
+       output projection + residual
+       post-attention RMSNorm
+       gate/up projections + SiLU + multiply
+       down projection + residual
+  -> GPU final norm + logits projection
+  -> GPU sampling
+  -> read back only selected token ID
+  -> CPU detokenizer / API response
+```
+
+The CPU reference graph remains independent and is used for numerical comparison. Do not make the reference graph call device operators or mutate the GPU execution path.
+
+## 4. Component contracts
+
+### 4.1 DeviceTensor and memory ownership
+- Keep one explicit Vulkan device identity per tensor; reject cross-device use and use-after-close.
+- Track allocation bytes centrally. Enforce a live VRAM budget with a runtime reserve; release accounting exactly once on close.
+- Define command submission/lifetime rules so buffers are not destroyed while queued work still references them.
+- Support explicit views/slices only when offset, alignment, dtype, and binding limits are validated.
+- Make upload and readback visible API boundaries; no implicit conversion to NumPy.
+
+**Acceptance:** allocation accounting returns to baseline after repeated inference/cancellation; cross-device, closed-handle, out-of-budget, and in-flight lifetime tests fail safely.
+
+### 4.2 GPU operator API
+Create a consistent DeviceTensor API for RMSNorm, linear/projection (including tiled weights), residual add, multiply, SiLU, RoPE, attention, final norm/logits, and sampling.
+- Operators validate shapes, dtype, layout, device identity, alignment, and device limits before dispatch.
+- GPU outputs are DeviceTensor objects.
+- No operator accepts a DeviceTensor and silently converts it to NumPy.
+- Keep CPU reference functions separate; make backend selection explicit.
+
+**Acceptance:** operator tests chain output handles directly into the next operator and assert no readback call occurs.
+
+### 4.3 SQLite-to-GPU weight streaming
+- SQLite remains canonical storage.
+- Read bounded row/column tiles into bounded host staging memory; upload tiles to reusable GPU allocations.
+- Implement tiled resident MatMul so large OLMo projections do not fail merely because a full matrix exceeds one storage binding.
+- Cache weights by checkpoint identity, tensor name, tile range, dtype/quantization, and device identity.
+- Apply eviction under the live VRAM budget; do not keep duplicate unbounded host copies.
+- BF16 and packed INT8 formats must have documented layouts/scales and numerical tests.
+
+**Acceptance:** peak host staging and device cache are bounded and observable; large projection results match the CPU reference within dtype-specific tolerances.
+
+### 4.4 GPU KV-cache and attention
+- Replace host-resident K/V payloads in the generation path with device-owned K/V pages or ring buffers.
+- Store logical length, capacity, absolute position, sliding-window policy, and page/ring metadata separately from payload.
+- Append only new K/V tokens; never read the cache back for attention.
+- Support OLMo 3's configured sliding/full attention schedule and grouped-query head mapping.
+- Handle wraparound, chunked prefill, decode, context limits, reset, cancellation, and memory admission.
+
+**Acceptance:** multi-token prefill and token-by-token decode match CPU reference; tests cover ring wrap, window eviction, full-attention layers, and long-context boundaries with zero KV readback.
+
+### 4.5 End-to-end OLMo 3 graph
+- Route every transformer arithmetic node through the DeviceTensor API.
+- Keep hidden states, Q/K/V, attention outputs, MLP intermediates, residuals, and logits on GPU.
+- Keep embeddings and weight I/O as explicit bounded host-to-device staging boundaries where required.
+- Add a forced-Vulkan execution mode that rejects missing operators and never falls back to CPU model arithmetic.
+- Record per-operator dispatch, upload, readback, allocation, cache-hit, and peak-memory telemetry.
+
+**Acceptance:** a complete prompt plus multi-token generation runs with forced Vulkan; telemetry proves there is no routine inter-operator readback and no CPU arithmetic fallback.
+
+### 4.6 Sampling and output boundary
+- Apply temperature, repetition penalty, top-k/top-p, and random sampling on GPU.
+- Read back only the selected token ID per decode step (or document a demonstrably smaller required result boundary).
+- Keep tokenizer and text decoding on CPU.
+
+**Acceptance:** sampling behavior matches deterministic CPU reference cases for fixed random inputs and parameter edge cases.
+
+## 5. Implementation sequence (dependency order)
+
+| Phase | Deliverable | Depends on | Exit gate |
+|---|---|---|---|
+| P0 | Baseline instrumentation and GPU/CPU boundary audit | Existing runtime | Written transfer map; tests quantify every upload/readback |
+| P1 | DeviceTensor lifetime, allocator and budget hardening | P0 | Leak, lifetime, device-identity and budget tests pass |
+| P2 | Device operator API and resident tiled projection | P1 | Chained operator tests pass without readback |
+| P3 | Device KV-cache and resident GQA attention | P1-P2 | Prefill/decode, ring/window and CPU parity tests pass |
+| P4 | Full OLMo 3 layer graph on DeviceTensor | P2-P3 | Every transformer node is device-resident; forced mode fails closed |
+| P5 | GPU final logits and sampling | P4 | Multi-token generation returns only token IDs across boundary |
+| P6 | End-to-end qualification | P5 | Full-checkpoint parity, physical-GPU test and benchmark report pass |
+
+Do not start a dependent phase as "complete" while its predecessor's exit gate is failing. Work may be developed in parallel only when interfaces are agreed and tests remain isolated.
+
+## 6. Required test matrix
+
+1. **Unit:** operator numerical parity, shape/dtype/layout validation, alignment, device ownership, allocation lifetime.
+2. **Graph:** chained DeviceTensor operations; assert no calls to readback between operators.
+3. **KV:** prefill, decode, ring wrap, sliding window, full attention, reset, cancellation, context boundary.
+4. **Model parity:** same checkpoint, tokenizer, prompt, precision and sampling settings; compare intermediate tensors and logits with CPU reference using documented tolerances.
+5. **Forced Vulkan:** missing kernel, insufficient VRAM, allocation failure and dispatch failure must raise; assert no CPU model operator was invoked.
+6. **CI software Vulkan:** compile and execute kernels for portable smoke coverage. Label it software-driver coverage, not physical GPU qualification.
+7. **Physical GPU:** run on at least one supported discrete Vulkan GPU and record adapter/driver, device limits, available VRAM, checkpoint identity, precision, prompt, generated tokens, latency, throughput and peak memory.
+
+## 7. Performance and correctness gates
+
+Do not set arbitrary performance claims before a reproducible baseline exists. First capture current per-operator transfer counts, bytes, latency, and peak memory. The initial correctness gate is CPU-reference parity within explicit per-dtype tolerances. The initial residency gate is zero routine GPU-to-CPU readbacks inside a transformer layer and no host KV payload. Performance optimization follows only after these gates pass.
+
+Every benchmark report must identify whether it used Mesa software Vulkan or a physical GPU. Never combine the two result classes.
+
+## 8. Out of scope for this work item
+
+- Replacing the SQLite model store.
+- Adding Ollama or llama.cpp as an inference engine.
+- Changing model architecture, checkpoint, tokenizer, or story/product scope.
+- Claiming all checkpoint weights must remain permanently in VRAM.
+- Broad refactors unrelated to the OLMo 3 Vulkan execution path.
+
+## 9. Completion checklist
+
+- [ ] Transfer/readback baseline recorded.
+- [ ] DeviceTensor lifetime and memory budget tests pass.
+- [ ] Resident operator chain and tiled projection pass.
+- [ ] GPU KV-cache and attention pass prefill/decode parity.
+- [ ] Full OLMo 3 layer graph is GPU-resident.
+- [ ] Final logits and sampling execute on GPU.
+- [ ] Forced Vulkan has no silent CPU arithmetic fallback.
+- [ ] Full-checkpoint CPU-reference parity passes.
+- [ ] Physical Vulkan GPU qualification report attached.
+- [ ] Benchmark report separates software Vulkan from physical GPU.
+
+**Completion rule:** SIFO Vulkan Max is complete only when every checklist item is checked with reproducible test evidence. CI success alone is not the completion criterion.
