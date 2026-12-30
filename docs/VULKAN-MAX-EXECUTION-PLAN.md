@@ -349,3 +349,64 @@ P2 provides the resident DeviceTensor operator surface (RMSNorm, SiLU, add/multi
 **Execution order and gate:** P1 is the prerequisite and is recorded PASS at the component/CI level; P2 is recorded PASS with the exact run above. No P1/P2 source rewrite is required merely to restate these already-verified results. P3/P4 work must continue to preserve the same ownership, budget, residency and fail-closed contracts. If a later code change touches P1/P2 runtime paths, rerun the relevant unit tests, full Python suite and Vulkan smoke on that new commit before retaining PASS.
 
 **Status boundary:** This verification does not mean OLMo 3's complete generation graph is GPU-resident. Full transformer-layer integration remains P4; final logits/sampling remain P5; physical-GPU qualification remains P6.
+
+
+## P0/P1 complete audit reconciliation (2026-12-30)
+
+This dated audit supersedes older phase-direction notes above. It does not change source code or infer completion from a later phase's name.
+
+### P0 — PARTIAL
+
+Verified:
+- Static host/device ownership and transfer map exists in `VULKAN-P0-TRANSFER-AUDIT.md`.
+- First-pass call/byte counters and prefill/decode labels exist.
+- Counter unit tests and required-Vulkan fail-closed regression tests are present on the P2 verified commit.
+- Exact CI evidence: commit `974dd5b5a3258efa0218b30e1f72ad1f1f4db615`, run [52663821033](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52663821033), Python **609 passed, 2 skipped**.
+
+Not yet verified:
+- Complete accounting of specialized cached/tiled projection and weight upload paths.
+- Queue wait/synchronization time, per-operator latency, peak host staging, peak resident allocation and host KV memory.
+- Reproducible checkpoint-backed prefill plus multi-token decode measurements and a saved raw profile.
+- Sampling-specific attribution and end-to-end per-generation transfer totals.
+
+**P0 exit gate remains open.** The static map and first-pass telemetry are useful completed sub-deliverables, not the complete measured baseline.
+
+### P1 — PARTIAL (component coverage passes; full lifetime gate is not proven)
+
+Verified in source/tests:
+- DeviceTensor validates positive shape, numeric dtype and exact byte length.
+- Device identity and use-after-close checks exist.
+- Close is idempotent and destroys the owned buffer; factory upload failure rolls back its reservation.
+- Backend tracks resident tensor bytes together with cached weights and scratch buffers, applies a live-memory-derived budget/reserve, bounds storage bindings, and guards allocations.
+- Unit tests cover upload/readback, wrong-device and invalid metadata, closed-factory behavior, aggregate allocation rejection, live-free-memory policy, UMA/discrete policy and cache pressure.
+- These tests are present on the successful full Python suite at commit `974dd5b5a3258efa0218b30e1f72ad1f1f4db615`, run [52663821033](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52663821033).
+
+Gaps against the written P1 acceptance criteria:
+- `DeviceTensor` documents that callers must retire queued work before `close()`, but the handle itself does not track in-flight submissions or completion tokens. No test proves that closing a tensor referenced by queued GPU work is safely deferred/rejected.
+- No test proves allocation accounting returns to baseline after repeated graph execution, cancellation, exception and backend shutdown with outstanding tensor handles.
+- `DeviceTensorFactory.close()` marks the factory closed but does not enumerate/close outstanding caller-owned tensors; backend shutdown destroys the device, but outstanding-handle accounting and orderly retirement are not separately qualified.
+- The three tests in `tests/test_device_tensor.py` do not cover those in-flight/cancellation/shutdown cases.
+
+**P1 exit gate remains open.** The component tests pass, but the design's in-flight lifetime and repeated-execution/cancellation accounting requirements are not fully demonstrated. Do not report P1 as unconditionally PASS until these tests and lifecycle behavior are implemented and verified.
+
+### Current phase ledger
+
+| Phase | Audit verdict | Evidence / outstanding gate |
+|---|---|---|
+| P0 | PARTIAL | Static map + first-pass counters tested; full checkpoint runtime profile and latency/peak-memory attribution missing |
+| P1 | PARTIAL | Metadata/ownership/budget components tested; in-flight retirement and repeated cancellation/shutdown accounting missing |
+| P2 | PASS | Resident operator and tiled projection CI gate |
+| P3 | PASS | Isolated DeviceKVCache/GQA component CI gate |
+| P4 | Not started | Full OLMo 3 DeviceTensor graph integration |
+| P5 | Not started | GPU final norm/logits/sampling |
+| P6 | Not started | Full-checkpoint and physical-GPU qualification |
+
+### Reproducible CI reference
+
+- Full Python suite: `python -m pytest -q`
+- P0 telemetry tests: `python -m pytest -q tests/test_vulkan_transfer_stats.py`
+- P1 tensor tests: `python -m pytest -q tests/test_device_tensor.py`
+- P1/P0 backend policy tests: `python -m pytest -q tests/test_vulkan_defaults.py`
+- Vulkan smoke (Mesa software driver in CI): `WGPU_BACKEND_TYPE=Vulkan SIFO_RUN_VULKAN_SMOKE=1 SIFO_VULKAN_ALLOW_SOFTWARE=1 python -m pytest -q tests/test_vulkan_native_smoke.py`
+
+The successful run above verifies the full Python suite and Vulkan smoke on its exact commit. This audit does not claim those same results were rerun on the documentation-only commit. Physical-GPU qualification remains separate.
