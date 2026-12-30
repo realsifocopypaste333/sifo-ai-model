@@ -855,3 +855,71 @@ def test_native_linear_many_reuses_cached_fused_int8_tiles_during_decode():
     np.testing.assert_array_equal(k, np.array([[30.0, 40.0]], dtype=np.float32))
     assert len(backend.keys) == 1
     assert all(item[2] == 1 for item in backend.keys)
+
+
+def test_device_generation_reuses_graph_and_reads_only_sampled_token_ids():
+    from types import SimpleNamespace
+
+    class _Tensor:
+        def __init__(self, values):
+            self.values = np.asarray(values, dtype=np.float32)
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class _Backend:
+        def __init__(self):
+            self.uploads = []
+
+        def upload_tensor(self, values, *, label=""):
+            tensor = _Tensor(values)
+            self.uploads.append((label, tensor))
+            return tensor
+
+    class _Graph:
+        def __init__(self):
+            self.calls = []
+            self.tokens = iter((2, 3, 1))
+            self.closed = False
+
+        def forward(self, tensor):
+            assert not tensor.closed
+            return _Tensor(tensor.values)
+
+        def sample_next_token(self, hidden, **kwargs):
+            assert not hidden.closed
+            self.calls.append(kwargs)
+            return next(self.tokens)
+
+        def close(self):
+            self.closed = True
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.profile = SimpleNamespace(max_context=16, hidden_size=2)
+    model.checkpoint = SimpleNamespace(
+        config={"vocab_size": 4},
+        tensor_info=lambda _name: {"shape": (4, 2)},
+    )
+    model.output_vocab_tensor_name = "lm_head.weight"
+    model.embedding_rows = lambda ids: np.ones((len(tuple(ids)), 2), dtype=np.float32)
+    model.embedding_row = lambda token: np.array([token, token + 1], dtype=np.float32)
+    graph = _Graph()
+    model.create_device_graph = lambda _backend, *, context_tokens: graph
+    backend = _Backend()
+
+    generated = model.generate_device(
+        [0, 1], backend=backend, max_new_tokens=3,
+        temperature=0.0, top_k=0, top_p=1.0,
+        repeat_penalty=1.2, repeat_last_n=2,
+        rng=np.random.default_rng(7),
+    )
+
+    assert generated == [2, 3, 1]
+    assert graph.closed
+    assert len(graph.calls) == 3
+    assert [call["repeat_token_ids"] for call in graph.calls] == [
+        [0, 1], [1, 2], [2, 3],
+    ]
+    assert all(call["output_head_name"] == "lm_head.weight" for call in graph.calls)
+    assert all(tensor.closed for _label, tensor in backend.uploads)
