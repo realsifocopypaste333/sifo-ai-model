@@ -718,6 +718,7 @@ class VulkanComputeBackend:
                 )
                 self.queue.write_buffer(params_buffer, 0, packed_params)
                 self._stats["parameter_upload_bytes"] += packed_params.nbytes
+                self._record_transfer(f"{name}_params", "upload", packed_params.nbytes)
                 bind_entries.append({
                     "binding": len(inputs) + len(output_shapes),
                     "resource": {
@@ -864,6 +865,8 @@ class VulkanComputeBackend:
                     self.wgpu.BufferUsage.UNIFORM | self.wgpu.BufferUsage.COPY_DST,
                 )
                 self.queue.write_buffer(params_buffer, 0, packed_params)
+                self._stats["parameter_upload_bytes"] += packed_params.nbytes
+                self._record_transfer(f"{name}_params", "upload", packed_params.nbytes)
                 bind_entries.append({
                     "binding": len(inputs) + len(output_shapes),
                     "resource": {"buffer": params_buffer, "offset": 0, "size": packed_params.nbytes},
@@ -2154,6 +2157,7 @@ class VulkanComputeBackend:
             params = np.asarray([m, n, k, format_id], dtype=np.uint32)
             self.queue.write_buffer(params_buffer, 0, params)
             self._stats["parameter_upload_bytes"] += params.nbytes
+            self._record_transfer("matmul_params", "upload", params.nbytes)
             bind_group = self._get_bind_group(
                 a_buffer, b_buffer, c_buffer, params_buffer,
                 a_bytes=a.nbytes, b_bytes=b_bytes, c_bytes=output_bytes,
