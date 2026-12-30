@@ -20,7 +20,7 @@ The active reference model is OLMo 3 1B Stage 4 Instruct. SQLite is the canonica
 
 ## Mandatory backend rule
 
-When a compatible physical Vulkan compute GPU exists, all model arithmetic must run on Vulkan. CPU model inference is allowed only when no compatible physical Vulkan GPU exists. Low VRAM, unsupported operators, failed allocations or runtime errors must stop inference with a clear error; they must never silently trigger CPU model arithmetic.
+Prefer a compatible physical Vulkan compute GPU. If none exists, automatically use Mesa Lavapipe/llvmpipe (software Vulkan) as the mandatory runtime fallback. CPU model inference is forbidden even when no physical GPU exists. If Mesa software Vulkan is unavailable or fails safely, stop with a clear error. Low memory, unsupported operators, failed allocations, and runtime errors must never trigger CPU model arithmetic.
 
 CPU may handle SQLite/file I/O, bounded host-RAM staging and decompression, tokenization, request control flow, logging and reference tests. Host staging is a data-transfer mechanism, not CPU inference.
 
