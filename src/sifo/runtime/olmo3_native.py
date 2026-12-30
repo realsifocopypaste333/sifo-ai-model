@@ -9,7 +9,8 @@ from __future__ import annotations
 from collections import OrderedDict
 import os
 from dataclasses import dataclass
-from typing import Any, Iterable
+from time import perf_counter
+from typing import Any, Callable, Iterable, Mapping
 
 import numpy as np
 
@@ -1075,6 +1076,7 @@ class SQLiteNativeOLMo3Model:
         eos_token_id: int | None = None,
         rng: np.random.Generator | None = None,
         cancel_event: Any | None = None,
+        telemetry_callback: Callable[[Mapping[str, Any]], None] | None = None,
     ) -> list[int]:
         """Generate token IDs through the resident P5 Vulkan path.
 
@@ -1129,6 +1131,18 @@ class SQLiteNativeOLMo3Model:
         input_tensor = hidden = None
         generated: list[int] = []
         history = list(prompt)
+
+        def emit_timing(operation: str, started: float, *, token_index: int | None = None) -> None:
+            if telemetry_callback is None:
+                return
+            event = {
+                "operation": operation,
+                "elapsed_seconds": max(0.0, perf_counter() - started),
+            }
+            if token_index is not None:
+                event["token_index"] = int(token_index)
+            telemetry_callback(event)
+
         try:
             check_cancelled()
             embeddings = np.asarray(self.embedding_rows(prompt), dtype=np.float32)
@@ -1136,12 +1150,15 @@ class SQLiteNativeOLMo3Model:
             if embeddings.shape != (len(prompt), self.profile.hidden_size):
                 raise NativeRuntimeError("SQLite prompt embeddings have an invalid shape")
             input_tensor = backend.upload_tensor(embeddings, label="olmo3-p5-prompt-embeddings")
+            started = perf_counter()
             hidden = graph.forward(input_tensor, cancel_event=cancel_event)
+            emit_timing("prefill", started)
             input_tensor.close()
             input_tensor = None
 
             for index in range(max_new_tokens):
                 check_cancelled()
+                started = perf_counter()
                 token_id = graph.sample_next_token(
                     hidden, output_head_name=self.output_vocab_tensor_name,
                     temperature=temperature, top_k=top_k, top_p=top_p,
@@ -1150,6 +1167,7 @@ class SQLiteNativeOLMo3Model:
                     random_value=float(random_source.random()),
                     vocabulary_size=vocabulary_size,
                 )
+                emit_timing("sampling", started, token_index=index)
                 check_cancelled()
                 generated.append(token_id)
                 history.append(token_id)
@@ -1166,7 +1184,9 @@ class SQLiteNativeOLMo3Model:
                 input_tensor = backend.upload_tensor(
                     embedding.reshape(1, -1), label=f"olmo3-p5-decode-embedding-{index}",
                 )
+                started = perf_counter()
                 hidden = graph.forward(input_tensor, cancel_event=cancel_event)
+                emit_timing("decode_forward", started, token_index=index)
                 input_tensor.close()
                 input_tensor = None
             return generated
