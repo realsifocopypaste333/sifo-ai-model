@@ -140,7 +140,12 @@ class OLMo3DeviceGraph:
                     if not biased.closed:
                         biased.close()
                     raise
-                output.close()
+                try:
+                    output.close()
+                except Exception:
+                    if not biased.closed:
+                        biased.close()
+                    raise
                 output = biased
             return output
         except Exception:
