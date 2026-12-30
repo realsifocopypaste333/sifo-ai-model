@@ -22,7 +22,10 @@ def main() -> int:
     parser.add_argument("--model-id", default="olmo3-1b-stage4-instruct")
     parser.add_argument("--prompt", default="Explain how Vulkan compute dispatch works.")
     parser.add_argument("--max-prompt-tokens", type=int, default=8)
-    parser.add_argument("--decode-tokens", type=int, default=4)
+    parser.add_argument(
+        "--decode-tokens", type=int, default=4,
+        help="number of generated-token forward passes after prefill",
+    )
     parser.add_argument("--tensor-cache-mib", type=int, default=48)
     parser.add_argument("--kv-dtype", choices=("float16", "float32"), default="float16")
     parser.add_argument("--output", type=Path, help="optional JSON report path")
@@ -47,7 +50,7 @@ def main() -> int:
         prompt_ids = checkpoint.encode(args.prompt)[: args.max_prompt_tokens]
         if not prompt_ids:
             raise SystemExit("checkpoint tokenizer returned an empty prompt")
-        if len(prompt_ids) + args.decode_tokens > checkpoint.max_context:
+        if len(prompt_ids) + args.decode_tokens + 1 > checkpoint.max_context:
             raise SystemExit("prompt plus decode tokens exceed checkpoint context")
 
         model = SQLiteNativeOLMo3Model(
@@ -56,19 +59,26 @@ def main() -> int:
         )
         graph = OLMo3CPUReferenceGraph(
             model,
-            context_tokens=len(prompt_ids) + args.decode_tokens,
+            context_tokens=len(prompt_ids) + args.decode_tokens + 1,
             backend=backend,
             kv_dtype=np.dtype(args.kv_dtype),
         )
-        generated_text = graph.generate(
-            args.prompt,
-            prompt_token_ids=prompt_ids,
-            max_new_tokens=args.decode_tokens,
-            temperature=0.0,
-            top_k=1,
-            top_p=1.0,
-            seed=20261230,
-        )
+        # Disable EOS stopping only in this in-memory profile run so the
+        # requested number of decode forward passes is always measured.
+        original_eos = checkpoint.config.get("eos_token_id")
+        checkpoint.config["eos_token_id"] = -1
+        try:
+            generated_text = graph.generate(
+                args.prompt,
+                prompt_token_ids=prompt_ids,
+                max_new_tokens=args.decode_tokens + 1,
+                temperature=0.0,
+                top_k=1,
+                top_p=1.0,
+                seed=20261230,
+            )
+        finally:
+            checkpoint.config["eos_token_id"] = original_eos
         stats = backend.cache_stats()
         adapter = dict(backend.adapter_info)
         adapter_type = str(adapter.get("adapter_type", "unknown")).lower()
@@ -85,7 +95,8 @@ def main() -> int:
             "prompt": args.prompt,
             "prompt_token_ids": [int(token) for token in prompt_ids],
             "prompt_token_count": len(prompt_ids),
-            "requested_decode_tokens": args.decode_tokens,
+            "requested_decode_forward_passes": args.decode_tokens,
+            "eos_stopping_disabled_for_fixed_profile_length": True,
             "generated_token_ids": [
                 int(token) for token in graph.last_generated_token_ids
             ],
