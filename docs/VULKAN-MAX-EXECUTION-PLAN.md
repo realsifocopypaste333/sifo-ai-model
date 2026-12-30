@@ -183,3 +183,6 @@ This increment adds `matmul_device_tiled()`: it accepts an ordered set of reside
 
 **Verification boundary:** implementation and test have been committed, but this new smoke assertion is not marked passed until the corresponding GitHub Actions run completes. This does not claim full OLMo graph integration, KV-cache residency, physical-GPU qualification, or P2 completion of every future projection format. P0 remains paused rather than being reported complete.
 
+### P2 CI follow-up
+
+The first run after the tiled projection change executed the real wgpu/Vulkan smoke job successfully on Mesa software Vulkan. The overall Python job failed during test collection because the existing transfer telemetry test imported the obsolete class name `VulkanBackend`; the implementation class is `VulkanComputeBackend`. The test import and references have now been corrected. A new CI run is required to verify the corrected suite and the tiled projection assertion together.
