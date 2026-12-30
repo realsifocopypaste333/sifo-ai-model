@@ -7,6 +7,7 @@ on:
     paths:
       - .github/workflows/p6-software-vulkan-acceptance.yml
       - scripts/acceptance/olmo3_full_checkpoint_software_vulkan.py
+      - scripts/acceptance/olmo3_vulkan_transfer_profile.py
       - src/sifo/runtime/**
       - tests/**
       - pyproject.toml
@@ -92,6 +93,22 @@ jobs:
             --decode-tokens 5 \
             --tensor-cache-mib 48 \
             --output "$SIFO_HOME/logs/p6-software-vulkan.json"
+
+      - name: Capture native DeviceTensor prefill and decode transfer profile
+        env:
+          WGPU_BACKEND_TYPE: Vulkan
+          SIFO_VULKAN_ALLOW_SOFTWARE: "1"
+          SIFO_HOME: ${{ runner.temp }}/sifo-p6-software
+          MODEL_DB: ${{ runner.temp }}/sifo-p6-software/models/olmo3.sqlite3
+        run: |
+          python scripts/acceptance/olmo3_vulkan_transfer_profile.py \
+            --db "$MODEL_DB" \
+            --model-id olmo3-1b-stage4-instruct \
+            --prompt "Explain how Vulkan compute dispatch works." \
+            --max-prompt-tokens 4 \
+            --decode-tokens 4 \
+            --tensor-cache-mib 48 \
+            --output "$SIFO_HOME/logs/vulkan-transfer-profile.json"
 
       - name: Run P6 software Vulkan fail-closed and lifecycle regression suite
         env:
