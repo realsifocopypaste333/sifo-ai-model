@@ -1912,11 +1912,14 @@ class VulkanComputeBackend:
                 wgpu.BufferUsage.UNIFORM | wgpu.BufferUsage.COPY_DST,
             )
             self.queue.write_buffer(a_buffer, 0, a)
+            self._record_transfer("matmul", "upload", a.nbytes)
             if weight_data is not None:
                 self.queue.write_buffer(b_buffer, 0, weight_data)
+                self._record_transfer("matmul_weight", "upload", weight_data.nbytes)
             format_id = {"float32": 0, "bfloat16": 1, "int8": 2}[weight_format]
             params = np.asarray([m, n, k, format_id], dtype=np.uint32)
             self.queue.write_buffer(params_buffer, 0, params)
+            self._stats["parameter_upload_bytes"] += params.nbytes
             bind_group = self._get_bind_group(
                 a_buffer, b_buffer, c_buffer, params_buffer,
                 a_bytes=a.nbytes, b_bytes=b_bytes, c_bytes=output_bytes,
@@ -1934,7 +1937,7 @@ class VulkanComputeBackend:
             self.queue.submit([encoder.finish()])
             raw = self.queue.read_buffer(c_buffer, 0, output_bytes)
             self._stats["dispatches"] += 1
-            self._stats["readback_bytes"] += output_bytes
+            self._record_transfer("matmul", "readback", output_bytes)
             return np.frombuffer(raw, dtype=np.float32).reshape(m, n)
         except VulkanBackendError:
             raise
