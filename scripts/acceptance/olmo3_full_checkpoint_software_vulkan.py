@@ -14,6 +14,7 @@ import resource
 import sys
 import time
 from pathlib import Path
+from threading import Event
 from typing import Any, Callable
 
 import numpy as np
@@ -248,6 +249,87 @@ def main() -> int:
         device_text = checkpoint.decode(device_token_ids)
         token_match = cpu_token_ids == device_token_ids
 
+        # Prove the same backend supports repeated successful sessions and
+        # exception/cancellation cleanup without leaking resident DeviceTensors.
+        resident_bytes_after_generation = int(
+            backend.cache_stats().get("resident_tensor_bytes", 0)
+        )
+        repeated_session_ids = model.generate_device(
+            prompt_ids,
+            backend=backend,
+            max_new_tokens=1,
+            context_tokens=len(prompt_ids) + 1,
+            temperature=0.0,
+            top_k=1,
+            top_p=1.0,
+            repeat_penalty=1.0,
+            eos_token_id=eos_token_id,
+            rng=np.random.default_rng(args.seed),
+        )
+        resident_bytes_after_repeat = int(
+            backend.cache_stats().get("resident_tensor_bytes", 0)
+        )
+        if not repeated_session_ids or repeated_session_ids[0] != device_token_ids[0]:
+            raise RuntimeError("repeated Vulkan session did not reproduce the first token")
+        if resident_bytes_after_repeat != resident_bytes_after_generation:
+            raise RuntimeError(
+                "repeated Vulkan session leaked resident tensors: "
+                f"before={resident_bytes_after_generation}, after={resident_bytes_after_repeat}"
+            )
+
+        def fail_after_prefill(_event):
+            raise RuntimeError("injected telemetry callback exception")
+
+        try:
+            model.generate_device(
+                prompt_ids,
+                backend=backend,
+                max_new_tokens=1,
+                context_tokens=len(prompt_ids) + 1,
+                temperature=0.0,
+                top_k=1,
+                top_p=1.0,
+                repeat_penalty=1.0,
+                eos_token_id=eos_token_id,
+                rng=np.random.default_rng(args.seed),
+                telemetry_callback=fail_after_prefill,
+            )
+        except RuntimeError as exc:
+            if "injected telemetry callback exception" not in str(exc):
+                raise
+        else:
+            raise RuntimeError("exception-path cleanup injection did not raise")
+        resident_bytes_after_exception = int(
+            backend.cache_stats().get("resident_tensor_bytes", 0)
+        )
+        if resident_bytes_after_exception != resident_bytes_after_generation:
+            raise RuntimeError(
+                "exception path leaked resident tensors: "
+                f"before={resident_bytes_after_generation}, after={resident_bytes_after_exception}"
+            )
+
+        cancelled = Event()
+        cancelled.set()
+        from sifo.runtime.olmo3_graph import GenerationCancelledError
+        try:
+            model.generate_device(
+                prompt_ids,
+                backend=backend,
+                max_new_tokens=1,
+                context_tokens=len(prompt_ids) + 1,
+                cancel_event=cancelled,
+                rng=np.random.default_rng(args.seed),
+            )
+        except GenerationCancelledError:
+            pass
+        else:
+            raise RuntimeError("pre-cancelled full-checkpoint session was not cancelled")
+        resident_bytes_after_cancel = int(
+            backend.cache_stats().get("resident_tensor_bytes", 0)
+        )
+        if resident_bytes_after_cancel != resident_bytes_after_generation:
+            raise RuntimeError("pre-cancelled session changed resident tensor accounting")
+
         # Exercise real full-checkpoint graph construction/execution under injected
         # Vulkan failures. Guard the CPU projection entry points so any attempted
         # model-arithmetic fallback fails the acceptance run immediately.
@@ -268,6 +350,9 @@ def main() -> int:
             injected: Callable[..., Any], expected_text: str,
         ) -> dict[str, Any]:
             original = getattr(target, attribute)
+            before_resident_bytes = int(
+                backend.cache_stats().get("resident_tensor_bytes", 0)
+            )
             setattr(target, attribute, injected)
             try:
                 try:
@@ -289,11 +374,21 @@ def main() -> int:
                             f"{name} injection produced an unexpected error: "
                             f"{type(exc).__name__}: {exc}"
                         ) from exc
+                    after_resident_bytes = int(
+                        backend.cache_stats().get("resident_tensor_bytes", 0)
+                    )
+                    if after_resident_bytes != before_resident_bytes:
+                        raise RuntimeError(
+                            f"{name} injection leaked resident tensors: "
+                            f"before={before_resident_bytes}, after={after_resident_bytes}"
+                        ) from exc
                     return {
                         "fault": name,
                         "passed": True,
                         "observed_error_type": type(exc).__name__,
                         "observed_error": str(exc),
+                        "resident_tensor_bytes_before": before_resident_bytes,
+                        "resident_tensor_bytes_after": after_resident_bytes,
                     }
                 raise RuntimeError(f"{name} injection did not fail closed")
             finally:
@@ -428,6 +523,11 @@ def main() -> int:
                 and len(fault_results) == 4
                 and all(item["passed"] for item in fault_results)
                 and not cpu_arithmetic_fallback_calls
+                and bool(repeated_session_ids)
+                and repeated_session_ids[0] == device_token_ids[0]
+                and resident_bytes_after_repeat == resident_bytes_after_generation
+                and resident_bytes_after_exception == resident_bytes_after_generation
+                and resident_bytes_after_cancel == resident_bytes_after_generation
             ),
             "upstream_revision": checkpoint.provenance.get("upstream_revision"),
             "checkpoint_identity": checkpoint.provenance,
@@ -453,6 +553,20 @@ def main() -> int:
             "fault_injection_match": (
                 len(fault_results) == 4 and all(item["passed"] for item in fault_results)
             ),
+            "session_lifecycle": {
+                "repeated_session_token_ids": repeated_session_ids,
+                "repeated_session_match": bool(
+                    repeated_session_ids and repeated_session_ids[0] == device_token_ids[0]
+                ),
+                "exception_cleanup_resident_bytes_before": resident_bytes_after_generation,
+                "exception_cleanup_resident_bytes_after": resident_bytes_after_exception,
+                "cancellation_resident_bytes_after": resident_bytes_after_cancel,
+                "resident_tensor_accounting_stable": (
+                    resident_bytes_after_repeat == resident_bytes_after_generation
+                    and resident_bytes_after_exception == resident_bytes_after_generation
+                    and resident_bytes_after_cancel == resident_bytes_after_generation
+                ),
+            },
             "cpu_arithmetic_fallback_calls": cpu_arithmetic_fallback_calls,
             "adapter": adapter,
             "device_limits": dict(backend.device_limits),
