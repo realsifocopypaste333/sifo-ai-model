@@ -285,7 +285,7 @@ Database model default:
 
 Installer memasang extras import, inference, Vulkan, web-search, dan attachment. Paket SIFO lokal juga dipasang ulang agar installer yang dijalankan setelah pembaruan source menyegarkan kode terpasang.
 
-Installer melakukan probe adapter Vulkan. Jika tidak tersedia dan SIFO_REQUIRE_VULKAN tidak disetel ke 1, instalasi dapat dilanjutkan dengan fallback CPU. Vulkan bukan syarat instalasi CPU.
+Installer melakukan probe backend Vulkan dengan pemilihan GPU fisik terlebih dahulu dan Mesa Lavapipe/llvmpipe hanya jika GPU fisik kompatibel tidak tersedia. Instalasi dihentikan jika keduanya tidak tersedia; fallback komputasi model CPU tidak didukung.
 
 ### Layanan dan perintah
 
