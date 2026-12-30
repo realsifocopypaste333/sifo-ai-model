@@ -1189,6 +1189,7 @@ def test_vulkan_scratch_growth_does_not_evict_admitted_full_model_weights():
     backend = object.__new__(VulkanComputeBackend)
     backend.device_allocation_limit_bytes = 100
     backend._weight_cache_bytes = 70
+    backend._resident_tensor_bytes = 0
     backend._weight_cache = {"model-weight": (cached, 70)}
     backend._scratch_buffers = {"input": (scratch, 20)}
     backend._model_cache_policy = {"model": (70, True)}
