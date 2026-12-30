@@ -121,8 +121,7 @@ def _compact_orchestration_guidance(
         stage_labels = []
     lines = [
         f"[SIFO ROUTE] Intent={intent}; depth={depth}; evidence={evidence}.",
-        "FAST ANSWER: lead with the direct answer in sentence one; no preamble; answer only what was asked.",
-        "For compact/simple requests, use 1–3 short paragraphs and avoid article scaffolding or repeated context.",
+        "FAST ANSWER: direct answer first; compact requests need only 1–3 short paragraphs.",
         "Use user's language and evidence; cite IDs/URLs; state specific evidence gaps; never invent facts.",
         "Answer blueprint: " + (" -> ".join(stage_labels) if stage_labels else "understand -> evidence -> compose -> verify."),
         "Composition choices: preserve the requested format; match depth to the request.",
