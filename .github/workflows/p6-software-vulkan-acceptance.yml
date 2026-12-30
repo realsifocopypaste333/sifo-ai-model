@@ -93,6 +93,17 @@ jobs:
             --tensor-cache-mib 48 \
             --output "$SIFO_HOME/logs/p6-software-vulkan.json"
 
+      - name: Run P6 software Vulkan fail-closed and lifecycle regression suite
+        env:
+          WGPU_BACKEND_TYPE: Vulkan
+          SIFO_VULKAN_ALLOW_SOFTWARE: "1"
+        run: |
+          python -m pytest -q \
+            tests/test_olmo3_device_graph.py \
+            tests/test_vulkan_defaults.py \
+            tests/test_device_tensor.py \
+            tests/test_vulkan_transfer_stats.py
+
       - name: Upload P6 software qualification evidence
         if: always()
         uses: actions/upload-artifact@v4
