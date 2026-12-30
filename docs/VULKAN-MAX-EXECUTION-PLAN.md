@@ -198,3 +198,9 @@ The first run after the tiled projection change executed the real wgpu/Vulkan sm
 P2 remains the only active workstream. The resident tiled projection smoke coverage now exercises both FP32 and BF16 resident weight tiles. It also chains each FP32 tiled projection shard directly into resident SiLU and asserts the readback counter remains unchanged until the final output boundary. BF16 words are encoded as uint16, decoded by the Vulkan MatMul shader, accumulated into FP32 output, and compared with a CPU reference built from the BF16-rounded weights.
 
 The new verification is committed in `tests/test_vulkan_native_smoke.py`. CI must execute the updated commit before this expansion is marked green. Do not interpret software Vulkan CI as physical-GPU qualification. P0 and P3-P6 remain stopped by explicit project direction.
+
+## P2 resident operator API expansion (2026-12-30)
+
+Added explicit DeviceTensor entry points for last-dimension bias, RoPE, grouped-query attention, and GPU sampling in `src/sifo/runtime/vulkan_backend.py`. RoPE returns resident Q/K outputs; GQA consumes resident FP32 queries plus FP16 KV payloads packed into uint32 words; sampling returns a resident one-element token-ID tensor so the only required host boundary is explicit scalar readback for tokenization. The real Vulkan smoke test now checks CPU-reference parity for these operators and asserts no readback occurs during their dispatch.
+
+This extends P2 operator API coverage; it does not claim a complete OLMo graph or GPU KV-cache implementation. Those belong to stopped later phases. The new commits require CI execution before being marked verified.
