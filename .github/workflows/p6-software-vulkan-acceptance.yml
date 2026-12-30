@@ -1,0 +1,103 @@
+name: OLMo 3 P6 software Vulkan qualification
+
+on:
+  push:
+    branches:
+      - sifo-ai-native-004
+    paths:
+      - .github/workflows/p6-software-vulkan-acceptance.yml
+      - scripts/acceptance/olmo3_full_checkpoint_software_vulkan.py
+      - src/sifo/runtime/**
+      - tests/**
+      - pyproject.toml
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  p6-software-vulkan:
+    name: Full SQLite checkpoint on Mesa software Vulkan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Mesa software Vulkan driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan1 mesa-vulkan-drivers
+
+      - name: Install SIFO native import, inference and Vulkan dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,import,inference,vulkan]"
+
+      - name: Download pinned official checkpoint and import into isolated SQLite
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-p6-software
+          MODEL_DB: ${{ runner.temp }}/sifo-p6-software/models/olmo3.sqlite3
+          HF_CACHE: ${{ runner.temp }}/sifo-p6-software/downloads/huggingface
+          HF_REVISION: 927c7e727f830e647007195de7c3cdb6508b5d87
+        run: |
+          mkdir -p "$SIFO_HOME/models" "$SIFO_HOME/logs"
+          sifo model-setup-native-olmo3 \
+            --db "$MODEL_DB" \
+            --download-cache "$HF_CACHE" \
+            --revision "$HF_REVISION" \
+            | tee "$SIFO_HOME/logs/import.json"
+
+      - name: Verify SQLite integrity, full tensor inventory and tokenizer assets
+        env:
+          SIFO_HOME: ${{ runner.temp }}/sifo-p6-software
+          MODEL_DB: ${{ runner.temp }}/sifo-p6-software/models/olmo3.sqlite3
+        run: |
+          sifo model-verify-olmo3 --db "$MODEL_DB" \
+            | tee "$SIFO_HOME/logs/verification.json"
+          python - "$SIFO_HOME/logs/verification.json" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              report = json.load(handle)
+          assert report["ok"] is True
+          assert report["database_integrity"]["ok"] is True
+          assert report["verified_tensor_count"] == 192, report
+          assert report["verified_storage_entry_count"] == 192, report
+          assert report["source_weight_tensor_count"] == 179, report
+          assert report["verified_asset_count"] == 13, report
+          assert report["verified_upstream_sha256sum_count"] == 12, report
+          assert report["source_file_count"] == 14, report
+          assert report["tokenizer_vocab_size"] == 100278, report
+          assert report["weight_bytes"] == 2969227264, report
+          print("Verified pinned full OLMo 3 SQLite checkpoint.")
+          PY
+
+      - name: Run full-checkpoint P6 interim software Vulkan parity and generation
+        env:
+          WGPU_BACKEND_TYPE: Vulkan
+          SIFO_VULKAN_ALLOW_SOFTWARE: "1"
+          SIFO_HOME: ${{ runner.temp }}/sifo-p6-software
+          MODEL_DB: ${{ runner.temp }}/sifo-p6-software/models/olmo3.sqlite3
+        run: |
+          python scripts/acceptance/olmo3_full_checkpoint_software_vulkan.py \
+            --db "$MODEL_DB" \
+            --model-id olmo3-1b-stage4-instruct \
+            --prompt "Hello. Briefly explain what SQLite is." \
+            --max-prompt-tokens 4 \
+            --decode-tokens 2 \
+            --tensor-cache-mib 48 \
+            --output "$SIFO_HOME/logs/p6-software-vulkan.json"
+
+      - name: Upload P6 software qualification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: olmo3-p6-software-vulkan-evidence
+          path: ${{ runner.temp }}/sifo-p6-software/logs/
+          if-no-files-found: warn
+          retention-days: 14
