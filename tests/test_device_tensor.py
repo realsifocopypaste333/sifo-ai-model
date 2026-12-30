@@ -766,10 +766,10 @@ def test_factory_shutdown_runs_all_release_callbacks_when_one_callback_raises():
 
     def release(size):
         callback_attempts.append(size)
-        # Simulate an error after the allocator has committed its release.
-        released.append(size)
+        # Model an atomic allocator callback: a failed call has not committed.
         if len(callback_attempts) == 1:
             raise RuntimeError("injected accounting callback failure")
+        released.append(size)
 
     factory = DeviceTensorFactory(
         FakeDevice(), FakeQueue(), FakeWgpu,
@@ -782,6 +782,16 @@ def test_factory_shutdown_runs_all_release_callbacks_when_one_callback_raises():
 
     assert all(tensor.closed and tensor.buffer.destroyed for tensor in tensors)
     assert len(callback_attempts) == 3
+    assert len(factory._live_tensors) == 1
+    assert not factory._closed
+    assert sum(allocated) - sum(released) == next(
+        tensor.nbytes for tensor in tensors if id(tensor) in factory._live_tensors
+    )
+
+    # The failed callback remains attached to its already-destroyed tensor.
+    # Retrying shutdown releases that reservation exactly once.
+    factory.close()
+    assert len(callback_attempts) == 4
     assert released == allocated
     assert factory._live_tensors == {}
     assert factory._closed
