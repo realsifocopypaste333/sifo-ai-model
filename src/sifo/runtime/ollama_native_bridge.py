@@ -129,8 +129,7 @@ def _compact_orchestration_guidance(
         lines.append("Composition choices: preserve format; match depth.")
     if _plan_requires_wikipro(plan):
         lines.append(
-            "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT: direct lead; clear Markdown; "
-            "meaningful sections; precise attribution; no unsupported claims."
+            "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT: direct, clear, attributed; no unsupported claims."
         )
     planner_guidance = plan.get("guidance")
     if isinstance(planner_guidance, str):
