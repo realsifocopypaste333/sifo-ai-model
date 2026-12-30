@@ -900,6 +900,7 @@ def test_device_generation_reuses_graph_and_reads_only_sampled_token_ids():
     model.checkpoint = SimpleNamespace(
         config={"vocab_size": 4},
         tensor_info=lambda _name: {"shape": (4, 2)},
+        decode=lambda ids, skip_special_tokens=True: "".join(str(value) for value in ids),
     )
     model.output_vocab_tensor_name = "lm_head.weight"
     model.embedding_rows = lambda ids: np.ones((len(tuple(ids)), 2), dtype=np.float32)
