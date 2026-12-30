@@ -202,12 +202,20 @@ class OLMo3DeviceGraph:
             raise OLMo3DeviceGraphError("input positions must be contiguous with graph KV state")
         if position + hidden.shape[0] > self.context_tokens:
             raise OLMo3DeviceGraphError("input chunk exceeds configured context capacity")
+        current = hidden
+        owns_current = False
         try:
             for layer in range(self.profile.layers):
-                hidden = self._run_layer(layer, hidden, position)
-            self._position += hidden.shape[0]
-            return hidden
+                next_hidden = self._run_layer(layer, current, position)
+                if owns_current:
+                    current.close()
+                current = next_hidden
+                owns_current = True
+            self._position += current.shape[0]
+            return current
         except Exception:
+            if owns_current and not current.closed:
+                current.close()
             # A failure can leave some layers with newer KV state than others.
             # Invalidate the request rather than permitting silent cache skew.
             for cache in self._caches:
