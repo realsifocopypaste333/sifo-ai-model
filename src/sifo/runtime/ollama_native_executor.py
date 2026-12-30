@@ -309,7 +309,7 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
             raise NativeBridgeError(
                 "unsupported Ollama generation options: " + ", ".join(sorted(unsupported))
             )
-        temperature = float(options.get("temperature", 0.7))
+        temperature = float(options.get("temperature", 0.0))
         top_k = int(options.get("top_k", 50))
         top_p = float(options.get("top_p", 0.95))
         max_new_tokens = int(options.get("num_predict", 128))
@@ -325,7 +325,7 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
             )
         seed_value = options.get("seed")
         seed = None if seed_value is None or int(seed_value) < 0 else int(seed_value)
-        repeat_penalty = float(options.get("repeat_penalty", 1.0))
+        repeat_penalty = float(options.get("repeat_penalty", 1.15))
         repeat_last_n = int(options.get("repeat_last_n", 64))
         stop_value = options.get("stop") or []
         stop = [stop_value] if isinstance(stop_value, str) else stop_value
