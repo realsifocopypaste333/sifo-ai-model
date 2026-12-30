@@ -28,6 +28,7 @@ The current implementation is an experimental OLMo 3 reference path. The long-te
 - [P6-SOFTWARE: Mesa Vulkan Qualification](24-P6-Software-Vulkan-Mesa.md) — physical-GPU-first, Lavapipe/llvmpipe fallback policy, qualification evidence and remaining gates.
 - [Real OLMo 3 Chat Runner — Vulkan Software Test](25-Real-OLMo3-Chat-Runner.md) — reproducible real-weight chat integration runner, Vulkan enforcement, output artifact and pass criteria.
 - [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md) — durable plans, task records, audit events and controlled Git actions.
+- [Answer Orchestration and WikiPro](22-Answer-Orchestration.md) — fast direct answers, professional reference articles, evidence policy and response-quality evaluation.
 - [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md) — file uploads, document extraction and media understanding roadmap.
 - [Web and Media Search](06-Web-and-Media-Search.md) — web, news, Wikipedia, images, video, music and audio.
 - [HTTP API and Client Compatibility](07-HTTP-API-and-Client-Compatibility.md) — local server and experimental Ollama-compatible client interface.
