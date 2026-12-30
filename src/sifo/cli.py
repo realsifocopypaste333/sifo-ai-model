@@ -226,7 +226,7 @@ def main() -> None:
     generate.add_argument("--top-k", type=int, default=50)
     generate.add_argument("--top-p", type=float, default=0.95)
     generate.add_argument("--seed", type=int)
-    generate.add_argument("--backend", choices=["auto", "cpu", "vulkan"], default="vulkan")
+    generate.add_argument("--backend", choices=["auto", "vulkan"], default="vulkan", help="Vulkan compute only: prefer physical GPU, then Mesa Lavapipe/llvmpipe")
 
     model_info = sub.add_parser("model-info", help="inspect a legacy imported OLMo checkpoint")
     model_info.add_argument("--db", default=str(DEFAULT_HOME / "models" / "olmo-1b.sqlite3"))
@@ -874,19 +874,19 @@ def main() -> None:
         from sifo.storage.model_store import SQLiteModelStore
 
         checkpoint = SQLiteOLMoCheckpoint(SQLiteModelStore(args.db), args.model_id)
-        backend = None
-        if args.backend in {"auto", "vulkan"}:
-            try:
-                from sifo.runtime.vulkan_backend import VulkanComputeBackend
-                backend = VulkanComputeBackend()
-                print(
-                    f"Using Vulkan compute adapter: {backend.adapter_info}",
-                    file=__import__("sys").stderr,
-                )
-            except Exception as exc:
-                if args.backend == "vulkan":
-                    raise SystemExit(f"Vulkan backend unavailable: {exc}") from exc
-                print(f"Vulkan unavailable; using CPU matmul: {exc}", file=__import__("sys").stderr)
+        try:
+            from sifo.runtime.vulkan_backend import VulkanComputeBackend
+            backend = VulkanComputeBackend()
+            print(
+                f"Using Vulkan compute adapter: {backend.adapter_info}",
+                file=__import__("sys").stderr,
+            )
+        except Exception as exc:
+            raise SystemExit(
+                "Vulkan backend unavailable; physical Vulkan is preferred and Mesa "
+                "Lavapipe/llvmpipe is required when no compatible physical GPU exists. "
+                f"CPU model-arithmetic fallback is disabled: {exc}"
+            ) from exc
         engine = OLMoEngine(checkpoint, backend=backend)
         print(engine.generate(
             args.prompt,
