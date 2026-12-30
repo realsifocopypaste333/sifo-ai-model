@@ -94,6 +94,51 @@ jobs:
             --tensor-cache-mib 48 \
             --output "$SIFO_HOME/logs/p6-software-vulkan.json"
 
+      - name: Require a complete OLMo 3 AI chat reply on Mesa software Vulkan
+        env:
+          WGPU_BACKEND_TYPE: Vulkan
+          SIFO_VULKAN_ALLOW_SOFTWARE: "1"
+          SIFO_REQUIRE_VULKAN: "1"
+          PYTHONUNBUFFERED: "1"
+          SIFO_HOME: ${{ runner.temp }}/sifo-p6-software
+          MODEL_DB: ${{ runner.temp }}/sifo-p6-software/models/olmo3.sqlite3
+        run: |
+          set -o pipefail
+          python -u -m sifo.cli model-generate-olmo3 \\
+            --db "$MODEL_DB" \\
+            --prompt "What is SQLite? Explain what it is used for in two or three clear sentences." \\
+            --max-tokens 96 \\
+            --temperature 0 \\
+            --top-k 1 \\
+            --top-p 1 \\
+            --seed 20261230 \\
+            --context-tokens 256 \\
+            --tensor-cache-mib 8 \\
+            --backend vulkan \\
+            --profile-json "$SIFO_HOME/logs/ai-chat-vulkan-profile.json" \\
+            2>&1 | tee "$SIFO_HOME/logs/ai-chat-vulkan.log"
+          python - "$SIFO_HOME/logs/ai-chat-vulkan.log" <<'PY'
+          import json, sys
+          records = []
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              for line in handle:
+                  if line.startswith("SIFO_RESPONSE_JSON "):
+                      records.append(json.loads(line.split(" ", 1)[1]))
+          if len(records) != 1:
+              raise SystemExit(f"expected one AI response record, got {len(records)}")
+          response = records[0]
+          answer = str(response.get("text", "")).strip()
+          generated = int(response.get("generated_tokens", 0))
+          if response.get("prompt_format") != "olmo3-instruct-chat":
+              raise SystemExit(f"not an OLMo 3 instruct chat response: {response.get('prompt_format')!r}")
+          if generated < 12 or len(answer) < 60:
+              raise SystemExit(f"AI reply is incomplete: {generated} generated tokens, {len(answer)} characters: {answer!r}")
+          if not any(term in answer.casefold() for term in ("database", "sql", "data", "query")):
+              raise SystemExit(f"AI reply does not address the SQLite question: {answer!r}")
+          print(f"Validated complete OLMo 3 AI reply: {generated} generated tokens, {len(answer)} visible characters.")
+          print(answer)
+          PY
+
       - name: Capture native DeviceTensor prefill and decode transfer profile
         env:
           WGPU_BACKEND_TYPE: Vulkan
