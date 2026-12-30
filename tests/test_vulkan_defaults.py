@@ -1582,6 +1582,7 @@ def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
         "dispatches": 0, "matmul_device_dispatches": 0,
         "device_tensor_dispatches": 0, "device_tensor_input_bytes": 0,
         "device_tensor_output_bytes": 0,
+        "parameter_upload_bytes": 0,
     }
     params_buffer = Buffer()
     backend._ensure_scratch = lambda *args, **kwargs: params_buffer
@@ -1655,6 +1656,7 @@ def test_vulkan_matmul_device_accepts_bf16_and_packed_int8_weights():
         "dispatches": 0, "matmul_device_dispatches": 0,
         "device_tensor_dispatches": 0, "device_tensor_input_bytes": 0,
         "device_tensor_output_bytes": 0,
+        "parameter_upload_bytes": 0,
     }
     backend._ensure_scratch = lambda *args, **kwargs: Buffer()
     backend._tensor_factory = SimpleNamespace(
