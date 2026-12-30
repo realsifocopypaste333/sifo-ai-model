@@ -112,6 +112,10 @@ Create a consistent DeviceTensor API for RMSNorm, linear/projection (including t
 
 **Acceptance:** sampling behavior matches deterministic CPU reference cases for fixed random inputs and parameter edge cases.
 
+## P0 audit status (2026-12-30)
+
+**PARTIAL — static source audit completed; runtime transfer instrumentation is still pending.** See [P0 CPU↔GPU Transfer Audit](VULKAN-P0-TRANSFER-AUDIT.md). The current graph uses NumPy arrays across operator boundaries, stores KV in host NumPy arrays, and uploads/reads back around Vulkan compute calls. The resident DeviceTensor operator API exists but is not yet wired through the OLMo graph. P0 is not complete until per-operator transfer counts/bytes and reproducible prefill/decode measurements are captured.
+
 ## 5. Implementation sequence (dependency order)
 
 | Phase | Deliverable | Depends on | Exit gate |
