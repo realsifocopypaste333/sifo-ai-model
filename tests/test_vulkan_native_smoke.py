@@ -110,7 +110,20 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         resident_norm = backend.rms_norm(resident_input, resident_weight, 1e-5)
         resident_silu = backend.silu(resident_norm)
         resident_twice = backend.add(resident_silu, resident_silu)
-        resident_result = backend.readback_tensor(resident_twice)
+        resident_bias = backend.upload_tensor(
+            np.linspace(-0.25, 0.25, 8, dtype=np.float32),
+            label="resident-broadcast-bias",
+        )
+        resident_readbacks_before_chain = backend.cache_stats()["readback_calls"]
+        resident_biased = backend.add_bias_device(resident_twice, resident_bias)
+        resident_product = backend.multiply_device(resident_biased, resident_input)
+        assert backend.cache_stats()["readback_calls"] == resident_readbacks_before_chain
+        with pytest.raises(ValueError, match="broadcast shapes"):
+            backend.add_bias_device(
+                resident_twice,
+                backend.upload_tensor(np.ones(7, dtype=np.float32), label="invalid-bias"),
+            )
+        resident_result = backend.readback_tensor(resident_product)
         resident_norm_expected = (
             sample
             * (1.0 / np.sqrt(np.mean(sample * sample, axis=-1, keepdims=True) + 1e-5))
@@ -118,8 +131,12 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         resident_silu_expected = resident_norm_expected / (
             1.0 + np.exp(-np.clip(resident_norm_expected, -80.0, 80.0))
         )
+        resident_bias_np = np.linspace(-0.25, 0.25, 8, dtype=np.float32)
+        resident_expected_chain = (
+            resident_silu_expected * 2.0 + resident_bias_np[None, :]
+        ) * sample
         np.testing.assert_allclose(
-            resident_result, resident_silu_expected * 2.0, rtol=2e-5, atol=2e-5
+            resident_result, resident_expected_chain, rtol=2e-5, atol=2e-5
         )
         # DeviceTensor RoPE keeps Q, K, and inverse frequencies resident.
         rope_q_np = rng.standard_normal((2, 4, 8), dtype=np.float32)
@@ -144,6 +161,9 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         resident_stats = backend.cache_stats()
         assert resident_stats["device_tensor_dispatches"] >= 3
         assert resident_stats["device_tensor_output_bytes"] >= sample.nbytes * 3
+        resident_product.close()
+        resident_biased.close()
+        resident_bias.close()
         resident_twice.close()
         resident_silu.close()
         resident_norm.close()
