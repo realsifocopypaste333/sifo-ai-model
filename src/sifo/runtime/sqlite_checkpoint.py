@@ -347,6 +347,11 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         try:
             self.provenance = store.model_info(model_id)
             self.config = json.loads(store.get_asset_bytes(model_id, "config.json"))
+            self.tokenizer_config = json.loads(
+                store.get_asset_bytes(model_id, "tokenizer_config.json")
+            )
+            if not isinstance(self.tokenizer_config, dict):
+                raise CheckpointError("SQLite tokenizer_config.json must contain a JSON object")
         except (KeyError, ValueError, json.JSONDecodeError) as exc:
             raise CheckpointError(f"cannot open OLMo 3 checkpoint {model_id!r}: {exc}") from exc
         manifest = self.provenance["manifest"]
@@ -374,6 +379,31 @@ class SQLiteOLMo3Checkpoint(SQLiteOLMoCheckpoint):
         if not tensors:
             raise CheckpointError(f"no tensors imported for OLMo 3 layer {layer_index}")
         return tensors
+
+    def format_chat_prompt(self, prompt: str) -> str:
+        """Render the chat template stored with this OLMo 3 SQLite checkpoint."""
+        return render_olmo3_chat_prompt(prompt, self.tokenizer_config)
+
+    def eos_token_id(self) -> int | None:
+        """Resolve EOS from SQLite tokenizer metadata, with model config as compatibility fallback."""
+        candidates = []
+        for metadata in (self.tokenizer_config, self.config):
+            value = metadata.get("eos_token_id")
+            if isinstance(value, list):
+                candidates.extend(value)
+            elif value is not None:
+                candidates.append(value)
+        for value in candidates:
+            if isinstance(value, int) and not isinstance(value, bool):
+                return value
+        eos_token = self.tokenizer_config.get("eos_token")
+        if isinstance(eos_token, dict):
+            eos_token = eos_token.get("content")
+        if isinstance(eos_token, str) and eos_token:
+            token_id = self.tokenizer().token_to_id(eos_token)
+            if token_id is not None:
+                return int(token_id)
+        return None
 
     def verify_integrity(self, *, require_all_layers: bool = True) -> dict[str, Any]:
         """Stream-verify every stored tensor and required asset without loading weights into RAM."""
