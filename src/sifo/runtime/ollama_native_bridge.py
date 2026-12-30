@@ -121,7 +121,7 @@ def _compact_orchestration_guidance(
         stage_labels = []
     lines = [
         f"[SIFO ROUTE] Intent={intent}; depth={depth}; evidence={evidence}.",
-        "Answer immediately; simple replies need 1–3 short paragraphs. Use user's language and supplied evidence; cite IDs/URLs; never invent facts.",
+        "FAST ANSWER: answer immediately; simple replies need 1–3 short paragraphs. Use user's language and supplied evidence; cite IDs/URLs; never invent facts.",
         "Match requested depth; no preamble; state evidence gaps.",
     ]
     if stage_labels:
@@ -151,7 +151,7 @@ def _compact_orchestration_guidance(
             )
         else:
             lines.append(
-                "WIKIPRO ARTICLE FORMAT: H1, direct lead, facts table, linked two-column TOC, 3+ H2s, final Sources and limitations; "
+                "WIKIPRO ARTICLE FORMAT: H1, direct-answer lead, facts table, linked two-column TOC, 3+ H2s, final Sources and limitations; "
                 "250–500 words unless deep-dive/expert or requested. No padding; state evidence gaps."
             )
     if intent == "programming":
