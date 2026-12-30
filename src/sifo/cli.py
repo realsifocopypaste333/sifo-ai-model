@@ -582,9 +582,8 @@ def main() -> None:
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
-            # Only auto mode may fall back. Explicit Vulkan mode must never
-            # advertise a Vulkan runtime after silently switching the graph to CPU.
-            graph.auto_fallback_to_cpu = args.backend == "auto" and os.environ.get("SIFO_REQUIRE_VULKAN", "0").strip().lower() not in {"1", "true", "yes"}
+            # Backend selection is final: a Vulkan dispatch error must fail the
+            # request, never restart the model graph on CPU.
             manifest_bytes = json.dumps(
                 checkpoint.provenance["manifest"], sort_keys=True
             ).encode("utf-8")
@@ -734,32 +733,11 @@ def main() -> None:
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
-            try:
-                result = graph.generate(
-                    args.prompt, max_new_tokens=args.max_tokens,
-                    temperature=args.temperature, top_k=args.top_k,
-                    top_p=args.top_p, seed=args.seed,
-                )
-            except Exception as exc:
-                from sifo.runtime.vulkan_backend import VulkanBackendError
-                if (
-                    backend is None
-                    or not isinstance(exc, VulkanBackendError)
-                    or args.backend != "auto"
-                    or os.environ.get("SIFO_REQUIRE_VULKAN", "0").strip().lower()
-                    in {"1", "true", "yes"}
-                ):
-                    raise
-                print(f"Auto-selected Vulkan failed before a response was produced; retrying on CPU: {exc}", flush=True)
-                backend.close()
-                backend = None
-                graph.backend = None
-                graph.reset()
-                result = graph.generate(
-                    args.prompt, max_new_tokens=args.max_tokens,
-                    temperature=args.temperature, top_k=args.top_k,
-                    top_p=args.top_p, seed=args.seed,
-                )
+            result = graph.generate(
+                args.prompt, max_new_tokens=args.max_tokens,
+                temperature=args.temperature, top_k=args.top_k,
+                top_p=args.top_p, seed=args.seed,
+            )
             if backend is not None and args.max_tokens > 0:
                 gpu_stats = backend.cache_stats()
                 required_operator_counters = (
