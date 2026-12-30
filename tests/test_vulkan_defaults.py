@@ -1512,3 +1512,157 @@ def test_explicit_cpu_inference_fails_closed_when_vulkan_probe_is_unsafe(monkeyp
     with pytest.raises(RuntimeError, match="Cannot authorize CPU inference"):
         _select_olmo3_backend(object(), "cpu", log=lambda _: None)
 
+
+
+def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
+    from types import SimpleNamespace
+    import numpy as np
+    from sifo.runtime.device_tensor import DeviceTensor
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Buffer:
+        def __init__(self):
+            self.destroyed = False
+        def destroy(self):
+            self.destroyed = True
+
+    class Queue:
+        def __init__(self):
+            self.writes = []
+            self.submissions = []
+        def write_buffer(self, buffer, offset, data):
+            self.writes.append((buffer, offset, data))
+        def submit(self, commands):
+            self.submissions.extend(commands)
+
+    class Pass:
+        def __init__(self):
+            self.pipeline = None
+            self.bind_group = None
+            self.dispatch = None
+        def set_pipeline(self, pipeline):
+            self.pipeline = pipeline
+        def set_bind_group(self, index, bind_group):
+            self.bind_group = (index, bind_group)
+        def dispatch_workgroups(self, x, y, z):
+            self.dispatch = (x, y, z)
+        def end(self):
+            pass
+
+    class Encoder:
+        def __init__(self):
+            self.compute_pass = Pass()
+        def begin_compute_pass(self):
+            return self.compute_pass
+        def finish(self):
+            return self
+
+    class Device:
+        def __init__(self):
+            self.bind_groups = []
+            self.encoder = Encoder()
+        def create_bind_group(self, **kwargs):
+            self.bind_groups.append(kwargs)
+            return kwargs
+        def create_command_encoder(self, **kwargs):
+            return self.encoder
+
+    device = Device()
+    queue = Queue()
+    backend = object.__new__(VulkanComputeBackend)
+    backend.device = device
+    backend.queue = queue
+    backend.wgpu = SimpleNamespace(BufferUsage=SimpleNamespace(UNIFORM=1, COPY_DST=2))
+    backend._pipeline = ("layout", "pipeline-layout", "matrix-pipeline", "vector-pipeline")
+    backend.safe_binding_bytes = 1024 * 1024
+    backend._max_workgroups = 65535
+    backend._stats = {
+        "dispatches": 0, "matmul_device_dispatches": 0,
+        "device_tensor_dispatches": 0, "device_tensor_input_bytes": 0,
+        "device_tensor_output_bytes": 0,
+    }
+    params_buffer = Buffer()
+    backend._ensure_scratch = lambda *args, **kwargs: params_buffer
+    backend._tensor_factory = SimpleNamespace(
+        empty=lambda shape, dtype, label="": DeviceTensor(
+            Buffer(), tuple(shape), np.dtype(dtype),
+            int(np.prod(shape)) * np.dtype(dtype).itemsize, id(device), label,
+        )
+    )
+    left_buffer, right_buffer = Buffer(), Buffer()
+    left = DeviceTensor(left_buffer, (2, 3), np.float32, 24, id(device), "left")
+    right = DeviceTensor(right_buffer, (3, 4), np.float32, 48, id(device), "right")
+
+    output = backend.matmul_device(left, right)
+
+    assert isinstance(output, DeviceTensor)
+    assert output.shape == (2, 4)
+    entries = device.bind_groups[0]["entries"]
+    assert entries[0]["resource"]["buffer"] is left_buffer
+    assert entries[1]["resource"]["buffer"] is right_buffer
+    assert entries[2]["resource"]["buffer"] is output.buffer
+    assert backend._stats["matmul_device_dispatches"] == 1
+    assert backend._stats["device_tensor_dispatches"] == 1
+    assert backend._stats["device_tensor_output_bytes"] == 32
+    assert not hasattr(queue, "read_buffer")
+    assert device.encoder.compute_pass.pipeline == "matrix-pipeline"
+    assert device.encoder.compute_pass.dispatch == (1, 1, 1)
+
+
+def test_vulkan_matmul_device_accepts_bf16_and_packed_int8_weights():
+    from types import SimpleNamespace
+    import numpy as np
+    from sifo.runtime.device_tensor import DeviceTensor
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    class Buffer:
+        def destroy(self):
+            pass
+
+    class Queue:
+        def write_buffer(self, *args):
+            pass
+        def submit(self, *args):
+            pass
+
+    class ComputePass:
+        def set_pipeline(self, *args): pass
+        def set_bind_group(self, *args): pass
+        def dispatch_workgroups(self, *args): pass
+        def end(self): pass
+
+    class Encoder:
+        def begin_compute_pass(self): return ComputePass()
+        def finish(self): return self
+
+    class Device:
+        def create_bind_group(self, **kwargs): return kwargs
+        def create_command_encoder(self, **kwargs): return Encoder()
+
+    device = Device()
+    backend = object.__new__(VulkanComputeBackend)
+    backend.device = device
+    backend.queue = Queue()
+    backend.wgpu = SimpleNamespace(BufferUsage=SimpleNamespace(UNIFORM=1, COPY_DST=2))
+    backend._pipeline = ("layout", "pipeline-layout", "matrix-pipeline", "vector-pipeline")
+    backend.safe_binding_bytes = 1024 * 1024
+    backend._max_workgroups = 65535
+    backend._stats = {
+        "dispatches": 0, "matmul_device_dispatches": 0,
+        "device_tensor_dispatches": 0, "device_tensor_input_bytes": 0,
+        "device_tensor_output_bytes": 0,
+    }
+    backend._ensure_scratch = lambda *args, **kwargs: Buffer()
+    backend._tensor_factory = SimpleNamespace(
+        empty=lambda shape, dtype, label="": DeviceTensor(
+            Buffer(), tuple(shape), np.dtype(dtype),
+            int(np.prod(shape)) * np.dtype(dtype).itemsize, id(device), label,
+        )
+    )
+    left = DeviceTensor(Buffer(), (1, 4), np.float32, 16, id(device), "left")
+    bf16 = DeviceTensor(Buffer(), (4, 2), np.uint16, 16, id(device), "bf16")
+    packed_int8 = DeviceTensor(Buffer(), (4,), np.uint32, 16, id(device), "int8")
+    assert backend.matmul_device(left, bf16, weight_format="bfloat16").shape == (1, 2)
+    assert backend.matmul_device(
+        left, packed_int8, weight_format="int8", output_features=1
+    ).shape == (1, 1)
