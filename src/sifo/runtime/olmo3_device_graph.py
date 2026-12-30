@@ -7,7 +7,7 @@ owned by the projector callback.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import numpy as np
@@ -42,6 +42,7 @@ class OLMo3DeviceGraph:
         rope_frequencies: Mapping[str, DeviceTensor],
         rope_attention_factors: Mapping[str, float],
         context_tokens: int,
+        owned_tensors: Iterable[DeviceTensor] = (),
     ) -> None:
         required = (
             "rms_norm_device", "silu_device", "add_device", "multiply_device",
@@ -71,6 +72,7 @@ class OLMo3DeviceGraph:
         self.rope_frequencies = rope_frequencies
         self.rope_attention_factors = dict(rope_attention_factors)
         self.context_tokens = int(context_tokens)
+        self._owned_tensors = list(owned_tensors)
         self._caches: list[DeviceKVCache] = []
         self._closed = False
         self._position = 0
@@ -243,5 +245,12 @@ class OLMo3DeviceGraph:
             except Exception as exc:
                 if first_error is None:
                     first_error = exc
+        for tensor in self._owned_tensors:
+            try:
+                tensor.close()
+            except Exception as exc:
+                if first_error is None:
+                    first_error = exc
+        self._owned_tensors.clear()
         if first_error is not None:
             raise first_error
