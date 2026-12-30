@@ -2322,6 +2322,10 @@ class VulkanComputeBackend:
         with self._lock:
             if self._closed:
                 return
+            # Cached weights and scratch buffers may still be referenced by
+            # submitted command buffers. Prove queue completion before
+            # destroying any backend-owned GPU allocation.
+            self._tensor_factory._wait_for_queue()
             for buffer, _ in self._weight_cache.values():
                 try:
                     buffer.destroy()
