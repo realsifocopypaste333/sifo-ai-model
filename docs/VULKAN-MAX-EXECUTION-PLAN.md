@@ -410,3 +410,29 @@ Gaps against the written P1 acceptance criteria:
 - Vulkan smoke (Mesa software driver in CI): `WGPU_BACKEND_TYPE=Vulkan SIFO_RUN_VULKAN_SMOKE=1 SIFO_VULKAN_ALLOW_SOFTWARE=1 python -m pytest -q tests/test_vulkan_native_smoke.py`
 
 The successful run above verifies the full Python suite and Vulkan smoke on its exact commit. This audit does not claim those same results were rerun on the documentation-only commit. Physical-GPU qualification remains separate.
+
+## P0/P1 re-check execution record (2026-12-30)
+
+This section is the latest audit status and supersedes earlier contradictory phase notes. Scope remains limited to `sifo-ai-native-004`.
+
+### P0 — PARTIAL; runtime exit gate still open
+
+- Static transfer ownership map remains valid.
+- Upload/readback call and byte counters, phase/operator attribution, synchronous operator latency, and blocking queue-wait counters exist in the Vulkan backend. Unit tests cover counter aggregation and timing counter shape.
+- Required-Vulkan fail-closed regression coverage is present.
+- Specialized cached/tiled weight paths still lack complete per-operator/per-phase byte accounting.
+- Sampling-specific attribution, peak host staging/device allocation/host KV metrics, and a reproducible full-checkpoint prefill + multi-token decode profile are still missing.
+
+Do not confuse counter unit tests with a measured model-generation baseline. P0 remains PARTIAL until the raw runtime profile is recorded with checkpoint identity, prompt/token count, adapter/driver, precision and command.
+
+### P1 — PARTIAL; lifecycle coverage expanded, CI pending
+
+Current source already waits for queue completion before tensor destruction. Factory shutdown also waits once and retires all live handles, and allocation callbacks release accounting on close. Existing tests cover close ordering, factory shutdown, fail-closed behavior when queue completion is unavailable, and open/preclosed tensor accounting.
+
+Added commit `2f0c1f9d648ad249c71611476c3a46f39bcb3f10` with a regression test for 25 repeated allocation/close cycles, simulated cancellation cleanup via `finally`, queue-wait ordering/count, and per-cycle allocation/release balance. Documentation now distinguishes this deterministic lifecycle test from full OLMo inference cancellation.
+
+**Verification status:** the new test and audit documentation are committed, but no CI result for the new head has yet been observed. P1 remains PARTIAL until the exact commit's Python suite and Vulkan smoke pass, and backend shutdown/cancellation coverage is confirmed. Do not claim physical-GPU lifetime qualification from software CI.
+
+### Current action boundary
+
+P0 measurement remains blocked on a checkpoint-backed runtime profile and complete specialized-weight accounting. P1's next gate is the newly added deterministic lifecycle regression plus exact-commit CI. P2 and P3 retain their previously recorded component-level PASS; this re-check does not change their scope or claim full OLMo graph residency.
