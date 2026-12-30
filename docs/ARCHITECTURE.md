@@ -10,7 +10,7 @@
 
 # Architecture — OLMo 3 1B Stage 4 Instruct, SQLite-first
 
-> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+> **Mandatory inference backend policy:** Prefer a compatible physical Vulkan GPU. If none exists, automatically use Mesa Lavapipe/llvmpipe (software Vulkan). This is the required runtime fallback, not CPU inference. If software Vulkan is unavailable or cannot safely admit/execute the workload, fail closed with a clear diagnostic. CPU model arithmetic is forbidden in every case; CPU may perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, API handling, and independent reference tests.
 
 ## Source-of-truth split
 
