@@ -49,7 +49,7 @@ See [Troubleshooting](11-Troubleshooting.md) for runtime diagnostics and [Engine
 
 | Phase | Current status | Verified work | Remaining acceptance evidence |
 |---|---|---|---|
-| P0 transfer audit | PARTIAL | Host/device boundary map; upload/readback counters; prefill/decode labels; operator latency and queue-wait counters; fail-closed regression tests | Complete specialized weight-upload attribution; sampling phase; peak host/device/KV memory; reproducible checkpoint-backed prefill/decode profile |
+| P0 transfer audit | CI verification PASS; overall P0 remains PARTIAL pending target checkpoint profile | Transfer-accounting regression tests, Vulkan smoke, and OLMo 3 reference parity passed in CI run #2003 | Run the existing OLMo 3 SQLite checkpoint on the target Vulkan device and retain evidence for the locked P0 transfer, timing, host-staging, resident-allocation and host-KV audit across prefill and multi-token decode |
 | P1 tensor lifecycle and VRAM budget | PARTIAL | Device ownership/metadata validation; allocation budget; queue-idle-before-destroy; factory shutdown retirement; allocation release callbacks | Exact-commit CI for repeated lifecycle regression; full inference cancellation/shutdown coverage; physical-device memory/lifetime evidence |
 
 P1 lifecycle regression coverage was expanded with 25 repeated allocate/close cycles and simulated cancellation cleanup, asserting allocation/release balance after each cycle. The test is in `tests/test_device_tensor.py`; its CI result must be checked against the exact branch head before calling the gate passed.
