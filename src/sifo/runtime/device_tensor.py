@@ -62,10 +62,11 @@ class DeviceTensor:
         return self._closed
 
     def require_device(self, device: Any) -> None:
-        if self._closed:
-            raise DeviceTensorError("device tensor has been closed")
-        if id(device) != self.device_identity:
-            raise DeviceTensorError("device tensor belongs to a different Vulkan device")
+        with self._lifecycle_lock:
+            if self._closed:
+                raise DeviceTensorError("device tensor has been closed")
+            if id(device) != self.device_identity:
+                raise DeviceTensorError("device tensor belongs to a different Vulkan device")
 
     def _close_after_idle(self) -> None:
         # Serialize destruction and accounting so concurrent close/shutdown
@@ -184,11 +185,18 @@ class DeviceTensorFactory:
             raise
 
     def readback(self, tensor: DeviceTensor) -> np.ndarray:
-        """Explicitly copy a tensor to host memory; never called implicitly."""
-        tensor.require_device(self.device)
-        with self._lock:
-            self._check_open()
-            raw = self.queue.read_buffer(tensor.buffer, 0, tensor.nbytes)
+        """Explicitly copy a tensor to host memory; never called implicitly.
+
+        Hold the tensor lifecycle lock through the synchronous queue read so a
+        concurrent close/shutdown cannot destroy the buffer while it is read.
+        Lock order is tensor lifecycle -> factory; factory shutdown releases
+        its lock before retiring tensors, so this does not invert that order.
+        """
+        with tensor._lifecycle_lock:
+            tensor.require_device(self.device)
+            with self._lock:
+                self._check_open()
+                raw = self.queue.read_buffer(tensor.buffer, 0, tensor.nbytes)
         return np.frombuffer(raw, dtype=tensor.dtype).copy().reshape(tensor.shape)
 
     def close(self) -> None:
