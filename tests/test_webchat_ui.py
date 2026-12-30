@@ -612,7 +612,15 @@ def test_wikipro_contents_links_resolve_to_real_unicode_heading_ids():
     assert 'const anchor=level===2?' in WEB_CHAT_HTML
 
 
-def test_chat_ui_uses_faster_default_response_budget_and_keeps_user_control():
+def test_chat_ui_uses_explicit_sampler_defaults_and_request_context():
+    assert 'id="temp" type="number" min="0" max="2" step=".1" value="0"' in WEB_CHAT_HTML
+    assert 'id="repeatPenalty" type="number" min="1" max="2" step=".01" value="1.15"' in WEB_CHAT_HTML
+    assert 'id="contextTokens" type="number" min="1" max="32768" step="128" value="4096"' in WEB_CHAT_HTML
     assert 'id="tokens" type="number" min="1" max="1024" step="16" value="512"' in WEB_CHAT_HTML
-    assert 'tokens:512' in WEB_CHAT_HTML
-    assert 'num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||512))' in WEB_CHAT_HTML
+    assert 'temperature:0,repeatPenalty:1.15,contextTokens:4096' in WEB_CHAT_HTML
+    assert 'repeat_penalty:Math.max(1,Math.min(2' in WEB_CHAT_HTML
+    assert 'num_ctx:Math.max(1,Math.min(32768' in WEB_CHAT_HTML
+    assert 'temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0))' in WEB_CHAT_HTML
+    assert 'Number($("temp").value)||.7' not in WEB_CHAT_HTML
+    assert 'Number($("repeatPenalty").value)||' not in WEB_CHAT_HTML
+    assert 'generationProfileVersion!==2' in WEB_CHAT_HTML
