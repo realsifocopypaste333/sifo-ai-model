@@ -44,3 +44,15 @@ Gerbang rilis mensyaratkan semua operator OLMo yang didukung berjalan di Vulkan,
 Smoke test hanya smoke test. Laporkan status terpisah untuk deteksi device, shader smoke, parity operator individual, eksekusi graf penuh, dan inferensi GPU-resident yang telah diterima.
 
 Lihat [Pemecahan Masalah](11-Pemecahan-Masalah.md) untuk diagnostik runtime dan [Indeks Referensi Rekayasa](13-Indeks-Referensi-Rekayasa.md) untuk spesifikasi terkait.
+
+## Verifikasi CI P0 — 2026-12-30
+
+**Verifikasi CI P0: PASS. Status audit P0 keseluruhan: PARTIAL**, karena profil aktual dengan checkpoint OLMo 3 SQLite pada perangkat Vulkan target belum dijalankan dan disimpan sebagai bukti.
+
+Bukti CI pada branch `sifo-ai-native-004`, commit `9fb8b5a64f4292d1b3338efe7e3f668a89249636`, run [#2003](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/52672768736):
+
+- Python test suite: **PASS — 623 passed, 2 skipped**.
+- Real wgpu Vulkan shader/dispatch smoke: **PASS**.
+- OLMo 3 reference parity: **PASS**.
+
+Hasil ini mencatat keberhasilan verifikasi CI dan perbaikan dua fixture tes MatMul. Hasil ini **tidak** diklaim sebagai bukti profil checkpoint aktual atau penerimaan inferensi GPU-resident penuh. Cakupan dan definisi P0 tidak berubah; item yang sudah PASS tidak perlu diuji ulang.
