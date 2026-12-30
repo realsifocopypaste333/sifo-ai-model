@@ -1919,3 +1919,11 @@ def test_vulkan_adapter_selection_rejects_non_mesa_software_fallback():
 
     with pytest.raises(VulkanBackendError, match="not Mesa"):
         _request_vulkan_adapter(SimpleNamespace(gpu=GPU()))
+
+
+
+def test_legacy_generate_cli_never_falls_back_to_cpu_model_arithmetic():
+    cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
+    assert 'generate.add_argument("--backend", choices=["auto", "vulkan"]' in cli
+    assert "Vulkan unavailable; using CPU matmul" not in cli
+    assert "CPU model-arithmetic fallback is disabled" in cli
