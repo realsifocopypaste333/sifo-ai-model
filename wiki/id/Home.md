@@ -28,6 +28,7 @@ Implementasi saat ini merupakan jalur referensi eksperimental untuk OLMo 3. Visi
 - [P6-SOFTWARE: Kualifikasi Mesa Vulkan](24-P6-Software-Vulkan-Mesa.md) — kebijakan GPU fisik lalu Lavapipe/llvmpipe, bukti kualifikasi dan gerbang tersisa.
 - [Runner Chat OLMo 3 Asli — Tes Vulkan Software](25-Runner-Chat-OLMo3-Asli.md) — tes integrasi bobot model asli, konfigurasi runner, artefak output dan kriteria kelulusan.
 - [Orkestrasi SQLite-Git](15-Orkestrasi-SQLite-Git.md)
+- [Orkestrasi Jawaban dan WikiPro](22-Orkestrasi-Jawaban.md) — jawaban langsung yang cepat, artikel referensi profesional, kebijakan bukti, dan evaluasi kualitas respons.
 - [Lampiran Chat dan Input Multimodal](16-Lampiran-Chat-dan-Input-Multimodal.md)
 - [Pencarian Web dan Media](06-Pencarian-Web-dan-Media.md)
 - [API HTTP dan Kompatibilitas Klien](07-API-HTTP-dan-Kompatibilitas-Klien.md)
