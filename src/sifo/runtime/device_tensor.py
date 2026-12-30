@@ -192,15 +192,22 @@ class DeviceTensorFactory:
         return np.frombuffer(raw, dtype=tensor.dtype).copy().reshape(tensor.shape)
 
     def close(self) -> None:
+        # Stop new allocations while not holding the factory lock across queue
+        # waits or tensor callbacks. This avoids lock inversion with a caller
+        # concurrently closing an individual tensor.
         with self._lock:
             if self._closed:
                 return
-            # No tensor means this factory owns no asynchronously consumed
-            # activation buffers; synchronous NumPy dispatches already read back.
-            # If caller-owned tensors remain, retire the whole queue before freeing.
-            if self._live_tensors:
-                self._wait_for_queue()
-            for tensor in tuple(self._live_tensors.values()):
-                tensor._close_after_idle()
-            self._live_tensors.clear()
             self._closed = True
+            live_tensors = tuple(self._live_tensors.values())
+        try:
+            if live_tensors:
+                self._wait_for_queue()
+            for tensor in live_tensors:
+                tensor._close_after_idle()
+        except Exception:
+            # A failed completion wait must not destroy buffers or permanently
+            # strand the factory in a closed state; allow a safe retry.
+            with self._lock:
+                self._closed = False
+            raise
