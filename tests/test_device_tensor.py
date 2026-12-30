@@ -814,3 +814,139 @@ def test_device_tensor_allocation_identity_and_metadata_are_immutable():
 
     tensor.close()
     factory.close()
+
+
+
+def test_backend_close_preserves_failed_gpu_allocations_and_retries():
+    from collections import OrderedDict
+    from threading import RLock
+    from types import SimpleNamespace
+
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class RetryBuffer:
+        def __init__(self, fail_count=1):
+            self.fail_count = fail_count
+            self.destroyed = False
+            self.calls = 0
+
+        def destroy(self):
+            self.calls += 1
+            if self.fail_count:
+                self.fail_count -= 1
+                raise RuntimeError("injected destroy failure")
+            self.destroyed = True
+
+    class Factory:
+        def __init__(self):
+            self.close_calls = 0
+
+        def close(self):
+            self.close_calls += 1
+
+    class Device:
+        def __init__(self):
+            self.destroy_calls = 0
+
+        def destroy(self):
+            self.destroy_calls += 1
+
+    failed_weight = RetryBuffer()
+    successful_weight = RetryBuffer(fail_count=0)
+    failed_scratch = RetryBuffer()
+    successful_scratch = RetryBuffer(fail_count=0)
+    factory = Factory()
+    device = Device()
+    backend = SimpleNamespace(
+        _lock=RLock(),
+        _close_lock=RLock(),
+        _closed=False,
+        _close_complete=False,
+        _factory_closed=False,
+        _tensor_factory=factory,
+        _weight_cache=OrderedDict((
+            ("failed", (failed_weight, 16)),
+            ("successful", (successful_weight, 32)),
+        )),
+        _weight_cache_bytes=48,
+        _scratch_buffers={
+            "failed": (failed_scratch, 64),
+            "successful": (successful_scratch, 128),
+        },
+        _bind_group_cache={"cached": object()},
+        device=device,
+    )
+
+    with pytest.raises(VulkanBackendError, match="failed allocations remain accounted"):
+        VulkanComputeBackend.close(backend)
+
+    assert backend._closed
+    assert not backend._close_complete
+    assert list(backend._weight_cache) == ["failed"]
+    assert backend._weight_cache_bytes == 16
+    assert list(backend._scratch_buffers) == ["failed"]
+    assert failed_weight.calls == 1 and not failed_weight.destroyed
+    assert failed_scratch.calls == 1 and not failed_scratch.destroyed
+    assert successful_weight.destroyed and successful_scratch.destroyed
+    assert backend._bind_group_cache == {}
+    assert device.destroy_calls == 0
+    assert factory.close_calls == 1
+
+    # A second close retries only the failed resources, then destroys the device.
+    VulkanComputeBackend.close(backend)
+    assert failed_weight.destroyed and failed_scratch.destroyed
+    assert backend._weight_cache == OrderedDict()
+    assert backend._weight_cache_bytes == 0
+    assert backend._scratch_buffers == {}
+    assert device.destroy_calls == 1
+    assert factory.close_calls == 1
+    assert backend._close_complete
+    VulkanComputeBackend.close(backend)
+    assert device.destroy_calls == 1
+
+
+def test_backend_close_surfaces_device_destroy_failure_and_can_retry():
+    from collections import OrderedDict
+    from threading import RLock
+    from types import SimpleNamespace
+
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class Factory:
+        def close(self):
+            pass
+
+    class RetryDevice:
+        def __init__(self):
+            self.calls = 0
+
+        def destroy(self):
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("injected device destroy failure")
+
+    device = RetryDevice()
+    backend = SimpleNamespace(
+        _lock=RLock(),
+        _close_lock=RLock(),
+        _closed=False,
+        _close_complete=False,
+        _factory_closed=False,
+        _tensor_factory=Factory(),
+        _weight_cache=OrderedDict(),
+        _weight_cache_bytes=0,
+        _scratch_buffers={},
+        _bind_group_cache={},
+        device=device,
+    )
+
+    with pytest.raises(VulkanBackendError, match="device destruction failed"):
+        VulkanComputeBackend.close(backend)
+
+    assert backend._closed
+    assert not backend._close_complete
+    assert device.calls == 1
+
+    VulkanComputeBackend.close(backend)
+    assert backend._close_complete
+    assert device.calls == 2
