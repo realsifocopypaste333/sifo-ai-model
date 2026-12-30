@@ -102,10 +102,17 @@ def test_device_generation_repeated_sessions_close_every_owned_tensor_and_emit_t
     assert [event["operation"] for event in timings].count("sampling") == 6
     assert [event["operation"] for event in timings].count("decode_forward") == 4
     assert all(event["elapsed_seconds"] >= 0 for event in timings)
-    assert all("dispatches_delta" in event for event in timings)
-    assert all("upload_bytes_delta" in event for event in timings)
-    assert all("readback_bytes_delta" in event for event in timings)
-    assert all("queue_wait_calls_delta" in event for event in timings)
+    # Text-visibility telemetry reports user-facing output progress, not GPU work.
+    # Restrict transfer/dispatch assertions to runtime operation events.
+    gpu_events = [
+        event for event in timings
+        if event["operation"] not in {"first_visible_character", "last_visible_character"}
+    ]
+    assert gpu_events
+    assert all("dispatches_delta" in event for event in gpu_events)
+    assert all("upload_bytes_delta" in event for event in gpu_events)
+    assert all("readback_bytes_delta" in event for event in gpu_events)
+    assert all("queue_wait_calls_delta" in event for event in gpu_events)
     assert [event["operation"] for event in timings].count("first_visible_character") == 2
     assert [event["operation"] for event in timings].count("last_visible_character") == 2
     assert all(event["generated_characters"] == 3 for event in timings if event["operation"] == "last_visible_character")
