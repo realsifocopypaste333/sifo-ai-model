@@ -149,6 +149,62 @@ def _probe_linux_vulkan_memory(adapter_info: dict[str, Any]):
     return None
 
 
+def _is_mesa_software_adapter(adapter: Any) -> bool:
+    """Identify Mesa's Vulkan CPU adapter; reject generic software renderers."""
+    info = dict(getattr(adapter, "info", {}) or {})
+    adapter_type = str(info.get("adapter_type", "")).strip().lower()
+    identity = " ".join(
+        str(info.get(key, "")) for key in ("description", "device", "vendor", "name")
+    ).casefold()
+    normalized_type = adapter_type.replace(" ", "").replace("_", "").replace("-", "")
+    return (
+        normalized_type in {"cpu", "software"}
+        and "mesa" in identity
+        and any(driver in identity for driver in ("lavapipe", "llvmpipe"))
+    )
+
+
+def _request_vulkan_adapter(
+    wgpu: Any, *, force_fallback_adapter: bool = False
+) -> tuple[Any, bool]:
+    """Select physical Vulkan first, then Mesa Lavapipe as the only software fallback.
+
+    The boolean result is true only when the normal physical-first selection
+    explicitly fell through to Mesa software Vulkan. Forced fallback remains
+    an opt-in qualification path and does not alter production policy.
+    """
+    if force_fallback_adapter:
+        adapter = wgpu.gpu.request_adapter_sync(
+            power_preference="low-power", force_fallback_adapter=True,
+        )
+        if adapter is None:
+            raise VulkanBackendError("no Vulkan fallback adapter was returned")
+        return adapter, False
+
+    preferred = wgpu.gpu.request_adapter_sync(
+        power_preference="high-performance", force_fallback_adapter=False,
+    )
+    if preferred is not None:
+        _, software, _ = _adapter_memory_profile(preferred)
+        if not software:
+            return preferred, False
+        if _is_mesa_software_adapter(preferred):
+            return preferred, True
+
+    fallback = wgpu.gpu.request_adapter_sync(
+        power_preference="low-power", force_fallback_adapter=True,
+    )
+    if fallback is not None and _is_mesa_software_adapter(fallback):
+        return fallback, True
+
+    if preferred is not None:
+        raise VulkanBackendError(
+            "no physical Vulkan compute GPU is available and the software fallback "
+            "is not Mesa Lavapipe/llvmpipe"
+        )
+    raise VulkanBackendError("no Vulkan adapter was returned")
+
+
 class VulkanBackendError(RuntimeError):
     """Vulkan adapter/device/dispatch failure."""
 
@@ -242,12 +298,10 @@ class VulkanComputeBackend:
         self.wgpu = wgpu
         self._lock = RLock()
         try:
-            self.adapter = wgpu.gpu.request_adapter_sync(
-                power_preference="high-performance",
-                force_fallback_adapter=force_fallback_adapter,
+            self.adapter, automatic_mesa_fallback = _request_vulkan_adapter(
+                wgpu, force_fallback_adapter=force_fallback_adapter,
             )
-            if self.adapter is None:
-                raise VulkanBackendError("no Vulkan adapter was returned")
+            self.software_fallback_selected = automatic_mesa_fallback
             self.device = self.adapter.request_device_sync()
             self.queue = self.device.queue
             self.adapter_info = dict(self.adapter.info)
@@ -278,9 +332,12 @@ class VulkanComputeBackend:
                 )
             adapter_type, software_adapter, _ = _adapter_memory_profile(self.adapter)
             if allow_software_adapter is None:
-                allow_software_adapter = os.environ.get(
+                explicit_software_opt_in = os.environ.get(
                     "SIFO_VULKAN_ALLOW_SOFTWARE", "0"
                 ).strip().lower() in {"1", "true", "yes"}
+                allow_software_adapter = (
+                    automatic_mesa_fallback or explicit_software_opt_in
+                )
             if software_adapter and not allow_software_adapter:
                 raise VulkanBackendError(
                     "wgpu selected a software/CPU Vulkan adapter; refusing to use it "
