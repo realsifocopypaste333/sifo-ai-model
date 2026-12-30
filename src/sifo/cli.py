@@ -78,7 +78,13 @@ def initialize(home: Path) -> None:
 
 
 def _select_olmo3_backend(model, mode: str, *, log=print):
-    """Select a backend; auto mode benchmarks the real batch-1 decode path first."""
+    """Select Vulkan whenever a compatible physical Vulkan adapter is available.
+
+    Cache admission and benchmark speed affect residency/performance, never the
+    production backend policy. Oversized model weights are streamed through
+    bounded Vulkan buffers; only the absence of a Vulkan adapter permits the
+    automatic CPU hardware-compatibility path.
+    """
     if mode not in {"auto", "cpu", "vulkan"}:
         raise ValueError("backend mode must be auto, cpu, or vulkan")
     require_vulkan = os.environ.get("SIFO_REQUIRE_VULKAN", "0").strip().lower() in {
@@ -87,7 +93,7 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
     if mode == "cpu":
         if require_vulkan:
             raise RuntimeError("SIFO_REQUIRE_VULKAN=1 conflicts with --backend cpu")
-        log("Using CPU reference backend (requested).")
+        log("Using CPU reference backend (explicitly requested).")
         return None, {"selected": False, "reason": "cpu_requested"}
 
     backend = None
@@ -104,99 +110,64 @@ def _select_olmo3_backend(model, mode: str, *, log=print):
                 + model.output_vocab_projection_bytes_bf16
             )
 
-        # Forced Vulkan never rejects a model merely because all projection
-        # weights cannot stay resident. The backend streams bounded weight tiles
-        # through reusable GPU buffers in that case; only unsupported hardware,
-        # insufficient free memory for the active tile, or real Vulkan errors
-        # fail closed. Auto mode may still choose CPU to avoid upload thrashing.
         cache_limit = getattr(backend, "weight_cache_limit_bytes", None)
         full_resident = (
             cache_limit is None or working_set_bytes <= int(cache_limit)
         )
-        force_vulkan = mode == "vulkan" or require_vulkan
         required_mib = (working_set_bytes + 1024 * 1024 - 1) // (1024 * 1024)
         available_mib = int(cache_limit or 0) // (1024 * 1024)
         reason = (
             f"Complete Vulkan model-weight residency needs {required_mib} MiB, "
             f"but the VRAM weight cache allows {available_mib} MiB."
         )
-        if not full_resident and not force_vulkan:
-            reason += " Auto mode selects CPU rather than repeatedly uploading model weights."
-            backend.close()
-            backend = None
-            log(reason)
-            return None, {
-                "selected": False,
-                "reason": "gpu_weight_working_set_exceeds_cache",
-                "requested_mode": mode,
-                "fallback": "cpu",
-                "required_weight_cache_bytes": working_set_bytes,
-                "configured_weight_cache_bytes": int(cache_limit or 0),
-            }
+        if full_resident:
+            log(
+                "Vulkan selected; the complete projection + vocabulary weight set "
+                f"fits the resident VRAM cache ({working_set_bytes / (1024 * 1024):.1f} MiB)."
+            )
+            weight_mode = "resident"
+        else:
+            log(
+                reason
+                + " SIFO will stream bounded weight tiles through Vulkan buffers; "
+                "model arithmetic remains on the GPU and CPU fallback is disabled."
+            )
+            weight_mode = "streamed"
 
-        if force_vulkan:
-            if full_resident:
-                log(
-                    "Vulkan forced; the complete projection + vocabulary weight set "
-                    f"fits the resident VRAM cache ({working_set_bytes / (1024 * 1024):.1f} MiB)."
-                )
-            else:
-                log(
-                    reason
-                    + " Forced Vulkan will stream bounded weight tiles through VRAM; "
-                    "matrix computation remains on the Vulkan GPU and CPU fallback is disabled."
-                )
-            return backend, {
-                "selected": True,
-                "reason": (
-                    "vulkan_forced_full_resident_weights"
-                    if full_resident else "vulkan_forced_streaming_weights"
-                ),
-                "weight_mode": "resident" if full_resident else "streamed",
-                "required_weight_cache_bytes": working_set_bytes,
-                "configured_weight_cache_bytes": int(cache_limit or 0),
-            }
-        repeats = int(os.environ.get("SIFO_VULKAN_BENCHMARK_REPEATS", "5"))
-        if not 3 <= repeats <= 9:
-            raise ValueError("SIFO_VULKAN_BENCHMARK_REPEATS must be between 3 and 9")
-        benchmark = backend.benchmark_batch_one(
-            hidden_size=int(model.profile.hidden_size),
-            model_projection_bytes=working_set_bytes,
-            repeats=repeats,
-            weight_format=str(model.projection_weight_format),
-        )
-        log(
-            "Auto backend benchmark: "
-            f"Vulkan={benchmark['gpu_seconds']:.4f}s, "
-            f"CPU={benchmark['cpu_seconds']:.4f}s; "
-            f"selected={benchmark['selected']} ({benchmark['reason']})."
-        )
-        if not benchmark["selected"]:
-            backend.close()
-            backend = None
-            if require_vulkan:
-                raise RuntimeError(
-                    "SIFO_REQUIRE_VULKAN=1 but the correctness-checked benchmark "
-                    "did not qualify this Vulkan device for the workload"
-                )
-            log("Vulkan is not faster enough for this device/workload; using CPU reference backend.")
-        return backend, benchmark
+        return backend, {
+            "selected": True,
+            "reason": (
+                f"vulkan_{mode}_{'full_resident' if full_resident else 'streaming'}_weights"
+            ),
+            "weight_mode": weight_mode,
+            "requested_mode": mode,
+            "required_weight_cache_bytes": working_set_bytes,
+            "configured_weight_cache_bytes": int(cache_limit or 0),
+        }
     except Exception as exc:
         if backend is not None:
             try:
                 backend.close()
             except Exception:
                 pass
-        if mode == "vulkan" or require_vulkan:
-            raise RuntimeError(f"Vulkan is required but unavailable or unsafe: {exc}") from exc
-        log(f"Vulkan unavailable or unsafe; auto mode is using the CPU reference backend: {exc}")
-        return None, {
-            "selected": False,
-            "reason": "vulkan_unavailable_or_unsafe",
-            "requested_mode": mode,
-            "fallback": "cpu",
-            "error": exc.__class__.__name__,
-        }
+        # A missing adapter means there is no compatible Vulkan compute device
+        # available to this runtime. Any other failure (software adapter,
+        # missing wgpu package, bad memory telemetry, shader/device failure)
+        # is an operational error, not permission to silently run model math
+        # on the CPU.
+        no_adapter = str(exc).strip() == "no Vulkan adapter was returned"
+        if mode == "auto" and not require_vulkan and no_adapter:
+            log(
+                "No compatible physical Vulkan compute adapter is available; "
+                "using the CPU hardware-compatibility backend."
+            )
+            return None, {
+                "selected": False,
+                "reason": "no_compatible_vulkan_adapter",
+                "requested_mode": mode,
+                "fallback": "cpu",
+            }
+        raise RuntimeError(f"Vulkan is required or failed to initialize safely: {exc}") from exc
 
 
 def main() -> None:
