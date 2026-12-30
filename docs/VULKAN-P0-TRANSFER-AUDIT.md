@@ -62,9 +62,9 @@ Therefore the current model graph is **Vulkan-compute with host-mediated operato
 
 The current graph constructs a host NumPy logits vector across vocabulary tiles. `sample_logits` then receives that vector and dispatches the sampling shader. The selected token ID is returned as a Python integer. This is not yet the target design of GPU-resident logits followed by only token-ID readback.
 
-### CPU fallback policy needs reconciliation
+### CPU model-arithmetic fallback audit — current branch check
 
-The native bridge contains an exception path that can retry generation with the CPU graph when `auto_fallback_to_cpu` is enabled and a Vulkan error occurs before output. The design/specification requires forced/required Vulkan to fail closed. P1/P4 work must verify the exact production configuration and ensure a required-Vulkan mode cannot enter this retry path. Do not remove compatibility fallback without checking intended non-forced modes and existing tests.
+The current branch source was re-checked after the earlier historical audit note. No `auto_fallback_to_cpu` retry path or CPU-inference retry branch was found in `ollama_native_bridge.py` or `ollama_native_executor.py`; the CLI explicitly rejects CPU model arithmetic when Vulkan is required/unavailable. The absolute backend rule is now physical Vulkan first, automatic Mesa Lavapipe/llvmpipe when no compatible physical Vulkan GPU exists, and fail-closed if neither Vulkan path can run safely. CPU model arithmetic is forbidden. Keep regression tests that prove these conditions on every branch-head CI run.
 
 ## P0 measurement gap
 
