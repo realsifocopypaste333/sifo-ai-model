@@ -92,11 +92,12 @@ CPU-reference parity within documented dtype tolerances, multi-token decode,
 zero routine logits/activation readback, scalar token-ID-only output, and all
 required CI jobs green on the exact commit.
 
-Mesa software Vulkan is a correctness/portability test target only. It must be
+Mesa software Vulkan is a correctness/portability target only. It must be
 reported as software-driver coverage, never as physical-GPU acceleration or
-hardware qualification. The existing production policy rejecting software
-adapters remains unchanged; software is enabled only through the explicit
-test/debug opt-in.
+hardware qualification. P5's explicit smoke-test path uses the software opt-in;
+P6's normal runtime policy is physical-Vulkan-first and automatically permits
+Mesa Lavapipe/llvmpipe only when no usable physical Vulkan adapter exists.
+Other software adapters remain rejected.
 
 ## P6 — Full-checkpoint and software-Vulkan qualification (P6-SOFTWARE)
 
