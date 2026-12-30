@@ -1,6 +1,6 @@
 # Status Runtime Inferensi
 
-> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+> **Kebijakan backend inferensi wajib:** Utamakan GPU fisik kompatibel Vulkan. Hanya jika tidak tersedia, gunakan Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan tetap menjadi API komputasi. Jangan pindahkan komputasi model ke CPU biasa, OpenGL, atau SwiftShader. Jika Mesa Vulkan tidak tersedia atau operasi Vulkan wajib gagal, hentikan dengan diagnostik jelas. CPU tetap boleh menangani I/O SQLite/file, staging terbatas, tokenisasi/alur kontrol, dan pengujian referensi independen.
 
 ## Target utama: OLMo 3 1B Stage 4 Instruct SFT
 
