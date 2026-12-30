@@ -618,9 +618,11 @@ def test_factory_close_waits_until_active_submission_lease_is_released():
     events = []
     lease_entered = Event()
     allow_submit = Event()
+    queue_wait_started = Event()
 
     class TrackingQueue(FakeQueue):
         def on_submitted_work_done_sync(self):
+            queue_wait_started.set()
             events.append("queue-idle")
 
     class TrackingBuffer(FakeBuffer):
@@ -649,7 +651,7 @@ def test_factory_close_waits_until_active_submission_lease_is_released():
         close_future = pool.submit(factory.close)
         # Factory shutdown must wait for the active submission lease before
         # observing queue completion; it must not retire the buffer early.
-        assert not events
+        assert not queue_wait_started.wait(timeout=0.1)
         allow_submit.set()
         submit_future.result(timeout=5)
         close_future.result(timeout=5)
