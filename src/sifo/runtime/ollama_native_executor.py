@@ -426,49 +426,6 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
                         if session_id is not None:
                             inactive_sessions.pop(session_id, None)
                         return ""
-                    if (
-                        not isinstance(exc, NativeBridgeError)
-                        and not emitted_output
-                        and (cancel_event is None or not cancel_event.is_set())
-                    ):
-                        from sifo.runtime.vulkan_backend import VulkanBackendError
-                        backend = getattr(graph, "backend", None)
-                        if (
-                            isinstance(exc, VulkanBackendError)
-                            and backend is not None
-                            and getattr(graph, "auto_fallback_to_cpu", False) is True
-                        ):
-                            try:
-                                backend.close()
-                            except Exception:
-                                pass
-                            graph.backend = None
-                            graph.reset()
-                            active_processed_tokens = ()
-                            generation_options["reuse_prefix_tokens"] = 0
-                            forward_progress({
-                                "phase": "prefill",
-                                "detail": (
-                                    "Vulkan failed before output; retrying this request "
-                                    "with the CPU reference backend"
-                                ),
-                                "prompt_tokens": prompt_tokens,
-                                "processed_prompt_tokens": 0,
-                                "generated_tokens": 0,
-                            })
-                            try:
-                                fallback_result = graph.generate(prompt, **generation_options)
-                                _finish_session(session_id, prompt_token_ids)
-                                return fallback_result
-                            except GenerationCancelledError:
-                                graph.reset()
-                                active_processed_tokens = ()
-                                return ""
-                            except Exception as fallback_exc:
-                                raise NativeBridgeError(
-                                    "SIFO Vulkan failed and CPU fallback also failed: "
-                                    f"{fallback_exc}"
-                                ) from fallback_exc
                     if emitted_output:
                         # Do not mutate a graph after visible partial output.
                         # The next request will see an invalidated token key and reset.
