@@ -539,7 +539,12 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             kind: backend.upload_tensor(values[0], label=f"p4-rope-{kind}")
             for kind, values in tiny_rope.items()
         }
+        final_norm_device = backend.upload_tensor(
+            np.ones(profile.hidden_size, dtype=np.float32),
+            label="p4-final-norm",
+        )
         owned_graph_tensors.extend(rope_devices.values())
+        owned_graph_tensors.append(final_norm_device)
         # Exercise the real SQLite-native bounded tile projector. The
         # in-memory tile reader stands in for the SQLite range API while
         # preserving BF16 source representation and bounded row reads.
@@ -559,6 +564,7 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
                 name, hidden, backend=backend,
             ),
             layer_weights=resident_norms,
+            final_norm_weight=final_norm_device,
             rope_frequencies={kind: tensor for kind, tensor in rope_devices.items()},
             rope_attention_factors={kind: values[1] for kind, values in tiny_rope.items()},
             context_tokens=profile.max_context,
