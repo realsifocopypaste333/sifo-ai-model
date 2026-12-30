@@ -20,7 +20,7 @@ Model referensi aktif adalah OLMo 3 1B Stage 4 Instruct. SQLite merupakan penyim
 
 ## Aturan backend wajib
 
-Jika tersedia GPU fisik komputasi Vulkan yang kompatibel, seluruh aritmetika model harus berjalan melalui Vulkan. Inferensi model CPU hanya diizinkan jika tidak ada GPU fisik Vulkan kompatibel. VRAM rendah, operator tak didukung, alokasi gagal atau runtime error harus menghentikan inferensi dengan error jelas; kondisi tersebut tidak boleh diam-diam memicu aritmetika model CPU.
+Utamakan GPU fisik komputasi Vulkan yang kompatibel. Jika tidak tersedia, otomatis gunakan Mesa Lavapipe/llvmpipe (Software Vulkan) sebagai fallback runtime wajib. Inferensi model CPU dilarang meskipun GPU fisik tidak tersedia. Jika Software Vulkan Mesa tidak tersedia atau gagal berjalan dengan aman, hentikan dengan error jelas. Memori rendah, operator tak didukung, alokasi gagal, dan runtime error tidak boleh memicu aritmetika model CPU.
 
 CPU boleh menangani I/O SQLite/file, staging dan dekompresi RAM host terbatas, tokenisasi, alur kontrol request, logging dan tes referensi. Staging host adalah mekanisme transfer data, bukan inferensi CPU.
 
