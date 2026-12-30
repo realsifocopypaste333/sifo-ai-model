@@ -1311,10 +1311,20 @@ class VulkanComputeBackend:
         scalar_parameters = np.asarray(
             [temperature, top_p, repeat_penalty, random_value], dtype=np.float64
         )
-        encoded_parameters = scalar_parameters.astype(np.float32)
+        # Reject values outside FP32 range before casting. Casting first emits
+        # RuntimeWarning for intentionally invalid inputs such as 1e100, which
+        # makes strict-warning test runs noisy despite the later validation.
+        fp32_limit = np.finfo(np.float32).max
         if (
             not np.isfinite(scalar_parameters).all()
-            or not np.isfinite(encoded_parameters).all()
+            or np.any(np.abs(scalar_parameters) > fp32_limit)
+        ):
+            raise ValueError(
+                "Vulkan sampling parameters must be finite, FP32-representable, and within their supported ranges"
+            )
+        encoded_parameters = scalar_parameters.astype(np.float32)
+        if (
+            not np.isfinite(encoded_parameters).all()
             or (temperature > 0 and encoded_parameters[0] == 0.0)
             or (top_p > 0 and encoded_parameters[1] == 0.0)
             or (repeat_penalty > 0 and encoded_parameters[2] == 0.0)
