@@ -1432,6 +1432,68 @@ class VulkanComputeBackend:
                     raise
                 raise VulkanBackendError(f"resident Vulkan MatMul dispatch failed: {exc}") from exc
 
+    def matmul_device_tiled(
+        self,
+        left: DeviceTensor,
+        weight_tiles: tuple[DeviceTensor, ...] | list[DeviceTensor],
+        *,
+        weight_format: str = "float32",
+        output_features: int | None = None,
+    ) -> tuple[DeviceTensor, ...]:
+        """Project against ordered resident weight-column tiles.
+
+        Each returned tensor is one contiguous output-column shard. Both the
+        activation and every weight tile remain device-resident; this method
+        never stages tensor payloads through host memory or reads outputs back.
+        The caller owns and must close the returned output tensors.
+        """
+        left.require_device(self.device)
+        if left.dtype != np.dtype(np.float32) or left.ndim != 2:
+            raise ValueError("Vulkan tiled MatMul left input must be FP32 [M,K]")
+        tiles = tuple(weight_tiles)
+        if not tiles:
+            raise ValueError("Vulkan tiled MatMul requires at least one weight tile")
+        if weight_format not in {"float32", "bfloat16"}:
+            raise ValueError("resident tiled MatMul currently supports float32 and bfloat16 weights")
+        k = int(left.shape[1])
+        total_columns = 0
+        for index, tile in enumerate(tiles):
+            tile.require_device(self.device)
+            expected_dtype = np.dtype(np.float32 if weight_format == "float32" else np.uint16)
+            if tile.dtype != expected_dtype or tile.ndim != 2:
+                raise ValueError(
+                    f"resident weight tile {index} must be {expected_dtype} [K,N]"
+                )
+            if int(tile.shape[0]) != k or int(tile.shape[1]) < 1:
+                raise ValueError(f"resident weight tile {index} has incompatible dimensions")
+            if tile.nbytes > self.safe_binding_bytes:
+                raise VulkanBackendError(
+                    f"resident weight tile {index} exceeds the safe storage-binding budget"
+                )
+            total_columns += int(tile.shape[1])
+        if output_features is not None and total_columns != int(output_features):
+            raise ValueError(
+                f"resident tiled MatMul covers {total_columns} columns, expected {int(output_features)}"
+            )
+
+        outputs: list[DeviceTensor] = []
+        try:
+            for tile in tiles:
+                outputs.append(
+                    self.matmul_device(left, tile, weight_format=weight_format)
+                )
+            self._stats["matmul_tiled_device_dispatches"] = (
+                self._stats.get("matmul_tiled_device_dispatches", 0) + len(outputs)
+            )
+            self._stats["matmul_tiled_device_columns"] = (
+                self._stats.get("matmul_tiled_device_columns", 0) + total_columns
+            )
+            return tuple(outputs)
+        except Exception:
+            for output in outputs:
+                output.close()
+            raise
+
     def matmul(
         self, left: np.ndarray | DeviceTensor, right: np.ndarray | DeviceTensor
     ) -> np.ndarray | DeviceTensor:
