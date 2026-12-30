@@ -14,6 +14,17 @@ on:
       - src/sifo/runtime/**
       - tests/**
       - pyproject.toml
+  pull_request:
+    branches:
+      - vulkan-software-cache-experiment
+    paths:
+      - .github/workflows/p6-software-vulkan-acceptance.yml
+      - scripts/acceptance/olmo3_full_checkpoint_software_vulkan.py
+      - scripts/acceptance/olmo3_software_vulkan_cache_sweep.py
+      - scripts/acceptance/olmo3_vulkan_transfer_profile.py
+      - src/sifo/runtime/**
+      - tests/**
+      - pyproject.toml
   workflow_dispatch: {}
 
 permissions:
