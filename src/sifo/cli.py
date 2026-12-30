@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sqlite3
@@ -405,6 +406,10 @@ def main() -> None:
     )
     generate_olmo3.add_argument("--tensor-cache-mib", type=int, default=32)
     generate_olmo3.add_argument(
+        "--profile-json",
+        help="write a reproducible runtime profile JSON (prompt is represented by SHA-256 only)",
+    )
+    generate_olmo3.add_argument(
         "--backend", choices=("auto", "cpu", "vulkan"),
         default=os.environ.get("SIFO_BACKEND", "vulkan"),
         help="vulkan: require hardware Vulkan (resident weights when they fit, otherwise bounded GPU tile streaming; no CPU fallback); auto: benchmark and may fall back to CPU; cpu: force CPU",
@@ -751,11 +756,40 @@ def main() -> None:
             graph = OLMo3CPUReferenceGraph(
                 model, context_tokens=args.context_tokens, backend=backend
             )
+            profile_started = time.perf_counter()
             result = graph.generate(
                 args.prompt, max_new_tokens=args.max_tokens,
                 temperature=args.temperature, top_k=args.top_k,
                 top_p=args.top_p, seed=args.seed,
             )
+            profile_elapsed = time.perf_counter() - profile_started
+            if args.profile_json:
+                profile = {
+                    "schema_version": 1,
+                    "model_id": args.model_id,
+                    "database": str(Path(args.db).expanduser().resolve()),
+                    "prompt_sha256": hashlib.sha256(args.prompt.encode("utf-8")).hexdigest(),
+                    "max_new_tokens": int(args.max_tokens),
+                    "context_tokens": int(args.context_tokens),
+                    "sampling": {
+                        "temperature": float(args.temperature),
+                        "top_k": int(args.top_k),
+                        "top_p": float(args.top_p),
+                        "seed": args.seed,
+                    },
+                    "backend_selection": backend_probe,
+                    "elapsed_seconds": float(profile_elapsed),
+                    "generated_text_sha256": hashlib.sha256(result.encode("utf-8")).hexdigest(),
+                    "vulkan_stats": backend.cache_stats() if backend is not None else None,
+                    "model_cache_stats": model.cache_stats(),
+                }
+                profile_path = Path(args.profile_json).expanduser()
+                profile_path.parent.mkdir(parents=True, exist_ok=True)
+                profile_path.write_text(
+                    json.dumps(profile, indent=2, sort_keys=True) + "\\n",
+                    encoding="utf-8",
+                )
+                print(f"Runtime profile written: {profile_path}", flush=True)
             if backend is not None and args.max_tokens > 0:
                 gpu_stats = backend.cache_stats()
                 required_operator_counters = (
