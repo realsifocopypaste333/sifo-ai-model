@@ -1706,3 +1706,138 @@ def test_vulkan_matmul_device_accepts_bf16_and_packed_int8_weights():
     assert backend.matmul_device(
         left, packed_int8, weight_format="int8", output_features=1
     ).shape == (1, 1)
+
+
+def test_vulkan_weight_eviction_keeps_budget_reserved_when_destroy_fails():
+    from collections import OrderedDict
+    from threading import RLock
+    import pytest
+
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class BrokenBuffer:
+        def destroy(self):
+            raise RuntimeError("driver refused buffer destruction")
+
+    buffer = BrokenBuffer()
+    backend = object.__new__(VulkanComputeBackend)
+    backend._lock = RLock()
+    backend.device_allocation_limit_bytes = 100
+    backend._weight_cache_bytes = 70
+    backend._resident_tensor_bytes = 0
+    backend._weight_cache = OrderedDict([("weight-a", (buffer, 70))])
+    backend._scratch_buffers = {}
+    backend._bind_group_cache = {}
+    backend._stats = {"weight_cache_evictions": 0, "device_budget_evictions": 0}
+    backend._tensor_factory = type(
+        "Factory", (), {"_wait_for_queue": lambda self: None}
+    )()
+
+    with pytest.raises(VulkanBackendError, match="keeping its allocation reserved"):
+        backend._make_device_room(60)
+
+    assert list(backend._weight_cache) == ["weight-a"]
+    assert backend._weight_cache_bytes == 70
+    assert backend._device_buffer_bytes() == 70
+    assert backend._stats["weight_cache_evictions"] == 0
+    assert backend._stats["device_budget_evictions"] == 0
+
+
+def test_vulkan_scratch_replacement_keeps_old_reservation_when_destroy_fails():
+    from threading import RLock
+    from types import SimpleNamespace
+    import pytest
+
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class BrokenBuffer:
+        def destroy(self):
+            raise RuntimeError("driver refused scratch destruction")
+
+    old_buffer = BrokenBuffer()
+    backend = object.__new__(VulkanComputeBackend)
+    backend._lock = RLock()
+    backend.safe_binding_bytes = 1024
+    backend._max_buffer_size = 4096
+    backend._scratch_buffers = {"op-input": (old_buffer, 4)}
+    backend._weight_cache = {}
+    backend._weight_cache_bytes = 0
+    backend._resident_tensor_bytes = 0
+    backend._model_cache_policy = {}
+    backend._bind_group_cache = {}
+    backend._stats = {"scratch_buffer_creations": 0}
+    backend._tensor_factory = SimpleNamespace(_wait_for_queue=lambda: None)
+    backend.device = SimpleNamespace(
+        create_buffer=lambda **kwargs: pytest.fail("must not allocate replacement")
+    )
+
+    with pytest.raises(VulkanBackendError, match="keeping its allocation reserved"):
+        backend._ensure_scratch("op-input", 8, 1)
+
+    assert backend._scratch_buffers["op-input"] == (old_buffer, 4)
+    assert backend._device_buffer_bytes() == 4
+    assert backend._stats["scratch_buffer_creations"] == 0
+
+
+def test_vulkan_weight_demotion_stops_and_preserves_accounting_on_destroy_failure():
+    from collections import OrderedDict
+    from types import SimpleNamespace
+    import pytest
+
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class Buffer:
+        def __init__(self, fails=False):
+            self.fails = fails
+            self.destroyed = False
+        def destroy(self):
+            if self.fails:
+                raise RuntimeError("driver refused cached buffer destruction")
+            self.destroyed = True
+
+    first, second = Buffer(), Buffer(fails=True)
+    backend = object.__new__(VulkanComputeBackend)
+    backend._model_cache_policy = {"model-a": (32, True)}
+    backend._weight_cache = OrderedDict([
+        ("first", (first, 16)), ("second", (second, 24)),
+    ])
+    backend._weight_cache_bytes = 40
+    backend._stats = {"weight_cache_evictions": 0, "device_budget_evictions": 0}
+    backend._bind_group_cache = {}
+    backend._tensor_factory = SimpleNamespace(_wait_for_queue=lambda: None)
+
+    with pytest.raises(VulkanBackendError, match="keeping its allocation reserved"):
+        backend._demote_all_resident_weights()
+
+    assert first.destroyed
+    assert "first" not in backend._weight_cache
+    assert "second" in backend._weight_cache
+    assert backend._weight_cache_bytes == 24
+    assert backend._stats["weight_cache_evictions"] == 1
+    assert backend._stats["device_budget_evictions"] == 1
+    assert backend._model_cache_policy["model-a"] == (32, False)
+
+
+def test_vulkan_resident_tensor_release_rejects_underflow_instead_of_clamping():
+    from threading import RLock
+    import pytest
+
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    backend = object.__new__(VulkanComputeBackend)
+    backend._lock = RLock()
+    backend._resident_tensor_bytes = 16
+
+    backend._release_device_tensor(8)
+    assert backend._resident_tensor_bytes == 8
+
+    with pytest.raises(VulkanBackendError, match="accounting underflow"):
+        backend._release_device_tensor(9)
+    assert backend._resident_tensor_bytes == 8
+
+    backend._release_device_tensor(8)
+    assert backend._resident_tensor_bytes == 0
+
+    with pytest.raises(VulkanBackendError, match="invalid resident tensor release size"):
+        backend._release_device_tensor(0)
+    assert backend._resident_tensor_bytes == 0
