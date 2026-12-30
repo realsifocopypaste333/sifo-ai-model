@@ -10,7 +10,7 @@
 
 # Arsitektur — OLMo 3 1B Stage 4 Instruct, SQLite-first
 
-> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+> **Kebijakan backend inferensi wajib:** Utamakan GPU fisik kompatibel Vulkan. Jika tidak tersedia, otomatis gunakan Mesa Lavapipe/llvmpipe (Software Vulkan) sebagai fallback runtime wajib, bukan inferensi CPU. Jika Software Vulkan tidak tersedia atau tidak dapat menjalankan workload dengan aman, hentikan dengan diagnostik jelas. Komputasi aritmetika model di CPU dilarang dalam semua kondisi; CPU hanya menangani I/O SQLite/file, staging RAM host terbatas, tokenisasi/alur kontrol, API, dan tes referensi independen.
 
 Dokumen ini menjelaskan batas tanggung jawab dan jalur referensi native SIFO. Rincian implementasi yang sudah berubah harus diperiksa bersama kode pada branch aktif.
 
