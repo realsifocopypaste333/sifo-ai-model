@@ -279,8 +279,9 @@ def main() -> int:
                 f"before={resident_bytes_after_generation}, after={resident_bytes_after_repeat}"
             )
 
-        def fail_after_prefill(_event):
-            raise RuntimeError("injected telemetry callback exception")
+        def fail_after_prefill(event):
+            if event["operation"] == "prefill":
+                raise RuntimeError("injected telemetry callback exception")
 
         try:
             model.generate_device(
