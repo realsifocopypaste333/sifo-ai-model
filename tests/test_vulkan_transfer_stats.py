@@ -78,3 +78,40 @@ def test_operator_latency_and_queue_wait_counters_are_phase_and_operator_scoped(
     assert backend._stats["operator_unspecified_rms_norm_latency_us"] > 0
     assert backend._stats["queue_wait_unspecified_rms_norm_calls"] == 1
     assert backend._stats["queue_wait_unspecified_rms_norm_us"] > 0
+
+def test_weight_upload_paths_are_separately_attributed_by_phase():
+    backend = _counter_backend()
+    VulkanComputeBackend.set_telemetry_phase(backend, "prefill")
+    VulkanComputeBackend._record_transfer(backend, "matmul_weight_cached", "upload", 4096)
+    VulkanComputeBackend._record_transfer(backend, "matmul_weight_tiled", "upload", 1024)
+    VulkanComputeBackend.set_telemetry_phase(backend, "decode")
+    VulkanComputeBackend._record_transfer(backend, "matmul_weight_tiled", "upload", 256)
+
+    assert backend._stats["transfer_prefill_matmul_weight_cached_upload_bytes"] == 4096
+    assert backend._stats["transfer_prefill_matmul_weight_tiled_upload_bytes"] == 1024
+    assert backend._stats["transfer_decode_matmul_weight_tiled_upload_bytes"] == 256
+    assert backend._stats["upload_bytes"] == 5376
+
+
+def test_host_staging_high_water_records_largest_simultaneous_staging_sample():
+    backend = _counter_backend()
+    backend._stats.update({"peak_host_staging_bytes": 0, "host_staging_samples": 0})
+    VulkanComputeBackend._record_host_staging(backend, 128)
+    VulkanComputeBackend._record_host_staging(backend, 4096)
+    VulkanComputeBackend._record_host_staging(backend, 512)
+
+    assert backend._stats["peak_host_staging_bytes"] == 4096
+    assert backend._stats["host_staging_samples"] == 3
+
+
+def test_device_buffer_high_water_records_largest_accounted_allocation():
+    backend = _counter_backend()
+    backend._stats["peak_device_buffer_bytes"] = 0
+    backend._weight_cache_bytes = 1024
+    backend._resident_tensor_bytes = 2048
+    backend._scratch_buffers = {"activation": (object(), 4096)}
+    VulkanComputeBackend._record_device_high_water(backend)
+    backend._resident_tensor_bytes = 512
+    VulkanComputeBackend._record_device_high_water(backend)
+
+    assert backend._stats["peak_device_buffer_bytes"] == 7168
