@@ -1459,3 +1459,55 @@ def test_drm_vram_probe_prefers_exact_device_id(monkeypatch, tmp_path):
         "adapter_type": "DiscreteGpu",
     }) == (4 * 1024**3, 3 * 1024**3, f"drm:{device_path}")
 
+def test_explicit_cpu_inference_is_rejected_when_vulkan_adapter_is_available(monkeypatch):
+    import sys
+    import types
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    class Backend:
+        closed = False
+        def close(self):
+            self.closed = True
+
+    backend = Backend()
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    module.VulkanComputeBackend = lambda: backend
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+
+    with pytest.raises(RuntimeError, match="not permitted while a compatible physical Vulkan GPU"):
+        _select_olmo3_backend(object(), "cpu", log=lambda _: None)
+    assert backend.closed is True
+
+
+def test_explicit_cpu_inference_is_allowed_when_no_vulkan_adapter_exists(monkeypatch):
+    import sys
+    import types
+    from sifo.cli import _select_olmo3_backend
+
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    def no_adapter():
+        raise RuntimeError("no Vulkan adapter was returned")
+    module.VulkanComputeBackend = no_adapter
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+
+    backend, report = _select_olmo3_backend(object(), "cpu", log=lambda _: None)
+    assert backend is None
+    assert report["reason"] == "cpu_only_hardware"
+
+
+def test_explicit_cpu_inference_fails_closed_when_vulkan_probe_is_unsafe(monkeypatch):
+    import sys
+    import types
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+    def unsafe_probe():
+        raise RuntimeError("software adapter selected")
+    module.VulkanComputeBackend = unsafe_probe
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+
+    with pytest.raises(RuntimeError, match="Cannot authorize CPU inference"):
+        _select_olmo3_backend(object(), "cpu", log=lambda _: None)
+
