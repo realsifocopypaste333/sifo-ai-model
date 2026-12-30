@@ -19,6 +19,10 @@ def test_chromium_renders_live_assistant_text_and_persists_completed_answer(tmp_
     answer = "Browser-visible first chunk and final chunk."
 
     def executor(model, messages, options):
+        assert options["temperature"] == 0
+        assert options["repeat_penalty"] == 1.15
+        assert options["num_ctx"] == 4096
+        assert options["top_p"] == 0.95
         callback = options.get("_sifo_token_callback")
         assert callable(callback)
         if not allow_first_token.wait(timeout=15):
@@ -51,8 +55,11 @@ def test_chromium_renders_live_assistant_text_and_persists_completed_answer(tmp_
                     memoryReviewedOnly: true,
                     autoSaveChats: false,
                     tokens: 64,
-                    temperature: 0.1,
-                    topP: 1
+                    temperature: 0,
+                    repeatPenalty: 1.15,
+                    contextTokens: 4096,
+                    generationProfileVersion: 2,
+                    topP: 0.95
                 }));"""
             )
             host, port = server.server_address
