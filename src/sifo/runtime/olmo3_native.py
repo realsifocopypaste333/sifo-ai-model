@@ -1127,37 +1127,78 @@ class SQLiteNativeOLMo3Model:
             or self.output_vocab_size
         )
         vocabulary_size = min(true_vocab, self.output_vocab_size)
-        graph = self.create_device_graph(backend, context_tokens=selected_context)
+        graph = None
         input_tensor = hidden = None
         generated: list[int] = []
         history = list(prompt)
 
-        def emit_timing(operation: str, started: float, *, token_index: int | None = None) -> None:
+        def stats_snapshot() -> dict[str, Any]:
+            if telemetry_callback is None:
+                return {}
+            return dict(backend.cache_stats())
+
+        def emit_timing(
+            operation: str, started: float, before_stats: Mapping[str, Any],
+            *, token_index: int | None = None,
+        ) -> None:
             if telemetry_callback is None:
                 return
+            after_stats = stats_snapshot()
+
+            def delta(key: str) -> int:
+                return int(after_stats.get(key, 0)) - int(before_stats.get(key, 0))
+
+            queue_calls = sum(
+                delta(key) for key in after_stats
+                if key.startswith("queue_wait_") and key.endswith("_calls")
+            )
+            queue_microseconds = sum(
+                delta(key) for key in after_stats
+                if key.startswith("queue_wait_") and key.endswith("_us")
+            )
             event = {
                 "operation": operation,
                 "elapsed_seconds": max(0.0, perf_counter() - started),
+                "dispatches_delta": delta("dispatches"),
+                "upload_bytes_delta": delta("upload_bytes"),
+                "readback_bytes_delta": delta("readback_bytes"),
+                "queue_wait_calls_delta": queue_calls,
+                "queue_wait_microseconds_delta": queue_microseconds,
+                "resident_tensor_bytes_after": int(
+                    after_stats.get("resident_tensor_bytes", 0)
+                ),
+                "device_buffer_bytes_after": int(
+                    after_stats.get("device_buffer_bytes", 0)
+                ),
             }
             if token_index is not None:
                 event["token_index"] = int(token_index)
             telemetry_callback(event)
 
         try:
+            setup_before = stats_snapshot()
+            started = perf_counter()
+            graph = self.create_device_graph(backend, context_tokens=selected_context)
+            emit_timing("session_setup", started, setup_before)
             check_cancelled()
             embeddings = np.asarray(self.embedding_rows(prompt), dtype=np.float32)
             check_cancelled()
             if embeddings.shape != (len(prompt), self.profile.hidden_size):
                 raise NativeRuntimeError("SQLite prompt embeddings have an invalid shape")
+            upload_before = stats_snapshot()
+            started = perf_counter()
             input_tensor = backend.upload_tensor(embeddings, label="olmo3-p5-prompt-embeddings")
+            emit_timing("prefill_embedding_upload", started, upload_before)
+            prefill_before = stats_snapshot()
             started = perf_counter()
             hidden = graph.forward(input_tensor, cancel_event=cancel_event)
-            emit_timing("prefill", started)
+            emit_timing("prefill", started, prefill_before)
             input_tensor.close()
             input_tensor = None
 
             for index in range(max_new_tokens):
                 check_cancelled()
+                sampling_before = stats_snapshot()
                 started = perf_counter()
                 token_id = graph.sample_next_token(
                     hidden, output_head_name=self.output_vocab_tensor_name,
@@ -1167,7 +1208,9 @@ class SQLiteNativeOLMo3Model:
                     random_value=float(random_source.random()),
                     vocabulary_size=vocabulary_size,
                 )
-                emit_timing("sampling", started, token_index=index)
+                emit_timing(
+                    "sampling", started, sampling_before, token_index=index,
+                )
                 check_cancelled()
                 generated.append(token_id)
                 history.append(token_id)
@@ -1181,12 +1224,21 @@ class SQLiteNativeOLMo3Model:
                 embedding = np.asarray(self.embedding_row(token_id), dtype=np.float32)
                 if embedding.shape != (self.profile.hidden_size,):
                     raise NativeRuntimeError("SQLite decode embedding has an invalid shape")
+                upload_before = stats_snapshot()
+                started = perf_counter()
                 input_tensor = backend.upload_tensor(
                     embedding.reshape(1, -1), label=f"olmo3-p5-decode-embedding-{index}",
                 )
+                emit_timing(
+                    "decode_embedding_upload", started, upload_before,
+                    token_index=index,
+                )
+                decode_before = stats_snapshot()
                 started = perf_counter()
                 hidden = graph.forward(input_tensor, cancel_event=cancel_event)
-                emit_timing("decode_forward", started, token_index=index)
+                emit_timing(
+                    "decode_forward", started, decode_before, token_index=index,
+                )
                 input_tensor.close()
                 input_tensor = None
             return generated
@@ -1195,7 +1247,8 @@ class SQLiteNativeOLMo3Model:
                 hidden.close()
             if input_tensor is not None and not input_tensor.closed:
                 input_tensor.close()
-            graph.close()
+            if graph is not None:
+                graph.close()
 
     def close(self) -> None:
         self.stager.clear()
