@@ -329,9 +329,9 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             # Append/decode after wraparound and verify unwindowed full attention.
             kv_key_c = backend.upload_tensor(kv_keys[0:1], label="p3-kv-key-decode")
             kv_value_c = backend.upload_tensor(kv_values[0:1], label="p3-kv-value-decode")
+            decode_query_data = rng.standard_normal((1, 4, 8), dtype=np.float32)
             decode_query = backend.upload_tensor(
-                rng.standard_normal((1, 4, 8), dtype=np.float32),
-                label="p3-query-decode",
+                decode_query_data, label="p3-query-decode",
             )
             kv_cache.append(kv_key_c, kv_value_c, start_position=6)
             decode_output = kv_cache.attend(
@@ -340,7 +340,7 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             )
             assert backend.cache_stats()["readback_calls"] == readbacks_before_kv + 1
             decode_expected = cpu_attention(
-                decode_query_data := backend.readback_tensor(decode_query),
+                decode_query_data,
                 np.concatenate((kv_keys[3:], kv_keys[:1]), axis=0),
                 np.concatenate((kv_values[3:], kv_values[:1]), axis=0),
                 num_query_heads=4, query_start_position=6,
