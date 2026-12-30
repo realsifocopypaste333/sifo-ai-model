@@ -229,6 +229,7 @@ def main() -> int:
 
         eos_token_id = checkpoint.config.get("eos_token_id")
         generation_timings: list[dict[str, Any]] = []
+        stats_before_generation = backend.cache_stats()
         generation_started = time.perf_counter()
         device_token_ids = model.generate_device(
             prompt_ids,
@@ -244,6 +245,7 @@ def main() -> int:
             telemetry_callback=generation_timings.append,
         )
         generation_wall_seconds = time.perf_counter() - generation_started
+        generation_stats = backend.cache_stats()
         device_token_ids = [int(token) for token in device_token_ids]
         cpu_text_from_ids = checkpoint.decode(cpu_token_ids)
         device_text = checkpoint.decode(device_token_ids)
@@ -480,17 +482,28 @@ def main() -> int:
             "compute_phase_tokens_per_second": (
                 float(len(device_token_ids) / timed_seconds) if timed_seconds > 0 else 0.0
             ),
-            "dispatches": int(stats.get("dispatches", 0)),
+            "dispatches": int(
+                generation_stats.get("dispatches", 0)
+                - stats_before_generation.get("dispatches", 0)
+            ),
             "queue_wait_calls": int(sum(
-                value for key, value in stats.items()
+                value - stats_before_generation.get(key, 0)
+                for key, value in generation_stats.items()
                 if key.startswith("queue_wait_") and key.endswith("_calls")
             )),
             "queue_wait_microseconds": int(sum(
-                value for key, value in stats.items()
+                value - stats_before_generation.get(key, 0)
+                for key, value in generation_stats.items()
                 if key.startswith("queue_wait_") and key.endswith("_us")
             )),
-            "upload_bytes": int(stats.get("upload_bytes", 0)),
-            "readback_bytes": int(stats.get("readback_bytes", 0)),
+            "upload_bytes": int(
+                generation_stats.get("upload_bytes", 0)
+                - stats_before_generation.get("upload_bytes", 0)
+            ),
+            "readback_bytes": int(
+                generation_stats.get("readback_bytes", 0)
+                - stats_before_generation.get("readback_bytes", 0)
+            ),
             "per_layer_parity_readback_bytes": int(sum(
                 value.nbytes for value in device_layer_outputs
             )),
@@ -504,7 +517,8 @@ def main() -> int:
             len(device_token_ids) * np.dtype(np.uint32).itemsize
         )
         actual_sampling_readback_bytes = int(
-            stats.get("transfer_sampling_device_tensor_readback_bytes", 0)
+            generation_stats.get("transfer_sampling_device_tensor_readback_bytes", 0)
+            - stats_before_generation.get("transfer_sampling_device_tensor_readback_bytes", 0)
         )
         if actual_sampling_readback_bytes != expected_sampling_readback_bytes:
             raise RuntimeError(
