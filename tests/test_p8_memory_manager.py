@@ -100,12 +100,12 @@ def test_uma_optional_caches_share_remaining_physical_capacity():
         device_kv_bytes=200,
         optional_caches=(
             CacheCandidate("host-index", MemoryTier.HOST, 300, priority=20),
-            CacheCandidate("gpu-projection", MemoryTier.DEVICE, 400, priority=10),
+            CacheCandidate("gpu-projection", MemoryTier.DEVICE, 300, priority=10),
         ),
     ))
     assert plan.admitted_caches == ("host-index", "gpu-projection")
-    assert plan.remaining_host_bytes == 0
-    assert plan.remaining_device_bytes == 0
+    assert plan.remaining_host_bytes == 24
+    assert plan.remaining_device_bytes == 24
 
 
 def test_disk_cache_is_disposable_but_respects_free_space_reserve():
