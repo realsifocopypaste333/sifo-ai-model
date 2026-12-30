@@ -668,6 +668,7 @@ class VulkanComputeBackend:
                     np.ascontiguousarray(array, dtype=np.float32)
                     for array in inputs
                 )
+                self._record_host_staging(sum(int(array.nbytes) for array in input_arrays))
                 for index, array in enumerate(input_arrays):
                     if array.nbytes > self.safe_binding_bytes:
                         raise VulkanBackendError(
