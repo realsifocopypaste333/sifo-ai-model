@@ -1032,6 +1032,7 @@ class VulkanComputeBackend:
             q_tokens, logical_key_tokens, q_heads, kv_heads, dim,
             int(query_start_position), int(key_start_position),
             0 if sliding_window is None else int(sliding_window),
+            key_capacity,
         ], dtype=np.uint32)
         return self.dispatch_device_operator(
             "attention", (query, keys, values), params, (query.shape,),
@@ -1222,6 +1223,7 @@ class VulkanComputeBackend:
             q.shape[0], key_tokens, num_query_heads, kv_heads, dim,
             query_start_position, key_start_position,
             0 if sliding_window is None else int(sliding_window),
+            key_tokens,
         ], dtype=np.uint32)
         return self._dispatch_operator(
             "attention",
@@ -2299,7 +2301,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 _ATTENTION_WGSL = r"""
 struct Params {
     q_tokens: u32, k_tokens: u32, q_heads: u32, kv_heads: u32,
-    dim: u32, query_start: u32, key_start: u32, window: u32
+    dim: u32, query_start: u32, key_start: u32, window: u32,
+    key_capacity: u32
 };
 @group(0) @binding(0) var<storage, read> q: array<f32>;
 @group(0) @binding(1) var<storage, read> k: array<u32>;
@@ -2358,7 +2361,7 @@ fn main(
             allowed = key_position <= query_position
                 && (p.window == 0u || key_position + p.window > query_position);
             if (allowed) {
-                let key_base = (kv_head * p.k_tokens + key_index) * p.dim;
+                let key_base = (kv_head * p.key_capacity + key_index) * p.dim;
                 var dot = 0.0;
                 for (var d = 0u; d < p.dim; d = d + 1u) {
                     dot = dot + q[query_base + d] * load_half(key_base + d, false);
@@ -2419,7 +2422,7 @@ fn main(
         if (lane < p.dim) {
             var tile_value = 0.0;
             for (var token = 0u; token < tile_count; token = token + 1u) {
-                let key_base = (kv_head * p.k_tokens + tile_start + token) * p.dim;
+                let key_base = (kv_head * p.key_capacity + tile_start + token) * p.dim;
                 tile_value = tile_value
                     + probabilities[token] * load_half(key_base + lane, true);
             }
