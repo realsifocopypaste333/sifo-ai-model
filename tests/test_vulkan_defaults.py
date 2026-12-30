@@ -1593,7 +1593,7 @@ def test_vulkan_matmul_device_binds_resident_tensors_without_readback():
     left = DeviceTensor(left_buffer, (2, 3), np.float32, 24, id(device), "left")
     right = DeviceTensor(right_buffer, (3, 4), np.float32, 48, id(device), "right")
 
-    output = backend.matmul_device(left, right)
+    output = backend.matmul(left, right)
 
     assert isinstance(output, DeviceTensor)
     assert output.shape == (2, 4)
