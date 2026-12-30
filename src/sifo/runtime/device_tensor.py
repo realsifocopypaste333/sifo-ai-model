@@ -232,13 +232,23 @@ class DeviceTensorFactory:
                 return
             self._closed = True
             live_tensors = tuple(self._live_tensors.values())
+        # Acquire every live tensor lease before waiting for the queue. A
+        # dispatch holds these same lifecycle locks until its command buffer is
+        # submitted. Waiting first is unsafe: a dispatch could submit new work
+        # after the wait returns but before its tensor is retired.
+        ordered_tensors = tuple(sorted(live_tensors, key=id))
+        acquired = []
         try:
+            for tensor in ordered_tensors:
+                tensor._lifecycle_lock.acquire()
+                acquired.append(tensor._lifecycle_lock)
             if not queue_already_idle:
-                # Always close the submission gate before waiting, even when
-                # there are no live tensors: cached backend buffers may still
-                # be referenced by queued commands.
+                # With all submission leases held, no new command can be
+                # submitted against these buffers after this completion point.
+                # Wait even with no live tensors because cached backend buffers
+                # may still be referenced by queued commands.
                 self._wait_for_queue()
-            for tensor in live_tensors:
+            for tensor in ordered_tensors:
                 tensor._close_after_idle()
         except Exception:
             # A failed completion wait must not destroy buffers or permanently
@@ -246,3 +256,6 @@ class DeviceTensorFactory:
             with self._lock:
                 self._closed = False
             raise
+        finally:
+            for lock in reversed(acquired):
+                lock.release()
