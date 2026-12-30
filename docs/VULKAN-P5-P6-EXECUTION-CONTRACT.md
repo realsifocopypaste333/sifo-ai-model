@@ -231,10 +231,11 @@ restate its result.
 - Unit tests now cover physical-first/Mesa-second selection, rejection of SwiftShader, CPU fallback rejection, injected Vulkan fault propagation, cancellation state reset, and callback exception cleanup.
 - The full-checkpoint runner now records cold/warm prefill, decode-forward and sampling latency samples, throughput, transfer bytes, dispatches, queue waits, and memory high-water observations.
 
-**Still not accepted until exact-commit full-checkpoint CI evidence is available:**
+**Current full-checkpoint acceptance runner:**
 
-1. Full-checkpoint fault injection for missing kernel, allocation failure, dispatch failure and device loss, with explicit proof that CPU model arithmetic is never invoked.
-2. Repeated full-checkpoint generation/session lifecycle, cancellation and exception-path cleanup with bounded allocation accounting.
-3. A sufficiently sampled reproducible benchmark report. The new instrumentation records the requested measurements, but the report must be produced and reviewed on the pinned checkpoint.
+- Injects missing-kernel, allocation, dispatch and device-loss failures against the real SQLite-backed model path while guarding CPU projection entry points; each failure must preserve resident-tensor accounting.
+- Runs a repeated successful generation session, a telemetry-callback exception after prefill, and pre-cancelled generation; resident tensor bytes must return to the same baseline.
+- Captures cold/warm prefill, decode-forward and sampling latency samples, wall throughput, compute-phase throughput, transfer bytes, dispatches, queue waits and memory high-water values.
+- Compares all 16 pre-final-normalization transformer-layer outputs, plus final hidden states, logits and deterministic generated tokens.
 
-The earlier run `52743239738` remains historical evidence for the partial pass only; it does not validate the follow-up implementation. Do not mark P6-SOFTWARE complete until the exact current commit passes and its artifact closes every remaining gate. No physical-GPU test is requested or implied by this software-only phase.
+The earlier run `52743239738` remains historical evidence for the partial pass only. The follow-up implementation is not accepted until the exact current commit's P6 workflow passes and its uploaded artifact contains all 16 layer matches, four fault-injection passes, stable lifecycle accounting, and a sufficiently sampled benchmark. No physical-GPU test is requested or implied by this software-only phase.
