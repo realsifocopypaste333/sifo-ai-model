@@ -2373,6 +2373,16 @@ class VulkanComputeBackend:
                 self._closed = False
             raise
 
+        # Retire caller-owned tensors before discarding backend caches. If a
+        # tensor buffer cannot be destroyed, keep caches intact and permit a
+        # retry rather than leaving a half-closed device behind.
+        try:
+            self._tensor_factory.close(queue_already_idle=True)
+        except Exception:
+            with self._lock:
+                self._closed = False
+            raise
+
         with self._lock:
             weight_buffers = tuple(buffer for buffer, _ in self._weight_cache.values())
             scratch_buffers = tuple(buffer for buffer, _ in self._scratch_buffers.values())
@@ -2386,9 +2396,6 @@ class VulkanComputeBackend:
                 buffer.destroy()
             except Exception:
                 pass
-        # The queue was synchronized above. Avoid a second wait while the
-        # factory retires tensors and invokes backend allocation callbacks.
-        self._tensor_factory.close(queue_already_idle=True)
         try:
             self.device.destroy()
         except Exception:
