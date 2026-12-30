@@ -1,3 +1,13 @@
+> **ABSOLUTE RUNTIME POLICY — ALL PHASES P0–P6**  
+> 1. If a compatible physical Vulkan GPU exists, the runtime MUST use it.  
+> 2. If no compatible physical Vulkan GPU exists, the runtime MUST automatically use Mesa Lavapipe/llvmpipe (software Vulkan). This is the mandatory operational fallback, not a CI-only option.  
+> 3. If neither Vulkan path can initialize or execute safely, fail closed with a clear actionable error.  
+> 4. CPU model-arithmetic/inference fallback is FORBIDDEN. CPU is permitted only for tokenization, SQLite/weight I/O and bounded staging, scheduling/control flow, API handling, and text decoding.  
+> 5. Never silently switch to CPU model arithmetic, OpenGL, SwiftShader, or another non-Vulkan backend.  
+> 6. This rule applies without exception to P0, P1, P2, P3, P4, P5, P6, development, tests, CI, packaging, installers, and production runtime.  
+>
+> This is normative and overrides any contradictory historical or phase-specific wording. Software Vulkan is the required runtime fallback when compatible physical Vulkan hardware is absent; do not label it physical-GPU acceleration.
+
 # Inferensi Vulkan GPU-Resident
 
 Bab ini merupakan ringkasan kontrak eksekusi Vulkan untuk operator SIFO. Untuk spesifikasi rekayasa lengkap, matriks tes dan gerbang rilis, baca [Penerimaan Vulkan GPU-Resident](../../docs/id/VULKAN-GPU-RESIDENT-ACCEPTANCE.md).
