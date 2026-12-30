@@ -766,11 +766,7 @@ def main() -> None:
             prompt_ids = checkpoint.encode(formatted_prompt)
             if not prompt_ids:
                 raise SystemExit("Tokenizer produced an empty prompt.")
-            eos_value = checkpoint.config.get("eos_token_id")
-            eos_ids = eos_value if isinstance(eos_value, list) else [eos_value]
-            eos_id = next(
-                (int(value) for value in eos_ids if value is not None), None
-            )
+            eos_id = checkpoint.eos_token_id()
             profile_started = time.perf_counter()
             generated_ids = model.generate_device(
                 prompt_ids,
