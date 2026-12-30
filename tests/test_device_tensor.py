@@ -36,6 +36,9 @@ class FakeQueue:
     def read_buffer(self, buffer, offset, size):
         return self.data[buffer][offset:offset + size]
 
+    def on_submitted_work_done_sync(self):
+        return None
+
 
 class FakeUsage:
     STORAGE = 1
@@ -83,3 +86,66 @@ def test_factory_rejects_upload_after_close():
     factory.close()
     with pytest.raises(DeviceTensorError, match="closed"):
         factory.upload(np.ones((2,), dtype=np.float32))
+
+
+
+def test_tensor_close_waits_for_submitted_queue_work_before_destroying_buffer():
+    events = []
+
+    class TrackingQueue(FakeQueue):
+        def on_submitted_work_done_sync(self):
+            events.append("queue-idle")
+
+    class TrackingBuffer(FakeBuffer):
+        def destroy(self):
+            events.append("destroy")
+            super().destroy()
+
+    class TrackingDevice(FakeDevice):
+        def create_buffer(self, *, size, usage, label):
+            return TrackingBuffer(size, usage, label)
+
+    factory = DeviceTensorFactory(TrackingDevice(), TrackingQueue(), FakeWgpu)
+    tensor = factory.upload(np.ones((4,), dtype=np.float32))
+    tensor.close()
+
+    assert events == ["queue-idle", "destroy"]
+    assert tensor.closed
+
+
+def test_factory_close_waits_once_and_retires_all_outstanding_tensors():
+    class TrackingQueue(FakeQueue):
+        def __init__(self):
+            super().__init__()
+            self.waits = 0
+
+        def on_submitted_work_done_sync(self):
+            self.waits += 1
+
+    queue = TrackingQueue()
+    factory = DeviceTensorFactory(FakeDevice(), queue, FakeWgpu)
+    first = factory.upload(np.ones((4,), dtype=np.float32))
+    second = factory.upload(np.ones((8,), dtype=np.float32))
+
+    factory.close()
+
+    assert queue.waits == 1
+    assert first.closed and second.closed
+    assert first.buffer.destroyed and second.buffer.destroyed
+    assert factory._live_tensors == {}
+    with pytest.raises(DeviceTensorError, match="closed"):
+        factory.upload(np.ones((1,), dtype=np.float32))
+
+
+def test_tensor_close_fails_closed_when_queue_completion_cannot_be_proven():
+    class UnsafeQueue(FakeQueue):
+        on_submitted_work_done_sync = None
+
+    factory = DeviceTensorFactory(FakeDevice(), UnsafeQueue(), FakeWgpu)
+    tensor = factory.upload(np.ones((4,), dtype=np.float32))
+
+    with pytest.raises(DeviceTensorError, match="refusing unsafe buffer retirement"):
+        tensor.close()
+
+    assert not tensor.closed
+    assert not tensor.buffer.destroyed
