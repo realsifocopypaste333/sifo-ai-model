@@ -183,7 +183,9 @@ jobs:
             tests/test_p6_software_acceptance.py \
             tests/test_vulkan_defaults.py \
             tests/test_device_tensor.py \
-            tests/test_vulkan_transfer_stats.py
+            tests/test_vulkan_transfer_stats.py \
+            tests/test_vulkan_software_cache_sweep.py \
+            tests/test_vulkan_software_ram_budget.py
 
       - name: Upload P6 software qualification evidence
         if: always()
