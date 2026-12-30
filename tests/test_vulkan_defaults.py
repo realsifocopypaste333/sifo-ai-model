@@ -1531,7 +1531,7 @@ def test_explicit_cpu_inference_fails_closed_when_vulkan_probe_is_unsafe(monkeyp
     module.VulkanComputeBackend = unsafe_probe
     monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
 
-    with pytest.raises(RuntimeError, match="Cannot authorize CPU inference"):
+    with pytest.raises(RuntimeError, match="Cannot authorize CPU model inference"):
         _select_olmo3_backend(object(), "cpu", log=lambda _: None)
 
 
