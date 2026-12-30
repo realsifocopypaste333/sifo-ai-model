@@ -111,3 +111,39 @@ def test_forward_cancellation_resets_device_kv_state_before_returning() -> None:
     assert graph.position == 0
     assert all(cache.reset_positions == [0] for cache in graph._caches)
     hidden.close()
+
+
+
+def test_forward_layer_callback_observes_each_pre_norm_layer_output():
+    device = object()
+    initial, _ = _tensor(device, (2, 4), np.float32)
+    graph = _bare_graph(device)
+    graph._closed = False
+    graph.profile = SimpleNamespace(hidden_size=4, layers=2, rms_norm_eps=1e-5)
+    graph.context_tokens = 8
+    graph._position = 0
+    graph._caches = []
+
+    def make_layer(_index, _hidden, _position):
+        output, _ = _tensor(device, (2, 4), np.float32)
+        return output
+
+    def final_norm(hidden, _weight, _eps):
+        output, _ = _tensor(device, hidden.shape, np.float32)
+        return output
+
+    graph._run_layer = make_layer
+    graph.final_norm_weight = object()
+    graph.backend.rms_norm_device = final_norm
+    observed = []
+
+    result = graph.forward(
+        initial,
+        layer_callback=lambda index, value: observed.append((index, value.closed)),
+    )
+
+    assert observed == [(0, False), (1, False)]
+    assert graph.position == 2
+    assert not result.closed
+    result.close()
+    initial.close()
