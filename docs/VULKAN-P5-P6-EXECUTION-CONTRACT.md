@@ -139,36 +139,42 @@ reproducible qualification report.
 - P4 remains unchanged and must continue passing its existing regression tests.
 
 
-## P5 implementation progress — 2026-12-30
+## P5 implementation and CI verification — 2026-12-30
 
-The first implementation slice is committed: `sample_logits_device()` accepts
-resident FP32 logits, uploads only bounded repeat-token metadata, dispatches the
-existing Vulkan sample kernel without reading logits back, and returns a
-one-element DeviceTensor token ID. The Mesa smoke test now asserts zero
-readbacks during the sampling dispatch and reads back only the explicit scalar
-result. Commits: `4d950849e252ff9653914a8f609be0600a74d065` and
-`cb4dc2651c08c3224d7dadd377cb1695527fb379`.
+P5 implementation is complete on this branch.
 
-This slice has now passed CI on the current branch head, but does not
-complete P5. GPU vocabulary projection, last-prompt-position extraction,
-end-to-end prefill/decode integration, and deterministic CPU-reference parity
-remain required. Continue Mesa software Vulkan testing first; do not use this
-result as physical-GPU qualification.
+- `OLMo3DeviceGraph.select_last_position()` copies only the final normalized
+  hidden-state row with a GPU-to-GPU buffer copy.
+- `OLMo3DeviceGraph.project_logits()` streams the selected output head
+  (`lm_head.weight`, or tied `model.embed_tokens.weight`) through the
+  existing bounded SQLite `linear_device()` projector. BF16 source tiles
+  remain BF16 on the Vulkan path where alignment permits.
+- `OLMo3DeviceGraph.sample_next_token()` performs resident sampling and reads
+  back only the scalar token ID. It supports a true-vocabulary bound.
+- `SQLiteNativeOLMo3Model.generate_device()` wires prompt embedding upload,
+  resident prefill, repeated one-token decode, KV reuse, output-head projection,
+  sampling, and token-ID-only output into one generation API.
+- `create_device_graph()` now uploads and passes the final RMSNorm vector
+  required by the P4 graph constructor.
+- P5 telemetry phases identify prefill, decode, vocabulary projection, and
+  sampling transfers and operator work.
 
+### P5 verification
 
-## P5 CI verification — 2026-12-30
+Verified on commit `2b941c03c9f5af501dfe7379397a2bad713725df` by GitHub
+Actions run `52739628379`:
 
-Verified on branch head `b406fde7cd343ccf584ffc661f265dbeeb7a2133` by GitHub
-Actions run `52733823400`: all three jobs passed. The Mesa software Vulkan
-job executed `tests/test_vulkan_native_smoke.py` and reported `1 passed`; the
-OLMo 3 CPU-reference parity job and the complete Python test/lint job also
-passed. This validates the initial resident sampler entry point and its smoke
-cases only. It is not P5 acceptance.
+- Python/lint job: **650 passed, 2 skipped**; all lint checks passed.
+- Mesa software Vulkan smoke: **1 passed**, including the synthetic
+  multi-token P5 generation and CPU-reference token parity test.
+- OLMo 3 Transformers reference-parity job: **passed**.
+- All three required CI jobs: **success**.
 
-Remaining P5 work: connect the P4 final hidden state to on-device final-position
-selection and bounded SQLite output-head projection; wire resident logits into
-resident sampling; integrate prefill plus repeated one-token decode; add
-comprehensive CPU-reference parity for Top-P, temperature, Top-K, repetition
-penalty and edge cases; and prove the token-ID-only output boundary end to end.
-P5 remains **IN PROGRESS**. The CI Vulkan run used Mesa software Vulkan; no
-physical GPU performance or qualification claim is made.
+The Vulkan job explicitly used Mesa software Vulkan. This proves shader,
+operator, and synthetic P5 correctness on the software Vulkan target; it is
+not a claim of physical-GPU acceleration or qualification.
+
+P5 status: **PASS** for the synthetic/CI acceptance scope defined above.
+P6 remains separate and still requires the pinned full SQLite checkpoint and
+a compatible physical Vulkan GPU. P4 architecture and reference-parity
+boundaries remain unchanged.
