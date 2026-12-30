@@ -15,4 +15,4 @@ Adapter backend harus memasok dimensi model yang diverifikasi dan estimasi works
 
 ## Pemilihan backend wajib
 
-Jika GPU fisik kompatibel Vulkan tersedia, Vulkan wajib menjadi backend inferensi model. Admission adaptif boleh mengatur ukuran buffer/tile Vulkan atau menolak workload yang tidak aman, tetapi tidak boleh memindahkan komputasi model ke CPU karena VRAM rendah atau alokasi/operator Vulkan gagal. Inferensi model CPU hanya diizinkan jika GPU fisik kompatibel Vulkan tidak terdeteksi. CPU tetap boleh menangani I/O, staging, tokenisasi, orkestrasi, dan tes referensi.
+Utamakan GPU fisik kompatibel Vulkan; hanya jika tidak tersedia, Mesa Lavapipe/llvmpipe boleh menyediakan komputasi Vulkan. Admission adaptif boleh mengatur ukuran buffer/tile Vulkan atau menolak workload yang tidak aman, tetapi tidak boleh memindahkan komputasi model ke CPU biasa karena VRAM rendah atau alokasi/operator Vulkan gagal. CPU tetap boleh menangani I/O, staging, tokenisasi, orkestrasi, dan tes referensi independen.
