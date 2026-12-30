@@ -72,3 +72,36 @@ def test_olmo3_prompt_fails_closed_without_checkpoint_template():
 def test_olmo3_prompt_fails_closed_without_eos_token_metadata():
     with pytest.raises(CheckpointError, match="eos_token"):
         render_olmo3_chat_prompt("Hello", {"chat_template": "{{ messages[0]['content'] }}"})
+
+
+def test_olmo3_checkpoint_loads_chat_metadata_and_eos_from_sqlite():
+    import json
+
+    from sifo.runtime.sqlite_checkpoint import SQLiteOLMo3Checkpoint
+
+    class FakeStore:
+        def model_info(self, model_id):
+            return {"manifest": {"model_type": "olmo3"}}
+
+        def get_asset_bytes(self, model_id, name):
+            assets = {
+                "config.json": {
+                    "model_type": "olmo3",
+                    "architectures": ["Olmo3ForCausalLM"],
+                    "num_hidden_layers": 1,
+                    "hidden_size": 8,
+                    "max_position_embeddings": 128,
+                    "sliding_window": 64,
+                    "eos_token_id": 2,
+                },
+                "tokenizer_config.json": {
+                    "chat_template": OLMO3_INSTRUCT_TEMPLATE,
+                    "eos_token": {"content": "<|endoftext|>"},
+                    "eos_token_id": 2,
+                },
+            }
+            return json.dumps(assets[name]).encode("utf-8")
+
+    checkpoint = SQLiteOLMo3Checkpoint(FakeStore())
+    assert checkpoint.format_chat_prompt("Hello").startswith("<|im_start|>system")
+    assert checkpoint.eos_token_id() == 2
