@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from types import SimpleNamespace
+from types import MethodType, SimpleNamespace
 
 import numpy as np
 import pytest
@@ -46,7 +46,8 @@ class _Graph:
 
 
 def _model(graphs):
-    model = object.__new__(SQLiteNativeOLMo3Model)
+    model = SimpleNamespace()
+    model.generate_device = MethodType(SQLiteNativeOLMo3Model.generate_device, model)
     model.profile = SimpleNamespace(max_context=16, hidden_size=4)
     model.checkpoint = SimpleNamespace(config={"vocab_size": 32})
     model.output_vocab_size = 32
