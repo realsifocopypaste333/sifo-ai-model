@@ -106,8 +106,8 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
         # The resident path chains two real Vulkan dispatches without reading
         # the intermediate SiLU result back to NumPy.
         resident_input = backend.upload_tensor(sample, label="resident-input")
-        resident_silu = backend.silu_device(resident_input)
-        resident_twice = backend.add_device(resident_silu, resident_silu)
+        resident_silu = backend.silu(resident_input)
+        resident_twice = backend.add(resident_silu, resident_silu)
         resident_result = backend.readback_tensor(resident_twice)
         np.testing.assert_allclose(
             resident_result, silu_expected * 2.0, rtol=2e-5, atol=2e-5
