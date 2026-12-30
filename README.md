@@ -46,7 +46,7 @@ The native runtime can read selected tensor chunks and matrix tiles from SQLite 
 
 ### 2. Native inference — not an Ollama or llama.cpp wrapper
 
-SIFO's production inference backend is Vulkan whenever a compatible physical Vulkan GPU is available. Model operators implemented by the Vulkan graph must execute on that GPU; missing kernels or insufficient device memory produce an explicit error, never a CPU execution fallback. CPU-only model inference is allowed solely on machines without a compatible physical Vulkan GPU. CPU remains available for SQLite I/O, bounded RAM staging, tokenization/control flow and reference tests.
+SIFO's production model-compute backend is always Vulkan: physical GPU first, Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists. Missing kernels, insufficient device memory or any Vulkan failure produce an explicit error, never ordinary CPU model inference. CPU remains available for SQLite I/O, bounded RAM staging, tokenization/control flow and independent reference tests.
 
 **SIFO does not need the stock Ollama daemon, `ollama serve`, llama.cpp or `llama-server` to perform this native inference path.** An Ollama-compatible HTTP interface exists so compatible client applications can talk to SIFO; that protocol adapter is a doorway into SIFO, not the engine running the model.
 
