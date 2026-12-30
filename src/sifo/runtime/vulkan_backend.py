@@ -823,7 +823,7 @@ class VulkanComputeBackend:
         output_shapes: tuple[tuple[int, ...], ...], workgroups: int,
     ) -> tuple[DeviceTensor, ...]:
         """Run a Vulkan operator with resident buffers; no tensor payload readback."""
-        with self._lock:
+        with self._lock, self._hold_device_tensor_lifetimes(inputs):
             if self._closed:
                 raise VulkanBackendError("Vulkan backend is closed")
             if name not in {"rms_norm", "silu", "binary", "rope", "attention", "attention_device", "sample"}:
@@ -1258,7 +1258,7 @@ class VulkanComputeBackend:
             raise ValueError("Vulkan device copy ranges must be positive and 4-byte aligned")
         if src_offset + size > source.nbytes or dst_offset + size > destination.nbytes:
             raise ValueError("Vulkan device copy range exceeds a tensor allocation")
-        with self._lock:
+        with self._lock, self._hold_device_tensor_lifetimes((source, destination)):
             if self._closed:
                 raise VulkanBackendError("Vulkan backend is closed")
             encoder = self.device.create_command_encoder(label="sifo-kv-cache-gpu-copy")
@@ -1552,7 +1552,7 @@ class VulkanComputeBackend:
         The output remains a DeviceTensor. This bounded direct-dispatch path
         rejects oversized bindings rather than silently reading back to CPU.
         """
-        with self._lock:
+        with self._lock, self._hold_device_tensor_lifetimes((left, right)):
             if weight_format not in {"float32", "bfloat16", "int8"}:
                 raise ValueError("weight_format must be float32, bfloat16, or int8")
             left.require_device(self.device)
