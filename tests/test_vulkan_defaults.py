@@ -2058,3 +2058,50 @@ def test_vulkan_weight_cache_eviction_preserves_accounting_when_destroy_fails():
     assert backend._stats["weight_cache_evictions"] == 0
     assert backend._bind_group_cache == {}
 
+
+def test_vulkan_model_weight_demotion_preserves_accounting_when_destroy_fails():
+    from collections import OrderedDict
+    from types import SimpleNamespace
+
+    import pytest
+
+    from sifo.runtime.vulkan_backend import VulkanBackendError, VulkanComputeBackend
+
+    class Buffer:
+        def __init__(self, fails=False):
+            self.fails = fails
+            self.destroyed = False
+
+        def destroy(self):
+            if self.fails:
+                raise RuntimeError("driver refused model buffer destruction")
+            self.destroyed = True
+
+    first, second = Buffer(), Buffer(fails=True)
+    backend = object.__new__(VulkanComputeBackend)
+    backend._model_cache_policy = {
+        ("model-a", "bfloat16"): (40, True),
+        ("model-a:vocab", "bfloat16"): (8, True),
+    }
+    backend._weight_cache = OrderedDict([
+        (("model-a", "layer-0"), (first, 16)),
+        (("model-a:vocab", "embedding"), (second, 24)),
+    ])
+    backend._weight_cache_bytes = 40
+    backend._stats = {"weight_cache_evictions": 0, "device_budget_evictions": 0}
+    backend._bind_group_cache = {"stale": object()}
+    backend._tensor_factory = SimpleNamespace(_wait_for_queue=lambda: None)
+
+    with pytest.raises(VulkanBackendError, match="keeping its allocation reserved"):
+        backend._demote_resident_model_weights(("model-a", "request"))
+
+    assert first.destroyed
+    assert ("model-a", "layer-0") not in backend._weight_cache
+    assert ("model-a:vocab", "embedding") in backend._weight_cache
+    assert backend._weight_cache_bytes == 24
+    assert backend._stats["weight_cache_evictions"] == 1
+    assert backend._stats["device_budget_evictions"] == 1
+    assert backend._model_cache_policy[("model-a", "bfloat16")] == (40, False)
+    assert backend._model_cache_policy[("model-a:vocab", "bfloat16")] == (8, False)
+    assert backend._bind_group_cache == {}
+
