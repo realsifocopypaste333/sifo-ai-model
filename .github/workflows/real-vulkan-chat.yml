@@ -46,7 +46,7 @@ jobs:
           echo "[SIFO] Live SIFO_PROGRESS events and generated text will appear below. Run: live-progress-enabled."
           python -u -m sifo.cli model-generate-olmo3 \
             --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
-            --prompt "Explain GNU/Linux in two short sentences. Mention the Linux kernel and GNU userland." \
+            --prompt "what is gnu linux" \
             --max-tokens 64 \
             --temperature 0 \
             --top-k 1 \
