@@ -572,3 +572,36 @@ def test_factory_budget_callback_runs_without_factory_lock():
     assert lock_acquired.is_set()
     tensor.close()
     factory.close()
+
+
+def test_factory_destroys_partial_buffer_and_releases_budget_when_tensor_wrap_fails(monkeypatch):
+    import sifo.runtime.device_tensor as device_tensor_module
+
+    class TrackingDevice(FakeDevice):
+        def __init__(self):
+            self.buffer = None
+
+        def create_buffer(self, *, size, usage, label):
+            self.buffer = super().create_buffer(size=size, usage=usage, label=label)
+            return self.buffer
+
+    allocated = []
+    released = []
+    device = TrackingDevice()
+    factory = DeviceTensorFactory(
+        device, FakeQueue(), FakeWgpu,
+        on_allocate=allocated.append, on_release=released.append,
+    )
+
+    def fail_tensor_wrap(*args, **kwargs):
+        raise RuntimeError("tensor wrapper failed")
+
+    monkeypatch.setattr(device_tensor_module, "DeviceTensor", fail_tensor_wrap)
+    with pytest.raises(RuntimeError, match="tensor wrapper failed"):
+        factory.empty((4,), np.float32)
+
+    assert device.buffer.destroyed
+    assert allocated == [16]
+    assert released == [16]
+    assert factory._live_tensors == {}
+    factory.close()
