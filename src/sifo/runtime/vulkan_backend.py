@@ -1553,6 +1553,8 @@ class VulkanComputeBackend:
         rejects oversized bindings rather than silently reading back to CPU.
         """
         with self._lock, self._hold_device_tensor_lifetimes((left, right)):
+            if self._closed:
+                raise VulkanBackendError("Vulkan backend is closed")
             if weight_format not in {"float32", "bfloat16", "int8"}:
                 raise ValueError("weight_format must be float32, bfloat16, or int8")
             left.require_device(self.device)
