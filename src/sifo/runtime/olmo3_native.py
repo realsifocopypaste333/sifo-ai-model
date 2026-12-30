@@ -614,6 +614,105 @@ class SQLiteNativeOLMo3Model:
             output[:, start:stop] = product
         return output.reshape(*values.shape[:-1], output_rows)
 
+    def linear_device(
+        self,
+        tensor_name: str,
+        inputs: Any,
+        *,
+        backend: Any,
+    ) -> Any:
+        """Project a resident activation using bounded SQLite weight tiles.
+
+        Weight tiles cross the host/device boundary once per tile. Activations
+        and projection outputs remain resident; output shards are copied into
+        their final row-major allocation without a host readback.
+        """
+        from .device_tensor import DeviceTensor
+
+        if not isinstance(inputs, DeviceTensor):
+            raise TypeError("linear_device inputs must be a DeviceTensor")
+        inputs.require_device(backend.device)
+        if inputs.dtype != np.dtype(np.float32) or inputs.ndim != 2:
+            raise NativeRuntimeError("resident projection input must be FP32 [tokens,hidden]")
+        shape = getattr(self, "_tensor_shapes", {}).get(tensor_name)
+        if shape is None:
+            info = self.checkpoint.store.tensor_info(self.checkpoint.model_id, tensor_name)
+            shape = tuple(int(value) for value in info["shape"])
+        if len(shape) != 2:
+            raise NativeRuntimeError(f"projection weight must be a matrix: {tensor_name}")
+        output_rows, input_columns = map(int, shape)
+        if inputs.shape[1] != input_columns:
+            raise NativeRuntimeError(
+                f"resident input shape {inputs.shape} does not match {tensor_name} {shape}"
+            )
+        source_itemsize = int(getattr(self, "projection_source_itemsize", 4))
+        bytes_per_row = input_columns * source_itemsize
+        tile_rows = int(self.projection_tile_bytes) // max(1, bytes_per_row)
+        if tile_rows < 1:
+            raise NativeRuntimeError(
+                f"one source row of {tensor_name} exceeds the projection tile budget"
+            )
+        output = backend._tensor_factory.empty(
+            (inputs.shape[0], output_rows), np.float32,
+            label=f"sifo-projection-{tensor_name.rsplit('.', 1)[0]}",
+        )
+        try:
+            for start in range(0, output_rows, tile_rows):
+                stop = min(output_rows, start + tile_rows)
+                tile = self._projection_tile(
+                    tensor_name, start, stop,
+                    max_read_bytes=(stop - start) * bytes_per_row,
+                )
+                if tile.shape != (stop - start, input_columns):
+                    raise NativeRuntimeError(
+                        f"SQLite returned invalid resident projection tile for {tensor_name}: {tile.shape}"
+                    )
+                if tile.dtype == np.uint16:
+                    # BF16 is stored as uint16 bit patterns. Keep it compressed
+                    # when the Vulkan storage word alignment permits it.
+                    if (input_columns * (stop - start)) % 2 == 0:
+                        device_weight = backend.upload_tensor(
+                            np.ascontiguousarray(tile.T),
+                            label=f"sifo-bf16-weight-{start}-{stop}",
+                        )
+                        weight_format = "bfloat16"
+                    else:
+                        tile32 = (tile.astype(np.uint32) << 16).view(np.float32)
+                        device_weight = backend.upload_tensor(
+                            np.ascontiguousarray(tile32.T),
+                            label=f"sifo-fp32-weight-{start}-{stop}",
+                        )
+                        weight_format = "float32"
+                else:
+                    device_weight = backend.upload_tensor(
+                        np.ascontiguousarray(tile.T, dtype=np.float32),
+                        label=f"sifo-fp32-weight-{start}-{stop}",
+                    )
+                    weight_format = "float32"
+                shard = None
+                try:
+                    shard = backend.matmul_device(
+                        inputs, device_weight, weight_format=weight_format,
+                    )
+                    row_bytes = (stop - start) * np.dtype(np.float32).itemsize
+                    for row in range(inputs.shape[0]):
+                        backend.copy_device_tensor_range(
+                            shard, output,
+                            source_offset_bytes=row * row_bytes,
+                            destination_offset_bytes=(
+                                row * output_rows + start
+                            ) * np.dtype(np.float32).itemsize,
+                            size_bytes=row_bytes,
+                        )
+                finally:
+                    if shard is not None:
+                        shard.close()
+                    device_weight.close()
+            return output
+        except Exception:
+            output.close()
+            raise
+
     def linear_many(
         self,
         tensor_names: Iterable[str],
