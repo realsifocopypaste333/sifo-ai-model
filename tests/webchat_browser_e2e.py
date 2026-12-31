@@ -344,6 +344,14 @@ The second section repeats the heading.
 
 A mixed Latin and Japanese heading.
 
+## Straße
+
+A heading with a sharp s that must not case-fold to two letters.
+
+## ＡＢＣ
+
+A full-width heading that must normalize to ASCII.
+
 ```markdown
 # Hidden code title
 ## Hidden code heading
@@ -380,10 +388,10 @@ This is code, not a real table of contents.
                 answer = page.locator("#messages .msg.assistant .text").last
                 expect(answer).to_contain_text("東京とCafé", timeout=10000)
                 expect(answer).not_to_have_class("text stream-live", timeout=10000)
-                expect(answer.locator("h2")).to_have_count(3)
+                expect(answer.locator("h2")).to_have_count(5)
                 nav = answer.locator("nav.wikipro-toc")
                 expect(nav).to_be_visible()
-                expect(nav.locator("a[href^='#']")).to_have_count(3)
+                expect(nav.locator("a[href^='#']")).to_have_count(5)
                 assert answer.locator("nav.wikipro-toc").count() == 1
 
                 hrefs = nav.locator("a[href^='#']").evaluate_all(
@@ -393,6 +401,8 @@ This is code, not a real table of contents.
                     "#はじめに",
                     "#はじめに-1",
                     "#déjà-vu-日本語",
+                    "#straße",
+                    "#abc",
                 ], hrefs
                 resolves = answer.evaluate(
                     """root => [...root.querySelectorAll("nav.wikipro-toc a[href^='#']")]
@@ -410,6 +420,8 @@ This is code, not a real table of contents.
                     "はじめに",
                     "はじめに",
                     "Déjà vu & 日本語",
+                    "Straße",
+                    "ＡＢＣ",
                 ]
             finally:
                 browser.close()
