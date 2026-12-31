@@ -449,6 +449,8 @@ def test_chromium_wikipro_toc_preserves_explicit_nav_and_skips_short_chats():
 | Contents | Section |
 |---|---|
 | 01 | [Manual overview](#overview) |
+| 02 | [Manual details](#details) |
+| 03 | [Manual sources](#sources) |
 
 </nav>
 
@@ -513,11 +515,62 @@ Two.
                 expect(explicit_answer.locator("nav.wikipro-toc")).to_have_count(1)
                 expect(
                     explicit_answer.locator("nav.wikipro-toc a[href^='#']")
-                ).to_have_count(1)
+                ).to_have_count(3)
                 expect(
                     explicit_answer.locator("nav.wikipro-toc")
                 ).to_contain_text("Manual overview")
                 assert explicit_answer.locator("h2").count() == 3
+
+                malformed_article = """# Incomplete contents article
+
+<nav align="right">
+
+| Contents | Section |
+|---|---|
+| 01 | [Only the overview](#overview) |
+
+</nav>
+
+## Overview
+
+The opening section.
+
+## Details
+
+The detailed section.
+
+## Sources and limitations
+
+The final section.
+"""
+                _WikiProRegressionE2EHandler.response_fragments = (
+                    malformed_article,
+                )
+                page.locator("#prompt").fill("Repair the incomplete contents article.")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                repaired_answer = page.locator(
+                    "#messages .msg.assistant .text"
+                ).last
+                expect(repaired_answer).to_contain_text(
+                    "Incomplete contents article", timeout=10000
+                )
+                expect(repaired_answer).not_to_have_class(
+                    "text stream-live", timeout=10000
+                )
+                repaired_nav = repaired_answer.locator("nav.wikipro-toc")
+                expect(repaired_nav).to_be_visible()
+                expect(repaired_nav.locator("a[href^='#']")).to_have_count(3)
+                assert repaired_answer.locator("nav.wikipro-toc").count() == 1
+                repaired_hrefs = repaired_nav.locator(
+                    "a[href^='#']"
+                ).evaluate_all(
+                    "links => links.map(link => link.getAttribute('href'))"
+                )
+                assert repaired_hrefs == [
+                    "#overview",
+                    "#details",
+                    "#sources-and-limitations",
+                ], repaired_hrefs
 
                 _WikiProRegressionE2EHandler.response_fragments = (
                     short_chat,
