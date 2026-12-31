@@ -3039,3 +3039,36 @@ def test_wikipro_auto_retry_is_off_by_default_and_never_used_for_streaming(monke
     assert not _wikipro_auto_retry_enabled(
         "/api/chat", {"stream": True}, plan
     )
+
+
+def test_wikipro_audit_matches_browser_nfkc_and_duplicate_heading_ids():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    section_text = (
+        "This section records a documented point from the supplied context and "
+        "distinguishes it from unresolved detail, so readers can understand the "
+        "article structure and verify each destination without relying on "
+        "unsupported claims or inferred information."
+    )
+    answer = (
+        "# Straße\n\n"
+        "This article explains Unicode heading anchors. It records the exact "
+        "normalized identifiers used by the browser.\n\n"
+        "| Field | Details |\n|---|---|\n| Scope | Unicode heading IDs |\n\n"
+        '<nav align="right">\n'
+        "| Contents | Section |\n|---|---|\n"
+        "| [Straße](#straße-1) | [Full-width title](#abc) |\n"
+        "| [Repeated title](#abc-1) | [Sources](#sources-and-limitations) |\n"
+        "</nav>\n\n"
+        "## Straße\n\n" + section_text + "\n\n"
+        "## ＡＢＣ\n\n" + section_text + "\n\n"
+        "## ＡＢＣ\n\n" + section_text + "\n\n"
+        "## Sources and limitations\n\n" + section_text
+    )
+    result = _verify_answer_format(answer, {
+        "intent": "definition",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["status"] == "passed", result["warnings"]
+    assert result["checks"]["wikipro_table_of_contents_links_resolve"] is True
