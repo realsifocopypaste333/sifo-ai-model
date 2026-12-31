@@ -3198,3 +3198,30 @@ def test_wikipro_audit_bounds_an_unclosed_nav_before_the_first_h2():
     assert result["heading_count"] == 5
     assert "missing_wikipro_table_of_contents" in result["warnings"]
     assert "missing_wikipro_sections" not in result["warnings"]
+
+
+def test_wikipro_fallback_ignores_fake_titles_tables_and_nav_inside_fenced_code():
+    from sifo.runtime.ollama_native_bridge import _wikipro_article_fallback
+
+    fence = chr(96) * 3
+    answer = (
+        fence + "markdown\n"
+        "# Fake code title\n"
+        "| Fake | Facts |\n|---|---|\n| Fake | Row |\n"
+        '<nav align="right">\n'
+        "| Fake | Contents |\n|---|---|\n"
+        "| [Fake](#fake) | [Fake](#fake-two) |\n"
+        "</nav>\n"
+        + fence + "\n\n"
+        "# Actual article title\n\n"
+        "The actual article begins with a sentence grounded in the supplied context. "
+        "A second sentence states the subject and the limits of the available material."
+    )
+    fallback = _wikipro_article_fallback(
+        answer, "Explain the actual article title", "definition"
+    )
+    assert fallback.startswith("# Actual article title")
+    assert "Fake code title" not in fallback
+    assert "Fake Facts" not in fallback
+    assert "[Fake](#fake)" not in fallback
+    assert "| Subject | Actual article title |" in fallback
