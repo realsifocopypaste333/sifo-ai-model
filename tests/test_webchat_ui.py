@@ -1,6 +1,16 @@
 from sifo.runtime.webchat import WEB_CHAT_HTML
 
 
+def test_active_conversation_is_restored_after_reload():
+    assert 'ACTIVE_CHAT_KEY="sifo-webchat-active-v1"' in WEB_CHAT_HTML
+    assert 'localStorage.setItem(ACTIVE_CHAT_KEY,active||"")' in WEB_CHAT_HTML
+    assert 'const savedActive=localStorage.getItem(ACTIVE_CHAT_KEY)' in WEB_CHAT_HTML
+    assert 'active=selected?selected.id' in WEB_CHAT_HTML
+    assert 'open.onclick=()=>{active=c.id;save();render();closeMobileSidebar()}' in WEB_CHAT_HTML
+    # The real-browser acceptance tests also verify the answer remains visible after reload.
+
+
+
 
 
 
