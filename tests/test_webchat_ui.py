@@ -73,8 +73,10 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
     assert 'String(latest.innerText||latest.textContent||"")' in WEB_CHAT_HTML
     assert 'function finishActivity(completed,summary="")' in WEB_CHAT_HTML
     assert '"Response complete"' in WEB_CHAT_HTML
+    assert 'planning:["Preparing response","Selecting a response route and gathering relevant context"]' in WEB_CHAT_HTML
+    assert "Math.max(backendElapsed,clientElapsed).toFixed(1)" in WEB_CHAT_HTML
     assert '"final count"' in WEB_CHAT_HTML
-    assert "setTimeout(()=>{$(\"aiStatus\").hidden=true},10000)" in WEB_CHAT_HTML
+    assert "setTimeout(()=>{$(\"aiStatus\").hidden=true},4000)" in WEB_CHAT_HTML
     assert 'fetch("/api/cancel"' in WEB_CHAT_HTML
     assert 'fetch("/api/status?request_id="' in WEB_CHAT_HTML
     assert "function stopGeneration()" in WEB_CHAT_HTML
