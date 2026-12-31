@@ -711,3 +711,197 @@ This section records source boundaries and limitations.
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+
+class _NewChatE2EHandler(_WebChatE2EHandler):
+    request_started = threading.Event()
+    release_response = threading.Event()
+    response_sent = threading.Event()
+    received_payload = None
+    response_fragments = (
+        "The original conversation ",
+        "finished after New Chat was opened.",
+    )
+
+    def do_POST(self):
+        if self.path != "/api/chat":
+            self._json(404, {"error": "not found"})
+            return
+        size = int(self.headers.get("Content-Length", "0"))
+        type(self).received_payload = json.loads(self.rfile.read(size) or b"{}")
+        type(self).request_started.set()
+        try:
+            if not type(self).release_response.wait(timeout=15):
+                self._json(504, {"error": "test response was not released"})
+                return
+            frames = [
+                json.dumps({
+                    "message": {"role": "assistant", "content": fragment},
+                    "done": False,
+                }).encode("utf-8") + b"\n"
+                for fragment in type(self).response_fragments
+            ]
+            frames.append(
+                json.dumps({"done": True, "sifo": {}}).encode("utf-8") + b"\n"
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(sum(map(len, frames))))
+            self.end_headers()
+            for frame in frames:
+                self.wfile.write(frame)
+                self.wfile.flush()
+                time.sleep(0.1)
+        finally:
+            type(self).response_sent.set()
+
+
+def test_chromium_new_chat_during_streaming_keeps_both_conversations_isolated():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    _NewChatE2EHandler.request_started = threading.Event()
+    _NewChatE2EHandler.release_response = threading.Event()
+    _NewChatE2EHandler.response_sent = threading.Event()
+    _NewChatE2EHandler.received_payload = None
+
+    server = _WebChatE2EServer(("127.0.0.1", 0), _NewChatE2EHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    page_errors = []
+
+    try:
+        with playwright.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.on("pageerror", lambda error: page_errors.append(str(error)))
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false,
+                        tokens: 64,
+                        temperature: 0,
+                        repeatPenalty: 1.15,
+                        contextTokens: 3072,
+                        generationProfileVersion: 2,
+                        topP: 0.95
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+                original_prompt = "What is the original conversation?"
+                page.locator("#prompt").fill(original_prompt)
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+
+                assert _NewChatE2EHandler.request_started.wait(timeout=5)
+                page.wait_for_function(
+                    """() => {
+                        const chats = JSON.parse(
+                            localStorage.getItem("sifo-webchat-v1") || "[]"
+                        );
+                        return chats.some(chat => chat.messages.some(
+                            message => message.role === "assistant"
+                                && message.streaming === true
+                        ));
+                    }""",
+                    timeout=5000,
+                )
+                original_state = page.evaluate(
+                    """() => ({
+                        active: localStorage.getItem("sifo-webchat-active-v1"),
+                        chats: JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")
+                    })"""
+                )
+                original_id = original_state["active"]
+                original_chat = next(
+                    chat for chat in original_state["chats"]
+                    if chat["id"] == original_id
+                )
+                assert any(
+                    message.get("role") == "user"
+                    and message.get("content") == original_prompt
+                    for message in original_chat["messages"]
+                )
+                assert any(
+                    message.get("role") == "assistant"
+                    and message.get("streaming") is True
+                    for message in original_chat["messages"]
+                )
+
+                page.locator("#new").click()
+                new_state = page.evaluate(
+                    """() => ({
+                        active: localStorage.getItem("sifo-webchat-active-v1"),
+                        chats: JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")
+                    })"""
+                )
+                new_id = new_state["active"]
+                assert new_id and new_id != original_id
+                new_chat = next(
+                    chat for chat in new_state["chats"] if chat["id"] == new_id
+                )
+                assert new_chat["messages"] == []
+                expect(page.locator("#topTitle")).to_have_text("New conversation")
+                expect(page.locator("#welcome")).to_be_visible()
+                expect(page.locator("#messages")).to_be_hidden()
+                assert page.locator("#stop").is_visible()
+
+                received = _NewChatE2EHandler.received_payload
+                assert received["conversation_id"] == original_id
+                assert received["messages"][-1]["content"] == original_prompt
+
+                _NewChatE2EHandler.release_response.set()
+                assert _NewChatE2EHandler.response_sent.wait(timeout=10)
+                page.wait_for_function(
+                    """(newId) => {
+                        const chats = JSON.parse(
+                            localStorage.getItem("sifo-webchat-v1") || "[]"
+                        );
+                        const original = chats.find(chat =>
+                            chat.id !== newId && chat.messages.some(
+                                message => message.role === "user"
+                                    && message.content === "What is the original conversation?"
+                            )
+                        );
+                        const assistant = original && original.messages.find(
+                            message => message.role === "assistant"
+                                && message.content === "The original conversation finished after New Chat was opened."
+                                && message.streaming !== true
+                        );
+                        const empty = chats.find(chat => chat.id === newId);
+                        return Boolean(
+                            assistant && empty && empty.messages.length === 0
+                            && localStorage.getItem("sifo-webchat-active-v1") === newId
+                            && document.querySelector("#stop").hidden
+                        );
+                    }""",
+                    arg=new_id,
+                    timeout=10000,
+                )
+                assert not page_errors, page_errors
+
+                page.reload(wait_until="domcontentloaded")
+                expect(page.locator("#topTitle")).to_have_text("New conversation")
+                expect(page.locator("#welcome")).to_be_visible()
+                expect(page.locator("#messages")).to_be_hidden()
+                expect(page.locator("#history .chat-open")).to_have_count(2)
+                page.locator("#history .chat-open").nth(1).click()
+                expect(page.locator("#messages .msg.user .text")).to_contain_text(
+                    original_prompt
+                )
+                expect(page.locator("#messages .msg.assistant .text")).to_have_text(
+                    "The original conversation finished after New Chat was opened."
+                )
+                assert not page_errors, page_errors
+            finally:
+                browser.close()
+    finally:
+        _NewChatE2EHandler.release_response.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
