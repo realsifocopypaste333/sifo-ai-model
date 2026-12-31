@@ -3109,3 +3109,92 @@ def test_wikipro_audit_ignores_fake_navigation_and_headings_inside_code_fences()
     assert "missing_wikipro_facts_table" in result["warnings"]
     assert "missing_wikipro_sections" in result["warnings"]
     assert result["table_of_contents_rows"] == 0
+
+def _three_heading_wikipro_article(nav_body: str) -> str:
+    return (
+        "# Three-section reference article\\n\\n"
+        "This article describes the subject and the evidence used in this structural regression test. "
+        "A second sentence sets the scope, explains that three sections are deliberately present, "
+        "and distinguishes the navigation threshold from the separate WikiPro section-count rule.\\n\\n"
+        "| Field | Details |\\n|---|---|\\n| Type | Structural regression fixture |\\n\\n"
+        '<nav align="right">\\n'
+        + nav_body
+        + "\\n</nav>\\n\\n"
+        "## Background\\n\\n"
+        "The background section explains the established context and identifies the limits of the "
+        "available information without adding unsupported detail.\\n\\n"
+        "## Career\\n\\n"
+        "The career section records the documented activity in chronological and descriptive form "
+        "while keeping uncertain statements clearly outside the established record.\\n\\n"
+        "## Sources and limitations\\n\\n"
+        "This final section identifies the evidence boundary, notes information that is unavailable, "
+        "and explains that the fixture tests structure rather than factual claims."
+    )
+
+
+def test_wikipro_audit_accepts_three_h2_toc_and_ignores_fenced_fake_nav_close():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    fence = chr(96) * 3
+    article = _three_heading_wikipro_article(
+        fence + "html\\n"
+        "</nav>\\n"
+        '<a href="#fake-section">Fake fenced link</a>\\n'
+        + fence + "\\n\\n"
+        "| Contents | Section |\\n"
+        "|---|---|\\n"
+        "| 01 | [Background](#background) |\\n"
+        "| 02 | [Career](#career) |\\n"
+        "| 03 | [Sources](#sources-and-limitations) |"
+    )
+    result = _verify_answer_format(article, {
+        "intent": "factual",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["table_of_contents_required"] is True
+    assert result["table_of_contents_rows"] == 3
+    assert "missing_wikipro_table_of_contents" not in result["warnings"]
+    assert "broken_wikipro_table_of_contents_links" not in result["warnings"]
+    assert result["checks"]["wikipro_toc_two_column_table_present_when_required"] is True
+    assert result["checks"]["wikipro_table_of_contents_links_resolve"] is True
+    # Three H2s still fail the independent WikiPro minimum of four factual sections.
+    assert "missing_wikipro_sections" in result["warnings"]
+
+
+def test_wikipro_audit_rejects_complete_anchor_list_without_required_two_column_toc_table():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    article = _three_heading_wikipro_article(
+        "- [Background](#background)\\n"
+        "- [Career](#career)\\n"
+        "- [Sources](#sources-and-limitations)"
+    )
+    result = _verify_answer_format(article, {
+        "intent": "factual",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["table_of_contents_required"] is True
+    assert "missing_wikipro_table_of_contents" in result["warnings"]
+    assert result["checks"]["wikipro_toc_two_column_table_present_when_required"] is False
+
+
+def test_wikipro_toc_is_not_required_below_the_three_h2_renderer_threshold():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    article = (
+        "# Short reference article\\n\\n"
+        "This article has a short lead with enough structure to identify its scope. "
+        "A second sentence explains that a contents panel is intentionally omitted.\\n\\n"
+        "| Field | Details |\\n|---|---|\\n| Type | Short test |\\n\\n"
+        "## Background\\n\\nContext.\\n\\n"
+        "## Sources and limitations\\n\\nEvidence limits."
+    )
+    result = _verify_answer_format(article, {
+        "intent": "factual",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["table_of_contents_required"] is False
+    assert "missing_wikipro_table_of_contents" not in result["warnings"]
