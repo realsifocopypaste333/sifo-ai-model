@@ -3039,3 +3039,162 @@ def test_wikipro_auto_retry_is_off_by_default_and_never_used_for_streaming(monke
     assert not _wikipro_auto_retry_enabled(
         "/api/chat", {"stream": True}, plan
     )
+
+
+def test_wikipro_audit_matches_browser_nfkc_and_duplicate_heading_ids():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    section_text = (
+        "This section records a documented point from the supplied context and "
+        "distinguishes it from unresolved detail, so readers can understand the "
+        "article structure and verify each destination without relying on "
+        "unsupported claims or inferred information."
+    )
+    answer = (
+        "# Straße\n\n"
+        "This article explains Unicode heading anchors. It records the exact "
+        "normalized identifiers used by the browser.\n\n"
+        "| Field | Details |\n|---|---|\n| Scope | Unicode heading IDs |\n\n"
+        '<nav align="right">\n'
+        "| Contents | Section |\n|---|---|\n"
+        "| [Straße](#straße-1) | [Full-width title](#abc) |\n"
+        "| [Repeated title](#abc-1) | [Sources](#sources-and-limitations) |\n"
+        "</nav>\n\n"
+        "## Straße\n\n" + section_text + "\n\n"
+        "## ＡＢＣ\n\n" + section_text + "\n\n"
+        "## ＡＢＣ\n\n" + section_text + "\n\n"
+        "## Sources and limitations\n\n" + section_text
+    )
+    result = _verify_answer_format(answer, {
+        "intent": "definition",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["status"] == "passed", result["warnings"]
+    assert result["checks"]["wikipro_table_of_contents_links_resolve"] is True
+
+
+def test_wikipro_audit_ignores_fake_navigation_and_headings_inside_code_fences():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    section_text = (
+        "This section describes the supplied evidence and its limitations. "
+        "It keeps the article structure readable without converting examples "
+        "or source code into factual headings or navigation."
+    )
+    answer = (
+        "# Article with code examples\n\n"
+        "This introduction explains the scope of the article. It distinguishes "
+        "the rendered article from illustrative markup.\n\n"
+        "```html\n"
+        "| Field | Details |\n|---|---|\n| Scope | This table is inside code only |\n"
+        '<nav align="right">\n'
+        "| Contents | Section |\n|---|---|\n"
+        "| [Fake one](#fake-one) | [Fake two](#fake-two) |\n"
+        "| [Fake three](#fake-three) | [Fake sources](#fake-sources) |\n"
+        "</nav>\n"
+        "# Hidden title\n## Fake one\n## Fake two\n## Fake three\n"
+        "```\n\n"
+        "## Background\n\n" + section_text + "\n\n"
+        "## Details\n\n" + section_text + "\n\n"
+        "## Sources and limitations\n\n" + section_text
+    )
+    result = _verify_answer_format(answer, {
+        "intent": "definition",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["status"] == "review_required"
+    assert "missing_wikipro_table_of_contents" in result["warnings"]
+    assert "missing_wikipro_facts_table" in result["warnings"]
+    assert "missing_wikipro_sections" in result["warnings"]
+    assert result["table_of_contents_rows"] == 0
+
+def _three_heading_wikipro_article(nav_body: str) -> str:
+    return (
+        "# Three-section reference article\n\n"
+        "This article describes the subject and the evidence used in this structural regression test. "
+        "A second sentence sets the scope, explains that three sections are deliberately present, "
+        "and distinguishes the navigation threshold from the separate WikiPro section-count rule.\n\n"
+        "| Field | Details |\n|---|---|\n| Type | Structural regression fixture |\n\n"
+        '<nav align="right">\n'
+        + nav_body
+        + "\n</nav>\n\n"
+        "## Background\n\n"
+        "The background section explains the established context and identifies the limits of the "
+        "available information without adding unsupported detail.\n\n"
+        "## Career\n\n"
+        "The career section records the documented activity in chronological and descriptive form "
+        "while keeping uncertain statements clearly outside the established record.\n\n"
+        "## Sources and limitations\n\n"
+        "This final section identifies the evidence boundary, notes information that is unavailable, "
+        "and explains that the fixture tests structure rather than factual claims."
+    )
+
+
+def test_wikipro_audit_accepts_three_h2_toc_and_ignores_fenced_fake_nav_close():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    fence = chr(96) * 3
+    article = _three_heading_wikipro_article(
+        fence + "html\n"
+        "</nav>\n"
+        '<a href="#fake-section">Fake fenced link</a>\n'
+        + fence + "\n\n"
+        "| Contents | Section |\n"
+        "|---|---|\n"
+        "| 01 | [Background](#background) |\n"
+        "| 02 | [Career](#career) |\n"
+        "| 03 | [Sources](#sources-and-limitations) |"
+    )
+    result = _verify_answer_format(article, {
+        "intent": "factual",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["table_of_contents_required"] is True
+    assert result["table_of_contents_rows"] == 3
+    assert "missing_wikipro_table_of_contents" not in result["warnings"]
+    assert "broken_wikipro_table_of_contents_links" not in result["warnings"]
+    assert result["checks"]["wikipro_toc_two_column_table_present_when_required"] is True
+    assert result["checks"]["wikipro_table_of_contents_links_resolve"] is True
+    # Three H2s still fail the independent WikiPro minimum of four factual sections.
+    assert "missing_wikipro_sections" in result["warnings"]
+
+
+def test_wikipro_audit_rejects_complete_anchor_list_without_required_two_column_toc_table():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    article = _three_heading_wikipro_article(
+        "- [Background](#background)\n"
+        "- [Career](#career)\n"
+        "- [Sources](#sources-and-limitations)"
+    )
+    result = _verify_answer_format(article, {
+        "intent": "factual",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["table_of_contents_required"] is True
+    assert "missing_wikipro_table_of_contents" in result["warnings"]
+    assert result["checks"]["wikipro_toc_two_column_table_present_when_required"] is False
+
+
+def test_wikipro_audit_keeps_toc_required_for_incomplete_articles():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    article = (
+        "# Short reference article\n\n"
+        "This article has a short lead with enough structure to identify its scope. "
+        "A second sentence explains that the article is intentionally incomplete.\n\n"
+        "| Field | Details |\n|---|---|\n| Type | Short test |\n\n"
+        "## Background\n\nContext.\n\n"
+        "## Sources and limitations\n\nEvidence limits."
+    )
+    result = _verify_answer_format(article, {
+        "intent": "factual",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["table_of_contents_required"] is True
+    assert "missing_wikipro_table_of_contents" in result["warnings"]
