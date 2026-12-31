@@ -69,7 +69,7 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
     assert "className=\"message-char-count\"" in WEB_CHAT_HTML
     assert "updateGeneratedCharacterMetric(visibleText)" in WEB_CHAT_HTML
     assert 'String(latest.innerText||latest.textContent||"")' in WEB_CHAT_HTML
-    assert `function finishActivity(completed,summary="")` in WEB_CHAT_HTML
+    assert 'function finishActivity(completed,summary="")' in WEB_CHAT_HTML
     assert '"Response complete"' in WEB_CHAT_HTML
     assert '"final count"' in WEB_CHAT_HTML
     assert "setTimeout(()=>{$(\"aiStatus\").hidden=true},10000)" in WEB_CHAT_HTML
