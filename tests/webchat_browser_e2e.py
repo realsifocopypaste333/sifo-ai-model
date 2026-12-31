@@ -633,22 +633,22 @@ This section records source boundaries and limitations.
 
     fence = chr(96) * 3
     fenced_nav_article = (
-        "# Explicit table with a fenced closing-tag example\\n\\n"
-        "The lead describes the article and its scope. A second sentence explains the navigation example.\\n\\n"
-        '<nav align="right">\\n'
-        + fence + "html\\n"
-        + "</nav>\\n"
-        + '<a href="#not-a-real-section">This is fenced example text.</a>\\n'
-        + fence + "\\n\\n"
-        + "| Contents | Section |\\n"
-        + "|---|---|\\n"
-        + "| 01 | [Background](#background) |\\n"
-        + "| 02 | [Career](#career) |\\n"
-        + "| 03 | [Sources](#sources-and-limitations) |\\n"
-        + "</nav>\\n\\n"
-        + "## Background\\n\\nThe background section.\\n\\n"
-        + "## Career\\n\\nThe career section.\\n\\n"
-        + "## Sources and limitations\\n\\nThe sources section."
+        "# Explicit table with a fenced closing-tag example\n\n"
+        "The lead describes the article and its scope. A second sentence explains the navigation example.\n\n"
+        '<nav align="right">\n'
+        + fence + "html\n"
+        + "</nav>\n"
+        + '<a href="#not-a-real-section">This is fenced example text.</a>\n'
+        + fence + "\n\n"
+        + "| Contents | Section |\n"
+        + "|---|---|\n"
+        + "| 01 | [Background](#background) |\n"
+        + "| 02 | [Career](#career) |\n"
+        + "| 03 | [Sources](#sources-and-limitations) |\n"
+        + "</nav>\n\n"
+        + "## Background\n\nThe background section.\n\n"
+        + "## Career\n\nThe career section.\n\n"
+        + "## Sources and limitations\n\nThe sources section."
     )
 
     try:
