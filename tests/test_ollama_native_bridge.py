@@ -3072,3 +3072,39 @@ def test_wikipro_audit_matches_browser_nfkc_and_duplicate_heading_ids():
     })
     assert result["status"] == "passed", result["warnings"]
     assert result["checks"]["wikipro_table_of_contents_links_resolve"] is True
+
+
+def test_wikipro_audit_ignores_fake_navigation_and_headings_inside_code_fences():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    section_text = (
+        "This section describes the supplied evidence and its limitations. "
+        "It keeps the article structure readable without converting examples "
+        "or source code into factual headings or navigation."
+    )
+    answer = (
+        "# Article with code examples\n\n"
+        "This introduction explains the scope of the article. It distinguishes "
+        "the rendered article from illustrative markup.\n\n"
+        "| Field | Details |\n|---|---|\n| Scope | Markdown parsing |\n\n"
+        "```html\n"
+        '<nav align="right">\n'
+        "| Contents | Section |\n|---|---|\n"
+        "| [Fake one](#fake-one) | [Fake two](#fake-two) |\n"
+        "| [Fake three](#fake-three) | [Fake sources](#fake-sources) |\n"
+        "</nav>\n"
+        "# Hidden title\n## Fake one\n## Fake two\n## Fake three\n"
+        "```\n\n"
+        "## Background\n\n" + section_text + "\n\n"
+        "## Details\n\n" + section_text + "\n\n"
+        "## Sources and limitations\n\n" + section_text
+    )
+    result = _verify_answer_format(answer, {
+        "intent": "definition",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["status"] == "review_required"
+    assert "missing_wikipro_table_of_contents" in result["warnings"]
+    assert "missing_wikipro_sections" in result["warnings"]
+    assert result["table_of_contents_rows"] == 0
