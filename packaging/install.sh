@@ -322,7 +322,11 @@ say "6/7 · Installation complete"
 printf '  %sCOMMANDS%s  sifo-start · sifo-stop · sifo-status · sifo-logs\n' "$B" "$N"
 [[ ":$PATH:" == *":$BIN_DIR:"* ]] || printf '  Add shortcut directory to PATH: export PATH="$HOME/.local/bin:$PATH"\n'
 
-say "7/7 · Start SIFO and open your default browser"
+say "7/7 · Restart SIFO and open your default browser"
+# The installer has replaced the Python package. Stop an existing server so
+# the next process imports the refreshed Web Chat code instead of continuing
+# to serve the previously loaded version.
+"$SIFO_HOME/bin/stop.sh" || die "Could not safely stop the previous SIFO process; refusing to start a second server."
 "$SIFO_HOME/bin/start.sh"
 WEB_HOST="${SIFO_HOST:-127.0.0.1}"
 WEB_PORT="${SIFO_PORT:-11435}"
