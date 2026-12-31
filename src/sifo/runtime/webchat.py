@@ -526,6 +526,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
        end:closeIndex,
        body:lines.slice(lineIndex+1,closeIndex).join("\n")
       });
+      lineIndex=closeIndex;
+      continue;
      }
     }
     const heading=candidate.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
