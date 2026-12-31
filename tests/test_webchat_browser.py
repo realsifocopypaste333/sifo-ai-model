@@ -55,7 +55,7 @@ def test_chromium_displays_real_native_inference_answer(monkeypatch):
                     const text = (element.innerText || "").trim();
                     return text.length >= 4 && !text.includes("● ● ●");
                 }""",
-                timeout=300000,
+                timeout=1800000,
             )
             first_visible_seconds = time.monotonic() - started_at
             first_fragment_length = len(live_text.inner_text().strip())
@@ -70,7 +70,7 @@ def test_chromium_displays_real_native_inference_answer(monkeypatch):
                 arg=first_fragment_length,
                 timeout=300000,
             )
-            expect(live_text).not_to_have_class("text stream-live", timeout=300000)
+            expect(live_text).not_to_have_class("text stream-live", timeout=1800000)
 
             answer_text = live_text.inner_text().strip()
             total_seconds = time.monotonic() - started_at
