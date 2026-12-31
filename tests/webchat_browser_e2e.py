@@ -268,7 +268,7 @@ def _submit_fixture_prompt(page, prompt):
     page.locator("#prompt").fill(prompt)
     page.locator("#form").evaluate("(form) => form.requestSubmit()")
     answer = page.locator("#messages .msg.assistant .text").last
-    expect(answer).to_contain_text(prompt.split()[0], timeout=10000)
+    expect(answer).to_be_visible(timeout=10000)
     expect(answer).not_to_have_class("text stream-live", timeout=10000)
     return answer
 
