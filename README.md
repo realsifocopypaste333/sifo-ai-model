@@ -5,6 +5,7 @@
 > 4. CPU model arithmetic and inference are FORBIDDEN. CPU is permitted only for SQLite/file/model-weight I/O, bounded host-RAM staging, tokenization, scheduling/control flow, HTTP/API handling, and text decoding.  
 > 5. Never silently switch to NumPy CPU inference, OpenGL, SwiftShader, or another non-Vulkan compute backend.  
 > 6. This policy applies to development, tests, CI, packaging, installation, launchers, and production runtime for every phase P0–P6. A software-only CI runner does not qualify physical-GPU acceleration.  
+> 7. **New Chat isolation is mandatory:** New Chat MUST always create a separate conversation, even while another response is streaming. The existing response remains bound to its original conversation; new messages are queued for their selected conversation. Conversation IDs, prompts, attachments, history, streaming output, status indicators, and Stop controls MUST never leak across conversations. This is a release-blocking invariant with a real-browser regression test.  
 >
 > This block is authoritative and overrides any older contradictory wording elsewhere in this document. Vulkan is mandatory; Mesa software Vulkan is the only compute fallback, not CPU inference.
 
@@ -96,6 +97,8 @@ This separation is intentional: model weights do not belong in Git, and the nati
 - **Portable `.sifomodel` import/export** for SIFO-managed model packages.
 
 SIFO's local inference path is designed to run on your machine. Web and media search, source previews, installation downloads and model acquisition require internet access.
+
+**New Chat isolation invariant:** creating a new conversation must never be blocked by an active response. The old response continues in its original chat, while messages sent to the new chat enter a separate queue and retain their own conversation history and attachments. The streaming indicator and Stop action stay scoped to the conversation that owns the active request.
 
 ## File uploads and multimodal chat
 
