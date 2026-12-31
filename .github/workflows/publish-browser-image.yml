@@ -1,0 +1,47 @@
+name: Publish SIFO Chromium CI image
+
+on:
+  push:
+    branches:
+      - infra/ghcr-playwright-browser
+    paths:
+      - .github/workflows/publish-browser-image.yml
+      - .github/containers/playwright-chromium/Dockerfile
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: sifo-playwright-image
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish pinned Chromium image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: .github/containers/playwright-chromium/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/realsifocopypaste333/sifo-playwright:1.57.0
+            ghcr.io/realsifocopypaste333/sifo-playwright:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/realsifocopypaste333/sifo-ai-model
