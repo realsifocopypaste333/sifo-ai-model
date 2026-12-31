@@ -386,7 +386,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   <header class="top">
    <div class="top-left">
     <button class="icon" id="menu" type="button" title="Toggle sidebar" aria-label="Toggle sidebar" aria-expanded="true">☰</button>
-    <div style="min-width:0"><div class="top-title" id="topTitle">SIFO Assistant</div><span class="top-sub">OLMo 3 · Stage 4 Instruct · Vulkan-accelerated hybrid runtime · No Ollama daemon</span></div>
+    <div style="min-width:0"><div class="top-title" id="topTitle">SIFO Assistant</div><span class="top-sub">OLMo 3 · Stage 4 Instruct · Vulkan-required native runtime · No Ollama daemon</span></div>
     <span class="status-pill">LOCAL AI</span>
    </div>
    <div class="top-tools"><button class="icon" id="settingsBtn" type="button" title="Display and model settings" aria-label="Settings">⚙</button></div>
@@ -405,7 +405,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     </div>
     <div class="status-track"><span class="indeterminate" id="statusProgress"></span></div>
    </div>
-   <span class="status-backend" id="backendLabel">CPU · LOCAL</span>
+   <span class="status-backend" id="backendLabel">Vulkan · LOCAL</span>
   </div>
   <section class="content" id="content">
    <div class="welcome" id="welcome">
@@ -496,7 +496,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  const MODEL="sifo/olmo3:stage4",CHAT_KEY="sifo-webchat-v1",PREF_KEY="sifo-webchat-prefs-v1",ACTIVE_CHAT_KEY="sifo-webchat-active-v1";
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null,pendingFiles=[];
- let activeRequestId=null,requestController=null,statusPoller=null,statusHideTimer=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO",liveGeneratedText="";
+ let activeRequestId=null,requestController=null,statusPoller=null,statusHideTimer=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO",liveGeneratedText="",activeRequestConversationId=null,activityConversationId=null,queuedSends=0,sendQueue=Promise.resolve();
  const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:0,repeatPenalty:1.15,contextTokens:4096,generationProfileVersion:2,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false,autoWebSearch:true};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -618,15 +618,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   }
  function title(c){let m=(c.messages||[]).find(x=>x.role==="user");if(!m){const search=(c.messages||[]).find(x=>x.role==="web_search"&&x.search);if(search)return "Web: "+String(search.search.query||"Search").slice(0,32);return "New conversation"}let t=m.content.replace(/\s+/g," ").trim();return t.slice(0,42)+(t.length>42?"…":"")}
  function scrollToLatest(){const panel=$("content");requestAnimationFrame(()=>{panel.scrollTop=panel.scrollHeight;requestAnimationFrame(()=>{panel.scrollTop=panel.scrollHeight})})}
- function setBusyUI(value){$("stop").hidden=!value;$("send").hidden=value;$("send").disabled=value;$("composerHint").textContent=value?(busyLabel==="SEARCH"?"Searching independently — press Stop to cancel":"SIFO is working — press Stop to cancel"):"Enter to send · Shift + Enter for a new line";$("stop").disabled=false;$("stop").textContent="■　Stop"}
+ function setBusyUI(value){const ownsRequest=Boolean(value&&activeRequestConversationId===active);$("stop").hidden=!ownsRequest;$("send").hidden=false;$("send").disabled=false;$("send").textContent=value?"↥":"↑";$("send").setAttribute("aria-label",value?"Queue message":"Send message");$("send").title=value?"Queue behind the active request":"Send message";$("composerHint").textContent=value?(ownsRequest?"SIFO is working — your next message will queue":"Another conversation is processing — this message will queue"):(queuedSends?queuedSends+" message(s) queued":"Enter to send · Shift + Enter for a new line");$("stop").disabled=false;$("stop").textContent="■　Stop"}
  function countVisibleCharacters(value){const text=String(value||"");if(typeof Intl!=="undefined"&&typeof Intl.Segmenter==="function")return Array.from(new Intl.Segmenter(undefined,{granularity:"grapheme"}).segment(text)).length;return Array.from(text).length}
  function updateGeneratedCharacterMetric(value){liveGeneratedText=String(value||"");const metric=$("metricGeneratedChars");if(metric)metric.textContent=countVisibleCharacters(liveGeneratedText).toLocaleString()}
  function updateMessageCharacterCount(textElement,countElement){const typingOnly=Boolean(textElement&&textElement.querySelector(".typing")&&String(textElement.textContent||"").trim()==="● ● ●");const visibleText=typingOnly?"":String(textElement&&typeof textElement.innerText==="string"?textElement.innerText:(textElement&&textElement.textContent)||"");const count=countVisibleCharacters(visibleText);if(countElement)countElement.textContent="Karakter: "+count.toLocaleString();return visibleText}
  function updateActivity(data){if(!data)return;const phases={starting:["Starting AI","Preparing the request for the local runtime"],preparing:["Preparing conversation","Building the conversation template"],tokenizing:["Analyzing prompt","Counting input tokens"],prefill:["Processing context","Processing prompt tokens and building the KV cache"],generating:["Generating response","SIFO is generating the response token by token"],cancelling:["Stopping AI","Waiting for the active operation to reach a safe stopping point"],cancelled:["Generation stopped","The runtime accepted the stop request"],complete:["Response complete","SIFO has finished processing the request"]};const phase=data.phase||"starting";const fallback=phases[phase]||["Processing request",data.detail||"The SIFO runtime is working"];$("activityTitle").textContent=fallback[0];$("activityDetail").textContent=data.detail||fallback[1];$("metricElapsed").textContent=(Number(data.elapsed_seconds)||((Date.now()-requestStartedAt)/1000)).toFixed(1)+" s";$("metricPrompt").textContent=(Number(data.processed_prompt_tokens)||0)+" / "+(Number(data.prompt_tokens)||0);$("metricGenerated").textContent=String(Number(data.generated_tokens)||0);$("metricModel").textContent=data.model||"OLMo 3 1B";$("backendLabel").textContent=(data.backend||"Native")+" · LOCAL";const bar=$("statusProgress");if(phase==="prefill"&&Number(data.prompt_tokens)>0){bar.classList.remove("indeterminate");bar.style.width=Math.min(100,(Number(data.processed_prompt_tokens)||0)/Number(data.prompt_tokens)*100)+"%"}else{bar.classList.add("indeterminate");bar.style.width="35%"}$("statusLive").style.opacity=phase==="cancelling"||phase==="cancelled"?"0.4":"1"}
  async function pollActivity(){if(!activeRequestId)return;try{const r=await fetch("/api/status?request_id="+encodeURIComponent(activeRequestId),{cache:"no-store"});if(r.ok){const data=await r.json();if(data.known)updateActivity(data)}}catch{}}
- function startActivity(){const panel=$("aiStatus");clearTimeout(statusHideTimer);panel.hidden=false;requestStartedAt=Date.now();updateGeneratedCharacterMetric("");updateActivity({phase:"starting",backend:"Vulkan + CPU ops",model:"OLMo 3 1B",elapsed_seconds:0});clearInterval(statusPoller);pollActivity();statusPoller=setInterval(()=>{if(!busy)return;pollActivity();$("metricElapsed").textContent=((Date.now()-requestStartedAt)/1000).toFixed(1)+" s"},500)}
- function finishActivity(completed){clearInterval(statusPoller);statusPoller=null;const finalCount=countVisibleCharacters(liveGeneratedText);$("activityTitle").textContent=stopAccepted?"Generation stopped":completed?"Response complete":"Generation ended";$("activityDetail").textContent=finalCount.toLocaleString()+" visible characters · "+(completed?"final count":stopAccepted?"partial output":"partial output / error");$("statusLive").style.opacity="0.4";clearTimeout(statusHideTimer);statusHideTimer=setTimeout(()=>{$("aiStatus").hidden=true},10000);activeRequestId=null;requestController=null;stopRequested=false;stopAccepted=false}
- async function stopGeneration(){if(!busy||!activeRequestId)return;stopRequested=true;$("stop").disabled=true;$("stop").textContent="Stopping…";if(busyLabel==="SEARCH"){stopAccepted=true;if(requestController)requestController.abort();return}updateActivity({phase:"cancelling",detail:"Sending a cancellation request to the native runtime",backend:$("backendLabel").textContent.split(" · ")[0]});try{const response=await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request_id:activeRequestId})});let data={};try{data=await response.json()}catch{}if(!response.ok||!(data.accepted===true||data.cancelled===true)){stopRequested=false;stopAccepted=false;$("stop").disabled=false;$("stop").textContent="■　Stop";notify("The native runtime did not accept the stop request. Generation may still be active.");return}stopAccepted=true;updateActivity({phase:"cancelling",detail:"Stop accepted. Waiting for the native runtime to finish cancelling.",backend:$("backendLabel").textContent.split(" · ")[0]})}catch(error){stopRequested=false;stopAccepted=false;$("stop").disabled=false;$("stop").textContent="■　Stop";notify("Could not confirm the stop request. Generation may still be active.")}}
+ function startActivity(){const panel=$("aiStatus");clearTimeout(statusHideTimer);activityConversationId=activeRequestConversationId;panel.hidden=activityConversationId!==active;requestStartedAt=Date.now();updateGeneratedCharacterMetric("");updateActivity({phase:"starting",backend:"Vulkan model compute",model:"OLMo 3 1B",elapsed_seconds:0});clearInterval(statusPoller);pollActivity();statusPoller=setInterval(()=>{if(!busy)return;pollActivity();$("metricElapsed").textContent=((Date.now()-requestStartedAt)/1000).toFixed(1)+" s"},500)}
+ function finishActivity(completed){clearInterval(statusPoller);statusPoller=null;const finalCount=countVisibleCharacters(liveGeneratedText);$("activityTitle").textContent=stopAccepted?"Generation stopped":completed?"Response complete":"Generation ended";$("activityDetail").textContent=finalCount.toLocaleString()+" visible characters · "+(completed?"final count":stopAccepted?"partial output":"partial output / error");$("statusLive").style.opacity="0.4";clearTimeout(statusHideTimer);statusHideTimer=setTimeout(()=>{$("aiStatus").hidden=true},10000);activeRequestId=null;requestController=null;activeRequestConversationId=null;stopRequested=false;stopAccepted=false}
+ async function stopGeneration(){if(!busy||!activeRequestId||activeRequestConversationId!==active)return;stopRequested=true;$("stop").disabled=true;$("stop").textContent="Stopping…";if(busyLabel==="SEARCH"){stopAccepted=true;if(requestController)requestController.abort();return}updateActivity({phase:"cancelling",detail:"Sending a cancellation request to the native runtime",backend:$("backendLabel").textContent.split(" · ")[0]});try{const response=await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request_id:activeRequestId})});let data={};try{data=await response.json()}catch{}if(!response.ok||!(data.accepted===true||data.cancelled===true)){stopRequested=false;stopAccepted=false;$("stop").disabled=false;$("stop").textContent="■　Stop";notify("The native runtime did not accept the stop request. Generation may still be active.");return}stopAccepted=true;updateActivity({phase:"cancelling",detail:"Stop accepted. Waiting for the native runtime to finish cancelling.",backend:$("backendLabel").textContent.split(" · ")[0]})}catch(error){stopRequested=false;stopAccepted=false;$("stop").disabled=false;$("stop").textContent="■　Stop";notify("Could not confirm the stop request. Generation may still be active.")}}
 
  function toggleSidebar(){
   if(window.matchMedia("(max-width:820px)").matches){
@@ -1356,7 +1356,7 @@ function safeExternalUrl(value){
   });
   return wrap;
  }
- function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;if(!busy)updateGeneratedCharacterMetric("");return}w.hidden=true;m.hidden=false;m.innerHTML="";
+ function render(){renderHistory();setBusyUI(busy);if(activityConversationId!==active)$("aiStatus").hidden=true;else if(busy&&activeRequestConversationId===active)activityConversationId=activeRequestConversationId;$("aiStatus").hidden=activityConversationId!==active;const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;if(!busy)updateGeneratedCharacterMetric("");return}w.hidden=true;m.hidden=false;m.innerHTML="";
   c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);if(x.streamId)row.dataset.messageId=String(x.streamId);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);let charCount=null;if(x.role==="assistant"){charCount=document.createElement("div");charCount.className="message-char-count";charCount.setAttribute("aria-label","Jumlah karakter yang terlihat pada jawaban SIFO");body.append(charCount)}if(x.answerOrchestration&&x.answerOrchestration.label){
     const strategy=document.createElement("div");strategy.className="answer-strategy-note";
     strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label);
@@ -1478,9 +1478,9 @@ function safeExternalUrl(value){
    }if(Array.isArray(x.attachments)&&x.attachments.length)body.append(renderAttachmentCards(x.attachments,c.id));
    const tools=document.createElement("div");tools.className="msg-tools";const copy=document.createElement("button");copy.className="msg-tool";copy.type="button";copy.textContent="Copy";copy.onclick=()=>copyText(x.content);tools.append(copy);body.append(tools);row.append(av,body);m.append(row);if(charCount)updateMessageCharacterCount(txt,charCount)
   });
-  if(busy&&!c.messages.some(x=>x.streaming)){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}if(!busy){const assistantTexts=m.querySelectorAll(".msg.assistant .text");const latest=assistantTexts.length?assistantTexts[assistantTexts.length-1]:null;updateGeneratedCharacterMetric(latest?String(latest.innerText||latest.textContent||""):"")}scrollToLatest()
+  if(busy&&activeRequestConversationId===c.id&&!c.messages.some(x=>x.streaming)){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}if(!busy){const assistantTexts=m.querySelectorAll(".msg.assistant .text");const latest=assistantTexts.length?assistantTexts[assistantTexts.length-1]:null;updateGeneratedCharacterMetric(latest?String(latest.innerText||latest.textContent||""):"")}scrollToLatest()
  }
- function fresh(){const previousRequestActive=busy;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;$("prompt").value="";resize();pendingFiles=[];$("fileInput").value="";renderPendingFiles();save();render();$("prompt").focus();if(previousRequestActive)notify("New chat opened. The previous response will continue in its original conversation.")}
+ function fresh(){const previousRequestActive=busy;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;$("prompt").value="";resize();pendingFiles=[];$("fileInput").value="";renderPendingFiles();save();render();$("prompt").focus();if(previousRequestActive)notify("New chat opened. Messages here are queued separately from the active conversation.");return c}
  function hideChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=true;c.hiddenAt=new Date().toISOString();if(active===chatId)active=null;save();render();notify("Chat hidden. Its messages are still saved.")}
  function restoreChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=false;delete c.hiddenAt;showHidden=false;active=chatId;save();render();notify("Conversation restored.")}
  function resize(){const t=$("prompt");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,170)+"px"}
@@ -1748,9 +1748,20 @@ function safeExternalUrl(value){
     }
    }catch(error){container.textContent="Memory search failed: "+String(error.message||error)}
   }
-  async function send(value){
-  value=String(value||"").trim();const filesToUpload=pendingFiles.slice();if(!value&&!filesToUpload.length)return;if(busy){notify("The previous response is still running. Your message was not sent; your draft and attachments are still available.");return}if(!value)value="Please review the attached file(s) and help me understand them.";
-  if(!active)fresh();let c=current();if(!c)return;
+  function queueSend(value){
+   value=String(value||"").trim();const filesToUpload=pendingFiles.slice();
+   if(!value&&!filesToUpload.length)return;
+   if(!value)value="Please review the attached file(s) and help me understand them.";
+   let c=current();if(!c)c=fresh();
+   if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}
+   $("prompt").value="";resize();pendingFiles=[];$("fileInput").value="";renderPendingFiles();
+   queuedSends+=1;setBusyUI(busy);
+   const run=async()=>{queuedSends=Math.max(0,queuedSends-1);setBusyUI(busy);await send(value,c,filesToUpload)};
+   sendQueue=sendQueue.then(run,run).catch(error=>{queuedSends=Math.max(0,queuedSends-1);notify("Queued message failed: "+String(error.message||error));setBusyUI(busy)});
+  }
+  async function send(value,c,filesToUpload){
+  value=String(value||"").trim();filesToUpload=Array.isArray(filesToUpload)?filesToUpload:[];if(!value&&!filesToUpload.length)return;if(!value)value="Please review the attached file(s) and help me understand them.";
+  if(!c)return;
   if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}
   const direct=filesToUpload.length?null:detectDirectSearch(value);
   if(direct?.kind==="video"&&countConversationVideos(c)>=VIDEO_SEARCH_MAX_PER_CHAT){
@@ -1758,9 +1769,9 @@ function safeExternalUrl(value){
    return;
   }
   const userMessage={role:"user",content:value,...(direct?{directSearch:true}:{})};c.messages.push(userMessage);
-  save();$("prompt").value="";resize();busy=true;stopRequested=false;stopAccepted=false;busyLabel=direct?"SEARCH":"SIFO";
-  activeRequestId=id();requestController=new AbortController();setBusyUI(true);if(!direct)startActivity();else{
-   $("aiStatus").hidden=false;
+  save();busy=true;stopRequested=false;stopAccepted=false;busyLabel=direct?"SEARCH":"SIFO";
+  activeRequestId=id();activeRequestConversationId=c.id;requestController=new AbortController();setBusyUI(true);if(!direct)startActivity();else{
+   activityConversationId=activeRequestConversationId;$("aiStatus").hidden=activityConversationId!==active;
    updateActivity({phase:"searching",detail:"Searching public sources directly. The native AI model is not being called.",backend:"Direct web/media",model:"Search provider"});
   }
   render();
@@ -1790,7 +1801,7 @@ function safeExternalUrl(value){
     let pendingLiveText="",livePaint=0;
     const paintLiveText=()=>{livePaint=0;if(active!==c.id)return;let row=$("messages").querySelector('[data-message-id="'+liveDraft.streamId+'"]');let target=row&&row.querySelector(".text");if(!target){render();row=$("messages").querySelector('[data-message-id="'+liveDraft.streamId+'"]');target=row&&row.querySelector(".text")}if(target){target.textContent=pendingLiveText;target.classList.add("stream-live");const count=row&&row.querySelector(".message-char-count");const visibleText=updateMessageCharacterCount(target,count);updateGeneratedCharacterMetric(visibleText);scrollToLatest()}};
     const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:requestMessages,memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,auto_web_search:prefs.autoWebSearch!==false,auto_save_search_sources:prefs.autoSaveSearchSources===true,stream:true,options:{temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0)),repeat_penalty:Math.max(1,Math.min(2,Number.isFinite(Number($("repeatPenalty").value))?Number($("repeatPenalty").value):1.15)),num_ctx:Math.max(1,Math.min(32768,Math.round(Number.isFinite(Number($("contextTokens").value))?Number($("contextTokens").value):4096))),top_p:Math.max(.01,Math.min(1,Number.isFinite(Number($("topP").value))?Number($("topP").value):.95)),num_predict:Math.max(1,Math.min(1024,Number.isFinite(Number($("tokens").value))?Number($("tokens").value):512))}})});
-    const data=await readChatStream(r,partial=>{liveDraft.content=partial;pendingLiveText=partial;if(!livePaint)livePaint=requestAnimationFrame(paintLiveText)});
+    const data=await readChatStream(r,partial=>{liveDraft.content=partial;pendingLiveText=partial;liveGeneratedText=partial;if(!livePaint)livePaint=requestAnimationFrame(paintLiveText)});
     if(livePaint)cancelAnimationFrame(livePaint);
     const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");
     liveDraft.streaming=false;liveDraft.content=answer;
@@ -1820,9 +1831,9 @@ function safeExternalUrl(value){
    else c.messages.push({role:"assistant",content:(direct?"Search failed: ":"Request failed: ")+String(e.message||e)});
   }
   if(!direct&&completedChatTurn&&prefs.autoSaveChats===true)await autoSaveConversation(c);
-  save();busy=false;busyLabel="SIFO";setBusyUI(false);render();finishActivity(completedChatTurn);
+  save();busy=false;busyLabel="SIFO";finishActivity(completedChatTurn);setBusyUI(false);render();
  }
- $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("attachButton").onclick=()=>$("fileInput").click();$("fileInput").onchange=e=>{queueFiles(e.target.files);e.target.value=""};$("form").addEventListener("dragover",e=>{e.preventDefault()});$("form").addEventListener("drop",e=>{if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length){e.preventDefault();queueFiles(e.dataTransfer.files)}});$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
+ $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();queueSend($("prompt").value)};$("attachButton").onclick=()=>$("fileInput").click();$("fileInput").onchange=e=>{queueFiles(e.target.files);e.target.value=""};$("form").addEventListener("dragover",e=>{e.preventDefault()});$("form").addEventListener("drop",e=>{if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length){e.preventDefault();queueFiles(e.dataTransfer.files)}});$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
  $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=toggleSidebar;$("mobileOverlay").onclick=closeMobileSidebar;$("export").onclick=exportChats;$("search").oninput=renderHistory;
  $("activeTab").onclick=()=>{showHidden=false;if(current()&&current().hidden)active=null;save();render()};$("hiddenTab").onclick=()=>{showHidden=true;if(current()&&!current().hidden)active=null;save();render()};
  document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus();resize()});
