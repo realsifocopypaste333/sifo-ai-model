@@ -4790,34 +4790,13 @@ def create_native_ollama_server(
                             if _wikipro_article_needs_retry(
                                 retry_answer, intent=article_intent
                             ):
-                                fallback_answer = (
-                                    _wikipedia_biography_fallback(evidence_sources, latest_user_query)
-                                    if article_intent == "person" else ""
-                                )
-                                if not fallback_answer:
-                                    fallback_answer = _wikipro_article_fallback(
-                                        retry_answer or first_answer,
-                                        latest_user_query,
-                                        article_intent,
-                                        evidence_sources,
-                                    )
-                                fallback_audit = _verify_answer_format(
-                                    fallback_answer,
-                                    {"intent": article_intent, "format_profile": "wikipro"},
-                                )
-                                if fallback_audit.get("status") != "passed":
-                                    fallback_answer = _wikipro_article_fallback(
-                                        "", latest_user_query, article_intent, evidence_sources
-                                    )
-                                    fallback_audit = _verify_answer_format(
-                                        fallback_answer,
-                                        {"intent": article_intent, "format_profile": "wikipro"},
-                                    )
-                                result = fallback_answer
-                                biography_recovery["succeeded"] = fallback_audit.get("status") == "passed"
-                                biography_recovery["final_format_status"] = fallback_audit.get("status")
-                                biography_recovery["extractive_fallback_used"] = bool(
-                                    article_intent == "person" and evidence_sources
+                                biography_recovery["succeeded"] = False
+                                biography_recovery["final_format_status"] = "failed"
+                                biography_recovery["extractive_fallback_used"] = False
+                                raise NativeBridgeError(
+                                    "OLMo 3 did not satisfy the required WikiPro response format "
+                                    "after a native-model retry; no extractive or synthetic answer "
+                                    "will be substituted."
                                 )
                             else:
                                 result = retry_answer
