@@ -219,6 +219,7 @@ def test_firefox_reads_native_bridge_chunked_chat_stream_to_completion(monkeypat
     """Exercise the production chunked NDJSON bridge with Firefox's Fetch reader."""
     import playwright.sync_api as playwright_api
     from sifo.runtime import ollama_native_bridge as bridge
+    from sifo.orchestration import answering, coordinator
 
     answer = "GNU/Linux is a free and open-source operating system."
     monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
@@ -230,10 +231,8 @@ def test_firefox_reads_native_bridge_chunked_chat_stream_to_completion(monkeypat
         def route(self, *_args, **_kwargs):
             raise RuntimeError("Routing is intentionally bypassed in this transport test.")
 
-    monkeypatch.setattr(bridge, "_get_answer_coordinator", lambda: DisabledCoordinator())
-    monkeypatch.setattr(bridge, "_get_answer_orchestrator", lambda: DisabledCoordinator())
-    monkeypatch.setattr(bridge, "_load_conversation_turn_contexts", lambda *_args, **_kwargs: [])
-    monkeypatch.setattr(bridge, "_store_conversation_turn_contexts", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(coordinator, "SIFOCoordinator", DisabledCoordinator)
+    monkeypatch.setattr(answering, "AnswerOrchestrator", DisabledCoordinator)
 
     def executor(_model_id, _messages, options):
         callback = options.get("_sifo_token_callback")
