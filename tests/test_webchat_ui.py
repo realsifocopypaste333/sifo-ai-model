@@ -75,6 +75,7 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
     assert '"Response complete"' in WEB_CHAT_HTML
     assert "panel.hidden=pollNative||conversationId!==active" in WEB_CHAT_HTML
     assert 'activityConversationId!==active||(!runtimeStatusAcknowledged&&busy&&busyLabel!=="SEARCH")' in WEB_CHAT_HTML
+    assert '$("aiStatus").hidden=true;activityConversationId=null' in WEB_CHAT_HTML
     assert "RUNTIME_STATUS_ACK_TIMEOUT_MS=15000" in WEB_CHAT_HTML
     assert "runtimeStartupTimedOut=true;if(requestController)requestController.abort()" in WEB_CHAT_HTML
     assert "The local runtime did not acknowledge this request within " in WEB_CHAT_HTML
