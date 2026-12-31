@@ -437,6 +437,20 @@ def test_chromium_preserves_valid_wikipro_nav_repairs_broken_nav_and_skips_gener
         "| Contents | Section |\n|---|---|\n"
         "| 01 | [Background](#background) |\n"
     )
+    wrapped_nav = (
+        "# Navigation that swallowed a section\n\n"
+        "This fixture has a complete lead before the facts table. "
+        "A second sentence describes the navigation boundary regression.\n\n"
+        "| Field | Details |\n|---|---|\n| Scope | Section-preserving repair |\n\n"
+        "## Background\n\nBackground detail remains visible.\n\n"
+        '<nav align="right">\n'
+        "| Contents | Section |\n|---|---|\n"
+        "| 01 | [Key details](#key-details) |\n"
+        "## Key details\n\nKey detail must remain visible.\n\n"
+        "</nav>\n\n"
+        "## Significance\n\nSignificance detail remains visible.\n\n"
+        "## Sources and limitations\n\nSource boundaries remain visible."
+    )
     generic_answer = (
         "# Ordinary long answer\n\n"
         "This is an ordinary long-form response, not a WikiPro article. "
@@ -450,6 +464,7 @@ def test_chromium_preserves_valid_wikipro_nav_repairs_broken_nav_and_skips_gener
         article(valid_nav, title="Explicit navigation article"),
         article(broken_nav, title="Broken navigation article"),
         article(unclosed_nav, title="Unclosed navigation article"),
+        wrapped_nav,
         article(None, title="Ordinary long answer", include_facts=False),
         generic_answer,
     ]
@@ -495,6 +510,12 @@ def test_chromium_preserves_valid_wikipro_nav_repairs_broken_nav_and_skips_gener
                 expect(unclosed.locator("nav.wikipro-toc a[href^='#']")).to_have_count(4)
                 expect(unclosed.locator("h2")).to_have_count(4)
                 assert unclosed.locator("nav.wikipro-toc").count() == 1
+
+                wrapped = _submit_fixture_prompt(page, "Wrapped fixture article.")
+                expect(wrapped.locator("nav.wikipro-toc")).to_be_visible()
+                expect(wrapped.locator("h2")).to_have_count(4)
+                expect(wrapped).to_contain_text("Key detail must remain visible")
+                expect(wrapped.locator("nav.wikipro-toc a[href^='#']")).to_have_count(4)
 
                 ordinary = _submit_fixture_prompt(page, "Ordinary fixture answer.")
                 expect(ordinary.locator("h2")).to_have_count(4)
