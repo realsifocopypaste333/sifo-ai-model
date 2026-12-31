@@ -2335,11 +2335,29 @@ def _verify_answer_format(
     ]
     h2_count = len(h2_headings)
     wikipro_required = _plan_requires_wikipro(plan)
-    nav_match = re.search(
-        r'<nav\s+align\s*=\s*"right"\s*>(.*?)</nav>',
-        text, flags=re.IGNORECASE | re.DOTALL,
-    )
-    nav_content = nav_match.group(1) if nav_match else ""
+    nav_content = ""
+    nav_start_index: int | None = None
+    nav_open_pattern = re.compile(r"""^<nav\s+align=(["'])right\1\s*>$""", re.IGNORECASE)
+    nav_close_pattern = re.compile(r"^</nav>\s*$", re.IGNORECASE)
+    in_nav_scan_fence = False
+    for line_index, line in enumerate(lines):
+        if line.startswith(chr(96) * 3):
+            in_nav_scan_fence = not in_nav_scan_fence
+            continue
+        if in_nav_scan_fence or not nav_open_pattern.match(line):
+            continue
+        close_index = next(
+            (
+                index for index in range(line_index + 1, len(lines))
+                if nav_close_pattern.match(lines[index])
+            ),
+            None,
+        )
+        if close_index is not None:
+            nav_start_index = line_index
+            nav_content = "\n".join(lines[line_index + 1:close_index])
+            break
+    nav_match = nav_start_index is not None
     toc_targets = re.findall(r"\]\(#([^)]+)\)", nav_content)
     required_toc_rows = 5 if intent == "person" else 4
     toc_tables = _markdown_table_blocks(nav_content.splitlines())
@@ -2364,10 +2382,7 @@ def _verify_answer_format(
     lead_sentence_count = len(lead_sentences)
     facts_table_precedes_toc = (
         facts_table_index is not None
-        and (not nav_match or facts_table_index < next(
-            (index for index, line in enumerate(lines) if line.strip().casefold() == '<nav align="right">'),
-            len(lines),
-        ))
+        and (not nav_match or facts_table_index < nav_start_index)
     )
     toc_required = wikipro_required
     missing_toc = bool(
