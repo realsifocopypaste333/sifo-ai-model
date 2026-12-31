@@ -91,6 +91,6 @@ def test_installer_reports_vulkan_probe_errors_as_compute_probe_failures():
     ).read_text(encoding="utf-8")
 
     assert "WGPU_BACKEND_TYPE=Vulkan" in installer
-    assert "Vulkan compute probe did not initialize" in installer
+    assert "REQUIRED VULKAN PROBE FAILED" in installer
     assert "No usable Vulkan adapter was initialized" not in installer
-    assert "See adapter and VRAM diagnostics above." in installer
+    assert "Vulkan is mandatory for SIFO inference" in installer
