@@ -339,6 +339,41 @@ def test_real_wgpu_vulkan_matmul_matvec_bf16_and_int8():
             attention_actual, attention_expected, rtol=5e-3, atol=5e-3
         )
 
+        # Force a tiny per-binding budget so a 40-token context must be split
+        # into five K/V pages and the two-token query must be tiled as well.
+        # The merged result must match one-shot CPU causal attention.
+        original_binding_budget = backend.safe_binding_bytes
+        try:
+            backend.safe_binding_bytes = 256
+            paged_query = rng.standard_normal((2, 4, 8), dtype=np.float32)
+            paged_keys = rng.standard_normal((40, 2, 8), dtype=np.float32).astype(np.float16)
+            paged_values = rng.standard_normal((40, 2, 8), dtype=np.float32).astype(np.float16)
+            page_dispatches_before = backend.cache_stats().get(
+                "attention_kv_page_dispatches", 0
+            )
+            paged_actual = backend.grouped_attention(
+                paged_query,
+                np.transpose(paged_keys, (1, 0, 2)),
+                np.transpose(paged_values, (1, 0, 2)),
+                num_query_heads=4,
+                query_start_position=38,
+                key_start_position=0,
+            )
+            paged_expected = cpu_attention(
+                paged_query, paged_keys, paged_values,
+                num_query_heads=4,
+                query_start_position=38,
+                key_start_position=0,
+            )
+            np.testing.assert_allclose(
+                paged_actual, paged_expected, rtol=5e-3, atol=5e-3
+            )
+            paged_stats = backend.cache_stats()
+            assert paged_stats["attention_kv_page_dispatches"] - page_dispatches_before == 10
+            assert paged_stats["attention_kv_max_page_tokens"] <= 8
+        finally:
+            backend.safe_binding_bytes = original_binding_budget
+
         # P3: resident KV ring append and GQA attention stay on-device.
         from sifo.runtime.device_kv_cache import DeviceKVCache
 

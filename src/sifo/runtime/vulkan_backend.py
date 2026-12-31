@@ -1454,6 +1454,13 @@ class VulkanComputeBackend:
         num_query_heads: int, query_start_position: int = 0,
         key_start_position: int = 0, sliding_window: int | None = None,
     ) -> np.ndarray:
+        """Run GQA over bounded K/V pages and merge their online-softmax states.
+
+        K/V payloads are converted and uploaded one page at a time. Each Vulkan
+        dispatch returns only (maximum, exponential sum, weighted value) per
+        query/head; those small states are merged with the associative online
+        softmax equations, so no full-context K/V binding or score tensor exists.
+        """
         q = np.ascontiguousarray(query, dtype=np.float32)
         k = np.asarray(keys)
         v = np.asarray(values)
@@ -1463,50 +1470,161 @@ class VulkanComputeBackend:
             or q.shape[1] != num_query_heads or num_query_heads % k.shape[0]
         ):
             raise ValueError("Vulkan GQA tensor dimensions or head mapping are invalid")
-        if q.shape[0] < 1 or k.shape[1] < 1 or query_start_position < 0 or key_start_position < 0:
+        if (
+            q.shape[0] < 1 or k.shape[1] < 1
+            or query_start_position < 0 or key_start_position < 0
+        ):
             raise ValueError("Vulkan GQA sequence lengths and positions must be valid")
         if sliding_window is not None and sliding_window < 1:
             raise ValueError("Vulkan GQA sliding window must be positive")
+
         dim = int(q.shape[-1])
         if dim > 256:
             raise VulkanBackendError(
                 f"Vulkan attention head dimension {dim} exceeds the current 256-lane kernel limit"
             )
         kv_heads, key_tokens = int(k.shape[0]), int(k.shape[1])
-        # Store KV cache pages as packed IEEE-754 binary16 to halve host-to-device
-        # traffic and fit long contexts under conservative storage-binding limits.
-        k16 = np.ascontiguousarray(k, dtype=np.float16).reshape(-1).view(np.uint16)
-        v16 = np.ascontiguousarray(v, dtype=np.float16).reshape(-1).view(np.uint16)
-        if k16.size % 2:
-            k16 = np.pad(k16, (0, 1))
-            v16 = np.pad(v16, (0, 1))
-        k_packed = k16.view(np.uint32)
-        v_packed = v16.view(np.uint32)
-        if k_packed.nbytes > self.safe_binding_bytes or v_packed.nbytes > self.safe_binding_bytes:
+        if num_query_heads * dim * 4 > self.safe_binding_bytes:
             raise VulkanBackendError(
-                "Vulkan attention KV tile exceeds the safe storage-binding budget; "
-                "the GPU KV paging path must split this context into smaller pages"
+                "Vulkan attention query row exceeds the safe storage-binding budget"
             )
-        if q.nbytes > self.safe_binding_bytes:
-            raise VulkanBackendError("Vulkan attention query exceeds the safe storage-binding budget")
-        attention_workgroups = int(q.shape[0] * q.shape[1])
-        if attention_workgroups > self._max_workgroups:
+
+        # Every binary16 pair is packed into one u32 storage element. Reserve
+        # only complete pairs so odd page sizes can be padded without exceeding
+        # maxStorageBufferBindingSize.
+        half_elements_per_token = kv_heads * dim
+        max_packed_half_elements = (self.safe_binding_bytes // 4) * 2
+        page_tokens = max_packed_half_elements // half_elements_per_token
+        if page_tokens < 1:
+            minimum_bytes = ((half_elements_per_token + 1) // 2) * 4
             raise VulkanBackendError(
-                "Vulkan attention query-head workgroups exceed the device dispatch limit"
+                "Vulkan attention storage-binding budget cannot hold one K/V token: "
+                f"need {minimum_bytes} bytes, limit is {self.safe_binding_bytes}"
             )
-        params = np.array([
-            q.shape[0], key_tokens, num_query_heads, kv_heads, dim,
-            query_start_position, key_start_position,
-            0 if sliding_window is None else int(sliding_window),
-            0, 0, key_tokens, 0,
-        ], dtype=np.uint32)
-        return self._dispatch_operator(
-            "attention",
-            (q.reshape(-1), k_packed.view(np.float32), v_packed.view(np.float32)),
-            params,
-            (q.shape,),
-            attention_workgroups,
-        )[0]
+
+        # The partial-state output has two extra FP32 values (max and sum) per
+        # query/head. Bound query tiles independently from K/V pages.
+        bytes_per_query_token = num_query_heads * (dim + 2) * 4
+        query_tile_tokens = min(
+            int(q.shape[0]),
+            self.safe_binding_bytes // bytes_per_query_token,
+            self.safe_binding_bytes // (num_query_heads * dim * 4),
+            self._max_workgroups // num_query_heads,
+        )
+        if query_tile_tokens < 1:
+            raise VulkanBackendError(
+                "Vulkan attention safe binding/dispatch budget cannot hold one query row"
+            )
+
+        output = np.empty(q.shape, dtype=np.float32)
+        page_dispatches = 0
+        max_page_tokens_used = 0
+        for query_start in range(0, int(q.shape[0]), query_tile_tokens):
+            query_stop = min(int(q.shape[0]), query_start + query_tile_tokens)
+            q_page = np.ascontiguousarray(q[query_start:query_stop])
+            query_count = int(q_page.shape[0])
+            running_max = np.full(
+                (query_count, num_query_heads), -np.inf, dtype=np.float32
+            )
+            running_sum = np.zeros(
+                (query_count, num_query_heads), dtype=np.float32
+            )
+            running_value = np.zeros(
+                (query_count, num_query_heads, dim), dtype=np.float32
+            )
+
+            for key_start in range(0, key_tokens, page_tokens):
+                key_stop = min(key_tokens, key_start + page_tokens)
+                page_count = key_stop - key_start
+                # Slice before casting/packing: host staging and each storage
+                # binding stay bounded by the same per-page budget.
+                k16 = np.ascontiguousarray(
+                    k[:, key_start:key_stop, :], dtype=np.float16
+                ).reshape(-1).view(np.uint16)
+                v16 = np.ascontiguousarray(
+                    v[:, key_start:key_stop, :], dtype=np.float16
+                ).reshape(-1).view(np.uint16)
+                if k16.size % 2:
+                    k16 = np.pad(k16, (0, 1))
+                    v16 = np.pad(v16, (0, 1))
+                k_packed = k16.view(np.uint32)
+                v_packed = v16.view(np.uint32)
+                if (
+                    k_packed.nbytes > self.safe_binding_bytes
+                    or v_packed.nbytes > self.safe_binding_bytes
+                ):
+                    raise VulkanBackendError(
+                        "Vulkan attention page packing exceeded the safe storage-binding budget"
+                    )
+
+                params = np.asarray([
+                    query_count, page_count, num_query_heads, kv_heads, dim,
+                    query_start_position + query_start,
+                    key_start_position + key_start,
+                    0 if sliding_window is None else int(sliding_window),
+                    0, 0, page_count, 1,
+                ], dtype=np.uint32)
+                page_state = self._dispatch_operator(
+                    "attention",
+                    (
+                        q_page.reshape(-1),
+                        k_packed.view(np.float32),
+                        v_packed.view(np.float32),
+                    ),
+                    params,
+                    ((query_count, num_query_heads, dim + 2),),
+                    query_count * num_query_heads,
+                )[0]
+                page_dispatches += 1
+                max_page_tokens_used = max(max_page_tokens_used, page_count)
+
+                page_max = page_state[..., 0]
+                page_sum = page_state[..., 1]
+                page_value = page_state[..., 2:]
+                page_valid = page_sum > 0.0
+                previous_valid = running_sum > 0.0
+                has_values = page_valid | previous_valid
+                merged_max = np.maximum(running_max, page_max)
+                safe_max = np.where(has_values, merged_max, 0.0)
+                old_scale = np.zeros_like(running_sum)
+                page_scale = np.zeros_like(running_sum)
+                np.exp(
+                    running_max - safe_max,
+                    out=old_scale,
+                    where=previous_valid,
+                )
+                np.exp(
+                    page_max - safe_max,
+                    out=page_scale,
+                    where=page_valid,
+                )
+                running_value = (
+                    running_value * old_scale[..., None]
+                    + page_value * page_scale[..., None]
+                )
+                running_sum = (
+                    running_sum * old_scale + page_sum * page_scale
+                )
+                running_max = np.where(has_values, safe_max, running_max)
+
+            output[query_start:query_stop] = (
+                running_value
+                / np.maximum(running_sum[..., None], np.finfo(np.float32).tiny)
+            )
+
+        with self._lock:
+            self._stats["attention_kv_page_dispatches"] = (
+                self._stats.get("attention_kv_page_dispatches", 0) + page_dispatches
+            )
+            self._stats["attention_kv_max_page_tokens"] = max(
+                self._stats.get("attention_kv_max_page_tokens", 0),
+                max_page_tokens_used,
+            )
+            self._stats["attention_query_tiles"] = (
+                self._stats.get("attention_query_tiles", 0)
+                + (int(q.shape[0]) + query_tile_tokens - 1) // query_tile_tokens
+            )
+        return output
 
     def copy_device_tensor_range(
         self, source: DeviceTensor, destination: DeviceTensor, *,
@@ -3068,7 +3186,16 @@ fn main(
         workgroupBarrier();
     }
 
-    if (lane < p.dim) {
+    if (p.pad == 1u) {
+        let out_base = row * (p.dim + 2u);
+        if (lane == 0u) {
+            out[out_base] = state[0];
+            out[out_base + 1u] = state[1];
+        }
+        if (lane < p.dim) {
+            out[out_base + 2u + lane] = output_accumulator[lane];
+        }
+    } else if (lane < p.dim) {
         out[query_base + lane] =
             output_accumulator[lane] / max(state[1], 1.0e-30);
     }
