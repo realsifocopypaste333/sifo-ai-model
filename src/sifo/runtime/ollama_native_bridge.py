@@ -2302,7 +2302,7 @@ def _markdown_heading(line: str) -> tuple[int, str] | None:
 
 
 def _markdown_nav_blocks(lines: Iterable[str]) -> list[dict[str, Any]]:
-    """Find right-side nav blocks outside fenced code, bounding unclosed blocks at the next H2."""
+    """Find right-side nav blocks outside fences without swallowing article sections."""
     visible, _fence_count, _unclosed = _markdown_visible_lines(lines)
     opening = re.compile(
         r"""^ {0,3}<nav\s+align\s*=\s*(["'])right\1\s*>\s*$""",
@@ -2323,29 +2323,39 @@ def _markdown_nav_blocks(lines: Iterable[str]) -> list[dict[str, Any]]:
             ),
             None,
         )
-        if close_index is not None:
+        first_section = next(
+            (
+                candidate
+                for candidate in range(index + 1, len(visible))
+                if (heading := _markdown_heading(visible[candidate])) is not None
+                and heading[0] == 2
+            ),
+            None,
+        )
+        stray_close: int | None = None
+        if close_index is not None and (
+            first_section is None or close_index < first_section
+        ):
             boundary = close_index
             closed = True
-        else:
-            boundary = next(
-                (
-                    candidate
-                    for candidate in range(index + 1, len(visible))
-                    if (heading := _markdown_heading(visible[candidate])) is not None
-                    and heading[0] == 2
-                ),
-                len(visible),
-            )
-            close_index = None
+        elif first_section is not None:
+            boundary = first_section
             closed = False
+            if close_index is not None:
+                stray_close = close_index
+        else:
+            boundary = len(visible)
+            closed = False
+            stray_close = close_index
         blocks.append({
             "start": index,
-            "end": boundary - 1,
+            "end": (boundary if closed else boundary - 1),
             "boundary": boundary,
             "closed": closed,
+            "stray_close": stray_close,
             "body": visible[index + 1:boundary],
         })
-        index = boundary if not closed else boundary + 1
+        index = boundary + 1 if closed else boundary
     return blocks
 
 def _markdown_table_cells(line: str) -> list[str]:
