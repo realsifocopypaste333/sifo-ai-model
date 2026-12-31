@@ -517,21 +517,21 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      inArticleFence=!inArticleFence;continue;
     }
     if(inArticleFence)continue;
-    if(/^#\\s+\\S/.test(candidate))hasArticleTitle=true;
-    if(/^<nav\\s+align=(["'])right\\1\\s*>$/i.test(candidate)){
-     const closeIndex=lines.findIndex((value,index)=>index>lineIndex&&/^<\\/nav>\\s*$/i.test(value));
+    if(/^#\s+\S/.test(candidate))hasArticleTitle=true;
+    if(/^<nav\s+align=(["'])right\1\s*>$/i.test(candidate)){
+     const closeIndex=lines.findIndex((value,index)=>index>lineIndex&&/^<\/nav>\s*$/i.test(value));
      if(closeIndex>lineIndex){
       explicitTocBlocks.push({
        start:lineIndex,
        end:closeIndex,
-       body:lines.slice(lineIndex+1,closeIndex).join("\\n")
+       body:lines.slice(lineIndex+1,closeIndex).join("\n")
       });
      }
     }
-    const heading=candidate.match(/^(#{1,6})\\s+(.+?)\\s*#*\\s*$/);
+    const heading=candidate.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
     if(heading){
      const title=heading[2].trim();
-     const baseSlug=title.normalize("NFKC").toLowerCase().replace(/[^\\p{L}\\p{N}_ -]/gu,"").trim().replace(/\\s+/g,"-")||"section";
+     const baseSlug=title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
      articleHeadings.push({level:heading[1].length,title,lineIndex,baseSlug});
     }
    }
@@ -548,11 +548,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     const block=explicitTocBlocks[0];
     let inTocFence=false;
     const visibleLines=[];
-    for(const tocLine of block.body.split("\\n")){
+    for(const tocLine of block.body.split("\n")){
      if(tocLine.startsWith(articleFence)){inTocFence=!inTocFence;continue}
      if(!inTocFence)visibleLines.push(tocLine);
     }
-    const anchors=[...visibleLines.join("\\n").matchAll(/\\]\\(#([\\p{L}\\p{N}_-]+)\\)/gu)].map(match=>match[1]);
+    const anchors=[...visibleLines.join("\n").matchAll(/\]\(#([\p{L}\p{N}_-]+)\)/gu)].map(match=>match[1]);
     return anchors.length===expectedH2Slugs.length&&anchors.every((slug,index)=>slug===expectedH2Slugs[index]);
    })();
    if(hasArticleTitle&&expectedH2Slugs.length>=3&&!hasValidExplicitToc){
