@@ -22,6 +22,7 @@ class _WebChatE2EServer(ThreadingHTTPServer):
         self.requests = []
         self.search_requests = []
         self.unacknowledged_request_ids = set()
+        self.continue_stream = threading.Event()
         self.webchat_html = WEB_CHAT_HTML
 
 
@@ -135,9 +136,12 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
         for index, frame in enumerate(frames):
             self.wfile.write(frame)
             self.wfile.flush()
+            if index == 0:
+                # Hold the response open until Chromium has observed the real
+                # generating state and first streamed fragment. This prevents
+                # a fast CI runner from racing the transient status assertion.
+                self.server.continue_stream.wait(timeout=10)
             if index < 2:
-                # Keep each content frame observable in a separate browser paint
-                # before the terminal frame lets send() finalize and re-render.
                 time.sleep(0.4)
 
 
@@ -206,6 +210,7 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                     const count = Array.from(new Intl.Segmenter(undefined, {granularity:"grapheme"}).segment(bubble.innerText)).length;
                     return counter.textContent === "Karakter: " + count && metric.textContent === String(count);
                 }""", timeout=10000)
+                server.continue_stream.set()
 
                 page.wait_for_function(
                     """(initialText) => {
