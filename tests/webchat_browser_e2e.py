@@ -905,3 +905,85 @@ def test_chromium_new_chat_during_streaming_keeps_both_conversations_isolated():
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+
+def test_chromium_new_chat_clears_unsent_prompt_and_pending_attachments():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WebChatE2EHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    page_errors = []
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.on("pageerror", lambda error: page_errors.append(str(error)))
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false,
+                        tokens: 64,
+                        temperature: 0,
+                        repeatPenalty: 1.15,
+                        contextTokens: 3072,
+                        generationProfileVersion: 2,
+                        topP: 0.95
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+
+                page.locator("#new").click()
+                first_id = page.evaluate(
+                    "() => localStorage.getItem('sifo-webchat-active-v1')"
+                )
+                page.locator("#prompt").fill("Draft that must not leak into the next chat.")
+                page.locator("#fileInput").set_input_files({
+                    "name": "pending-note.txt",
+                    "mimeType": "text/plain",
+                    "buffer": b"Unsent attachment belongs to the previous draft.",
+                })
+                expect(page.locator("#pendingFiles")).to_be_visible()
+                expect(page.locator("#pendingFiles .file-chip")).to_have_count(1)
+
+                page.locator("#new").click()
+                second_id = page.evaluate(
+                    "() => localStorage.getItem('sifo-webchat-active-v1')"
+                )
+                assert second_id and second_id != first_id
+                expect(page.locator("#prompt")).to_have_value("")
+                expect(page.locator("#pendingFiles")).to_be_hidden()
+                expect(page.locator("#pendingFiles .file-chip")).to_have_count(0)
+                expect(page.locator("#attachHint")).to_contain_text(
+                    "PDF, documents, images, audio and video"
+                )
+
+                stored = page.evaluate(
+                    """() => ({
+                        active: localStorage.getItem("sifo-webchat-active-v1"),
+                        chats: JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")
+                    })"""
+                )
+                assert stored["active"] == second_id
+                assert len(stored["chats"]) == 2
+                assert all(chat["messages"] == [] for chat in stored["chats"])
+                assert not page_errors, page_errors
+
+                page.reload(wait_until="domcontentloaded")
+                expect(page.locator("#topTitle")).to_have_text("New conversation")
+                expect(page.locator("#prompt")).to_have_value("")
+                expect(page.locator("#pendingFiles")).to_be_hidden()
+                assert not page_errors, page_errors
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
