@@ -3,6 +3,7 @@ name: SIFO checks
 on:
   push:
     branches:
+      - 'feature/**'
       - master
       - olmo3-1b-stage4-sft
       - sifo-native-ai-002
