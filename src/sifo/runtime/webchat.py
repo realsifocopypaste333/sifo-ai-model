@@ -505,112 +505,203 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function savePrefs(){try{localStorage.setItem(PREF_KEY,JSON.stringify(prefs))}catch{}}
  function current(){return chats.find(c=>c.id===active)}
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-  function md(source){
+  function md(source,context=null){
    const lines=String(source??"").replace(/\r\n?/g,"\n").split("\n");
+   const tick=String.fromCharCode(96);
+   const fencePattern=new RegExp("^ {0,3}("+tick+"{3,}|~{3,})(.*)$");
+   const fenceAt=line=>{
+    const match=String(line).match(fencePattern);
+    if(!match||(match[1][0]===tick&&match[2].includes(tick)))return null;
+    return {char:match[1][0],length:match[1].length,info:match[2]};
+   };
+   const visibleLines=()=>{
+    const visible=[];let active=null;
+    for(const line of lines){
+     const marker=fenceAt(line);
+     if(active){
+      const close=marker&&marker.char===active.char&&marker.length>=active.length&&!marker.info.trim();
+      visible.push("");if(close)active=null;continue;
+     }
+     if(marker){active={char:marker.char,length:marker.length};visible.push("");continue}
+     visible.push(line);
+    }
+    return visible;
+   };
+   const visible=visibleLines();
+   const closeNavIndex=(start)=>{
+    let active=null;
+    for(let index=start+1;index<lines.length;index++){
+     const marker=fenceAt(lines[index]);
+     if(active){
+      if(marker&&marker.char===active.char&&marker.length>=active.length&&!marker.info.trim())active=null;
+      continue;
+     }
+     if(marker){active={char:marker.char,length:marker.length};continue}
+     if(/^ {0,3}<\/nav>\s*$/i.test(lines[index]))return index;
+    }
+    return -1;
+   };
+   const headingMatch=line=>String(line).match(/^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$/);
+   const tableCells=line=>{
+    let value=String(line).trim();
+    if(value.startsWith("|"))value=value.slice(1);
+    if(value.endsWith("|")&&!value.endsWith("\\|"))value=value.slice(0,-1);
+    const cells=[];let current="",escaped=false;
+    for(const char of value){
+     if(char==="|"&&!escaped){cells.push(current.trim());current="";continue}
+     current+=char;
+     if(char==="\\"&&!escaped)escaped=true;else escaped=false;
+    }
+    cells.push(current.trim());return cells;
+   };
+   const tableBlocks=rows=>{
+    const blocks=[];
+    for(let index=0;index+2<rows.length;index++){
+     const header=rows[index].trim(),separator=rows[index+1].trim(),data=rows[index+2].trim();
+     if(!header.includes("|")||!data.includes("|"))continue;
+     const heads=tableCells(header),rules=tableCells(separator),first=tableCells(data);
+     if(heads.length>=2&&heads.length===rules.length&&heads.length===first.length&&
+        rules.every(cell=>/^:?-{3,}:?$/.test(cell))){
+      blocks.push({index,columns:heads.length});index+=2;
+      while(index+1<rows.length&&rows[index+1].includes("|")&&rows[index+1].trim())index++;
+     }
+    }
+    return blocks;
+   };
+   const navBlocks=[];let navScanFence=null;
+   for(let index=0;index<visible.length;index++){
+    if(visible[index]===""&&fenceAt(lines[index])){const marker=fenceAt(lines[index]);if(!navScanFence)navScanFence={char:marker.char,length:marker.length};else if(marker.char===navScanFence.char&&marker.length>=navScanFence.length&&!marker.info.trim())navScanFence=null;continue}
+    if(navScanFence)continue;
+    if(/^ {0,3}<nav\s+align=(["'])right\1\s*>$/i.test(visible[index])){
+     const close=closeNavIndex(index);
+     let boundary=close;
+     if(boundary<0){
+      boundary=visible.findIndex((candidate,j)=>j>index&&headingMatch(candidate)?.[1].length===2);
+      if(boundary<0)boundary=visible.length;
+     }
+     navBlocks.push({start:index,end:close,body:visible.slice(index+1,boundary),boundary,closed:close>index});
+     index=boundary-1;
+    }
+   }
+   const navInterior=new Set();
+   for(const block of navBlocks)for(let i=block.start;i<=(block.closed?block.end:block.boundary-1);i++)navInterior.add(i);
+   const headings=[];let usedSlugs=new Set();
+   for(let index=0;index<visible.length;index++){
+    if(navInterior.has(index))continue;
+    const heading=headingMatch(visible[index]);if(!heading)continue;
+    const level=heading[1].length,title=heading[2].trim();
+    const base=title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
+    let slug=base,suffix=1;while(usedSlugs.has(slug)){slug=base+"-"+suffix++}usedSlugs.add(slug);
+    headings.push({level,title,slug,lineIndex:index});
+   }
+   const h2=headings.filter(item=>item.level===2);
+   const h1=headings.filter(item=>item.level===1);
+   const firstH2=h2.length?h2[0].lineIndex:-1;
+   const visibleArticle=visible.map((line,index)=>navInterior.has(index)?"":line);
+   const tables=tableBlocks(visibleArticle);
+   const factsTable=tables.find(item=>item.columns===2&&item.index>=(h1[0]?.lineIndex??-1)&&
+    (firstH2<0||item.index<firstH2));
+   const lastH2=h2.length?h2[h2.length-1].title:"";
+   const hasSourcesHeading=/(?:sources?|references?|sumber|referensi)/i.test(lastH2);
+   const hasLimitHeading=/(?:limitations?|information gaps?|caveats?|batasan|keterbatasan)/i.test(lastH2);
+   const intent=String(context?.intent||context?.answer_intent||"").toLowerCase();
+   const minimumH2=intent==="person"?5:4;
+   const isWikiProArticle=h1.length===1&&h1[0].lineIndex===visible.findIndex(line=>line.trim())&&
+    factsTable!==undefined&&firstH2>factsTable.index&&h2.length>=minimumH2&&
+    hasSourcesHeading&&hasLimitHeading;
+   const expected=h2.map(item=>item.slug);
+   const navIsValid=navBlocks.length===1&&navBlocks[0].closed&&
+    navBlocks[0].start<(firstH2<0?Number.MAX_SAFE_INTEGER:firstH2)&&
+    tableBlocks(navBlocks[0].body).some(item=>item.columns===2)&&
+    [...navBlocks[0].body.join("\n").matchAll(/\]\(#([^\s)]+)\)/g)].map(match=>match[1]).join("\n")===expected.join("\n");
+   if(isWikiProArticle&&!navIsValid){
+    const remove=new Set();
+    for(const block of navBlocks){
+     const last=block.closed?block.end:block.boundary-1;
+     for(let index=block.start;index<=last;index++)remove.add(index);
+    }
+    const kept=lines.filter((_,index)=>!remove.has(index));
+    const keptVisible=visible.filter((_,index)=>!remove.has(index));
+    const keptHeadings=[];
+    const used=new Set();
+    for(let index=0;index<keptVisible.length;index++){
+     const h=headingMatch(keptVisible[index]);if(!h)continue;
+     const title=h[2].trim(),base=title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
+     let slug=base,n=1;while(used.has(slug)){slug=base+"-"+n++}used.add(slug);
+     keptHeadings.push({level:h[1].length,title,slug,index});
+    }
+    const firstSection=keptHeadings.find(item=>item.level===2);
+    if(firstSection){
+     const rows=keptHeadings.filter(item=>item.level===2).map((item,index)=>
+      "| "+String(index+1).padStart(2,"0")+" | ["+item.title.replaceAll("|","—").replaceAll("]","—")+"](#"+item.slug+") |"
+     );
+     const nav=['<nav align="right">',"","| Contents | Section |","|---|---|",...rows,"","</nav>",""];
+     kept.splice(firstSection.index,0,...nav);
+     lines.splice(0,lines.length,...kept);
+    }
+   }
    const output=[];
-   let paragraph=[],list=null,codeLines=null;
+   let paragraph=[],list=null,codeLines=null,activeFence=null;
    const inline=value=>{
     let text=esc(value);
     const code=[];
-    const tick=String.fromCharCode(96);
     const codePattern=new RegExp(tick+"([^"+tick+"]+)"+tick,"g");
-    text=text.replace(codePattern,(_,item)=>{
-     code.push("<code>"+item+"</code>");
-     return "%%INLINECODE"+(code.length-1)+"%%";
-    });
-    text=text.replace(/\[([^\]]+)\]\(#([\p{L}\p{N}_-]+)\)/gu,
-     (_,label,anchor)=>'<a href="#'+anchor+'">'+label+"</a>");
-    text=text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-     (_,label,url)=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+label+"</a>");
+    text=text.replace(codePattern,(_,item)=>{code.push("<code>"+item+"</code>");return "%%INLINECODE"+(code.length-1)+"%%"});
+    text=text.replace(/\[([^\]]+)\]\(#([\p{L}\p{N}_-]+)\)/gu,(_,label,anchor)=>'<a href="#'+anchor+'">'+label+"</a>");
+    text=text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,(_,label,url)=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+label+"</a>");
     text=text.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>");
     text=text.replace(/(^|[^\w])\*([^*\n]+)\*(?!\*)/g,"$1<em>$2</em>");
     return text.replace(/%%INLINECODE(\d+)%%/g,(_,index)=>code[Number(index)]||"");
    };
-   const flushParagraph=()=>{
-    if(!paragraph.length)return;
-    output.push("<p>"+paragraph.map(inline).join("<br>")+"</p>");
-    paragraph=[];
-   };
-   const flushList=()=>{
-    if(!list)return;
-    output.push("<"+list.tag+">"+list.items.map(item=>"<li>"+item+"</li>").join("")+"</"+list.tag+">");
-    list=null;
-   };
+   const flushParagraph=()=>{if(!paragraph.length)return;output.push("<p>"+paragraph.map(inline).join("<br>")+"</p>");paragraph=[]};
+   const flushList=()=>{if(!list)return;output.push("<"+list.tag+">"+list.items.map(item=>"<li>"+item+"</li>").join("")+"</"+list.tag+">");list=null};
    const flushAll=()=>{flushParagraph();flushList()};
-   const tableCells=line=>line.trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(cell=>cell.trim());
-   const fence=String.fromCharCode(96).repeat(3);
-   const headingIds=new Set();
-   for(let i=0;i<lines.length;i++){
-    const line=lines[i];
+   const closingFence=line=>{
+    const marker=fenceAt(line);
+    return activeFence&&marker&&marker.char===activeFence.char&&marker.length>=activeFence.length&&!marker.info.trim();
+   };
+   for(let index=0;index<lines.length;index++){
+    const line=lines[index],marker=fenceAt(line);
     if(codeLines!==null){
-     if(line.startsWith(fence)){
-      output.push("<pre><code>"+esc(codeLines.join("\n"))+"</code></pre>");
-      codeLines=null;
-     }else codeLines.push(line);
+     if(closingFence(line)){output.push("<pre><code>"+esc(codeLines.join("\n"))+"</code></pre>");codeLines=null;activeFence=null}
+     else codeLines.push(line);
      continue;
     }
-    if(line.startsWith(fence)){
-     flushAll();codeLines=[];continue;
-    }
+    if(marker){flushAll();codeLines=[];activeFence={char:marker.char,length:marker.length};continue}
     if(!line.trim()){flushAll();continue}
-    const navOpen=line.match(/^<nav\s+align=(["'])right\1\s*>$/i);
-    if(navOpen){
-     flushAll();
-     let closeIndex=i+1;
-     while(closeIndex<lines.length&&!/^<\/nav>\s*$/i.test(lines[closeIndex]))closeIndex++;
-     if(closeIndex<lines.length){
-      const navBody=lines.slice(i+1,closeIndex).join("\n");
-      output.push('<nav class="wikipro-toc" aria-label="Table of contents">'+md(navBody)+'</nav>');
-      i=closeIndex;continue;
+    if(/^ {0,3}<nav\s+align=(["'])right\1\s*>$/i.test(line)){
+     const block=navBlocks.find(item=>item.start===index);
+     if(block&&(block.closed||isWikiProArticle)){
+      flushAll();
+      const navEnd=block.closed?block.end:(block.boundary-1);
+      const navBody=lines.slice(index+1,navEnd+1).join("\n");
+      output.push('<nav class="wikipro-toc" aria-label="Table of contents">'+md(navBody,null)+'</nav>');
+      index=navEnd;continue;
      }
     }
-    const heading=line.match(/^(#{1,6})\s+(.+)$/);
+    const heading=headingMatch(line);
     if(heading){
-     flushAll();const level=heading[1].length;
-     const baseSlug=heading[2].normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
-     let slug=baseSlug,suffix=1;
-     while(headingIds.has(slug)){slug=baseSlug+"-"+suffix++}
-     headingIds.add(slug);
+     flushAll();const level=heading[1].length,title=heading[2].trim();
+     const base=title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
+     let slug=base,suffix=1;while(headingIds.has(slug)){slug=base+"-"+suffix++}headingIds.add(slug);
      const anchor=level===2?' id="'+esc(slug)+'"':"";
-     output.push("<h"+level+anchor+">"+inline(heading[2])+"</h"+level+">");continue;
+     output.push("<h"+level+anchor+">"+inline(title)+"</h"+level+">");continue;
     }
-    if(line.includes("|")&&i+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i+1])){
-     flushAll();
-     const heads=tableCells(line);
-     const rows=[];
-     i+=2;
-     while(i<lines.length&&lines[i].includes("|")&&lines[i].trim()){
-      rows.push(tableCells(lines[i]));i++;
-     }
-     i--;
+    if(line.includes("|")&&index+1<lines.length&&/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[index+1])){
+     flushAll();const heads=tableCells(line),rows=[];index+=2;
+     while(index<lines.length&&lines[index].includes("|")&&lines[index].trim()){rows.push(tableCells(lines[index]));index++}
+     index--;
      output.push("<div class=\"markdown-table-wrap\"><table><thead><tr>"+
       heads.map(cell=>"<th>"+inline(cell)+"</th>").join("")+
       "</tr></thead><tbody>"+
-      rows.map(row=>"<tr>"+heads.map((_,index)=>"<td>"+inline(row[index]||"")+"</td>").join("")+"</tr>").join("")+
-      "</tbody></table></div>");
-     continue;
+      rows.map(row=>"<tr>"+heads.map((_,cellIndex)=>"<td>"+inline(row[cellIndex]||"")+"</td>").join("")+"</tr>").join("")+
+      "</tbody></table></div>");continue;
     }
-    if(/^(?:-{3,}|_{3,}|\*{3,})\s*$/.test(line)){
-     flushAll();output.push("<hr>");continue;
-    }
-    if(/^>\s?/.test(line)){
-     flushAll();const quote=[];
-     while(i<lines.length&&/^>\s?/.test(lines[i])){
-      quote.push(lines[i].replace(/^>\s?/,""));i++;
-     }
-     i--;
-     output.push("<blockquote><p>"+quote.map(inline).join("<br>")+"</p></blockquote>");
-     continue;
-    }
+    if(/^(?:-{3,}|_{3,}|\*{3,})\s*$/.test(line.trim())){flushAll();output.push("<hr>");continue}
+    if(/^>\s?/.test(line)){flushAll();const quote=[];while(index<lines.length&&/^>\s?/.test(lines[index])){quote.push(lines[index].replace(/^>\s?/,""));index++}index--;output.push("<blockquote><p>"+quote.map(inline).join("<br>")+"</p></blockquote>");continue}
     const item=line.match(/^\s*(?:([-+*])|(\d+[.)]))\s+(.+)$/);
-    if(item){
-     flushParagraph();const tag=item[2]?"ol":"ul";
-     if(list&&list.tag!==tag)flushList();
-     if(!list)list={tag,items:[]};
-     list.items.push(inline(item[3]));continue;
-    }
-    flushList();
-    paragraph.push(line);
+    if(item){flushParagraph();const tag=item[2]?"ol":"ul";if(list&&list.tag!==tag)flushList();if(!list)list={tag,items:[]};list.items.push(inline(item[3]));continue}
+    flushList();paragraph.push(line);
    }
    flushAll();
    if(codeLines!==null)output.push("<pre><code>"+esc(codeLines.join("\n"))+"</code></pre>");
@@ -1357,7 +1448,7 @@ function safeExternalUrl(value){
   return wrap;
  }
  function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;if(!busy)updateGeneratedCharacterMetric("");return}w.hidden=true;m.hidden=false;m.innerHTML="";
-  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);if(x.streamId)row.dataset.messageId=String(x.streamId);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);let charCount=null;if(x.role==="assistant"){charCount=document.createElement("div");charCount.className="message-char-count";charCount.setAttribute("aria-label","Jumlah karakter yang terlihat pada jawaban SIFO");body.append(charCount)}if(x.answerOrchestration&&x.answerOrchestration.label){
+  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);if(x.streamId)row.dataset.messageId=String(x.streamId);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content,x.answerOrchestration);body.append(who,txt);let charCount=null;if(x.role==="assistant"){charCount=document.createElement("div");charCount.className="message-char-count";charCount.setAttribute("aria-label","Jumlah karakter yang terlihat pada jawaban SIFO");body.append(charCount)}if(x.answerOrchestration&&x.answerOrchestration.label){
     const strategy=document.createElement("div");strategy.className="answer-strategy-note";
     strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label);
     if(x.answerOrchestration.scenario_id)strategy.textContent+=" · scenario "+String(x.answerOrchestration.scenario_id);
