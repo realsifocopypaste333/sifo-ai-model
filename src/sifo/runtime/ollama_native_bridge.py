@@ -2433,12 +2433,10 @@ def _verify_answer_format(
     nav_blocks = _markdown_nav_blocks(visible_lines)
     article_lines = list(visible_lines)
     for block in nav_blocks:
-        if block["closed"]:
-            for index in range(block["start"], block["end"] + 1):
-                article_lines[index] = ""
-        else:
-            # An unclosed TOC cannot hide the actual section headings from the audit.
-            article_lines[block["start"]] = ""
+        for index in range(block["start"], block["end"] + 1):
+            article_lines[index] = ""
+        if block["stray_close"] is not None:
+            article_lines[block["stray_close"]] = ""
 
     parsed_headings = [
         (index, level, title)
@@ -2460,7 +2458,7 @@ def _verify_answer_format(
     facts_table_index = first_facts_table[0] if facts_table_present else None
     has_markdown_table = bool(facts_tables)
 
-    closed_nav_blocks = [block for block in nav_blocks if block["closed"]]
+    closed_nav_blocks = [block for block in nav_blocks if block["closed"] and block["stray_close"] is None]
     nav_match = len(nav_blocks) == 1 and len(closed_nav_blocks) == 1
     nav_block = closed_nav_blocks[0] if nav_match else None
     nav_lines = nav_block["body"] if nav_block else []
