@@ -138,9 +138,14 @@ def test_chromium_displays_real_native_inference_answer():
                     const navs = root.querySelectorAll("nav.wikipro-toc");
                     const links = [...root.querySelectorAll("nav.wikipro-toc a[href^='#']")];
                     const headings = [...root.querySelectorAll("h2")];
+                    const linkedIds = links.map(link =>
+                        decodeURIComponent(link.getAttribute("href").slice(1))
+                    );
+                    const headingIds = headings.map(heading => heading.id);
                     return navs.length === 1
                         && links.length === headings.length
                         && links.length >= 3
+                        && JSON.stringify(linkedIds) === JSON.stringify(headingIds)
                         && links.every(link => {
                             const id = decodeURIComponent(link.getAttribute("href").slice(1));
                             const target = root.querySelector("#" + CSS.escape(id));
