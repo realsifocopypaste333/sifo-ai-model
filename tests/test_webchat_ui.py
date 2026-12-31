@@ -21,9 +21,10 @@ def test_new_chat_button_always_opens_a_conversation_during_active_requests():
     handler = WEB_CHAT_HTML[start:end]
     assert "const previousRequestActive=busy" in handler
     assert "if(busy)return" not in handler
-    assert "chats.unshift(c);active=c.id;showHidden=false;save();render()" in handler
+    assert 'chats.unshift(c);active=c.id;showHidden=false;$("prompt").value="";resize();pendingFiles=[];$("fileInput").value="";renderPendingFiles();save();render()' in handler
     assert "previous response will continue in its original conversation" in handler.lower()
     assert '$("new").onclick=fresh' in WEB_CHAT_HTML
+    assert 'if(busy){notify("The previous response is still running. Your message was not sent; your draft and attachments are still available.");return}' in WEB_CHAT_HTML
 
 
 def test_chat_removal_only_hides_conversation_data():
