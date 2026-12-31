@@ -518,9 +518,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      inArticleFence=!inArticleFence;continue;
     }
     if(inArticleFence)continue;
-    if(/^#\s+\S/.test(candidate.trim()))hasArticleTitle=true;
-    if(/^<nav\s+align=(["'])right\1\s*>$/i.test(candidate.trim())){
-     const closeIndex=lines.findIndex((value,index)=>index>lineIndex&&/^<\/nav>\s*$/i.test(value.trim()));
+    if(/^#\s+\S/.test(candidate))hasArticleTitle=true;
+    if(/^<nav\s+align=(["'])right\1\s*>$/i.test(candidate)){
+     const closeIndex=lines.findIndex((value,index)=>index>lineIndex&&/^<\/nav>\s*$/i.test(value));
      if(closeIndex>lineIndex)hasExplicitToc=true;
     }
     const heading=candidate.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
