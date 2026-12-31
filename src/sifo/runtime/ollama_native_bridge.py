@@ -2475,7 +2475,7 @@ def _verify_answer_format(
     nav_block = closed_nav_blocks[0] if nav_match else None
     nav_lines = nav_block["body"] if nav_block else []
     nav_tables = _markdown_table_blocks(nav_lines)
-    nav_table_present = bool(nav_tables and nav_tables[0][1] == 2)
+    nav_table_present = any(columns == 2 for _index, columns in nav_tables)
     nav_visible, _nav_fence_count, _nav_unclosed_fence = _markdown_visible_lines(nav_lines)
     nav_content = "\n".join(nav_visible)
     toc_targets = re.findall(r"\]\(#([^\s)]+)\)", nav_content)
@@ -2527,10 +2527,6 @@ def _verify_answer_format(
         toc_required and not missing_toc and toc_targets != expected_h2_slugs
     )
 
-    title_index = next(
-        (index for index, level, _title in parsed_headings if level == 1),
-        None,
-    )
     lead_text = ""
     if title_index is not None and facts_table_index is not None and facts_table_index > title_index:
         lead_text = " ".join(
