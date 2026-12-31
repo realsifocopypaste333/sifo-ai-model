@@ -159,6 +159,18 @@ def test_chromium_displays_real_native_inference_answer(monkeypatch):
                 timeout=300000,
             )
             first_visible_seconds = time.monotonic() - started_at
+            first_fragment_length = len(live_text.inner_text().strip())
+            assert first_fragment_length >= 4, "real model did not emit an initial visible fragment"
+            page.wait_for_function(
+                """(initialLength) => {
+                    const nodes = document.querySelectorAll("#messages .msg.assistant .text");
+                    const element = nodes[nodes.length - 1];
+                    if (!element || !element.classList.contains("stream-live")) return false;
+                    return (element.innerText || "").trim().length > initialLength;
+                }""",
+                arg=first_fragment_length,
+                timeout=300000,
+            )
             expect(live_text).not_to_have_class("text stream-live", timeout=300000)
 
             answer_text = live_text.inner_text().strip()
