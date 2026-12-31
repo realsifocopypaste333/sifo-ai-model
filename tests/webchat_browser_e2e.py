@@ -849,6 +849,7 @@ def test_chromium_new_chat_during_streaming_keeps_both_conversations_isolated():
                 expect(page.locator("#topTitle")).to_have_text("New conversation")
                 expect(page.locator("#welcome")).to_be_visible()
                 expect(page.locator("#messages")).to_be_hidden()
+                expect(page.locator("#messages .msg")).to_have_count(0)
                 assert page.locator("#stop").is_visible()
 
                 received = _NewChatE2EHandler.received_payload
