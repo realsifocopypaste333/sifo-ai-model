@@ -266,6 +266,8 @@ def test_new_chat_queues_during_active_stream_without_sharing_history():
 
                 page.locator("#new").click()
                 expect(page.locator("#welcome")).to_be_visible()
+                expect(page.locator("#messages")).to_be_hidden()
+                expect(page.locator("#messages .msg")).to_have_count(0)
                 page.locator("#prompt").fill(second_prompt)
                 page.locator("#form").evaluate("(form) => form.requestSubmit()")
 
