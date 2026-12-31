@@ -625,6 +625,15 @@ def test_wikipro_contents_links_resolve_to_real_unicode_heading_ids():
     assert 'const anchor=level===2?' in WEB_CHAT_HTML
 
 
+
+def test_wikipro_toc_fallback_is_generated_only_for_structured_articles():
+    assert "hasArticleTitle&&!hasExplicitToc" in WEB_CHAT_HTML
+    assert "articleHeadings.filter(item=>item.level===2).length>=3" in WEB_CHAT_HTML
+    assert "const firstSectionLine=articleHeadings.find(item=>item.level===2).lineIndex" in WEB_CHAT_HTML
+    assert 'class="wikipro-toc" aria-label="Table of contents"' in WEB_CHAT_HTML
+    assert '@media(max-width:640px){.wikipro-toc{float:none' in WEB_CHAT_HTML
+
+
 def test_chat_ui_uses_explicit_sampler_defaults_and_request_context():
     assert 'id="temp" type="number" min="0" max="2" step=".1" value="0"' in WEB_CHAT_HTML
     assert 'id="repeatPenalty" type="number" min="1" max="2" step=".01" value="1.15"' in WEB_CHAT_HTML
