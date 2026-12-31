@@ -1485,7 +1485,7 @@ def _search_youtube_candidates(query: str, limit: int) -> list[dict[str, Any]]:
             ):
                 try:
                     method = getattr(client, method_name)
-                    records = method(search_query, max_results=min(limit, 1000)) or []
+                    records = list(method(search_query, max_results=min(limit, 1000)) or [])
                 except Exception:
                     continue
                 for item in records:
@@ -2116,7 +2116,7 @@ def _search_image_archive_locked(query: str) -> dict[str, Any]:
                 if len(results) >= MEDIA_SEARCH_TARGET_IMAGES:
                     break
                 try:
-                    raw_items = DDGS(timeout=DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS).images(variant, max_results=400) or []
+                    raw_items = list(DDGS(timeout=DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS).images(variant, max_results=400) or [])
                 except Exception:
                     continue
                 candidates = []
