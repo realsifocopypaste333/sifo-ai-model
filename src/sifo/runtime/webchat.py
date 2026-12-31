@@ -507,38 +507,55 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
   function md(source){
    const lines=String(source??"").replace(/\r\n?/g,"\n").split("\n");
-   // Build a navigable contents block for structured WikiPro articles when the
-   // model omitted its explicit <nav>. This is presentation-only: it never
-   // creates article sections or changes the supplied answer text.
-   let inArticleFence=false,hasArticleTitle=false,hasExplicitToc=false;
-   const articleHeadings=[],articleFence=String.fromCharCode(96).repeat(3);
+   // Build or repair a navigable contents block from the article's real headings.
+   // Existing TOCs are preserved only when every H2 is linked exactly once.
+   let inArticleFence=false,hasArticleTitle=false;
+   const articleHeadings=[],explicitTocBlocks=[],articleFence=String.fromCharCode(96).repeat(3);
    for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
     const candidate=lines[lineIndex];
     if(candidate.startsWith(articleFence)){
      inArticleFence=!inArticleFence;continue;
     }
     if(inArticleFence)continue;
-    if(/^#\s+\S/.test(candidate))hasArticleTitle=true;
-    if(/^<nav\s+align=(["'])right\1\s*>$/i.test(candidate)){
-     const closeIndex=lines.findIndex((value,index)=>index>lineIndex&&/^<\/nav>\s*$/i.test(value));
-     if(closeIndex>lineIndex)hasExplicitToc=true;
+    if(/^#\\s+\\S/.test(candidate))hasArticleTitle=true;
+    if(/^<nav\\s+align=(["'])right\\1\\s*>$/i.test(candidate)){
+     const closeIndex=lines.findIndex((value,index)=>index>lineIndex&&/^<\\/nav>\\s*$/i.test(value));
+     if(closeIndex>lineIndex){
+      explicitTocBlocks.push({
+       start:lineIndex,
+       end:closeIndex,
+       body:lines.slice(lineIndex+1,closeIndex).join("\\n")
+      });
+     }
     }
-    const heading=candidate.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    const heading=candidate.match(/^(#{1,6})\\s+(.+?)\\s*#*\\s*$/);
     if(heading){
      const title=heading[2].trim();
-     const baseSlug=title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
+     const baseSlug=title.normalize("NFKC").toLowerCase().replace(/[^\\p{L}\\p{N}_ -]/gu,"").trim().replace(/\\s+/g,"-")||"section";
      articleHeadings.push({level:heading[1].length,title,lineIndex,baseSlug});
     }
    }
-   if(hasArticleTitle&&!hasExplicitToc&&articleHeadings.filter(item=>item.level===2).length>=3){
-    // Mirror the parser's heading-ID de-duplication across every heading level.
-    const usedSlugs=new Set();
-    for(const item of articleHeadings){
-     let slug=item.baseSlug,suffix=1;
-     while(usedSlugs.has(slug)){slug=item.baseSlug+"-"+suffix++}
-     usedSlugs.add(slug);
-     item.slug=slug;
+   // Mirror the renderer's heading-ID de-duplication across every heading level.
+   const usedSlugs=new Set(),expectedH2Slugs=[];
+   for(const item of articleHeadings){
+    let slug=item.baseSlug,suffix=1;
+    while(usedSlugs.has(slug)){slug=item.baseSlug+"-"+suffix++}
+    usedSlugs.add(slug);
+    item.slug=slug;
+    if(item.level===2)expectedH2Slugs.push(slug);
+   }
+   const hasValidExplicitToc=explicitTocBlocks.length===1&&(()=>{
+    const block=explicitTocBlocks[0];
+    let inTocFence=false;
+    const visibleLines=[];
+    for(const tocLine of block.body.split("\\n")){
+     if(tocLine.startsWith(articleFence)){inTocFence=!inTocFence;continue}
+     if(!inTocFence)visibleLines.push(tocLine);
     }
+    const anchors=[...visibleLines.join("\\n").matchAll(/\\]\\(#([\\p{L}\\p{N}_-]+)\\)/gu)].map(match=>match[1]);
+    return anchors.length===expectedH2Slugs.length&&anchors.every((slug,index)=>slug===expectedH2Slugs[index]);
+   })();
+   if(hasArticleTitle&&expectedH2Slugs.length>=3&&!hasValidExplicitToc){
     const tocRows=articleHeadings.filter(item=>item.level===2).map((item,index)=>
       "| "+String(index+1).padStart(2,"0")+" | ["+item.title.replaceAll("|","—").replaceAll("]","—") +"](#"+item.slug+") |"
     );
@@ -549,7 +566,17 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      ...tocRows,"",
      "</nav>",""
     ];
-    lines.splice(firstSectionLine,0,...generatedNav);
+    if(explicitTocBlocks.length){
+     const removedBefore=explicitTocBlocks.reduce((total,block)=>
+      total+(block.start<firstSectionLine?Math.min(block.end+1,firstSectionLine)-block.start:0),0
+     );
+     for(const block of [...explicitTocBlocks].reverse()){
+      lines.splice(block.start,block.end-block.start+1);
+     }
+     lines.splice(Math.max(0,firstSectionLine-removedBefore),0,...generatedNav);
+    }else{
+     lines.splice(firstSectionLine,0,...generatedNav);
+    }
    }
    const output=[];
    let paragraph=[],list=null,codeLines=null;
