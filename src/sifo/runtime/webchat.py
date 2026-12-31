@@ -1480,7 +1480,7 @@ function safeExternalUrl(value){
   });
   if(busy&&!c.messages.some(x=>x.streaming)){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}if(!busy){const assistantTexts=m.querySelectorAll(".msg.assistant .text");const latest=assistantTexts.length?assistantTexts[assistantTexts.length-1]:null;updateGeneratedCharacterMetric(latest?String(latest.innerText||latest.textContent||""):"")}scrollToLatest()
  }
- function fresh(){const previousRequestActive=busy;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;$("prompt").value="";resize();pendingFiles=[];renderPendingFiles();save();render();$("prompt").focus();if(previousRequestActive)notify("New chat opened. The previous response will continue in its original conversation.")}
+ function fresh(){const previousRequestActive=busy;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;$("prompt").value="";resize();pendingFiles=[];$("fileInput").value="";renderPendingFiles();save();render();$("prompt").focus();if(previousRequestActive)notify("New chat opened. The previous response will continue in its original conversation.")}
  function hideChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=true;c.hiddenAt=new Date().toISOString();if(active===chatId)active=null;save();render();notify("Chat hidden. Its messages are still saved.")}
  function restoreChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=false;delete c.hiddenAt;showHidden=false;active=chatId;save();render();notify("Conversation restored.")}
  function resize(){const t=$("prompt");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,170)+"px"}
@@ -1749,7 +1749,7 @@ function safeExternalUrl(value){
    }catch(error){container.textContent="Memory search failed: "+String(error.message||error)}
   }
   async function send(value){
-  value=String(value||"").trim();const filesToUpload=pendingFiles.slice();if((!value&&!filesToUpload.length)||busy)return;if(!value)value="Please review the attached file(s) and help me understand them.";
+  value=String(value||"").trim();const filesToUpload=pendingFiles.slice();if(!value&&!filesToUpload.length)return;if(busy){notify("The previous response is still running. Your message was not sent; your draft and attachments are still available.");return}if(!value)value="Please review the attached file(s) and help me understand them.";
   if(!active)fresh();let c=current();if(!c)return;
   if(c.hidden){c.hidden=false;delete c.hiddenAt;showHidden=false}
   const direct=filesToUpload.length?null:detectDirectSearch(value);
