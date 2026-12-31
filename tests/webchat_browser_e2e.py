@@ -21,6 +21,8 @@ class _WebChatE2EServer(ThreadingHTTPServer):
         super().__init__(server_address, handler_class)
         self.requests = []
         self.search_requests = []
+        self.unacknowledged_request_ids = set()
+        self.webchat_html = WEB_CHAT_HTML
 
 
 class _WebChatE2EHandler(BaseHTTPRequestHandler):
@@ -40,7 +42,7 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/":
-            body = WEB_CHAT_HTML.encode("utf-8")
+            body = self.server.webchat_html.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -69,7 +71,25 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
             })
             return
         if self.path.startswith("/api/status"):
-            self._json(200, {"ready": True, "backend": "Browser E2E transport"})
+            params = parse_qs(urlsplit(self.path).query)
+            request_id = (params.get("request_id") or [""])[0]
+            if request_id:
+                match = None if request_id in self.server.unacknowledged_request_ids else next(
+                    (item for item in self.server.requests
+                     if item.get("request_id") == request_id), None
+                )
+                if match is not None:
+                    self._json(200, {
+                        "known": True, "active": True, "phase": "generating",
+                        "detail": "Browser E2E runtime accepted the request",
+                        "backend": "Browser E2E transport", "model": "OLMo 3 1B",
+                        "elapsed_seconds": 0, "prompt_tokens": 8,
+                        "processed_prompt_tokens": 8, "generated_tokens": 1,
+                    })
+                else:
+                    self._json(200, {"known": False, "request_id": request_id})
+            else:
+                self._json(200, {"ready": True, "backend": "Browser E2E transport"})
             return
         self._json(200, {"known": False, "ready": True})
 
@@ -81,6 +101,14 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(size) or b"{}")
         self.server.requests.append(request)
         messages = request.get("messages", [])
+        if messages and messages[-1].get("content") == "runtime never acknowledges this request":
+            self.server.unacknowledged_request_ids.add(request.get("request_id", ""))
+            time.sleep(2)
+            try:
+                self._json(503, {"error": "simulated runtime startup failure"})
+            except OSError:
+                pass
+            return
         if not messages or messages[-1].get("role") != "user":
             self._json(400, {"error": "expected a user message"})
             return
@@ -151,6 +179,8 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                     "What is GNU/Linux? Answer in one concise factual sentence."
                 )
                 page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                expect(page.locator("#aiStatus")).to_be_visible(timeout=5000)
+                expect(page.locator("#activityTitle")).to_have_text("Generating response")
                 assistant = page.locator("#messages .msg.assistant").last
                 expect(assistant).to_be_visible(timeout=10000)
                 live_text = assistant.locator(".text")
@@ -488,6 +518,56 @@ def test_new_chat_replaces_idle_active_conversation_and_persists_after_reload():
                 expect(page.locator("#welcome")).to_be_visible()
                 expect(page.locator("#messages")).to_be_hidden()
                 expect(page.locator("#messages .msg")).to_have_count(0)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+
+def test_chromium_hides_unacknowledged_startup_status_and_reports_timeout():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WebChatE2EHandler)
+    server.webchat_html = WEB_CHAT_HTML.replace(
+        "RUNTIME_STATUS_ACK_TIMEOUT_MS=15000",
+        "RUNTIME_STATUS_ACK_TIMEOUT_MS=1000",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+                page.locator("#prompt").fill(
+                    "runtime never acknowledges this request"
+                )
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+
+                expect(page.locator("#aiStatus")).to_be_hidden()
+                expect(page.locator("#messages")).to_contain_text(
+                    "did not acknowledge this request within 1 seconds",
+                    timeout=6000,
+                )
+                expect(page.locator("#aiStatus")).to_be_hidden()
+                expect(page.locator("#stop")).to_be_hidden()
+                assert len(server.requests) == 1
+                assert server.requests[0]["request_id"] in server.unacknowledged_request_ids
             finally:
                 browser.close()
     finally:

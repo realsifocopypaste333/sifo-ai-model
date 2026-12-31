@@ -73,6 +73,11 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
     assert 'String(latest.innerText||latest.textContent||"")' in WEB_CHAT_HTML
     assert 'function finishActivity(completed,summary="")' in WEB_CHAT_HTML
     assert '"Response complete"' in WEB_CHAT_HTML
+    assert "panel.hidden=pollNative||conversationId!==active" in WEB_CHAT_HTML
+    assert "RUNTIME_STATUS_ACK_TIMEOUT_MS=15000" in WEB_CHAT_HTML
+    assert "runtimeStartupTimedOut=true;if(requestController)requestController.abort()" in WEB_CHAT_HTML
+    assert "The local runtime did not acknowledge this request within " in WEB_CHAT_HTML
+    assert "void autoSaveConversation(c)" in WEB_CHAT_HTML
     assert 'planning:["Preparing response","Selecting a response route and gathering relevant context"]' in WEB_CHAT_HTML
     assert "Math.max(backendElapsed,clientElapsed).toFixed(1)" in WEB_CHAT_HTML
     assert '"final count"' in WEB_CHAT_HTML
