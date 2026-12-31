@@ -138,7 +138,7 @@ jobs:
         run: python -m pytest -q tests/test_vulkan_native_smoke.py
 
   webchat-browser-e2e:
-    name: Real Chromium Web Chat streaming E2E
+    name: Chromium Web Chat frontend streaming E2E
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
