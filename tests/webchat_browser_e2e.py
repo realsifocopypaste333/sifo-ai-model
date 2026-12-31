@@ -421,7 +421,7 @@ def test_chromium_preserves_valid_wikipro_nav_repairs_broken_nav_and_skips_gener
         "| 01 | [Background](#background) |\n"
         "| 02 | [Key details](#key-details) |\n"
         "| 03 | [Significance](#significance) |\n"
-        "| 04 | [Sources](#sources-and-limitations) |\n'
+        "| 04 | [Sources](#sources-and-limitations) |\n"
         "</nav>"
     )
     broken_nav = (
@@ -429,7 +429,7 @@ def test_chromium_preserves_valid_wikipro_nav_repairs_broken_nav_and_skips_gener
         "- [Background](#background)\n"
         "- [Key details](#wrong-anchor)\n"
         "- [Significance](#significance)\n"
-        "- [Sources](#sources-and-limitations)\n'
+        "- [Sources](#sources-and-limitations)\n"
         "</nav>"
     )
     unclosed_nav = (
