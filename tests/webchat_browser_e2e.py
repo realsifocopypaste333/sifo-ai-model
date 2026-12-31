@@ -336,6 +336,19 @@ def test_chromium_new_chat_after_direct_search_keeps_search_in_original_conversa
                     "GNU/Linux is a free and open-source operating system.",
                     timeout=10000,
                 )
+                page.wait_for_function(
+                    """() => {
+                        const active = localStorage.getItem("sifo-webchat-active-v1");
+                        const chats = JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]");
+                        const chat = chats.find(item => item.id === active);
+                        return Boolean(chat && chat.messages.some(message =>
+                            message.role === "assistant"
+                            && message.streaming !== true
+                            && message.content === "GNU/Linux is a free and open-source operating system."
+                        ));
+                    }""",
+                    timeout=10000,
+                )
 
                 assert len(server.chat_requests) == 1
                 chat_request = server.chat_requests[0]
