@@ -295,6 +295,7 @@ def test_factory_close_cannot_miss_tensor_being_registered_during_allocation():
 def test_factory_close_waits_for_upload_queue_write_to_finish():
     from concurrent.futures import ThreadPoolExecutor
     from threading import Event
+    import time
 
     write_entered = Event()
     allow_write = Event()
@@ -319,6 +320,11 @@ def test_factory_close_waits_for_upload_queue_write_to_finish():
         assert write_entered.wait(timeout=5)
         close_future = pool.submit(close_factory)
         assert close_started.wait(timeout=5)
+        deadline = time.monotonic() + 5
+        while not factory._closing and time.monotonic() < deadline:
+            time.sleep(0.001)
+        assert factory._closing, "factory shutdown did not close upload admission"
+        assert not upload_future.done(), "shutdown did not wait for the in-flight write"
         allow_write.set()
         tensor = upload_future.result(timeout=5)
         close_future.result(timeout=5)
