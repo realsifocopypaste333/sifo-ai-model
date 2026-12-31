@@ -133,7 +133,7 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                             "#messages .msg.assistant .text"
                         );
                         const element = nodes[nodes.length - 1];
-                        return Boolean(element && element.innerText.trim() === "GNU/Linux "
+                        return Boolean(element && element.textContent === "GNU/Linux "
                             && element.classList.contains("stream-live"));
                     }""",
                     timeout=10000,
