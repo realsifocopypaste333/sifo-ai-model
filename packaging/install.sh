@@ -322,7 +322,12 @@ say "6/7 · Installation complete"
 printf '  %sCOMMANDS%s  sifo-start · sifo-stop · sifo-status · sifo-logs\n' "$B" "$N"
 [[ ":$PATH:" == *":$BIN_DIR:"* ]] || printf '  Add shortcut directory to PATH: export PATH="$HOME/.local/bin:$PATH"\n'
 
-say "7/7 · Start SIFO and open your default browser"
+say "7/7 · Restart SIFO and open your default browser"
+# The package was refreshed above. Stop the tracked old process before starting
+# so the running server cannot keep serving the previous in-memory webchat code.
+if [[ -s "$SIFO_HOME/run/webchat.pid" ]]; then
+  "$SIFO_HOME/bin/stop.sh"
+fi
 "$SIFO_HOME/bin/start.sh"
 WEB_HOST="${SIFO_HOST:-127.0.0.1}"
 WEB_PORT="${SIFO_PORT:-11435}"
