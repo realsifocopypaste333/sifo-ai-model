@@ -225,6 +225,9 @@ def test_firefox_reads_native_bridge_chunked_chat_stream_to_completion(monkeypat
     monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
 
     class DisabledCoordinator:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
         def coordinate(self, *_args, **_kwargs):
             raise RuntimeError("Coordinator is intentionally bypassed in this transport test.")
 
