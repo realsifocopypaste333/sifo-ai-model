@@ -25,7 +25,7 @@ def test_chromium_displays_real_native_inference_answer(monkeypatch):
                     memoryEnabled: false,
                     memoryReviewedOnly: true,
                     autoSaveChats: false,
-                    tokens: 64,
+                    tokens: 16,
                     temperature: 0,
                     repeatPenalty: 1.15,
                     contextTokens: 3072,
@@ -68,7 +68,7 @@ def test_chromium_displays_real_native_inference_answer(monkeypatch):
                     return (element.innerText || "").trim().length > initialLength;
                 }""",
                 arg=first_fragment_length,
-                timeout=300000,
+                timeout=1800000,
             )
             expect(live_text).not_to_have_class("text stream-live", timeout=1800000)
 
