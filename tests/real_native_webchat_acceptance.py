@@ -1,7 +1,11 @@
-"""Opt-in real-native OLMo 3 Web Chat acceptance test (run by real-vulkan-chat CI)."""
+"""Real-model OLMo 3 Vulkan Web Chat + WikiPro TOC acceptance test.
 
+This test uses the native SIFO server and a real local model checkpoint. It
+verifies the generated Table of Contents in Chromium, not a mocked response.
+"""
+
+import re
 import time
-
 
 
 def test_chromium_displays_real_native_inference_answer():
@@ -9,22 +13,26 @@ def test_chromium_displays_real_native_inference_answer():
 
     base_url = os.environ.get("SIFO_WEBCHAT_E2E_URL", "").rstrip("/")
     if not base_url:
-        raise RuntimeError("SIFO_WEBCHAT_E2E_URL must point to the real native Vulkan Web Chat server")
+        raise RuntimeError(
+            "SIFO_WEBCHAT_E2E_URL must point to the real native Vulkan Web Chat server"
+        )
 
-    from playwright.sync_api import expect
     import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
 
     with playwright_api.sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
-            page = browser.new_page()
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page_errors = []
+            page.on("pageerror", lambda error: page_errors.append(str(error)))
             page.add_init_script(
                 """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
                     autoWebSearch: false,
                     memoryEnabled: false,
                     memoryReviewedOnly: true,
                     autoSaveChats: false,
-                    tokens: 16,
+                    tokens: 384,
                     temperature: 0,
                     repeatPenalty: 1.15,
                     contextTokens: 3072,
@@ -33,13 +41,27 @@ def test_chromium_displays_real_native_inference_answer():
                 }));"""
             )
             page.goto(base_url + "/", wait_until="domcontentloaded")
-            status = page.evaluate("async () => await (await fetch('/api/status')).json()")
+            status = page.evaluate(
+                "async () => await (await fetch('/api/status')).json()"
+            )
             assert status.get("ready") is True, status
             assert "Vulkan" in str(status.get("backend", "")), status
 
-            page.locator("#prompt").fill(
-                "What is GNU/Linux? Answer in one concise factual sentence."
+            prompt = (
+                "Write a concise WikiPro article in Markdown about GNU/Linux. "
+                "Follow exactly this structure: start with the H1 heading "
+                "'# GNU/Linux', then one brief introductory paragraph. Then "
+                "include these five H2 headings in this exact order: "
+                "'## Origins and history', "
+                "'## Kernel and operating system components', "
+                "'## Distributions and package management', "
+                "'## Free and open-source software', and "
+                "'## Desktop and server uses'. Give each section one or two "
+                "concise factual sentences. Do not include a table of contents, "
+                "any nav tags, code fences, or any other headings. Start directly "
+                "with the H1 heading."
             )
+            page.locator("#prompt").fill(prompt)
             started_at = time.monotonic()
             page.locator("#form").evaluate("(form) => form.requestSubmit()")
             assistant = page.locator("#messages .msg.assistant").last
@@ -58,7 +80,9 @@ def test_chromium_displays_real_native_inference_answer():
             )
             first_visible_seconds = time.monotonic() - started_at
             first_fragment_length = len(live_text.inner_text().strip())
-            assert first_fragment_length >= 4, "real model did not emit an initial visible fragment"
+            assert first_fragment_length >= 4, (
+                "real model did not emit an initial visible fragment"
+            )
             page.wait_for_function(
                 """(initialLength) => {
                     const nodes = document.querySelectorAll("#messages .msg.assistant .text");
@@ -69,16 +93,11 @@ def test_chromium_displays_real_native_inference_answer():
                 arg=first_fragment_length,
                 timeout=1800000,
             )
-            expect(live_text).not_to_have_class("text stream-live", timeout=1800000)
-
-            answer_text = live_text.inner_text().strip()
-            total_seconds = time.monotonic() - started_at
-            assert len(answer_text) >= 20, (
-                f"real Vulkan chat returned too little visible text: {answer_text!r}"
+            expect(live_text).not_to_have_class(
+                "text stream-live", timeout=1800000
             )
-            assert not answer_text.startswith("Request failed:"), answer_text
-            assert not answer_text.startswith("SIFO returned an invalid response"), answer_text
 
+            total_seconds = time.monotonic() - started_at
             stored = page.evaluate(
                 """() => JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")"""
             )
@@ -89,15 +108,93 @@ def test_chromium_displays_real_native_inference_answer():
                 if message.get("role") == "assistant"
             ]
             assert assistant_messages, "real Vulkan assistant answer was not persisted"
-            assert assistant_messages[-1].get("content", "").strip() == answer_text
-            assert assistant_messages[-1].get("streaming") is not True
+            raw_answer = assistant_messages[-1].get("content", "").strip()
+            assert len(raw_answer) >= 100, (
+                f"real Vulkan WikiPro answer is too short: {raw_answer!r}"
+            )
+            assert re.search(r"^#\s+GNU/Linux\s*$", raw_answer, re.MULTILINE), (
+                "model did not emit the requested Markdown H1"
+            )
+            h2_titles = re.findall(r"^##\s+(.+?)\s*$", raw_answer, re.MULTILINE)
+            assert len(h2_titles) >= 3, (
+                f"real model did not emit enough H2 sections: {h2_titles!r}"
+            )
+            assert not re.search(r"<nav\b", raw_answer, re.IGNORECASE), (
+                "the model supplied a TOC; this acceptance case must exercise "
+                "the automatic fallback"
+            )
 
+            nav = live_text.locator("nav.wikipro-toc")
+            expect(nav).to_be_visible(timeout=15000)
+            expect(nav.locator("a[href^='#']")).to_have_count(len(h2_titles))
+            assert live_text.locator("nav.wikipro-toc").count() == 1
+            assert nav.evaluate(
+                "(element) => getComputedStyle(element).float"
+            ) == "right"
+
+            links_resolve = live_text.evaluate(
+                """root => {
+                    const navs = root.querySelectorAll("nav.wikipro-toc");
+                    const links = [...root.querySelectorAll("nav.wikipro-toc a[href^='#']")];
+                    const headings = [...root.querySelectorAll("h2")];
+                    return navs.length === 1
+                        && links.length === headings.length
+                        && links.length >= 3
+                        && links.every(link => {
+                            const id = decodeURIComponent(link.getAttribute("href").slice(1));
+                            const target = root.querySelector("#" + CSS.escape(id));
+                            return target && target.tagName === "H2";
+                        });
+                }"""
+            )
+            assert links_resolve, (
+                "every real-model TOC link must resolve to its rendered H2"
+            )
+
+            # Verify a real navigation click and ensure the article content remains.
+            first_link = nav.locator("a[href^='#']").first
+            first_href = first_link.get_attribute("href")
+            first_link.click()
+            assert live_text.locator("h2" + first_href).count() == 1
+
+            # The same answer must reflow into a non-floating TOC on a phone viewport.
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert nav.evaluate(
+                "(element) => getComputedStyle(element).float"
+            ) == "none"
+            expect(nav).to_be_visible()
+            assert live_text.evaluate(
+                "(element) => element.scrollWidth <= element.clientWidth + 1"
+            ), "mobile article content overflows horizontally"
+
+            # The renderer must regenerate the TOC from the persisted raw answer.
             page.reload(wait_until="domcontentloaded")
-            persisted_answer = page.locator("#messages .msg.assistant .text").last
+            persisted_answer = page.locator(
+                "#messages .msg.assistant .text"
+            ).last
             expect(persisted_answer).to_be_visible(timeout=30000)
-            expect(persisted_answer).to_have_text(answer_text, timeout=10000)
+            persisted_nav = persisted_answer.locator("nav.wikipro-toc")
+            expect(persisted_nav).to_be_visible(timeout=15000)
+            expect(persisted_nav.locator("a[href^='#']")).to_have_count(
+                len(h2_titles)
+            )
+            assert persisted_answer.locator("nav.wikipro-toc").count() == 1
+            persisted = page.evaluate(
+                """() => JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")"""
+            )
+            persisted_messages = [
+                message
+                for conversation in persisted
+                for message in conversation.get("messages", [])
+                if message.get("role") == "assistant"
+            ]
+            assert persisted_messages[-1].get("content", "").strip() == raw_answer
+            assert not page_errors, (
+                "Chromium reported JavaScript errors: " + "; ".join(page_errors)
+            )
             print(
-                "Real Vulkan Web Chat timing: "
+                "Real Vulkan WikiPro TOC acceptance: "
+                f"{len(h2_titles)} linked sections, "
                 f"first_visible_token={first_visible_seconds:.3f}s, "
                 f"total_answer={total_seconds:.3f}s"
             )
