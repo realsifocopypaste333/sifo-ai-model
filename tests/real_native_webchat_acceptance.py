@@ -70,7 +70,7 @@ def test_chromium_displays_real_native_inference_answer():
                 "'## Kernel and operating system components', "
                 "'## Distributions and package management', "
                 "'## Free and open-source software', and "
-                "'## Desktop and server uses'. Give each section one or two "
+                "'## Desktop and server uses', and finally '## Sources and limitations'. Give each section one or two "
                 "concise factual sentences. Include a compact facts table and "
                 "a two-column right-aligned table of contents with one working link "
                 "for every H2 section. Do not use code fences or add unrelated headings. "
@@ -137,8 +137,17 @@ def test_chromium_displays_real_native_inference_answer():
                 for line in visible_lines
                 if (match := re.match(r"^##\s+(.+?)\s*$", line))
             ]
-            assert len(h2_titles) >= 3, (
-                f"real model did not emit enough H2 sections: {h2_titles!r}"
+            expected_h2_titles = [
+                "Origins and history",
+                "Kernel and operating system components",
+                "Distributions and package management",
+                "Free and open-source software",
+                "Desktop and server uses",
+                "Sources and limitations",
+            ]
+            assert h2_titles == expected_h2_titles, (
+                "real model must emit every required WikiPro section in order; "
+                f"expected={expected_h2_titles!r}, actual={h2_titles!r}"
             )
             has_explicit_nav = any(
                 re.fullmatch(r"""<nav\s+align=(["'])right\1\s*>""", line, re.IGNORECASE)
@@ -147,6 +156,19 @@ def test_chromium_displays_real_native_inference_answer():
 
             nav = live_text.locator("nav.wikipro-toc")
             expect(nav).to_be_visible(timeout=15000)
+            rendered_tables = live_text.locator(".markdown-table-wrap table")
+            expect(rendered_tables).to_have_count(2)
+            facts_table = rendered_tables.first
+            expect(facts_table.locator("thead th")).to_have_count(2)
+            assert live_text.evaluate(
+                """root => {
+                    const facts = root.querySelector(".markdown-table-wrap table");
+                    const toc = root.querySelector("nav.wikipro-toc");
+                    return Boolean(facts && toc
+                        && (facts.compareDocumentPosition(toc)
+                            & Node.DOCUMENT_POSITION_FOLLOWING));
+                }"""
+            ), "the facts table must appear before the generated or explicit TOC"
             expect(nav.locator("a[href^='#']")).to_have_count(len(h2_titles))
             assert live_text.locator("nav.wikipro-toc").count() == 1
             assert nav.evaluate(
