@@ -1,4 +1,4 @@
-"""Deterministic Chromium E2E for Web Chat's real frontend streaming lifecycle.
+"""Deterministic Chromium and Firefox E2E for Web Chat's native streaming lifecycle.
 
 The real-model acceptance test lives in real_native_webchat_acceptance.py and is
 run only after the native OLMo 3 Vulkan server is started by its dedicated CI job.
@@ -206,6 +206,125 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                 reloaded_count = page.locator("#messages .msg.assistant .message-char-count")
                 expect(reloaded_count).to_have_text("Karakter: " + str(len(answer_text)), timeout=10000)
                 expect(page.locator("#metricGeneratedChars")).to_have_text(str(len(answer_text)), timeout=10000)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+
+def test_firefox_reads_native_bridge_chunked_chat_stream_to_completion(monkeypatch, tmp_path):
+    """Exercise the production chunked NDJSON bridge with Firefox's Fetch reader."""
+    import playwright.sync_api as playwright_api
+    from sifo.runtime import ollama_native_bridge as bridge
+
+    answer = "GNU/Linux is a free and open-source operating system."
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+
+    class DisabledCoordinator:
+        def coordinate(self, *_args, **_kwargs):
+            raise RuntimeError("Coordinator is intentionally bypassed in this transport test.")
+
+        def route(self, *_args, **_kwargs):
+            raise RuntimeError("Routing is intentionally bypassed in this transport test.")
+
+    monkeypatch.setattr(bridge, "_get_answer_coordinator", lambda: DisabledCoordinator())
+    monkeypatch.setattr(bridge, "_get_answer_orchestrator", lambda: DisabledCoordinator())
+    monkeypatch.setattr(bridge, "_load_conversation_turn_contexts", lambda *_args, **_kwargs: [])
+    monkeypatch.setattr(bridge, "_store_conversation_turn_contexts", lambda *_args, **_kwargs: None)
+
+    def executor(_model_id, _messages, options):
+        callback = options.get("_sifo_token_callback")
+        assert callable(callback), "the native bridge must provide its streaming callback"
+        callback("GNU/Linux ")
+        time.sleep(0.25)
+        callback("is a free and open-source operating system.")
+        return answer
+
+    executor.supports_sifo_control = True
+    server = bridge.create_native_ollama_server(
+        "127.0.0.1",
+        0,
+        models={"fixture": {"name": "sifo/olmo3:stage4"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    page_errors = []
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.firefox.launch()
+            try:
+                page = browser.new_page(viewport={"width": 1280, "height": 900})
+                page.on("pageerror", lambda error: page_errors.append(str(error)))
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false,
+                        tokens: 64,
+                        temperature: 0,
+                        repeatPenalty: 1.15,
+                        contextTokens: 3072,
+                        generationProfileVersion: 2,
+                        topP: 0.95
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+                status = page.evaluate(
+                    "async () => await (await fetch('/api/status')).json()"
+                )
+                assert status.get("ready") is True, status
+
+                page.locator("#prompt").fill("What is GNU/Linux?")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                page.wait_for_function(
+                    """() => {
+                        const nodes = document.querySelectorAll("#messages .msg.assistant .text");
+                        const element = nodes[nodes.length - 1];
+                        return Boolean(element
+                            && element.classList.contains("stream-live")
+                            && element.textContent === "GNU/Linux ");
+                    }""",
+                    timeout=10000,
+                )
+                page.wait_for_function(
+                    """(expected) => {
+                        const nodes = [...document.querySelectorAll("#messages .msg.assistant .text")];
+                        return nodes.some(element =>
+                            !element.classList.contains("stream-live")
+                            && element.textContent.trim() === expected
+                        );
+                    }""",
+                    arg=answer,
+                    timeout=15000,
+                )
+
+                assistant_texts = page.locator(
+                    "#messages .msg.assistant .text"
+                ).all_inner_texts()
+                assert answer in assistant_texts, assistant_texts
+                assert not any("Request failed:" in text for text in assistant_texts), assistant_texts
+                assert not any("Error in input stream" in text for text in assistant_texts), assistant_texts
+
+                stored = page.evaluate(
+                    """() => JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")"""
+                )
+                assistant_messages = [
+                    message
+                    for conversation in stored
+                    for message in conversation.get("messages", [])
+                    if message.get("role") == "assistant"
+                ]
+                assert len(assistant_messages) == 1, assistant_messages
+                assert assistant_messages[0].get("content") == answer
+                assert assistant_messages[0].get("streaming") is not True
+                assert not page_errors, page_errors
             finally:
                 browser.close()
     finally:
