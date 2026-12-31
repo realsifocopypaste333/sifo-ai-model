@@ -80,7 +80,9 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
         for index, frame in enumerate(frames):
             self.wfile.write(frame)
             self.wfile.flush()
-            if index == 0:
+            if index < 2:
+                # Keep each content frame observable in a separate browser paint
+                # before the terminal frame lets send() finalize and re-render.
                 time.sleep(0.4)
 
 
