@@ -140,6 +140,8 @@ python3 -m venv "$SIFO_HOME/venv" || die "Could not create the private Python en
 "$SIFO_HOME/venv/bin/python" - <<'PY'
 from importlib.metadata import PackageNotFoundError, version
 from ddgs import DDGS
+from sifo.runtime.ollama_native_bridge import DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS
+from sifo.runtime.webchat import WEB_CHAT_HTML
 import py7zr
 import requests
 import yt_dlp
@@ -161,7 +163,11 @@ assert callable(DDGS)
 assert hasattr(yt_dlp, "YoutubeDL")
 assert hasattr(py7zr, "SevenZipFile")
 assert callable(requests.get)
+assert DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS > 0
+assert 'phase:"searching"' in WEB_CHAT_HTML
+assert 'Search timed out after ' in WEB_CHAT_HTML
 print("  direct web/media search dependency check: PASS")
+print("  direct search timeout/status runtime check: PASS")
 PY
 ok "SIFO package and all direct web/media search dependencies installed/refreshed in private virtualenv."
 

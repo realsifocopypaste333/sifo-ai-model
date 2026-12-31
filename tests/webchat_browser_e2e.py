@@ -8,6 +8,7 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 
 from sifo.runtime.webchat import WEB_CHAT_HTML
@@ -19,6 +20,7 @@ class _WebChatE2EServer(ThreadingHTTPServer):
     def __init__(self, server_address, handler_class):
         super().__init__(server_address, handler_class)
         self.requests = []
+        self.search_requests = []
 
 
 class _WebChatE2EHandler(BaseHTTPRequestHandler):
@@ -45,6 +47,26 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)
+            return
+        if self.path.startswith("/api/web-search?"):
+            params = parse_qs(urlsplit(self.path).query)
+            query = (params.get("q") or [""])[0]
+            self.server.search_requests.append(query)
+            if query == "slow sifo search":
+                time.sleep(2)
+            self._json(200, {
+                "query": query,
+                "type": "web",
+                "provider": "E2E search provider",
+                "results": [{
+                    "title": "SIFO search result",
+                    "url": "https://example.org/sifo",
+                    "domain": "example.org",
+                    "snippet": "Search completed without native inference.",
+                }],
+                "page": 1,
+                "has_more": False,
+            })
             return
         if self.path.startswith("/api/status"):
             self._json(200, {"ready": True, "backend": "Browser E2E transport"})
@@ -266,6 +288,8 @@ def test_new_chat_queues_during_active_stream_without_sharing_history():
 
                 page.locator("#new").click()
                 expect(page.locator("#welcome")).to_be_visible()
+                expect(page.locator("#messages")).to_be_hidden()
+                expect(page.locator("#messages .msg")).to_have_count(0)
                 page.locator("#prompt").fill(second_prompt)
                 page.locator("#form").evaluate("(form) => form.requestSubmit()")
 
@@ -326,6 +350,144 @@ def test_new_chat_queues_during_active_stream_without_sharing_history():
                 page.reload(wait_until="domcontentloaded")
                 expect(page.locator("#topTitle")).to_have_text("second isolated prompt")
                 expect(page.locator("#messages .msg.user .text").last).to_have_text(second_prompt)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+ 
+def test_direct_search_status_can_be_stopped_and_retried_without_native_ai():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WebChatE2EHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        autoSaveSearchSources: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+
+                page.locator("#prompt").fill("search for slow sifo search")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                expect(page.locator("#activityTitle")).to_have_text(
+                    "Searching public sources", timeout=5000
+                )
+                elapsed = page.locator("#metricElapsed").inner_text().split()[0]
+                assert float(elapsed) < 10, elapsed
+
+                page.locator("#stop").click()
+                expect(page.locator("#messages")).to_contain_text(
+                    "Search stopped at your request.", timeout=5000
+                )
+                expect(page.locator("#stop")).to_be_hidden(timeout=5000)
+
+                page.locator("#prompt").fill("search for quick sifo search")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                expect(page.locator("#messages .web-chat-msg")).to_have_count(
+                    1, timeout=5000
+                )
+                expect(page.locator("#messages .web-chat-msg")).to_contain_text(
+                    "SIFO search result"
+                )
+                expect(page.locator("#activityTitle")).to_have_text(
+                    "Search complete", timeout=5000
+                )
+                assert server.search_requests == [
+                    "slow sifo search",
+                    "quick sifo search",
+                ]
+                assert server.requests == [], "direct search must not call /api/chat"
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_new_chat_replaces_idle_active_conversation_and_persists_after_reload():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WebChatE2EHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    old_chat_id = "known-old-conversation"
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.add_init_script(
+                    """(() => {
+                        const oldId = "known-old-conversation";
+                        localStorage.setItem("sifo-webchat-v1", JSON.stringify([{
+                            id: oldId,
+                            createdAt: "2026-12-31T00:00:00.000Z",
+                            hidden: false,
+                            messages: [
+                                {role: "user", content: "old conversation must stay separate"},
+                                {role: "assistant", content: "old response must not reappear"}
+                            ]
+                        }]));
+                        localStorage.setItem("sifo-webchat-active-v1", oldId);
+                        localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                            autoWebSearch: false,
+                            memoryEnabled: false,
+                            memoryReviewedOnly: true,
+                            autoSaveChats: false
+                        }));
+                    })();"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+                expect(page.locator("#topTitle")).to_have_text(
+                    "old conversation must stay separate"
+                )
+                expect(page.locator("#messages")).to_contain_text(
+                    "old response must not reappear"
+                )
+
+                page.locator("#new").click()
+                expect(page.locator("#topTitle")).to_have_text("New conversation")
+                expect(page.locator("#welcome")).to_be_visible()
+                expect(page.locator("#messages")).to_be_hidden()
+                expect(page.locator("#messages .msg")).to_have_count(0)
+
+                state = page.evaluate(
+                    """() => ({
+                        active: localStorage.getItem("sifo-webchat-active-v1"),
+                        chats: JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")
+                    })"""
+                )
+                active_chat = next(chat for chat in state["chats"] if chat["id"] == state["active"])
+                old_chat = next(chat for chat in state["chats"] if chat["id"] == "known-old-conversation")
+                assert active_chat["id"] != old_chat_id
+                assert active_chat["messages"] == []
+                assert old_chat["messages"][-1]["content"] == "old response must not reappear"
+
+                page.reload(wait_until="domcontentloaded")
+                expect(page.locator("#topTitle")).to_have_text("New conversation")
+                expect(page.locator("#welcome")).to_be_visible()
+                expect(page.locator("#messages")).to_be_hidden()
+                expect(page.locator("#messages .msg")).to_have_count(0)
             finally:
                 browser.close()
     finally:

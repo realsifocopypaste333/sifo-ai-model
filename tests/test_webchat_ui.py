@@ -31,6 +31,16 @@ def test_new_chat_queues_messages_in_their_own_conversation_during_active_reques
     assert '$("new").onclick=fresh' in WEB_CHAT_HTML
     assert '$("form").onsubmit=e=>{e.preventDefault();queueSend($("prompt").value)}' in WEB_CHAT_HTML
 
+def test_new_chat_empty_state_hides_and_clears_previous_message_dom():
+    assert ".welcome[hidden],.messages[hidden]{display:none!important}" in WEB_CHAT_HTML
+    render_start = WEB_CHAT_HTML.index("function render(){")
+    render_end = WEB_CHAT_HTML.index("function fresh(){", render_start)
+    empty_state = WEB_CHAT_HTML[render_start:render_end]
+    assert 'w.hidden=false;m.hidden=true;m.replaceChildren()' in empty_state
+    assert 'activityConversationId=null' in WEB_CHAT_HTML
+    assert 'messages.dataset.conversationId=c.id' in WEB_CHAT_HTML
+
+
 def test_chat_removal_only_hides_conversation_data():
     assert "function hideChat(chatId)" in WEB_CHAT_HTML
     assert "c.hidden=true" in WEB_CHAT_HTML
@@ -61,13 +71,19 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
     assert "className=\"message-char-count\"" in WEB_CHAT_HTML
     assert "updateGeneratedCharacterMetric(visibleText)" in WEB_CHAT_HTML
     assert 'String(latest.innerText||latest.textContent||"")' in WEB_CHAT_HTML
-    assert "function finishActivity(completed)" in WEB_CHAT_HTML
+    assert 'function finishActivity(completed,summary="")' in WEB_CHAT_HTML
     assert '"Response complete"' in WEB_CHAT_HTML
     assert '"final count"' in WEB_CHAT_HTML
     assert "setTimeout(()=>{$(\"aiStatus\").hidden=true},10000)" in WEB_CHAT_HTML
     assert 'fetch("/api/cancel"' in WEB_CHAT_HTML
     assert 'fetch("/api/status?request_id="' in WEB_CHAT_HTML
     assert "function stopGeneration()" in WEB_CHAT_HTML
+    assert 'searching:["Searching public sources","Querying independent public search providers"]' in WEB_CHAT_HTML
+    assert 'startActivity({phase:"searching"' in WEB_CHAT_HTML
+    assert "requestStartedAt=Date.now()" in WEB_CHAT_HTML
+    assert "directTimedOut=true;sendController.abort()" in WEB_CHAT_HTML
+    assert "Search timed out after " in WEB_CHAT_HTML
+    assert "void autoSaveSearchResults(result)" in WEB_CHAT_HTML
     assert "@keyframes equalize" in WEB_CHAT_HTML
     assert "@keyframes spin" in WEB_CHAT_HTML
 

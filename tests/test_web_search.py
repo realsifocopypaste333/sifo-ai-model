@@ -10,6 +10,9 @@ def test_web_search_uses_auto_then_multi_backend_fallback(monkeypatch):
     calls = []
 
     class FakeDDGS:
+        def __init__(self, timeout=8):
+            assert timeout == 8
+
         def text(self, query, *, max_results, backend):
             calls.append((query, max_results, backend))
             if backend == "auto":
@@ -56,6 +59,9 @@ def test_news_search_uses_news_provider_and_accepts_news_url_shape(monkeypatch):
     calls = []
 
     class FakeDDGS:
+        def __init__(self, timeout=8):
+            assert timeout == 8
+
         def news(self, query, *, max_results, backend):
             calls.append((query, max_results, backend))
             return [{
@@ -138,6 +144,9 @@ def test_image_search_downloads_201_unique_images_and_publishes_verified_archive
     import sifo.runtime.ollama_native_bridge as bridge
 
     class FakeDDGS:
+        def __init__(self, timeout=8):
+            assert timeout == 8
+
         def images(self, query, *, max_results):
             assert max_results == 400
             return [
@@ -189,6 +198,9 @@ def test_image_search_does_not_publish_a_partial_gallery(monkeypatch, tmp_path):
     import sifo.runtime.ollama_native_bridge as bridge
 
     class FakeDDGS:
+        def __init__(self, timeout=8):
+            assert timeout == 8
+
         def images(self, query, *, max_results):
             return [{
                 "title": "Only one image",
@@ -314,6 +326,9 @@ def test_audio_search_combines_supported_platforms(monkeypatch):
     monkeypatch.setattr(bridge, "_search_bilibili_candidates", lambda query, limit: [bilibili])
 
     class FakeDDGS:
+        def __init__(self, timeout=8):
+            assert timeout == 8
+
         def text(self, query, *, max_results):
             if "bilibili" in query:
                 return [bilibili]
@@ -336,6 +351,9 @@ def test_web_search_requests_the_selected_result_page(monkeypatch):
     calls = []
 
     class FakeDDGS:
+        def __init__(self, timeout=8):
+            assert timeout == 8
+
         def text(self, query, *, max_results, backend, page):
             calls.append((query, max_results, backend, page))
             if backend == "auto":
@@ -734,3 +752,26 @@ def test_public_page_reader_returns_raw_html_only_when_explicitly_requested(monk
     )
     assert original["content_type"] == "text/html"
     assert original["html"] == source_html.decode("utf-8")
+
+def test_web_search_materializes_provider_results_inside_bounded_timeout(monkeypatch):
+    import pytest
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    timeouts = []
+
+    class FakeDDGS:
+        def __init__(self, timeout):
+            timeouts.append(timeout)
+
+        def text(self, query, *, max_results, backend):
+            def stalled_results():
+                raise TimeoutError("provider stalled")
+                yield {}
+            return stalled_results()
+
+    monkeypatch.setitem(sys.modules, "ddgs", SimpleNamespace(DDGS=FakeDDGS))
+    with pytest.raises(RuntimeError, match="could not complete"):
+        bridge._search_duckduckgo("slow search", "web")
+
+    assert timeouts == [bridge.DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS] * 2
+    assert bridge.DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS == 8
