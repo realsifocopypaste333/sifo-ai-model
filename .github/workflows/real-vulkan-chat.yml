@@ -40,9 +40,13 @@ jobs:
           python -m sifo.cli model-setup-native-olmo3 \
             --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
             --download-cache "$SIFO_HOME/downloads/huggingface"
-      - name: Run a real model chat prompt through Vulkan
+      - name: Run native model chat while installing Chromium in parallel
         run: |
           set -o pipefail
+          echo "[SIFO] Starting Chromium installation in the background."
+          python -m playwright install --with-deps chromium > "$RUNNER_TEMP/sifo-chromium-install.log" 2>&1 &
+          chromium_pid=$!
+          echo "[SIFO] Chromium installer PID: $chromium_pid"
           echo "[SIFO] Starting real OLMo 3 chat; Python output is unbuffered."
           echo "[SIFO] Live SIFO_PROGRESS events and generated text will appear below. Run: live-progress-enabled."
           python -u -m sifo.cli model-generate-olmo3 \
@@ -58,6 +62,20 @@ jobs:
             --backend vulkan \
             --profile-json "$RUNNER_TEMP/sifo-vulkan-chat-profile.json" \
             2>&1 | tee "$RUNNER_TEMP/sifo-vulkan-chat.log"
+          inference_status=$?
+          echo "[SIFO] Waiting for Chromium installation to finish."
+          wait "$chromium_pid"
+          chromium_status=$?
+          if [ "$chromium_status" -ne 0 ]; then
+            echo "[SIFO] Chromium installation failed:"
+            cat "$RUNNER_TEMP/sifo-chromium-install.log"
+            exit "$chromium_status"
+          fi
+          if [ "$inference_status" -ne 0 ]; then
+            echo "[SIFO] Native inference failed."
+            exit "$inference_status"
+          fi
+          echo "[SIFO] Chromium installation and native inference both completed successfully."
       - name: Assert real chat returned visible text
         run: |
           python - "$RUNNER_TEMP/sifo-vulkan-chat.log" <<'PY'
@@ -84,8 +102,6 @@ jobs:
           print(f"Validated OLMo 3 chat: {tokens} tokens, {len(text)} visible characters.")
           print(text)
           PY
-      - name: Install Chromium for real Web Chat acceptance
-        run: python -m playwright install --with-deps chromium
       - name: Start SIFO Web Chat against the imported native Vulkan model
         run: |
           nohup python -u -m sifo.cli ollama-native-serve \
