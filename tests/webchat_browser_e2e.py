@@ -109,7 +109,7 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
         if messages and messages[-1].get("content") == "fast stream before status poll":
             self.server.unacknowledged_request_ids.add(request.get("request_id", ""))
             frames = [
-                json.dumps({"message": {"role": "assistant", "content": "Fast answer."}, "done": False}).encode("utf-8") + b"\\n",
+                json.dumps({"message": {"role": "assistant", "content": "Fast answer."}, "done": False}).encode("utf-8") + b"\n",
                 json.dumps({"done": True, "sifo": {}}).encode("utf-8") + b"\\n",
             ]
             self.send_response(200)
