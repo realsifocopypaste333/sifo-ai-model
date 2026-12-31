@@ -5,6 +5,7 @@
 > 4. Komputasi aritmetika model dan inferensi CPU DILARANG. CPU hanya boleh menangani I/O SQLite/file/bobot model, staging RAM host terbatas, tokenisasi, penjadwalan/alur kontrol, HTTP/API, dan decoding teks.  
 > 5. Jangan pernah beralih diam-diam ke inferensi NumPy CPU, OpenGL, SwiftShader, atau backend komputasi non-Vulkan lainnya.  
 > 6. Kebijakan ini berlaku untuk development, tes, CI, packaging, installer, launcher, dan runtime produksi pada semua fase P0–P6. Runner CI software-only bukan bukti akselerasi GPU fisik.  
+> 7. **Isolasi New Chat wajib:** tombol New Chat HARUS selalu membuat percakapan terpisah, termasuk ketika respons lain sedang streaming. Respons yang lama tetap terikat pada percakapan asal; pesan baru masuk ke antrean percakapan yang dipilih. ID percakapan, prompt, lampiran, riwayat, output streaming, indikator status, dan tombol Stop DILARANG bocor atau tercampur antarpercakapan. Ini adalah invariant wajib sebelum rilis dan memiliki tes regresi browser nyata.  
 >
 > Blok ini berwenang dan menggantikan semua pernyataan lama yang bertentangan. Vulkan wajib; Mesa software Vulkan adalah satu-satunya fallback komputasi, bukan inferensi CPU.
 
@@ -89,6 +90,8 @@ Pemisahan ini disengaja: bobot model tidak disimpan di Git, dan runtime native t
 - **Impor/ekspor paket model .sifomodel** yang dikelola SIFO.
 
 Inferensi lokal SIFO dirancang berjalan di komputer pengguna. Pencarian web/media, pratinjau sumber, unduhan installer, dan pengambilan model membutuhkan koneksi internet.
+
+**Invariant isolasi New Chat:** membuat percakapan baru tidak boleh terhalang oleh respons yang sedang berjalan. Respons lama berlanjut di chat asal, sedangkan pesan pada chat baru masuk antrean terpisah dengan riwayat dan lampirannya sendiri. Indikator streaming dan tombol Stop hanya berlaku pada percakapan yang memiliki request aktif.
 
 ## Unggah file dan chat multimodal
 
