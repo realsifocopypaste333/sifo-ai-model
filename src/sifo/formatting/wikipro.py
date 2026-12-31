@@ -66,7 +66,7 @@ def _slug(value: str) -> str:
         char for char in normalized
         if unicodedata.category(char)[0] in {"L", "N"} or char in "_ -"
     )
-    return re.sub(r"\s+", "-", slug.strip())
+    return re.sub(r"\s+", "-", slug.strip()) or "section"
 
 
 def _sentences(text: str) -> list[str]:
