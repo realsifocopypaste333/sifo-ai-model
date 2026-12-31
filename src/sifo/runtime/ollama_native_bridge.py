@@ -2269,13 +2269,22 @@ def _markdown_table_column_count(line: str) -> int:
 
 
 def _markdown_table_blocks(lines: Iterable[str]) -> list[tuple[int, int]]:
-    """Return (header line index, column count) for tables with at least one data row."""
+    """Return (header line index, column count) for real Markdown tables outside code fences."""
     material = list(lines)
+    visible_lines: list[str] = []
+    in_code_fence = False
+    for line in material:
+        if line.startswith(chr(96) * 3):
+            in_code_fence = not in_code_fence
+            visible_lines.append("")
+            continue
+        visible_lines.append("" if in_code_fence else line)
+
     tables: list[tuple[int, int]] = []
-    for index in range(len(material) - 2):
-        header = material[index].strip()
-        separator = material[index + 1].strip()
-        data = material[index + 2].strip()
+    for index in range(len(visible_lines) - 2):
+        header = visible_lines[index].strip()
+        separator = visible_lines[index + 1].strip()
+        data = visible_lines[index + 2].strip()
         if "|" not in header or "|" not in data:
             continue
         columns = _markdown_table_column_count(header)
@@ -2288,7 +2297,6 @@ def _markdown_table_blocks(lines: Iterable[str]) -> list[tuple[int, int]]:
         ):
             tables.append((index, columns))
     return tables
-
 
 def _has_markdown_table(lines: Iterable[str]) -> bool:
     """Return True only for a Markdown table with a header, separator, and data row."""
