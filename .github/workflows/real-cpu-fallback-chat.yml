@@ -4,6 +4,16 @@ on:
   push:
     branches:
       - sifo-ai-native-004
+  pull_request:
+    branches:
+      - sifo-ai-native-004
+    paths:
+      - ".github/workflows/real-cpu-fallback-chat.yml"
+      - "pyproject.toml"
+      - "src/sifo/cli.py"
+      - "src/sifo/runtime/**"
+      - "src/sifo/importers/**"
+      - "tests/test_vulkan_defaults.py"
   workflow_dispatch:
 
 permissions:
