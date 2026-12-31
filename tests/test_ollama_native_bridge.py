@@ -4,6 +4,7 @@ import http.client
 import json
 import pytest
 import threading
+import time
 import urllib.error
 import urllib.request
 from types import SimpleNamespace
@@ -587,6 +588,134 @@ def test_native_bridge_forwards_token_fragments_before_inference_finishes():
         thread.join(timeout=2)
 
 
+
+
+def test_native_bridge_publishes_planning_status_before_coordinator_finishes(monkeypatch, tmp_path):
+    import sifo.orchestration.coordinator as coordinator_module
+
+    coordinator_entered = threading.Event()
+    release_coordinator = threading.Event()
+    executor_called = threading.Event()
+
+    class BlockingCoordinator:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def coordinate(self, *args, **kwargs):
+            coordinator_entered.set()
+            if not release_coordinator.wait(timeout=5):
+                raise RuntimeError("test coordinator wait timed out")
+            route = {
+                "route_id": "planning-status-route",
+                "scenario_id": "planning-status-scenario",
+                "workflow_blueprint": [],
+                "intent": "factual",
+                "label": "Factual answer",
+                "confidence": 1.0,
+                "follow_up": False,
+                "variation": {},
+                "combination_space": 1,
+            }
+            metadata = {
+                "evidence_status": "not_assessed",
+                "decision": "test",
+                "decision_reason": "test",
+                "local_source_count": 0,
+                "web_search_planned": False,
+                "web_search_attempted": False,
+                "web_source_count": 0,
+                "evidence_coverage": 0.0,
+                "plan_steps": [],
+            }
+            return {
+                "route": route,
+                "metadata": metadata,
+                "local_sources": [],
+                "web_sources": [],
+                "sources": [],
+            }
+
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path))
+    monkeypatch.setattr(coordinator_module, "SIFOCoordinator", BlockingCoordinator)
+
+    def executor(model, messages, options):
+        executor_called.set()
+        return "native answer"
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    request_result = []
+    request_error = []
+
+    def post_chat():
+        host, port = server.server_address
+        request = urllib.request.Request(
+            f"http://{host}:{port}/api/chat",
+            data=json.dumps({
+                "request_id": "planning-status-visible",
+                "model": "sifo/fixture",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+                "memory_enabled": False,
+                "auto_web_search": False,
+            }).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=8) as response:
+                request_result.append((response.status, response.read()))
+        except Exception as exc:
+            request_error.append(exc)
+
+    request_thread = threading.Thread(target=post_chat, daemon=True)
+    request_thread.start()
+    try:
+        assert coordinator_entered.wait(timeout=3), "coordinator was not reached"
+        host, port = server.server_address
+        status_url = f"http://{host}:{port}/api/status?request_id=planning-status-visible"
+        status, _, raw = _request(status_url)
+        snapshot = json.loads(raw)
+        assert status == 200
+        assert snapshot["known"] is True
+        assert snapshot["active"] is True
+        assert snapshot["phase"] == "planning"
+        assert "answer route" in snapshot["detail"].lower()
+
+        time.sleep(0.25)
+        status, _, raw = _request(status_url)
+        later_snapshot = json.loads(raw)
+        assert status == 200
+        assert later_snapshot["elapsed_seconds"] >= snapshot["elapsed_seconds"]
+
+        release_coordinator.set()
+        request_thread.join(timeout=5)
+        assert not request_thread.is_alive(), "chat request did not finish after coordinator release"
+        assert not request_error, request_error
+        assert request_result and request_result[0][0] == 200
+        frames = [
+            json.loads(line)
+            for line in request_result[0][1].decode("utf-8").splitlines()
+            if line
+        ]
+        assert any(item.get("done") is True for item in frames)
+        assert executor_called.is_set()
+
+        status, _, raw = _request(status_url)
+        final = json.loads(raw)
+        assert final["known"] is True
+        assert final["active"] is False
+        assert final["phase"] == "complete"
+    finally:
+        release_coordinator.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        request_thread.join(timeout=2)
 
 
 def test_native_bridge_marks_failed_inference_as_error_in_status():
