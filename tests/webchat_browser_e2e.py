@@ -286,10 +286,10 @@ def test_new_chat_queues_during_active_stream_without_sharing_history():
                 ]
 
                 page.wait_for_function(
-                    """() => {
+                    """(ids) => {
                         const conversations = JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]");
-                        const first = conversations.find(c => c.id === arguments[0]);
-                        const second = conversations.find(c => c.id === arguments[1]);
+                        const first = conversations.find(c => c.id === ids[0]);
+                        const second = conversations.find(c => c.id === ids[1]);
                         return Boolean(first && second
                             && first.messages.some(m => m.role === "assistant"
                                 && m.content.includes("open-source operating system."))
