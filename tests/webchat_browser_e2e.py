@@ -382,7 +382,7 @@ The final section records source limits and unresolved details.
                     for message in chat.get("messages", [])
                     if message.get("role") == "assistant"
                 ]
-                assert saved == [article.strip()], (
+                assert saved == [article], (
                     "the display-only TOC fallback must not rewrite saved or future AI context"
                 )
                 assert not page_errors, page_errors
