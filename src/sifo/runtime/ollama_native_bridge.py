@@ -2453,9 +2453,9 @@ def _verify_answer_format(
 
     wikipro_required = _plan_requires_wikipro(plan)
     facts_tables = _markdown_table_blocks(article_lines)
-    first_facts_table = facts_tables[0] if facts_tables else None
-    facts_table_present = bool(first_facts_table and first_facts_table[1] == 2)
-    facts_table_index = first_facts_table[0] if facts_table_present else None
+    first_facts_table = next((item for item in facts_tables if item[1] == 2), None)
+    facts_table_present = first_facts_table is not None
+    facts_table_index = first_facts_table[0] if first_facts_table else None
     has_markdown_table = bool(facts_tables)
 
     closed_nav_blocks = [block for block in nav_blocks if block["closed"] and block["stray_close"] is None]
@@ -2466,22 +2466,25 @@ def _verify_answer_format(
     nav_table_present = bool(nav_tables and nav_tables[0][1] == 2)
     nav_visible, _nav_fence_count, _nav_unclosed_fence = _markdown_visible_lines(nav_lines)
     nav_content = "\n".join(nav_visible)
-    toc_targets = re.findall(r"\]\(#([^) \t]+)\)", nav_content)
+    toc_targets = re.findall(r"\]\(#([^\s)]+)\)", nav_content)
 
     first_h2_index = next(
         (index for index, level, _title in parsed_headings if level == 2),
         None,
     )
-    facts_table_precedes_toc = (
+    title_index = next(
+        (index for index, level, _title in parsed_headings if level == 1),
+        None,
+    )
+    facts_table_precedes_toc = bool(
         facts_table_present
+        and facts_table_index is not None
+        and title_index is not None
+        and first_h2_index is not None
+        and title_index < facts_table_index < first_h2_index
         and (
             nav_block is None
-            or (
-                facts_table_index is not None
-                and facts_table_index < nav_block["start"]
-                and first_h2_index is not None
-                and nav_block["start"] < first_h2_index
-            )
+            or facts_table_index < nav_block["start"] < first_h2_index
         )
     )
     toc_required = wikipro_required
