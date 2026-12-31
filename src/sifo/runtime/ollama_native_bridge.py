@@ -76,7 +76,6 @@ def _wikipro_article_fallback(
         str(query or ""), re.IGNORECASE
     ))
 
-    lines = raw.splitlines()
     table_lines: list[str] = []
     for table_index, columns in _markdown_table_blocks(lines):
         if columns != 2:
