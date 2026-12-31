@@ -23,6 +23,7 @@ class _WebChatE2EServer(ThreadingHTTPServer):
         self.search_requests = []
         self.unacknowledged_request_ids = set()
         self.continue_stream = threading.Event()
+        self.continue_generating = threading.Event()
         self.webchat_html = WEB_CHAT_HTML
 
 
@@ -81,8 +82,10 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
                 )
                 if match is not None:
                     self._json(200, {
-                        "known": True, "active": True, "phase": "generating",
-                        "detail": "Browser E2E runtime accepted the request",
+                        "known": True, "active": True,
+                        "phase": "generating" if self.server.continue_generating.is_set() else "starting",
+                        "detail": "Browser E2E runtime is generating" if self.server.continue_generating.is_set()
+                        else "Browser E2E runtime accepted the request",
                         "backend": "Browser E2E transport", "model": "OLMo 3 1B",
                         "elapsed_seconds": 0, "prompt_tokens": 8,
                         "processed_prompt_tokens": 8, "generated_tokens": 1,
@@ -184,7 +187,9 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                 )
                 page.locator("#form").evaluate("(form) => form.requestSubmit()")
                 expect(page.locator("#aiStatus")).to_be_visible(timeout=5000)
-                expect(page.locator("#activityTitle")).to_have_text("Generating response")
+                expect(page.locator("#activityTitle")).to_have_text("Starting AI")
+                server.continue_generating.set()
+                expect(page.locator("#activityTitle")).to_have_text("Generating response", timeout=5000)
                 assistant = page.locator("#messages .msg.assistant").last
                 expect(assistant).to_be_visible(timeout=10000)
                 live_text = assistant.locator(".text")
@@ -236,6 +241,8 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                     timeout=10000,
                 )
 
+                expect(page.locator("#aiStatus")).to_be_visible()
+                expect(page.locator("#activityTitle")).to_have_text("Response complete")
                 answer_text = live_text.inner_text().strip()
                 assert answer_text == (
                     "GNU/Linux is a free and open-source operating system."
