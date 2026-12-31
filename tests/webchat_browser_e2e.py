@@ -20,6 +20,11 @@ class _WebChatE2EServer(ThreadingHTTPServer):
 class _WebChatE2EHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
+    response_fragments = (
+        "GNU/Linux ",
+        "is a free and open-source operating system.",
+    )
+
     def log_message(self, *_args):
         return
 
@@ -60,18 +65,12 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
 
         frames = [
             json.dumps({
-                "message": {"role": "assistant", "content": "GNU/Linux "},
+                "message": {"role": "assistant", "content": fragment},
                 "done": False,
-            }).encode("utf-8") + b"\n",
-            json.dumps({
-                "message": {
-                    "role": "assistant",
-                    "content": "is a free and open-source operating system.",
-                },
-                "done": False,
-            }).encode("utf-8") + b"\n",
-            json.dumps({"done": True, "sifo": {}}).encode("utf-8") + b"\n",
+            }).encode("utf-8") + b"\n"
+            for fragment in self.response_fragments
         ]
+        frames.append(json.dumps({"done": True, "sifo": {}}).encode("utf-8") + b"\n")
         self.send_response(200)
         self.send_header("Content-Type", "application/x-ndjson")
         self.send_header("Cache-Control", "no-store")
@@ -206,6 +205,105 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                 reloaded_count = page.locator("#messages .msg.assistant .message-char-count")
                 expect(reloaded_count).to_have_text("Karakter: " + str(len(answer_text)), timeout=10000)
                 expect(page.locator("#metricGeneratedChars")).to_have_text(str(len(answer_text)), timeout=10000)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+class _WikiProE2EHandler(_WebChatE2EHandler):
+    # Deliberately omit <nav>: the browser should build the TOC from these
+    # existing headings without changing or fabricating article content.
+    response_fragments = (
+        """# Hikaru Utada
+
+Hikaru Utada is a Japanese singer-songwriter and record producer. Their work has influenced contemporary Japanese popular music and reached audiences internationally.
+
+| Field | Details |
+|---|---|
+| Born | 19 January 1983 |
+| Profession | Singer-songwriter and producer |
+| Active since | 1998 |
+
+## Background and early life
+
+Utada grew up in a family with connections to the music industry and developed an early interest in songwriting and recording.
+
+## Career
+
+Their major-label debut arrived in 1998 with the single Automatic/time will tell.
+
+## Major work and contributions
+
+Their debut album First Love became a landmark release in Japanese popular music.
+
+## Influence and legacy
+
+Utada's work helped connect J-pop with contemporary R&B and international pop production.
+
+## Sources and limitations
+
+This browser fixture verifies presentation only; it is not a factual source for a biography.""",
+    )
+
+
+def test_chromium_generates_right_aligned_wikipro_toc_when_article_omits_nav():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WikiProE2EHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 1280, "height": 900})
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false,
+                        tokens: 128,
+                        temperature: 0,
+                        repeatPenalty: 1.15,
+                        contextTokens: 3072,
+                        generationProfileVersion: 2,
+                        topP: 0.95
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+                page.locator("#prompt").fill("Who is Hikaru Utada?")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+
+                answer = page.locator("#messages .msg.assistant .text").last
+                expect(answer).to_contain_text("Hikaru Utada", timeout=10000)
+                nav = answer.locator("nav.wikipro-toc")
+                expect(nav).to_be_visible(timeout=10000)
+                expect(nav.locator("a[href^='#']")).to_have_count(5)
+                assert page.locator("#messages .msg.assistant .text nav").count() == 1
+                assert await nav.evaluate("(element) => getComputedStyle(element).float") == "right"
+
+                links_resolve = await answer.evaluate("""root => {
+                    const links = [...root.querySelectorAll("nav.wikipro-toc a[href^='#']")];
+                    return links.length === 5 && links.every(link => {
+                        const id = decodeURIComponent(link.getAttribute("href").slice(1));
+                        const target = root.querySelector("#" + CSS.escape(id));
+                        return target && target.tagName === "H2";
+                    });
+                }""")
+                assert links_resolve, "each generated contents link must resolve to an H2"
+
+                await nav.locator("a[href='#career']").click()
+                expect(answer.locator("#career")).to_be_visible()
+
+                await page.set_viewport_size({"width": 390, "height": 844})
+                assert await nav.evaluate("(element) => getComputedStyle(element).float") == "none"
+                expect(answer).to_contain_text("Sources and limitations")
             finally:
                 browser.close()
     finally:
