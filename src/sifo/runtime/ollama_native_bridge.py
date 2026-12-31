@@ -2366,7 +2366,19 @@ def _verify_answer_format(
             nav_content = "\n".join(lines[line_index + 1:close_index])
             break
     nav_match = nav_start_index is not None
-    toc_targets = re.findall(r"\]\(#([^)]+)\)", nav_content)
+    visible_nav_lines: list[str] = []
+    in_toc_fence = False
+    inline_code_pattern = re.compile(
+        chr(96) + r"[^" + chr(96) + r"]+" + chr(96)
+    )
+    for nav_line in nav_content.splitlines():
+        if nav_line.startswith(chr(96) * 3):
+            in_toc_fence = not in_toc_fence
+            continue
+        if in_toc_fence:
+            continue
+        visible_nav_lines.append(inline_code_pattern.sub("", nav_line))
+    toc_targets = re.findall(r"\]\(#([^)]+)\)", "\n".join(visible_nav_lines))
     required_toc_rows = 5 if intent == "person" else 4
     toc_tables = _markdown_table_blocks(nav_content.splitlines())
     nav_table_present = bool(toc_tables) and toc_tables[0][1] == 2
