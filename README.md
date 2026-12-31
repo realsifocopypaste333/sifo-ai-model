@@ -1,12 +1,12 @@
-> **ABSOLUTE RUNTIME POLICY — ALL PHASES P0–P6 (NORMATIVE)**  
-> 1. Prefer a compatible physical Vulkan GPU whenever one is available.  
-> 2. If no compatible physical Vulkan GPU is available, automatically use Mesa Lavapipe/llvmpipe (software Vulkan). Software Vulkan is the mandatory fallback, not an optional test-only path.  
-> 3. If neither physical Vulkan nor Mesa software Vulkan can initialize or execute safely, fail closed with a clear actionable error.  
-> 4. CPU model-arithmetic/inference fallback is forbidden. CPU remains permitted for tokenization, SQLite/model-weight I/O and bounded staging, scheduling/control flow, API handling, and text decoding.  
-> 5. Do not silently switch to CPU arithmetic, OpenGL, SwiftShader, or another non-Vulkan backend.  
-> 6. This policy applies to every phase P0, P1, P2, P3, P4, P5, and P6, to development, tests, CI, packaging, installation, and production runtime. Phase status or a software-only CI environment does not weaken this rule.  
+> **ABSOLUTE INFERENCE POLICY — VULKAN IS REQUIRED (NORMATIVE, ALL PHASES P0–P6)**  
+> 1. Every SIFO model-inference command, installer, and native server MUST use the Vulkan backend by default. `SIFO_BACKEND` defaults to `vulkan`; `auto` and `cpu` inference modes are not supported.  
+> 2. Prefer a compatible physical Vulkan compute GPU. If none exists, use Mesa Lavapipe/llvmpipe (software Vulkan). Both paths use the Vulkan compute API.  
+> 3. If neither physical Vulkan nor Mesa software Vulkan can initialize, or any required Vulkan operation/allocation/dispatch fails, fail closed with an actionable error. Never continue installation or inference on CPU.  
+> 4. CPU model arithmetic and inference are FORBIDDEN. CPU is permitted only for SQLite/file/model-weight I/O, bounded host-RAM staging, tokenization, scheduling/control flow, HTTP/API handling, and text decoding.  
+> 5. Never silently switch to NumPy CPU inference, OpenGL, SwiftShader, or another non-Vulkan compute backend.  
+> 6. This policy applies to development, tests, CI, packaging, installation, launchers, and production runtime for every phase P0–P6. A software-only CI runner does not qualify physical-GPU acceleration.  
 >
-> This block is authoritative and supersedes any older, contradictory, historical, or phase-specific wording elsewhere in this document. Mesa software Vulkan is the required operational fallback when compatible physical Vulkan hardware is absent; it must not be mislabeled as physical-GPU acceleration.
+> This block is authoritative and overrides any older contradictory wording elsewhere in this document. Vulkan is mandatory; Mesa software Vulkan is the only compute fallback, not CPU inference.
 
 # SIFO — A Native AI Platform Built Around SQLite
 
@@ -27,7 +27,7 @@ SIFO is an experimental, local-first AI platform built around a different idea: 
 
 SIFO brings together SQLite-backed model storage, durable SQLite-Git orchestration, a SIFO-native inference path, and a local web interface with direct web and media search. Its long-term direction is a common way to import, validate, manage and execute many kinds of AI models through one coherent platform.
 
-> **Current status (branch `sifo-ai-native-004`):** experimental engineering preview centered on the OLMo 3 1B Stage 4 Instruct reference runtime. The active engineering priority is the Vulkan execution path and bounded SQLite-to-RAM-to-Vulkan streaming. A compatible physical Vulkan GPU is mandatory for model inference whenever one is available; CPU model inference is allowed only on machines without a compatible physical Vulkan GPU. Low VRAM, unsupported Vulkan operators, allocation failures, or runtime errors must never trigger silent CPU inference. SQLite/file I/O, bounded host-RAM staging, tokenization and control flow may remain on the host. Full device-resident tensors and KV-cache, end-to-end Vulkan attention/MLP/logits, and removal of routine inter-operator readbacks are still acceptance work—not completed features. See [Vulkan shader specification](docs/VULKAN-SHADER-SPEC.md) for the implementation gate.
+> **Current status (branch `sifo-ai-native-004`):** experimental engineering preview centered on the OLMo 3 1B Stage 4 Instruct reference runtime. The active engineering priority is the Vulkan execution path and bounded SQLite-to-RAM-to-Vulkan streaming. Vulkan model inference is mandatory on every machine: use a compatible physical Vulkan GPU first, then Mesa Lavapipe/llvmpipe software Vulkan only when no compatible physical GPU exists. If neither Vulkan adapter is usable, fail closed. CPU model inference is forbidden. Low VRAM, unsupported Vulkan operators, allocation failures, or runtime errors must never trigger silent CPU inference. SQLite/file I/O, bounded host-RAM staging, tokenization and control flow may remain on the host. Full device-resident tensors and KV-cache, end-to-end Vulkan attention/MLP/logits, and removal of routine inter-operator readbacks are still acceptance work—not completed features. See [Vulkan shader specification](docs/VULKAN-SHADER-SPEC.md) for the implementation gate.
 
 <p align="center">
   <a href="wiki/Home.md"><strong>Explore the SIFO Wiki</strong></a> ·
@@ -89,7 +89,7 @@ This separation is intentional: model weights do not belong in Git, and the nati
 - **Local AI chat** through SIFO's browser interface.
 - **Configurable generation controls** for temperature, top-p and response length, with up to 1,024 new tokens per response.
 - **SQLite-backed OLMo 3 inference** through SIFO's native runtime.
-- **Vulkan-required model inference** on compatible physical GPUs, with SQLite tensor streaming through bounded host-RAM staging and Vulkan buffers; full GPU-resident transformer execution remains in progress.
+- **Vulkan-required model inference**: physical GPU first, Mesa software Vulkan only when no compatible GPU exists; CPU model inference is forbidden. SQLite tensor streaming uses bounded host-RAM staging and Vulkan buffers; full GPU-resident transformer execution remains in progress.
 - **Direct web, news and Wikipedia search** from the chat interface.
 - **Image, video, music and audio discovery** with separate result views and pagination.
 - **A SIFO-owned HTTP service** with an experimental Ollama-compatible subset for client applications.
@@ -118,7 +118,7 @@ cd sifo-ai-model
 ./install.sh
 ~~~
 
-After successful model verification, the installer starts SIFO and asks your desktop's default browser to open:
+The installer defaults to `SIFO_BACKEND=vulkan`, probes a Vulkan compute adapter, and stops if physical or Mesa software Vulkan cannot initialize. CPU model inference is never enabled. After successful model verification, the installer starts SIFO and asks your desktop's default browser to open:
 
 **http://127.0.0.1:11435/**
 
