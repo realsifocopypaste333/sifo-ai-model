@@ -14,18 +14,22 @@ def test_active_conversation_is_restored_after_reload():
 
 
 
-def test_new_chat_button_always_opens_a_conversation_during_active_requests():
+def test_new_chat_queues_messages_in_their_own_conversation_during_active_requests():
     assert 'id="new" type="button"' in WEB_CHAT_HTML
     start = WEB_CHAT_HTML.index("function fresh(){")
     end = WEB_CHAT_HTML.index("function hideChat(", start)
     handler = WEB_CHAT_HTML[start:end]
     assert "const previousRequestActive=busy" in handler
-    assert "if(busy)return" not in handler
-    assert 'chats.unshift(c);active=c.id;showHidden=false;$("prompt").value="";resize();pendingFiles=[];$("fileInput").value="";renderPendingFiles();save();render()' in handler
-    assert "previous response will continue in its original conversation" in handler.lower()
+    assert "return c" in handler
+    assert "Messages here are queued separately from the active conversation" in handler
+    assert "function queueSend(value)" in WEB_CHAT_HTML
+    assert "sendQueue=sendQueue.then(run,run)" in WEB_CHAT_HTML
+    assert "async function send(value,c,filesToUpload)" in WEB_CHAT_HTML
+    assert "activeRequestConversationId=c.id" in WEB_CHAT_HTML
+    assert "activeRequestConversationId===active" in WEB_CHAT_HTML
+    assert 'if(busy){notify("The previous response is still running' not in WEB_CHAT_HTML
     assert '$("new").onclick=fresh' in WEB_CHAT_HTML
-    assert 'if(busy){notify("The previous response is still running. Your message was not sent; your draft and attachments are still available.");return}' in WEB_CHAT_HTML
-
+    assert '$("form").onsubmit=e=>{e.preventDefault();queueSend($("prompt").value)}' in WEB_CHAT_HTML
 
 def test_chat_removal_only_hides_conversation_data():
     assert "function hideChat(chatId)" in WEB_CHAT_HTML
@@ -185,7 +189,7 @@ def test_chat_ui_renders_partial_assistant_text_before_stream_completion():
     assert "requestAnimationFrame(paintLiveText)" in WEB_CHAT_HTML
     assert 'row.dataset.messageIndex=String(index)' in WEB_CHAT_HTML
     assert 'txt.classList.add("stream-live")' in WEB_CHAT_HTML
-    assert "if(busy&&!c.messages.some(x=>x.streaming))" in WEB_CHAT_HTML
+    assert "if(busy&&activeRequestConversationId===c.id&&!c.messages.some(x=>x.streaming))" in WEB_CHAT_HTML
 
 
 def test_chat_ui_mounts_live_draft_before_network_wait_and_uses_stable_message_identity():
@@ -288,6 +292,7 @@ def test_ai_stop_waits_for_server_cancellation_ack_instead_of_aborting_chat_fetc
     start = WEB_CHAT_HTML.index("async function stopGeneration(){")
     end = WEB_CHAT_HTML.index("function toggleSidebar()", start)
     stop_handler = WEB_CHAT_HTML[start:end]
+    assert 'if(!busy||!activeRequestId||activeRequestConversationId!==active)return;' in stop_handler
     assert 'if(busyLabel==="SEARCH"){stopAccepted=true;if(requestController)requestController.abort();return}' in stop_handler
     assert 'data.accepted===true||data.cancelled===true' in stop_handler
     assert "requestController.abort()" not in stop_handler[stop_handler.index('fetch("/api/cancel"'):]

@@ -13,29 +13,29 @@ class _CompletedQueue:
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_native_launcher_prefers_vulkan_then_cpu_fallback():
+def test_native_launcher_requires_vulkan_without_cpu_fallback():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     startup = (ROOT / "packaging/start.sh").read_text(encoding="utf-8")
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
 
-    assert 'default=os.environ.get("SIFO_BACKEND", "auto")' in cli
-    assert 'choices=("auto", "cpu", "vulkan")' in cli
-    assert "physical Vulkan, then Mesa software Vulkan, then CPU" in cli
-    assert 'BACKEND="auto"' in startup
+    assert 'default=os.environ.get("SIFO_BACKEND", "vulkan")' in cli
+    assert 'choices=("vulkan",)' in cli
+    assert "physical GPU first, Mesa software Vulkan otherwise" in cli
+    assert 'BACKEND="vulkan"' in startup
     assert 'SIFO_BACKEND || true' in startup
-    assert 'Backend policy: physical Vulkan' in startup
-    assert 'SIFO_BACKEND="${SIFO_BACKEND:-auto}"' in installer
-    assert 'auto|cpu|vulkan) ;;' in installer
-    assert 'auto|cpu|vulkan) ;;' in startup
-    assert "CPU inference fallback enabled" in installer
+    assert 'Backend policy: REQUIRED Vulkan' in startup
+    assert 'SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"' in installer
+    assert 'vulkan) ;;' in installer
+    assert 'vulkan) ;;' in startup
+    assert "CPU inference fallback enabled" not in installer
     assert "CPU fallback on memory" not in startup
-    assert "SIFO_REQUIRE_VULKAN" not in installer
+    assert "SIFO_REQUIRE_VULKAN=1" in installer
     assert 'export SIFO_BACKEND' in installer
     assert '$ROOT[import,inference,vulkan,websearch,attachments]' in installer
     assert "free-VRAM" in installer
     assert 'model_cache_bypasses' in cli
     assert 'Vulkan selected but the startup smoke test produced no GPU dispatch' in cli
-    assert "CPU fallback chat path verified" in cli
+    assert "CPU fallback chat path verified" not in cli
     executor = (ROOT / "src/sifo/runtime/ollama_native_executor.py").read_text(encoding="utf-8")
     assert "auto_fallback_to_cpu" not in executor
     assert "retrying this request" not in executor
@@ -44,7 +44,7 @@ def test_native_launcher_prefers_vulkan_then_cpu_fallback():
     assert '128 MiB default, capped by hardware limits' in installer
 
 
-def test_native_auto_selects_vulkan_without_benchmarking_or_cpu_speed_fallback(monkeypatch):
+def test_native_vulkan_selects_without_cpu_speed_fallback(monkeypatch):
     import sys
     import types
     from sifo.cli import _select_olmo3_backend
@@ -71,7 +71,7 @@ def test_native_auto_selects_vulkan_without_benchmarking_or_cpu_speed_fallback(m
         profile=types.SimpleNamespace(hidden_size=2048),
     )
     logs = []
-    selected, report = _select_olmo3_backend(model, "auto", log=logs.append)
+    selected, report = _select_olmo3_backend(model, "vulkan", log=logs.append)
     assert selected is backend
     assert report["selected"] is True
     assert report["weight_mode"] == "resident"
@@ -105,7 +105,7 @@ def test_forced_vulkan_skips_auto_benchmark(monkeypatch):
         model, "vulkan", log=lambda _: None
     )
     assert selected is backend
-    assert report["reason"] == "vulkan_forced_full_resident_weights"
+    assert report["reason"] == "vulkan_required_full_resident_weights"
 
 
 def test_forced_vulkan_streams_weights_when_full_model_does_not_fit(monkeypatch):
@@ -140,12 +140,12 @@ def test_forced_vulkan_streams_weights_when_full_model_does_not_fit(monkeypatch)
     )
     assert selected is backend
     assert report["selected"] is True
-    assert report["reason"] == "vulkan_forced_streaming_weights"
+    assert report["reason"] == "vulkan_required_streaming_weights"
     assert report["weight_mode"] == "streamed"
     assert backend.closed is False
 
 
-def test_auto_streams_weights_on_vulkan_when_gpu_cache_is_too_small(monkeypatch):
+def test_vulkan_streams_weights_when_gpu_cache_is_too_small(monkeypatch):
     import sys
     import types
 
@@ -172,9 +172,9 @@ def test_auto_streams_weights_on_vulkan_when_gpu_cache_is_too_small(monkeypatch)
         projection_weight_format="int8",
         device_projection_cache_bytes_int8=101,
     )
-    selected, report = _select_olmo3_backend(model, "auto", log=lambda _: None)
+    selected, report = _select_olmo3_backend(model, "vulkan", log=lambda _: None)
     assert selected is backend
-    assert report["reason"] == "vulkan_auto_streaming_weights"
+    assert report["reason"] == "vulkan_required_streaming_weights"
     assert report["weight_mode"] == "streamed"
     assert backend.closed is False
 
@@ -184,12 +184,12 @@ def test_legacy_gguf_gpu_layer_default_is_unchanged():
     assert 'model_serve_gguf.add_argument("--gpu-layers", default="auto")' in cli
 
 
-def test_installer_probes_real_vulkan_adapter_without_installing_drivers():
+def test_installer_requires_vulkan_and_fails_closed_without_inference_fallback():
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
     assert 'WGPU_BACKEND_TYPE=Vulkan' in installer
     assert 'from sifo.runtime.vulkan_backend import VulkanComputeBackend' in installer
-    assert 'SIFO_REQUIRE_VULKAN' not in installer
-    assert "CPU inference fallback enabled" in installer
+    assert 'SIFO_REQUIRE_VULKAN=1' in installer
+    assert "CPU inference fallback enabled" not in installer
     assert 'sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools' in installer
     assert 'apt-get install' not in installer
 
@@ -531,10 +531,10 @@ def test_vulkan_cache_budget_distinguishes_discrete_integrated_and_software_adap
     assert _adapter_memory_profile(unknown) == ("Other", False, 1280)
 
 
-def test_olmo3_standalone_generation_defaults_to_hardware_auto_fallback():
+def test_olmo3_standalone_generation_defaults_to_required_vulkan():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     compact_cli = "".join(cli.split())
-    assert 'generate_olmo3.add_argument("--backend",choices=("auto","cpu","vulkan"),default=os.environ.get("SIFO_BACKEND","auto")' in compact_cli
+    assert 'generate_olmo3.add_argument("--backend",choices=("vulkan",),default=os.environ.get("SIFO_BACKEND","vulkan")' in compact_cli
 
 
 def test_vulkan_backend_rejects_software_adapter_by_default():
@@ -1200,7 +1200,7 @@ def test_requested_vulkan_fails_closed_when_adapter_initialization_fails(monkeyp
     module.VulkanComputeBackend = BrokenBackend
     monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
 
-    with pytest.raises(RuntimeError, match="explicitly required but no usable Vulkan adapter"):
+    with pytest.raises(RuntimeError, match="Vulkan is mandatory for SIFO model inference"):
         _select_olmo3_backend(
             types.SimpleNamespace(), "vulkan", log=lambda _: None
         )
@@ -1249,7 +1249,7 @@ def test_require_vulkan_diagnostic_mode_fails_closed_instead_of_falling_back(mon
     monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
     monkeypatch.setenv("SIFO_REQUIRE_VULKAN", "1")
 
-    with pytest.raises(RuntimeError, match="explicitly required"):
+    with pytest.raises(RuntimeError, match="Vulkan is mandatory"):
         _select_olmo3_backend(
             types.SimpleNamespace(), "vulkan", log=lambda _: None
         )
@@ -1260,11 +1260,11 @@ def test_require_vulkan_rejects_explicit_cpu_backend(monkeypatch):
     from sifo.cli import _select_olmo3_backend
 
     monkeypatch.setenv("SIFO_REQUIRE_VULKAN", "1")
-    with pytest.raises(RuntimeError, match="conflicts with --backend cpu"):
+    with pytest.raises(ValueError, match="Vulkan-only"):
         _select_olmo3_backend(object(), "cpu", log=lambda _: None)
 
 
-def test_require_vulkan_skips_auto_benchmark_and_keeps_forced_gpu(monkeypatch):
+def test_require_vulkan_selects_vulkan_without_auto_or_cpu_modes(monkeypatch):
     import sys
     import types
     from sifo.cli import _select_olmo3_backend
@@ -1292,17 +1292,17 @@ def test_require_vulkan_skips_auto_benchmark_and_keeps_forced_gpu(monkeypatch):
     )
 
     selected, report = _select_olmo3_backend(
-        model, "auto", log=lambda _: None
+        model, "vulkan", log=lambda _: None
     )
     assert selected is backend
-    assert report["reason"] == "vulkan_forced_full_resident_weights"
+    assert report["reason"] == "vulkan_required_full_resident_weights"
     assert backend.closed is False
 
 def test_vulkan_dispatch_failure_never_restarts_olmo3_graph_on_cpu():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     assert "retrying on CPU" not in cli
     assert "graph.auto_fallback_to_cpu" not in cli
-    assert "later shader/dispatch failures remain" in cli
+    assert "Vulkan is mandatory for SIFO model inference" in cli
     assert "bounded weight tiles through Vulkan buffers" in cli
 
 
@@ -1493,58 +1493,30 @@ def test_drm_vram_probe_prefers_exact_device_id(monkeypatch, tmp_path):
         "adapter_type": "DiscreteGpu",
     }) == (4 * 1024**3, 3 * 1024**3, f"drm:{device_path}")
 
-def test_explicit_cpu_inference_is_rejected_when_vulkan_adapter_is_available(monkeypatch):
+def test_cpu_inference_modes_are_rejected_regardless_of_adapter_state(monkeypatch):
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    with pytest.raises(ValueError, match="Vulkan-only"):
+        _select_olmo3_backend(object(), "cpu", log=lambda _: None)
+
+
+def test_vulkan_inference_fails_closed_when_probe_is_unsafe(monkeypatch):
     import sys
     import types
     import pytest
     from sifo.cli import _select_olmo3_backend
 
-    class Backend:
-        closed = False
-        def close(self):
-            self.closed = True
-
-    backend = Backend()
     module = types.ModuleType("sifo.runtime.vulkan_backend")
-    module.VulkanComputeBackend = lambda: backend
-    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
 
-    with pytest.raises(RuntimeError, match="only permitted when neither physical nor Mesa"):
-        _select_olmo3_backend(object(), "cpu", log=lambda _: None)
-    assert backend.closed is True
-
-
-def test_explicit_cpu_inference_is_rejected_when_no_vulkan_adapter_exists(monkeypatch):
-    import sys
-    import types
-    from sifo.cli import _select_olmo3_backend
-
-    module = types.ModuleType("sifo.runtime.vulkan_backend")
-    def no_adapter():
-        raise RuntimeError("no Vulkan adapter was returned")
-    module.VulkanComputeBackend = no_adapter
-    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
-
-    backend, report = _select_olmo3_backend(object(), "cpu", log=lambda _: None)
-    assert backend is None
-    assert report["reason"] == "cpu_fallback_no_usable_vulkan_adapter"
-
-
-def test_explicit_cpu_inference_fails_closed_when_vulkan_probe_is_unsafe(monkeypatch):
-    import sys
-    import types
-    from sifo.cli import _select_olmo3_backend
-
-    module = types.ModuleType("sifo.runtime.vulkan_backend")
     def unsafe_probe():
         raise RuntimeError("software adapter selected")
+
     module.VulkanComputeBackend = unsafe_probe
     monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
 
-    backend, report = _select_olmo3_backend(object(), "cpu", log=lambda _: None)
-    assert backend is None
-    assert report["reason"] == "cpu_fallback_no_usable_vulkan_adapter"
-    assert "software adapter selected" in report["fallback_cause"]
+    with pytest.raises(RuntimeError, match="Vulkan is mandatory"):
+        _select_olmo3_backend(object(), "vulkan", log=lambda _: None)
 
 
 
@@ -1936,52 +1908,27 @@ def test_vulkan_adapter_selection_rejects_non_mesa_software_fallback():
 
 def test_legacy_generate_cli_never_falls_back_to_cpu_model_arithmetic():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
-    assert 'generate.add_argument("--backend", choices=["auto", "vulkan"]' in cli
+    assert 'generate.add_argument("--backend", choices=["vulkan"]' in cli
     assert "Vulkan unavailable; using CPU matmul" not in cli
     assert "CPU model-arithmetic fallback is disabled" in cli
 
 
-def test_auto_backend_uses_cpu_only_when_vulkan_initialization_fails(monkeypatch):
-    import sys
-    import types
-    from sifo.cli import _select_olmo3_backend
-
-    module = types.ModuleType("sifo.runtime.vulkan_backend")
-
-    def unavailable():
-        raise RuntimeError("no Vulkan adapter was returned")
-
-    module.VulkanComputeBackend = unavailable
-    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
-    logs = []
-    backend, report = _select_olmo3_backend(
-        object(), "auto", log=logs.append
-    )
-    assert backend is None
-    assert report["reason"] == "cpu_fallback_no_usable_vulkan_adapter"
-    assert report["weight_mode"] == "SQLite-streamed CPU"
-    assert any("NumPy CPU inference graph" in line for line in logs)
-
-
-def test_explicit_cpu_backend_is_rejected_when_vulkan_is_available(monkeypatch):
-    import sys
-    import types
+def test_auto_and_cpu_backend_modes_are_rejected(monkeypatch):
     import pytest
     from sifo.cli import _select_olmo3_backend
 
-    class FakeBackend:
-        adapter_info = {"adapter_type": "DiscreteGpu"}
-        capability_info = {"backend": "Vulkan"}
-        def close(self):
-            self.closed = True
-
-    backend = FakeBackend()
-    module = types.ModuleType("sifo.runtime.vulkan_backend")
-    module.VulkanComputeBackend = lambda: backend
-    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
-    with pytest.raises(RuntimeError, match="only permitted when neither physical nor Mesa"):
+    with pytest.raises(ValueError, match="Vulkan-only"):
+        _select_olmo3_backend(object(), "auto", log=lambda _: None)
+    with pytest.raises(ValueError, match="Vulkan-only"):
         _select_olmo3_backend(object(), "cpu", log=lambda _: None)
-    assert backend.closed
+
+
+def test_explicit_cpu_backend_is_rejected_even_when_vulkan_is_available(monkeypatch):
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    with pytest.raises(ValueError, match="Vulkan-only"):
+        _select_olmo3_backend(object(), "cpu", log=lambda _: None)
 
 
 def test_explicit_vulkan_never_falls_back_to_cpu(monkeypatch):
@@ -1995,7 +1942,7 @@ def test_explicit_vulkan_never_falls_back_to_cpu(monkeypatch):
         RuntimeError("no Vulkan adapter was returned")
     )
     monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
-    with pytest.raises(RuntimeError, match="explicitly required"):
+    with pytest.raises(RuntimeError, match="Vulkan is mandatory"):
         _select_olmo3_backend(object(), "vulkan", log=lambda _: None)
 
 
@@ -2008,7 +1955,7 @@ def test_olmo3_cli_backend_options_are_not_registered_twice():
         cwd=ROOT, text=True, capture_output=True, check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert "--backend {auto,cpu,vulkan}" in result.stdout
+    assert "--backend {vulkan}" in result.stdout
 
 
 def test_vulkan_weight_cache_eviction_preserves_accounting_when_destroy_fails():
@@ -2107,3 +2054,26 @@ def test_vulkan_model_weight_demotion_preserves_accounting_when_destroy_fails():
     assert backend._model_cache_policy[("model-a:vocab", "bfloat16")] == (8, False)
     assert backend._bind_group_cache == {}
 
+
+
+
+def test_native_backend_fails_closed_when_required_vulkan_cannot_initialize(monkeypatch):
+    import sys
+    import types
+    import pytest
+    from sifo.cli import _select_olmo3_backend
+
+    module = types.ModuleType("sifo.runtime.vulkan_backend")
+
+    def unavailable():
+        raise RuntimeError("no Vulkan adapter")
+
+    module.VulkanComputeBackend = unavailable
+    monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
+    model = types.SimpleNamespace(projection_weight_format="int8")
+
+    with pytest.raises(RuntimeError, match="Vulkan is mandatory"):
+        _select_olmo3_backend(model, "vulkan", log=lambda _: None)
+
+    with pytest.raises(ValueError, match="Vulkan-only"):
+        _select_olmo3_backend(model, "auto", log=lambda _: None)

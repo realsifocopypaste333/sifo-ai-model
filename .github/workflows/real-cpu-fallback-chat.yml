@@ -4,6 +4,16 @@ on:
   push:
     branches:
       - sifo-ai-native-004
+  pull_request:
+    branches:
+      - sifo-ai-native-004
+    paths:
+      - ".github/workflows/real-cpu-fallback-chat.yml"
+      - "pyproject.toml"
+      - "src/sifo/cli.py"
+      - "src/sifo/runtime/**"
+      - "src/sifo/importers/**"
+      - "tests/test_vulkan_defaults.py"
   workflow_dispatch:
 
 permissions:
@@ -16,16 +26,14 @@ jobs:
     env:
       SIFO_HOME: /tmp/sifo-no-vulkan-home
       WGPU_BACKEND_TYPE: Vulkan
-      # Hide all Vulkan ICDs and prove required-Vulkan inference fails closed.
-      # CPU model arithmetic is intentionally not an allowed production fallback.
+      # Point both loader variables at a deliberately nonexistent ICD manifest.
+      # This proves required-Vulkan inference fails closed instead of using CPU.
       VK_ICD_FILENAMES: /tmp/sifo-no-vulkan-icd.json
       VK_DRIVER_FILES: /tmp/sifo-no-vulkan-icd.json
       SIFO_REQUIRE_VULKAN: "1"
     steps:
-      - name: Check out selected branch
+      - name: Check out selected commit
         uses: actions/checkout@v4
-        with:
-          ref: sifo-ai-native-004
       - name: Install SIFO native inference dependencies
         run: |
           python -m pip install --upgrade pip
@@ -36,8 +44,12 @@ jobs:
             --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
             --download-cache "$SIFO_HOME/downloads/huggingface"
       - name: Assert missing Vulkan fails closed
+        shell: bash
         run: |
           set -o pipefail
+          test ! -e "$VK_ICD_FILENAMES"
+          test ! -e "$VK_DRIVER_FILES"
+
           set +e
           python -u -m sifo.cli model-generate-olmo3 \
             --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
@@ -45,16 +57,22 @@ jobs:
             --max-tokens 2 \
             --context-tokens 128 \
             --tensor-cache-mib 8 \
-            --backend auto \
+            --backend vulkan \
             --profile-json "$RUNNER_TEMP/sifo-no-vulkan-profile.json" \
             2>&1 | tee "$RUNNER_TEMP/sifo-no-vulkan.log"
-          status=\${PIPESTATUS[0]}
+          status=${PIPESTATUS[0]}
           set -e
-          if [ "$status" -eq 0 ]; then
+
+          if [[ "$status" -eq 0 ]]; then
             echo "Expected required-Vulkan inference to fail when all Vulkan ICDs are hidden."
             exit 1
           fi
-          grep -F "Vulkan was explicitly required but no usable Vulkan adapter could be initialized:" "$RUNNER_TEMP/sifo-no-vulkan.log"
+
+          if ! grep -Fq "Vulkan is mandatory for SIFO model inference." "$RUNNER_TEMP/sifo-no-vulkan.log"; then
+            echo "Inference failed, but not with the expected fail-closed Vulkan diagnostic."
+            exit 1
+          fi
+
           if grep -F "selecting the NumPy CPU inference graph" "$RUNNER_TEMP/sifo-no-vulkan.log"; then
             echo "Forbidden CPU arithmetic fallback was attempted."
             exit 1
@@ -65,7 +83,7 @@ jobs:
         with:
           name: sifo-no-vulkan-fail-closed
           path: |
-            \${{ runner.temp }}/sifo-no-vulkan.log
-            \${{ runner.temp }}/sifo-no-vulkan-profile.json
+            ${{ runner.temp }}/sifo-no-vulkan.log
+            ${{ runner.temp }}/sifo-no-vulkan-profile.json
           if-no-files-found: warn
           retention-days: 7

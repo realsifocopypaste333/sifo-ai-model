@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from math import prod
-from threading import RLock
+from threading import Condition, RLock
 from typing import Any
 
 import numpy as np
@@ -133,7 +133,13 @@ class DeviceTensorFactory:
         self._on_allocate = on_allocate
         self._on_release = on_release
         self._lock = RLock()
+        self._condition = Condition(self._lock)
+        # Serialize queue uploads without holding the factory state lock. This
+        # lets close() close admission immediately, then wait on upload leases.
+        self._upload_lock = RLock()
         self._closed = False
+        self._closing = False
+        self._inflight_uploads = 0
         self._live_tensors: dict[int, DeviceTensor] = {}
 
     def _wait_for_queue(self) -> None:
@@ -145,12 +151,15 @@ class DeviceTensorFactory:
             )
         wait()
 
-    def _check_open(self) -> None:
-        if self._closed:
+    def _check_open(self, *, allow_closing: bool = False) -> None:
+        if self._closed or (self._closing and not allow_closing):
             raise DeviceTensorError("device tensor factory has been closed")
 
-    def empty(self, shape: tuple[int, ...], dtype: Any = np.float32, *, label: str = "") -> DeviceTensor:
-        self._check_open()
+    def empty(
+        self, shape: tuple[int, ...], dtype: Any = np.float32, *,
+        label: str = "", _allow_closing: bool = False,
+    ) -> DeviceTensor:
+        self._check_open(allow_closing=_allow_closing)
         shape = tuple(int(d) for d in shape)
         dtype = np.dtype(dtype)
         if not shape or any(d <= 0 for d in shape):
@@ -174,7 +183,7 @@ class DeviceTensorFactory:
         buffer = None
         try:
             with self._lock:
-                self._check_open()
+                self._check_open(allow_closing=_allow_closing)
                 buffer = self.device.create_buffer(
                     size=allocation_nbytes,
                     usage=usage,
@@ -216,19 +225,35 @@ class DeviceTensorFactory:
             raise
 
     def upload(self, values: Any, *, label: str = "") -> DeviceTensor:
-        self._check_open()
-        array = np.ascontiguousarray(values)
-        if array.ndim == 0 or array.dtype.kind not in "fiu":
-            raise DeviceTensorError("upload requires a non-scalar numeric array")
-        tensor = self.empty(tuple(array.shape), array.dtype, label=label)
+        # Claim an operation lease before doing any work. Shutdown closes the
+        # admission gate, then waits for accepted uploads to finish before it
+        # snapshots or retires tensors. The lease covers allocation and the
+        # queue write, not merely tensor registration.
+        with self._condition:
+            self._check_open()
+            self._inflight_uploads += 1
+        tensor = None
         try:
-            with self._lock:
-                self._check_open()
+            array = np.ascontiguousarray(values)
+            if array.ndim == 0 or array.dtype.kind not in "fiu":
+                raise DeviceTensorError("upload requires a non-scalar numeric array")
+            tensor = self.empty(
+                tuple(array.shape), array.dtype, label=label, _allow_closing=True
+            )
+            # Keep queue writes serialized, but do not hold the factory state
+            # lock here: close() must be able to close upload admission while
+            # an accepted write is in flight, then wait for its operation lease.
+            with self._upload_lock:
                 self.queue.write_buffer(tensor.buffer, 0, array.tobytes(order="C"))
             return tensor
         except Exception:
-            tensor.close()
+            if tensor is not None:
+                tensor.close()
             raise
+        finally:
+            with self._condition:
+                self._inflight_uploads -= 1
+                self._condition.notify_all()
 
     def readback(self, tensor: DeviceTensor) -> np.ndarray:
         """Explicitly copy a tensor to host memory; never called implicitly.
@@ -249,9 +274,17 @@ class DeviceTensorFactory:
         # Stop new allocations while not holding the factory lock across queue
         # waits or tensor callbacks. This avoids lock inversion with a caller
         # concurrently closing an individual tensor.
-        with self._lock:
+        with self._condition:
+            # Serialize concurrent shutdown callers. A caller arriving while
+            # another close is in progress waits for its outcome; if that
+            # attempt failed and reopened the factory, it may retry.
+            while self._closing:
+                self._condition.wait()
             if self._closed:
                 return
+            self._closing = True
+            while self._inflight_uploads:
+                self._condition.wait()
             self._closed = True
             live_tensors = tuple(self._live_tensors.values())
         # Acquire every live tensor lease before waiting for the queue. A
@@ -277,8 +310,10 @@ class DeviceTensorFactory:
         except Exception:
             # A failed completion wait (or failed lease acquisition) proves
             # nothing about queue idleness. No tensor has been retired yet.
-            with self._lock:
+            with self._condition:
                 self._closed = False
+                self._closing = False
+                self._condition.notify_all()
             raise
         else:
             # A buffer destroy can fail partway through shutdown. Continue
@@ -312,7 +347,10 @@ class DeviceTensorFactory:
         if retirement_failed or release_failed:
             # Failed buffers or accounting callbacks remain registered and may
             # be retried. Successfully retired handles have been removed.
-            with self._lock:
+            with self._condition:
                 self._closed = False
+        with self._condition:
+            self._closing = False
+            self._condition.notify_all()
         if first_error is not None:
             raise first_error
