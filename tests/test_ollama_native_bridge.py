@@ -3039,3 +3039,189 @@ def test_wikipro_auto_retry_is_off_by_default_and_never_used_for_streaming(monke
     assert not _wikipro_auto_retry_enabled(
         "/api/chat", {"stream": True}, plan
     )
+
+
+def _wikipro_unicode_regression_article(nav_rows: str) -> str:
+    section = (
+        "This section records the information available in the supplied material. "
+        "It separates documented context from details that remain unresolved and "
+        "does not turn the structural test into a claim of factual verification."
+    )
+    return (
+        "# Straße\n\n"
+        "This article provides a compact structural regression fixture. "
+        "A second sentence explains that headings may contain Unicode and repeat.\n\n"
+        "| Field | Details |\n|---|---|\n| Scope | Unicode and duplicate heading anchors |\n\n"
+        '<nav align="right">\n'
+        "| Contents | Section |\n|---|---|\n"
+        + nav_rows
+        + "\n</nav>\n\n"
+        "## Straße\n\n" + section + "\n\n"
+        "## ＡＢＣ\n\n" + section + "\n\n"
+        "## ＡＢＣ\n\n" + section + "\n\n"
+        "## Déjà vu & 日本語\n\n" + section + "\n\n"
+        "## Sources and limitations\n\n" + section
+    )
+
+
+def test_wikipro_audit_matches_browser_unicode_and_duplicate_heading_ids():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    article = _wikipro_unicode_regression_article(
+        "| 01 | [Name](#straße-1) |\n"
+        "| 02 | [Full width](#abc) |\n"
+        "| 03 | [Repeated](#abc-1) |\n"
+        "| 04 | [Mixed language](#déjà-vu-日本語) |\n"
+        "| 05 | [Sources](#sources-and-limitations) |"
+    )
+    result = _verify_answer_format(article, {
+        "intent": "definition",
+        "format_profile": "wikipro",
+    })
+    assert result["status"] == "passed", result["warnings"]
+    assert result["table_of_contents_rows"] == 5
+    assert result["checks"]["wikipro_table_of_contents_links_resolve"] is True
+
+
+def test_wikipro_audit_rejects_out_of_order_or_duplicate_toc_anchors():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    correct = (
+        "| 01 | [Name](#straße-1) |\n"
+        "| 02 | [Full width](#abc) |\n"
+        "| 03 | [Repeated](#abc-1) |\n"
+        "| 04 | [Mixed language](#déjà-vu-日本語) |\n"
+        "| 05 | [Sources](#sources-and-limitations) |"
+    )
+    swapped = correct.replace(
+        "| 01 | [Name](#straße-1) |\n| 02 | [Full width](#abc) |",
+        "| 01 | [Full width](#abc) |\n| 02 | [Name](#straße-1) |",
+    )
+    duplicate = correct.replace("#abc-1", "#abc")
+    for nav_rows in (swapped, duplicate):
+        result = _verify_answer_format(
+            _wikipro_unicode_regression_article(nav_rows),
+            {"intent": "definition", "format_profile": "wikipro"},
+        )
+        assert result["status"] == "review_required"
+        assert "broken_wikipro_table_of_contents_links" in result["warnings"]
+
+
+def test_wikipro_audit_ignores_fake_headings_tables_and_nav_inside_backtick_and_tilde_fences():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    section = (
+        "The section contains enough descriptive material to distinguish the real "
+        "article from a fenced code example. It also records the limits of the "
+        "available context without inventing factual claims."
+    )
+    for fence in ("```", "~~~"):
+        article = (
+            "# Article with code examples\n\n"
+            "This article describes the real sections and their evidence. "
+            "A second sentence distinguishes rendered headings from code samples.\n\n"
+            "| Field | Details |\n|---|---|\n| Fixture | Real facts table |\n\n"
+            + fence + "markdown\n"
+            + "| Fake | Table |\n|---|---|\n| Not | Facts |\n"
+            + '<nav align="right">\n'
+            + "| Fake | Contents |\n|---|---|\n"
+            + "| [Fake](#fake) | [Fake](#fake-two) |\n"
+            + "</nav>\n"
+            + "## Fake heading\n"
+            + fence + "\n\n"
+            + "## Background\n\n" + section + "\n\n"
+            + "## Key details\n\n" + section + "\n\n"
+            + "## Significance\n\n" + section + "\n\n"
+            + "## Sources and limitations\n\n" + section
+        )
+        result = _verify_answer_format(article, {
+            "intent": "definition",
+            "format_profile": "wikipro",
+        })
+        assert result["status"] == "review_required"
+        assert "missing_wikipro_table_of_contents" in result["warnings"]
+        assert "missing_wikipro_sections" not in result["warnings"]
+        assert result["table_of_contents_rows"] == 0
+
+
+def test_wikipro_audit_does_not_accept_a_facts_table_or_toc_after_the_first_section():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    article = (
+        "# Article with misplaced contents\n\n"
+        "This article describes the subject with a complete introductory statement. "
+        "A second sentence establishes the scope before the sections begin.\n\n"
+        "## Background\n\n"
+        "The first section is present before the facts table and contents block.\n\n"
+        "| Field | Details |\n|---|---|\n| Subject | Misplaced table |\n\n"
+        '<nav align="right">\n'
+        "| Contents | Section |\n|---|---|\n"
+        "| 01 | [Background](#background) |\n"
+        "| 02 | [Details](#details) |\n"
+        "| 03 | [Sources](#sources-and-limitations) |\n"
+        "| 04 | [Significance](#significance) |\n"
+        "</nav>\n\n"
+        "## Details\n\nThe second section.\n\n"
+        "## Significance\n\nThe third section.\n\n"
+        "## Sources and limitations\n\nThe final section."
+    )
+    result = _verify_answer_format(article, {
+        "intent": "definition",
+        "format_profile": "wikipro",
+    })
+    assert result["status"] == "review_required"
+    assert "missing_wikipro_table_of_contents" in result["warnings"]
+    assert "wikipro_facts_table_not_before_toc" in result["warnings"]
+
+
+def test_wikipro_audit_bounds_an_unclosed_nav_before_the_first_h2():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    article = (
+        "# Article with incomplete nav\n\n"
+        "This article includes a lead with enough context for the structure test. "
+        "A second sentence clarifies where the article begins.\n\n"
+        "| Field | Details |\n|---|---|\n| Status | Table before navigation |\n\n"
+        '<nav align="right">\n'
+        "| Contents | Section |\n|---|---|\n"
+        "| 01 | [Background](#background) |\n\n"
+        "## Background\n\nThe background section remains visible and is not part of the nav.\n\n"
+        "## Key details\n\nThe key details section remains visible.\n\n"
+        "## Significance\n\nThe significance section remains visible.\n\n"
+        "## Sources and limitations\n\nThe final section records evidence limitations."
+    )
+    result = _verify_answer_format(article, {
+        "intent": "definition",
+        "format_profile": "wikipro",
+    })
+    assert result["status"] == "review_required"
+    assert result["heading_count"] == 5
+    assert "missing_wikipro_table_of_contents" in result["warnings"]
+    assert "missing_wikipro_sections" not in result["warnings"]
+
+
+def test_wikipro_fallback_ignores_fake_titles_tables_and_nav_inside_fenced_code():
+    from sifo.runtime.ollama_native_bridge import _wikipro_article_fallback
+
+    fence = chr(96) * 3
+    answer = (
+        fence + "markdown\n"
+        "# Fake code title\n"
+        "| Fake | Facts |\n|---|---|\n| Fake | Row |\n"
+        '<nav align="right">\n'
+        "| Fake | Contents |\n|---|---|\n"
+        "| [Fake](#fake) | [Fake](#fake-two) |\n"
+        "</nav>\n"
+        + fence + "\n\n"
+        "# Actual article title\n\n"
+        "The actual article begins with a sentence grounded in the supplied context. "
+        "A second sentence states the subject and the limits of the available material."
+    )
+    fallback = _wikipro_article_fallback(
+        answer, "Explain the actual article title", "definition"
+    )
+    assert fallback.startswith("# Actual article title")
+    assert "Fake code title" not in fallback
+    assert "Fake Facts" not in fallback
+    assert "[Fake](#fake)" not in fallback
+    assert "| Subject | Actual article title |" in fallback
