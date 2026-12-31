@@ -105,7 +105,7 @@ def test_forced_vulkan_skips_auto_benchmark(monkeypatch):
         model, "vulkan", log=lambda _: None
     )
     assert selected is backend
-    assert report["reason"] == "vulkan_forced_full_resident_weights"
+    assert report["reason"] == "vulkan_required_full_resident_weights"
 
 
 def test_forced_vulkan_streams_weights_when_full_model_does_not_fit(monkeypatch):
@@ -140,7 +140,7 @@ def test_forced_vulkan_streams_weights_when_full_model_does_not_fit(monkeypatch)
     )
     assert selected is backend
     assert report["selected"] is True
-    assert report["reason"] == "vulkan_forced_streaming_weights"
+    assert report["reason"] == "vulkan_required_streaming_weights"
     assert report["weight_mode"] == "streamed"
     assert backend.closed is False
 
@@ -174,7 +174,7 @@ def test_vulkan_streams_weights_when_gpu_cache_is_too_small(monkeypatch):
     )
     selected, report = _select_olmo3_backend(model, "vulkan", log=lambda _: None)
     assert selected is backend
-    assert report["reason"] == "vulkan_auto_streaming_weights"
+    assert report["reason"] == "vulkan_required_streaming_weights"
     assert report["weight_mode"] == "streamed"
     assert backend.closed is False
 
@@ -188,7 +188,7 @@ def test_installer_requires_vulkan_and_fails_closed_without_inference_fallback()
     installer = (ROOT / "packaging/install.sh").read_text(encoding="utf-8")
     assert 'WGPU_BACKEND_TYPE=Vulkan' in installer
     assert 'from sifo.runtime.vulkan_backend import VulkanComputeBackend' in installer
-    assert 'SIFO_REQUIRE_VULKAN' not in installer
+    assert 'SIFO_REQUIRE_VULKAN=1' in installer
     assert "CPU inference fallback enabled" not in installer
     assert 'sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools' in installer
     assert 'apt-get install' not in installer
@@ -531,10 +531,10 @@ def test_vulkan_cache_budget_distinguishes_discrete_integrated_and_software_adap
     assert _adapter_memory_profile(unknown) == ("Other", False, 1280)
 
 
-def test_olmo3_standalone_generation_defaults_to_hardware_auto_fallback():
+def test_olmo3_standalone_generation_defaults_to_required_vulkan():
     cli = (ROOT / "src/sifo/cli.py").read_text(encoding="utf-8")
     compact_cli = "".join(cli.split())
-    assert 'generate_olmo3.add_argument("--backend",choices=("auto","cpu","vulkan"),default=os.environ.get("SIFO_BACKEND","auto")' in compact_cli
+    assert 'generate_olmo3.add_argument("--backend",choices=("vulkan",),default=os.environ.get("SIFO_BACKEND","vulkan")' in compact_cli
 
 
 def test_vulkan_backend_rejects_software_adapter_by_default():
@@ -1295,7 +1295,7 @@ def test_require_vulkan_skips_auto_benchmark_and_keeps_forced_gpu(monkeypatch):
         model, "auto", log=lambda _: None
     )
     assert selected is backend
-    assert report["reason"] == "vulkan_forced_full_resident_weights"
+    assert report["reason"] == "vulkan_required_full_resident_weights"
     assert backend.closed is False
 
 def test_vulkan_dispatch_failure_never_restarts_olmo3_graph_on_cpu():
