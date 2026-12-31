@@ -3180,13 +3180,13 @@ def test_wikipro_audit_rejects_complete_anchor_list_without_required_two_column_
     assert result["checks"]["wikipro_toc_two_column_table_present_when_required"] is False
 
 
-def test_wikipro_toc_is_not_required_below_the_three_h2_renderer_threshold():
+def test_wikipro_audit_keeps_toc_required_for_incomplete_articles():
     from sifo.runtime.ollama_native_bridge import _verify_answer_format
 
     article = (
         "# Short reference article\n\n"
         "This article has a short lead with enough structure to identify its scope. "
-        "A second sentence explains that a contents panel is intentionally omitted.\n\n"
+        "A second sentence explains that the article is intentionally incomplete.\n\n"
         "| Field | Details |\n|---|---|\n| Type | Short test |\n\n"
         "## Background\n\nContext.\n\n"
         "## Sources and limitations\n\nEvidence limits."
@@ -3196,5 +3196,5 @@ def test_wikipro_toc_is_not_required_below_the_three_h2_renderer_threshold():
         "format_profile": "wikipro",
         "variation": {"depth": "balanced"},
     })
-    assert result["table_of_contents_required"] is False
-    assert "missing_wikipro_table_of_contents" not in result["warnings"]
+    assert result["table_of_contents_required"] is True
+    assert "missing_wikipro_table_of_contents" in result["warnings"]
