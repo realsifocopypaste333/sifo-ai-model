@@ -42,9 +42,24 @@ def _wikipro_article_fallback(
 ) -> str:
     """Render a safe, evidence-limited WikiPro article when model repair still misses the schema."""
     sources = tuple(sources)
-    raw = re.sub(r"<nav\b[^>]*>.*?</nav>", "", str(answer or ""), flags=re.I | re.S)
-    title_match = re.search(r"(?m)^#\s+(.+?)\s*$", raw)
-    title = title_match.group(1).strip() if title_match else ""
+    raw_lines = str(answer or "").splitlines()
+    nav_blocks = _markdown_nav_blocks(raw_lines)
+    removed_lines: set[int] = set()
+    for block in nav_blocks:
+        removed_lines.update(range(block["start"], block["end"] + 1))
+        if block["stray_close"] is not None:
+            removed_lines.add(block["stray_close"])
+    article_lines = [
+        line for index, line in enumerate(raw_lines)
+        if index not in removed_lines
+    ]
+    lines, _fence_count, _unclosed_fence = _markdown_visible_lines(article_lines)
+    title = ""
+    for line in lines:
+        title_match = re.match(r"^ {0,3}#\s+(.+?)\s*#*\s*$", line)
+        if title_match:
+            title = title_match.group(1).strip()
+            break
     if not title:
         title = re.sub(
             r"(?i)^(?:who is|who was|what is|where is|why does|tell me about|"
@@ -63,19 +78,17 @@ def _wikipro_article_fallback(
 
     lines = raw.splitlines()
     table_lines: list[str] = []
-    for index in range(len(lines) - 1):
-        if "|" not in lines[index] or not re.match(
-            r"^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$", lines[index + 1]
-        ):
+    for table_index, columns in _markdown_table_blocks(lines):
+        if columns != 2:
             continue
-        candidate = [lines[index].strip(), lines[index + 1].strip()]
-        cursor = index + 2
+        candidate: list[str] = []
+        cursor = table_index
         while cursor < len(lines) and "|" in lines[cursor] and lines[cursor].strip():
             candidate.append(lines[cursor].strip())
             cursor += 1
-        if all(len(row.strip("|").split("|")) == 2 for row in candidate):
+        if len(candidate) >= 3:
             table_lines = candidate
-        break
+            break
 
     prose_lines = [
         line.strip() for line in lines
