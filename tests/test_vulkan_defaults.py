@@ -1955,7 +1955,7 @@ def test_olmo3_cli_backend_options_are_not_registered_twice():
         cwd=ROOT, text=True, capture_output=True, check=False,
     )
     assert result.returncode == 0, result.stderr
-    assert "--backend {auto,cpu,vulkan}" in result.stdout
+    assert "--backend {vulkan}" in result.stdout
 
 
 def test_vulkan_weight_cache_eviction_preserves_accounting_when_destroy_fails():
