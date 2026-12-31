@@ -42,7 +42,7 @@ def _wikipro_markdown_heading_slug(value: Any) -> str:
         char for char in normalized
         if unicodedata.category(char)[0] in {"L", "N"} or char in "_ -"
     )
-    return re.sub(r"\s+", "-", slug.strip())
+    return re.sub(r"\s+", "-", slug.strip()) or "section"
 
 
 def _wikipro_article_fallback(
@@ -2317,7 +2317,7 @@ def _verify_answer_format(
             continue
         if in_markdown_fence:
             continue
-        match = re.match(r"^(#{1,6})\\s+(.+)$", line)
+        match = re.match(r"^(#{1,6})\s+(.+)$", line)
         if match:
             markdown_headings.append(
                 (line_index, len(match.group(1)), match.group(2))
@@ -2327,7 +2327,7 @@ def _verify_answer_format(
         for line_index, level, _heading in markdown_headings
     ]
     first_content = next((line for line in lines if line.strip()), "")
-    has_title = bool(re.match(r"^#\\s+\\S", first_content))
+    has_title = bool(re.match(r"^#\s+\S", first_content))
     h1_count = sum(1 for _index, level, _heading in markdown_headings if level == 1)
     has_markdown_table = _has_markdown_table(lines)
     h2_headings = [
