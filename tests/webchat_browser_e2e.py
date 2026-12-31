@@ -351,6 +351,11 @@ def test_new_chat_queues_during_active_stream_without_sharing_history():
                 expect(page.locator("#messages .msg")).to_have_count(0)
                 page.locator("#prompt").fill(second_prompt)
                 page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                # The handler deliberately holds the first stream open until the
+                # browser has observed its first fragment. Release it now so the
+                # serialized send queue can complete the first turn and dispatch
+                # the second conversation within this test.
+                server.continue_stream.set()
 
                 deadline = time.monotonic() + 10
                 while len(server.requests) < 2 and time.monotonic() < deadline:
@@ -497,6 +502,9 @@ def test_new_chat_replaces_idle_active_conversation_and_persists_after_reload():
                 page = browser.new_page()
                 page.add_init_script(
                     """(() => {
+                        // add_init_script runs on every navigation, including reload.
+                        // Seed only once so reload verifies the app's persisted active ID.
+                        if (localStorage.getItem("__sifo-webchat-e2e-seeded") === "1") return;
                         const oldId = "known-old-conversation";
                         localStorage.setItem("sifo-webchat-v1", JSON.stringify([{
                             id: oldId,
@@ -508,6 +516,7 @@ def test_new_chat_replaces_idle_active_conversation_and_persists_after_reload():
                             ]
                         }]));
                         localStorage.setItem("sifo-webchat-active-v1", oldId);
+                        localStorage.setItem("__sifo-webchat-e2e-seeded", "1");
                         localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
                             autoWebSearch: false,
                             memoryEnabled: false,
