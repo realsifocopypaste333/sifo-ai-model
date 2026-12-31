@@ -507,6 +507,51 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
   function md(source){
    const lines=String(source??"").replace(/\r\n?/g,"\n").split("\n");
+   // Build a navigable contents block for structured WikiPro articles when the
+   // model omitted its explicit <nav>. This is presentation-only: it never
+   // creates article sections or changes the supplied answer text.
+   let inArticleFence=false,hasArticleTitle=false,hasExplicitToc=false;
+   const articleHeadings=[],articleFence=String.fromCharCode(96).repeat(3);
+   for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
+    const candidate=lines[lineIndex];
+    if(candidate.startsWith(articleFence)){
+     inArticleFence=!inArticleFence;continue;
+    }
+    if(inArticleFence)continue;
+    if(/^#\s+\S/.test(candidate.trim()))hasArticleTitle=true;
+    if(/^<nav\s+align=(["'])right\1\s*>$/i.test(candidate.trim())){
+     const closeIndex=lines.findIndex((value,index)=>index>lineIndex&&/^<\/nav>\s*$/i.test(value.trim()));
+     if(closeIndex>lineIndex)hasExplicitToc=true;
+    }
+    const heading=candidate.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
+    if(heading){
+     const title=heading[2].trim();
+     const baseSlug=title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
+     articleHeadings.push({level:heading[1].length,title,lineIndex,baseSlug});
+    }
+   }
+   if(hasArticleTitle&&!hasExplicitToc&&articleHeadings.filter(item=>item.level===2).length>=3){
+    // Mirror the parser's heading-ID de-duplication across every heading level.
+    const usedSlugs=new Set();
+    for(const item of articleHeadings){
+     let slug=item.baseSlug,suffix=1;
+     while(usedSlugs.has(slug)){slug=item.baseSlug+"-"+suffix++}
+     usedSlugs.add(slug);
+     item.slug=slug;
+    }
+    const tocRows=articleHeadings.filter(item=>item.level===2).map((item,index)=>
+     "| "+String(index+1).padStart(2,"0")+" | ["+item.title.replace(/[|\]]/g,"—")+"]( #"+item.slug+" ) |"
+      .replace("]( #","](#").replace(" ) |",") |")
+    );
+    const firstSectionLine=articleHeadings.find(item=>item.level===2).lineIndex;
+    const generatedNav=[
+     '<nav align="right">',"",
+     "| Contents | Section |","|---|---|",
+     ...tocRows,"",
+     "</nav>",""
+    ];
+    lines.splice(firstSectionLine,0,...generatedNav);
+   }
    const output=[];
    let paragraph=[],list=null,codeLines=null;
    const inline=value=>{
