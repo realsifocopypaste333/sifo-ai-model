@@ -31,6 +31,14 @@ def test_new_chat_queues_messages_in_their_own_conversation_during_active_reques
     assert '$("new").onclick=fresh' in WEB_CHAT_HTML
     assert '$("form").onsubmit=e=>{e.preventDefault();queueSend($("prompt").value)}' in WEB_CHAT_HTML
 
+
+def test_new_chat_empty_state_hides_and_clears_previous_message_dom():
+    assert ".welcome[hidden],.messages[hidden]{display:none!important}" in WEB_CHAT_HTML
+    render_start = WEB_CHAT_HTML.index("function render(){")
+    render_end = WEB_CHAT_HTML.index("function fresh(){", render_start)
+    empty_state = WEB_CHAT_HTML[render_start:render_end]
+    assert 'w.hidden=false;m.hidden=true;m.replaceChildren()' in empty_state
+
 def test_chat_removal_only_hides_conversation_data():
     assert "function hideChat(chatId)" in WEB_CHAT_HTML
     assert "c.hidden=true" in WEB_CHAT_HTML
