@@ -286,9 +286,9 @@ def test_chromium_generates_right_aligned_wikipro_toc_when_article_omits_nav():
                 expect(nav).to_be_visible(timeout=10000)
                 expect(nav.locator("a[href^='#']")).to_have_count(5)
                 assert page.locator("#messages .msg.assistant .text nav").count() == 1
-                assert await nav.evaluate("(element) => getComputedStyle(element).float") == "right"
+                assert nav.evaluate("(element) => getComputedStyle(element).float") == "right"
 
-                links_resolve = await answer.evaluate("""root => {
+                links_resolve = answer.evaluate("""root => {
                     const links = [...root.querySelectorAll("nav.wikipro-toc a[href^='#']")];
                     return links.length === 5 && links.every(link => {
                         const id = decodeURIComponent(link.getAttribute("href").slice(1));
@@ -298,11 +298,11 @@ def test_chromium_generates_right_aligned_wikipro_toc_when_article_omits_nav():
                 }""")
                 assert links_resolve, "each generated contents link must resolve to an H2"
 
-                await nav.locator("a[href='#career']").click()
+                nav.locator("a[href='#career']").click()
                 expect(answer.locator("#career")).to_be_visible()
 
-                await page.set_viewport_size({"width": 390, "height": 844})
-                assert await nav.evaluate("(element) => getComputedStyle(element).float") == "none"
+                page.set_viewport_size({"width": 390, "height": 844})
+                assert nav.evaluate("(element) => getComputedStyle(element).float") == "none"
                 expect(answer).to_contain_text("Sources and limitations")
             finally:
                 browser.close()
