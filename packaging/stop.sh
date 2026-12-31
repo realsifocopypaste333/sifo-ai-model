@@ -58,10 +58,10 @@ if [[ -e "$PIDFILE" ]]; then
     rm -f "$PIDFILE"
     pid=""
   elif ! is_sifo_process "$pid"; then
-    if process_is_running "$pid"; then
-      printf '%sPID %s is not the expected SIFO model server. It will not be stopped.%s\n' "$R" "$pid" "$N" >&2
-      exit 1
-    fi
+    # A live PID can have been reused since the PID file was written. Never
+    # signal that unrelated process; discard the stale reference and discover
+    # the actual SIFO server using its full process identity instead.
+    printf '%sPID %s no longer identifies SIFO; discarding the stale PID file.%s\n' "$Y" "$pid" "$N"
     rm -f "$PIDFILE"
     pid=""
   fi
