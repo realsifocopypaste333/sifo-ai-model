@@ -702,6 +702,46 @@ def test_generate_uses_batched_prefill_once():
     assert calls==[((1,2), {"cancel_event", "progress_callback"})]
 
 
+def test_generate_reuses_cached_prefix_and_reports_new_suffix_only():
+    graph = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=16)
+    prefill_calls = []
+    original_prefill = graph.prefill_tokens
+
+    def counted_prefill(token_ids, **kwargs):
+        prefill_calls.append(tuple(token_ids))
+        return original_prefill(token_ids, **kwargs)
+
+    graph.prefill_tokens = counted_prefill
+    sampled_tokens = iter([3, 4, 5])
+    graph._sample = lambda *_args, **_kwargs: next(sampled_tokens)
+
+    graph.generate(
+        "first turn",
+        prompt_token_ids=[1, 2],
+        max_new_tokens=2,
+        temperature=0,
+        top_k=1,
+        top_p=1,
+    )
+    assert graph._position == 3
+
+    progress = []
+    graph.generate(
+        "second turn",
+        prompt_token_ids=[1, 2, 3, 6, 7],
+        reuse_prefix_tokens=3,
+        max_new_tokens=1,
+        temperature=0,
+        top_k=1,
+        top_p=1,
+        progress_callback=progress.append,
+    )
+
+    assert prefill_calls == [(1, 2), (6, 7)]
+    assert graph._position == 5
+    details = [str(item.get("detail") or "") for item in progress]
+    assert any("Reusing 3 verified cached prompt tokens" in detail for detail in details)
+    assert any("reused 3 cached prefix tokens" in detail for detail in details)
 
 
 

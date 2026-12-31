@@ -47,7 +47,28 @@ def _device_id(value: Any) -> int | None:
             "advanced micro devices": 0x1002,
             "intel": 0x8086,
         }
-        return named_vendors.get(normalized)
+        for name, vendor_id in named_vendors.items():
+            if normalized == name or normalized.startswith(name + " "):
+                return vendor_id
+        return None
+
+
+def _adapter_vendor_id(adapter_info: dict[str, Any]) -> int | None:
+    """Read the PCI vendor ID exposed by wgpu-py, with text compatibility."""
+    explicit_id = _device_id(adapter_info.get("vendor_id"))
+    if explicit_id is not None:
+        return explicit_id
+    return _device_id(adapter_info.get("vendor"))
+
+
+def _adapter_device_id(adapter_info: dict[str, Any]) -> int | None:
+    """Read wgpu-py's numeric PCI device_id, not its human-readable device name."""
+    explicit_id = _device_id(adapter_info.get("device_id"))
+    if explicit_id is not None:
+        return explicit_id
+    # Older wgpu-py builds may expose a numeric value in device. Only accept it
+    # when it parses as an ID; device names remain non-identifying.
+    return _device_id(adapter_info.get("device"))
 
 
 def _probe_linux_vulkan_memory(adapter_info: dict[str, Any]):
@@ -61,8 +82,8 @@ def _probe_linux_vulkan_memory(adapter_info: dict[str, Any]):
     """
     if not sys.platform.startswith("linux"):
         return None
-    vendor = _device_id(adapter_info.get("vendor"))
-    device_id = _device_id(adapter_info.get("device"))
+    vendor = _adapter_vendor_id(adapter_info)
+    device_id = _adapter_device_id(adapter_info)
     adapter_type = str(adapter_info.get("adapter_type", "unknown")).lower()
     normalized_type = adapter_type.replace(" ", "").replace("_", "").replace("-", "")
 
@@ -435,9 +456,21 @@ class VulkanComputeBackend:
                 self.device_memory_budget_bytes - self.device_memory_reserve_bytes
             )
             if self.device_allocation_limit_bytes < 32 * _MIB:
+                adapter_label = (
+                    self.adapter_info.get("device")
+                    or self.adapter_info.get("description")
+                    or self.adapter_info.get("name")
+                    or "unknown adapter"
+                )
                 raise VulkanBackendError(
                     "Vulkan currently free-memory budget is too small for a safe compute "
-                    "working set (less than 32 MiB after reserve); close other GPU workloads"
+                    "working set (less than 32 MiB after reserve); "
+                    f"adapter={adapter_label!r}, type={adapter_type!r}, "
+                    f"memory_source={memory_source!r}, "
+                    f"free={self.device_memory_available_bytes / _MIB:.1f} MiB, "
+                    f"reserve={self.device_memory_reserve_bytes / _MIB:.1f} MiB, "
+                    f"usable={self.device_allocation_limit_bytes / _MIB:.1f} MiB. "
+                    "Verify that wgpu selected the intended GPU and close active GPU workloads."
                 )
             # Limit each upload/dispatch binding relative to actual free VRAM.
             # Three large bindings (input, active weight, output) coexist in the

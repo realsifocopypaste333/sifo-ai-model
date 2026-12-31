@@ -1001,7 +1001,12 @@ class OLMo3CPUReferenceGraph:
                             "phase": "prefill",
                             "detail": (
                                 f"Layer {layer_index + 1}/{profile.layers}: "
-                                f"processed prompt chunk through token {stop}/{len(ids)}"
+                                + (
+                                    f"processed new suffix tokens {start + 1}-{stop}/{len(ids)} "
+                                    f"(reused {start_position} cached prefix tokens)"
+                                    if start_position
+                                    else f"processed prompt chunk through token {stop}/{len(ids)}"
+                                )
                             ),
                             "prompt_tokens": start_position + len(ids),
                             "processed_prompt_tokens": start_position + stop,
