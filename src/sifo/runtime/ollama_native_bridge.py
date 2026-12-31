@@ -2302,9 +2302,12 @@ def _markdown_heading(line: str) -> tuple[int, str] | None:
 
 
 def _markdown_nav_blocks(lines: Iterable[str]) -> list[dict[str, Any]]:
-    """Find explicit right-side nav blocks outside fenced code."""
+    """Find right-side nav blocks outside fenced code, bounding unclosed blocks at the next H2."""
     visible, _fence_count, _unclosed = _markdown_visible_lines(lines)
-    opening = re.compile(r"""^ {0,3}<nav\s+align\s*=\s*(["'])right\1\s*>\s*$""", re.IGNORECASE)
+    opening = re.compile(
+        r"""^ {0,3}<nav\s+align\s*=\s*(["'])right\1\s*>\s*$""",
+        re.IGNORECASE,
+    )
     closing = re.compile(r"^ {0,3}</nav>\s*$", re.IGNORECASE)
     blocks: list[dict[str, Any]] = []
     index = 0
@@ -2313,22 +2316,37 @@ def _markdown_nav_blocks(lines: Iterable[str]) -> list[dict[str, Any]]:
             index += 1
             continue
         close_index = next(
-            (candidate for candidate in range(index + 1, len(visible))
-             if closing.match(visible[candidate])),
+            (
+                candidate
+                for candidate in range(index + 1, len(visible))
+                if closing.match(visible[candidate])
+            ),
             None,
         )
+        if close_index is not None:
+            boundary = close_index
+            closed = True
+        else:
+            boundary = next(
+                (
+                    candidate
+                    for candidate in range(index + 1, len(visible))
+                    if (heading := _markdown_heading(visible[candidate])) is not None
+                    and heading[0] == 2
+                ),
+                len(visible),
+            )
+            close_index = None
+            closed = False
         blocks.append({
             "start": index,
-            "end": close_index,
-            "closed": close_index is not None,
-            "body": (
-                visible[index + 1:close_index]
-                if close_index is not None else []
-            ),
+            "end": boundary - 1,
+            "boundary": boundary,
+            "closed": closed,
+            "body": visible[index + 1:boundary],
         })
-        index = close_index + 1 if close_index is not None else index + 1
+        index = boundary if not closed else boundary + 1
     return blocks
-
 
 def _markdown_table_cells(line: str) -> list[str]:
     """Split a Markdown table row without treating escaped pipes as separators."""
