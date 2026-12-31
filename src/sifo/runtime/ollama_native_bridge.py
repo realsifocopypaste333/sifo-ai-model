@@ -33,6 +33,9 @@ from email.policy import default as email_policy
 
 from sifo.runtime.webchat import WEB_CHAT_HTML
 
+
+DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS = 8
+
 def _wikipro_article_fallback(
     answer: str,
     query: str,
@@ -795,12 +798,12 @@ def _search_duckduckgo(query: str, search_type: str = "web", page: int = 1) -> l
     last_errors: list[str] = []
     for backend in ("auto", "bing,brave,google"):
         try:
-            client = DDGS()
+            client = DDGS(timeout=DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS)
             method = getattr(client, method_name)
             search_args: dict[str, Any] = {"max_results": 12, "backend": backend}
             if page > 1:
                 search_args["page"] = page
-            raw_results = method(query, **search_args) or []
+            raw_results = list(method(query, **search_args) or [])
         except Exception as exc:
             last_errors.append(exc.__class__.__name__)
             continue
@@ -1475,7 +1478,7 @@ def _search_youtube_candidates(query: str, limit: int) -> list[dict[str, Any]]:
     if len(candidates) < limit:
         try:
             from ddgs import DDGS
-            client = DDGS()
+            client = DDGS(timeout=DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS)
             for method_name, search_query in (
                 ("videos", query),
                 ("text", f"site:youtube.com {query}"),
@@ -1784,7 +1787,7 @@ def _search_audio_candidates(query: str, limit: int = 12) -> list[dict[str, Any]
     # each platform query its own bounded, independently handled failure path.
     try:
         from ddgs import DDGS
-        web_search = DDGS()
+        web_search = DDGS(timeout=DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS)
     except ImportError:
         web_search = None
     if web_search is not None:
@@ -2113,7 +2116,7 @@ def _search_image_archive_locked(query: str) -> dict[str, Any]:
                 if len(results) >= MEDIA_SEARCH_TARGET_IMAGES:
                     break
                 try:
-                    raw_items = DDGS().images(variant, max_results=400) or []
+                    raw_items = DDGS(timeout=DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS).images(variant, max_results=400) or []
                 except Exception:
                     continue
                 candidates = []
