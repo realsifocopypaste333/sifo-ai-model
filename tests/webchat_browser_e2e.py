@@ -88,7 +88,8 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
                         else "Browser E2E runtime accepted the request",
                         "backend": "Browser E2E transport", "model": "OLMo 3 1B",
                         "elapsed_seconds": 0, "prompt_tokens": 8,
-                        "processed_prompt_tokens": 8, "generated_tokens": 1,
+                        "processed_prompt_tokens": 8,
+                        "generated_tokens": 1 if self.server.continue_generating.is_set() else 0,
                     })
                 else:
                     self._json(200, {"known": False, "request_id": request_id})
@@ -105,6 +106,21 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(size) or b"{}")
         self.server.requests.append(request)
         messages = request.get("messages", [])
+        if messages and messages[-1].get("content") == "fast stream before status poll":
+            self.server.unacknowledged_request_ids.add(request.get("request_id", ""))
+            frames = [
+                json.dumps({"message": {"role": "assistant", "content": "Fast answer."}, "done": False}).encode("utf-8") + b"\\n",
+                json.dumps({"done": True, "sifo": {}}).encode("utf-8") + b"\\n",
+            ]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(sum(map(len, frames))))
+            self.end_headers()
+            for frame in frames:
+                self.wfile.write(frame)
+                self.wfile.flush()
+            return
         if messages and messages[-1].get("content") == "runtime never acknowledges this request":
             self.server.unacknowledged_request_ids.add(request.get("request_id", ""))
             time.sleep(2)
@@ -530,6 +546,48 @@ def test_new_chat_replaces_idle_active_conversation_and_persists_after_reload():
                 expect(page.locator("#welcome")).to_be_visible()
                 expect(page.locator("#messages")).to_be_hidden()
                 expect(page.locator("#messages .msg")).to_have_count(0)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+
+
+def test_chromium_keeps_completion_visible_when_stream_ack_beats_status_poll():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WebChatE2EHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+                page.locator("#prompt").fill("fast stream before status poll")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                expect(page.locator("#activityTitle")).to_have_text(
+                    "Response complete", timeout=5000
+                )
+                expect(page.locator("#aiStatus")).to_be_visible()
+                assert len(server.requests) == 1
+                request_id = server.requests[0]["request_id"]
+                assert request_id in server.unacknowledged_request_ids
             finally:
                 browser.close()
     finally:
