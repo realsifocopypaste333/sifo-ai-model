@@ -554,7 +554,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      if(tocLine.startsWith(articleFence)){inTocFence=!inTocFence;continue}
      if(!inTocFence)visibleLines.push(tocLine);
     }
-    const anchors=[...visibleLines.join("\n").matchAll(/\]\(#([\p{L}\p{N}_-]+)\)/gu)].map(match=>match[1]);
+    const inlineTick=String.fromCharCode(96);
+    const inlineCodePattern=new RegExp(inlineTick+"([^"+inlineTick+"]+)"+inlineTick,"g");
+    const visibleTocText=visibleLines.map(line=>line.replace(inlineCodePattern,"")).join("\n");
+    const anchors=[...visibleTocText.matchAll(/\]\(#([\p{L}\p{N}_-]+)\)/gu)].map(match=>match[1]);
     return anchors.length===expectedH2Slugs.length&&anchors.every((slug,index)=>slug===expectedH2Slugs[index]);
    })();
    if(hasArticleTitle&&expectedH2Slugs.length>=3&&!hasValidExplicitToc){
