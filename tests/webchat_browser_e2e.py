@@ -141,6 +141,14 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                 )
                 first_fragment = live_text.inner_text()
                 assert first_fragment.strip() == "GNU/Linux"
+                page.wait_for_function("""() => {
+                    const bubble = document.querySelector("#messages .msg.assistant .text");
+                    const counter = document.querySelector("#messages .msg.assistant .message-char-count");
+                    const metric = document.querySelector("#metricGeneratedChars");
+                    if (!bubble || !counter || !metric) return false;
+                    const count = Array.from(new Intl.Segmenter(undefined, {granularity:"grapheme"}).segment(bubble.innerText)).length;
+                    return counter.textContent === "Karakter: " + count && metric.textContent === String(count);
+                }""", timeout=10000)
 
                 page.wait_for_function(
                     """(initialText) => {
@@ -170,6 +178,14 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                 assert answer_text == (
                     "GNU/Linux is a free and open-source operating system."
                 )
+                page.wait_for_function("""() => {
+                    const bubble = document.querySelector("#messages .msg.assistant .text");
+                    const counter = document.querySelector("#messages .msg.assistant .message-char-count");
+                    const metric = document.querySelector("#metricGeneratedChars");
+                    if (!bubble || !counter || !metric) return false;
+                    const count = Array.from(new Intl.Segmenter(undefined, {granularity:"grapheme"}).segment(bubble.innerText)).length;
+                    return counter.textContent === "Karakter: " + count && metric.textContent === String(count);
+                }""", timeout=10000)
                 stored = page.evaluate(
                     """() => JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")"""
                 )
@@ -187,6 +203,9 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                 persisted = page.locator("#messages .msg.assistant .text").last
                 expect(persisted).to_be_visible(timeout=10000)
                 expect(persisted).to_have_text(answer_text, timeout=10000)
+                reloaded_count = page.locator("#messages .msg.assistant .message-char-count")
+                expect(reloaded_count).to_have_text("Karakter: " + str(len(answer_text)), timeout=10000)
+                expect(page.locator("#metricGeneratedChars")).to_have_text(str(len(answer_text)), timeout=10000)
             finally:
                 browser.close()
     finally:

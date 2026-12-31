@@ -52,8 +52,10 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
     assert 'id="metricGeneratedChars"' in WEB_CHAT_HTML
     assert "function countVisibleCharacters(value)" in WEB_CHAT_HTML
     assert "granularity:\"grapheme\"" in WEB_CHAT_HTML
-    assert "updateGeneratedCharacterMetric(partial)" in WEB_CHAT_HTML
-    assert "updateGeneratedCharacterMetric(answer)" in WEB_CHAT_HTML
+    assert "function updateMessageCharacterCount(textElement,countElement)" in WEB_CHAT_HTML
+    assert "className=\"message-char-count\"" in WEB_CHAT_HTML
+    assert "updateGeneratedCharacterMetric(visibleText)" in WEB_CHAT_HTML
+    assert 'String(latest.innerText||latest.textContent||"")' in WEB_CHAT_HTML
     assert "function finishActivity(completed)" in WEB_CHAT_HTML
     assert '"Response complete"' in WEB_CHAT_HTML
     assert '"final count"' in WEB_CHAT_HTML
@@ -196,7 +198,8 @@ def test_chat_ui_mounts_live_draft_before_network_wait_and_uses_stable_message_i
     assert "row.dataset.messageId=String(x.streamId)" in WEB_CHAT_HTML
     assert "if(active!==c.id)return" in WEB_CHAT_HTML
     assert "data-message-id" in WEB_CHAT_HTML
-    assert "if(!target){render();target=" in WEB_CHAT_HTML
+    assert 'let row=$("messages").querySelector(\'[data-message-id="\'+liveDraft.streamId+\'"]\');let target=row&&row.querySelector(".text")' in WEB_CHAT_HTML
+    assert 'if(!target){render();row=$("messages").querySelector(\'[data-message-id="\'+liveDraft.streamId+\'"]\');target=row&&row.querySelector(".text")}' in WEB_CHAT_HTML
 
 
 def test_embedded_webchat_javascript_parses_when_node_is_available(tmp_path):
