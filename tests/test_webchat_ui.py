@@ -21,7 +21,9 @@ def test_new_chat_button_always_opens_a_conversation_during_active_requests():
     handler = WEB_CHAT_HTML[start:end]
     assert "const previousRequestActive=busy" in handler
     assert "if(busy)return" not in handler
-    assert "chats.unshift(c);active=c.id;showHidden=false;save();render()" in handler
+    assert "chats.unshift(c);active=c.id;showHidden=false;" in handler
+    assert '$("prompt").value=""' in handler
+    assert "save();render();" in handler
     assert "previous response will continue in its original conversation" in handler.lower()
     assert '$("new").onclick=fresh' in WEB_CHAT_HTML
 
@@ -648,3 +650,11 @@ def test_chat_ui_uses_explicit_sampler_defaults_and_request_context():
     assert 'Number($("temp").value)||.7' not in WEB_CHAT_HTML
     assert 'Number($("repeatPenalty").value)||' not in WEB_CHAT_HTML
     assert 'generationProfileVersion!==2' in WEB_CHAT_HTML
+
+
+def test_new_chat_empty_state_hides_and_clears_previous_message_dom():
+    assert ".welcome[hidden],.messages[hidden]{display:none!important}" in WEB_CHAT_HTML
+    render_start = WEB_CHAT_HTML.index("function render(){")
+    render_end = WEB_CHAT_HTML.index("function fresh(){", render_start)
+    empty_state = WEB_CHAT_HTML[render_start:render_end]
+    assert 'w.hidden=false;m.hidden=true;m.replaceChildren()' in empty_state
