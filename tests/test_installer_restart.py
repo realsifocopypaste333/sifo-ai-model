@@ -158,7 +158,7 @@ def test_stop_recovers_when_pidfile_points_to_a_reused_unrelated_pid(tmp_path):
     )
     try:
         pidfile.parent.mkdir(parents=True, exist_ok=True)
-        pidfile.write_text(f"{unrelated.pid}\\n", encoding="utf-8")
+        pidfile.write_text(f"{unrelated.pid}\n", encoding="utf-8")
 
         result = _run_stop(stop_env)
 
