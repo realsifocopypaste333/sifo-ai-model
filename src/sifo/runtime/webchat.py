@@ -623,8 +623,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function updateGeneratedCharacterMetric(value){liveGeneratedText=String(value||"");const metric=$("metricGeneratedChars");if(metric)metric.textContent=countVisibleCharacters(liveGeneratedText).toLocaleString()}
  function updateMessageCharacterCount(textElement,countElement){const typingOnly=Boolean(textElement&&textElement.querySelector(".typing")&&String(textElement.textContent||"").trim()==="● ● ●");const visibleText=typingOnly?"":String(textElement&&typeof textElement.innerText==="string"?textElement.innerText:(textElement&&textElement.textContent)||"");const count=countVisibleCharacters(visibleText);if(countElement)countElement.textContent="Karakter: "+count.toLocaleString();return visibleText}
  function updateActivity(data){if(!data)return;const phases={starting:["Starting AI","Preparing the request for the local runtime"],preparing:["Preparing conversation","Building the conversation template"],tokenizing:["Analyzing prompt","Counting input tokens"],prefill:["Processing context","Processing prompt tokens and building the KV cache"],generating:["Generating response","SIFO is generating the response token by token"],cancelling:["Stopping AI","Waiting for the active operation to reach a safe stopping point"],cancelled:["Generation stopped","The runtime accepted the stop request"],complete:["Response complete","SIFO has finished processing the request"]};const phase=data.phase||"starting";const fallback=phases[phase]||["Processing request",data.detail||"The SIFO runtime is working"];$("activityTitle").textContent=fallback[0];$("activityDetail").textContent=data.detail||fallback[1];$("metricElapsed").textContent=(Number(data.elapsed_seconds)||((Date.now()-requestStartedAt)/1000)).toFixed(1)+" s";$("metricPrompt").textContent=(Number(data.processed_prompt_tokens)||0)+" / "+(Number(data.prompt_tokens)||0);$("metricGenerated").textContent=String(Number(data.generated_tokens)||0);$("metricModel").textContent=data.model||"OLMo 3 1B";$("backendLabel").textContent=(data.backend||"Native")+" · LOCAL";const bar=$("statusProgress");if(phase==="prefill"&&Number(data.prompt_tokens)>0){bar.classList.remove("indeterminate");bar.style.width=Math.min(100,(Number(data.processed_prompt_tokens)||0)/Number(data.prompt_tokens)*100)+"%"}else{bar.classList.add("indeterminate");bar.style.width="35%"}$("statusLive").style.opacity=phase==="cancelling"||phase==="cancelled"?"0.4":"1"}
- async function pollActivity(){if(!activeRequestId)return;try{const r=await fetch("/api/status?request_id="+encodeURIComponent(activeRequestId),{cache:"no-store"});if(r.ok){const data=await r.json();if(data.known)updateActivity(data)}}catch{}}
- function startActivity(){const panel=$("aiStatus");clearTimeout(statusHideTimer);liveGeneratedText="";activityConversationId=activeRequestConversationId;panel.hidden=activityConversationId!==active;requestStartedAt=Date.now();updateGeneratedCharacterMetric("");updateActivity({phase:"starting",backend:"Vulkan model compute",model:"OLMo 3 1B",elapsed_seconds:0});clearInterval(statusPoller);pollActivity();statusPoller=setInterval(()=>{if(!busy)return;pollActivity();$("metricElapsed").textContent=((Date.now()-requestStartedAt)/1000).toFixed(1)+" s"},500)}
+ async function pollActivity(requestId,conversationId){if(!requestId||!conversationId)return;try{const r=await fetch("/api/status?request_id="+encodeURIComponent(requestId),{cache:"no-store"});if(!r.ok)return;const data=await r.json();if(activeRequestId!==requestId||activeRequestConversationId!==conversationId||!busy)return;if(data.known)updateActivity(data)}catch{}}
+ function startActivity(){const panel=$("aiStatus");const requestId=activeRequestId,conversationId=activeRequestConversationId;clearTimeout(statusHideTimer);liveGeneratedText="";activityConversationId=conversationId;panel.hidden=conversationId!==active;requestStartedAt=Date.now();updateGeneratedCharacterMetric("");updateActivity({phase:"starting",backend:"Vulkan model compute",model:"OLMo 3 1B",elapsed_seconds:0});clearInterval(statusPoller);pollActivity(requestId,conversationId);statusPoller=setInterval(()=>{if(!busy||activeRequestId!==requestId||activeRequestConversationId!==conversationId)return;pollActivity(requestId,conversationId);$("metricElapsed").textContent=((Date.now()-requestStartedAt)/1000).toFixed(1)+" s"},500)}
  function finishActivity(completed){clearInterval(statusPoller);statusPoller=null;const finalCount=countVisibleCharacters(liveGeneratedText);$("activityTitle").textContent=stopAccepted?"Generation stopped":completed?"Response complete":"Generation ended";$("activityDetail").textContent=finalCount.toLocaleString()+" visible characters · "+(completed?"final count":stopAccepted?"partial output":"partial output / error");$("statusLive").style.opacity="0.4";clearTimeout(statusHideTimer);statusHideTimer=setTimeout(()=>{$("aiStatus").hidden=true},10000);activeRequestId=null;requestController=null;activeRequestConversationId=null;stopRequested=false;stopAccepted=false}
  async function stopGeneration(){if(!busy||!activeRequestId||activeRequestConversationId!==active)return;stopRequested=true;$("stop").disabled=true;$("stop").textContent="Stopping…";if(busyLabel==="SEARCH"){stopAccepted=true;if(requestController)requestController.abort();return}updateActivity({phase:"cancelling",detail:"Sending a cancellation request to the native runtime",backend:$("backendLabel").textContent.split(" · ")[0]});try{const response=await fetch("/api/cancel",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({request_id:activeRequestId})});let data={};try{data=await response.json()}catch{}if(!response.ok||!(data.accepted===true||data.cancelled===true)){stopRequested=false;stopAccepted=false;$("stop").disabled=false;$("stop").textContent="■　Stop";notify("The native runtime did not accept the stop request. Generation may still be active.");return}stopAccepted=true;updateActivity({phase:"cancelling",detail:"Stop accepted. Waiting for the native runtime to finish cancelling.",backend:$("backendLabel").textContent.split(" · ")[0]})}catch(error){stopRequested=false;stopAccepted=false;$("stop").disabled=false;$("stop").textContent="■　Stop";notify("Could not confirm the stop request. Generation may still be active.")}}
 
@@ -646,18 +646,18 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   $("menu").setAttribute("aria-expanded","false");
  }
  async function readWebPage(sourceUrl,button){
+  // Capture ownership before the network request. The user may switch chats
+  // while extraction is in flight; the result must stay with its origin chat.
+  if(!active){const freshChat={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(freshChat);active=freshChat.id;showHidden=false;save();render()}
+  const targetConversationId=active;
   if(button){button.disabled=true;button.textContent="Reading…"}
   try{
    const params=new URLSearchParams({url:sourceUrl});
    const response=await fetch("/api/web-page?"+params.toString(),{cache:"no-store"});
    const page=await response.json();
    if(!response.ok)throw new Error(page.error||("Source retrieval failed with HTTP "+response.status));
-   if(!active){
-    const freshChat={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};
-    chats.unshift(freshChat);active=freshChat.id;showHidden=false;
-   }
-   const conversation=current();
-   if(!conversation)throw new Error("The active conversation could not be found.");
+   const conversation=chats.find(item=>item.id===targetConversationId);
+   if(!conversation)throw new Error("The source conversation no longer exists.");
    conversation.messages.push({role:"web_page",page});
    save();render();
    notify("Source page added to chat independently of SIFO AI.");
@@ -666,11 +666,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     const url=new URL(String(sourceUrl||""));
     const safeUrl=safeOriginalResourceUrl(url.href,url.href,"resource");
     if(!safeUrl)throw error;
-    if(!active){
-     const freshChat={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};
-     chats.unshift(freshChat);active=freshChat.id;showHidden=false;
-    }
-    const conversation=current();
+    const conversation=chats.find(item=>item.id===targetConversationId);
     if(!conversation)throw error;
     conversation.messages.push({role:"web_page",page:{
      title:url.hostname||"Source website",url:safeUrl,domain:url.hostname||"",
@@ -1651,12 +1647,13 @@ function safeExternalUrl(value){
    return data;
   }
   async function saveKnowledgeSource(source,kind,context,button){
+   const targetConversationId=active;
    if(source.sifoMemorySaved){if(button){button.disabled=true;button.textContent="Saved to review queue"}return}
    const item=sourceMemoryPayload(source,kind,context);
    if(!item.url){notify("This result has no usable source URL.");return}
    if(button){button.disabled=true;button.textContent="Saving…"}
    try{
-    await sendKnowledgeSources([item],active);
+    await sendKnowledgeSources([item],targetConversationId);
     source.sifoMemorySaved=true;save();
     if(button){button.disabled=true;button.textContent="Saved to review queue"}
     notify("Source saved as unverified knowledge. Review it before trusted retrieval.");
