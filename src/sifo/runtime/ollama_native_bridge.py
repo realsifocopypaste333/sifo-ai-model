@@ -16,7 +16,6 @@ import socket
 import subprocess
 import tempfile
 import time
-import unicodedata
 from datetime import datetime, timezone
 from html import escape as html_escape
 from html.parser import HTMLParser
@@ -33,17 +32,6 @@ from email.parser import BytesParser
 from email.policy import default as email_policy
 
 from sifo.runtime.webchat import WEB_CHAT_HTML
-
-
-def _wikipro_markdown_heading_slug(value: Any) -> str:
-    """Match the browser Markdown renderer's NFKC + lowercase heading IDs."""
-    normalized = unicodedata.normalize("NFKC", str(value or "")).lower()
-    slug = "".join(
-        char for char in normalized
-        if unicodedata.category(char)[0] in {"L", "N"} or char in "_ -"
-    )
-    return re.sub(r"\s+", "-", slug.strip()) or "section"
-
 
 def _wikipro_article_fallback(
     answer: str,
@@ -192,10 +180,10 @@ def _wikipro_article_fallback(
     toc_rows = []
     for index in range(0, len(headings), 2):
         left = headings[index]
-        left_slug = _wikipro_markdown_heading_slug(left)
+        left_slug = re.sub(r"[^\w -]", "", left.casefold()).strip().replace(" ", "-")
         if index + 1 < len(headings):
             right = headings[index + 1]
-            right_slug = _wikipro_markdown_heading_slug(right)
+            right_slug = re.sub(r"[^\w -]", "", right.casefold()).strip().replace(" ", "-")
             right_cell = f"[{right}](#{right_slug})"
         else:
             right_cell = "—"
@@ -2269,22 +2257,13 @@ def _markdown_table_column_count(line: str) -> int:
 
 
 def _markdown_table_blocks(lines: Iterable[str]) -> list[tuple[int, int]]:
-    """Return (header line index, column count) for real Markdown tables outside code fences."""
+    """Return (header line index, column count) for tables with at least one data row."""
     material = list(lines)
-    visible_lines: list[str] = []
-    in_code_fence = False
-    for line in material:
-        if line.startswith(chr(96) * 3):
-            in_code_fence = not in_code_fence
-            visible_lines.append("")
-            continue
-        visible_lines.append("" if in_code_fence else line)
-
     tables: list[tuple[int, int]] = []
-    for index in range(len(visible_lines) - 2):
-        header = visible_lines[index].strip()
-        separator = visible_lines[index + 1].strip()
-        data = visible_lines[index + 2].strip()
+    for index in range(len(material) - 2):
+        header = material[index].strip()
+        separator = material[index + 1].strip()
+        data = material[index + 2].strip()
         if "|" not in header or "|" not in data:
             continue
         columns = _markdown_table_column_count(header)
@@ -2297,6 +2276,7 @@ def _markdown_table_blocks(lines: Iterable[str]) -> list[tuple[int, int]]:
         ):
             tables.append((index, columns))
     return tables
+
 
 def _has_markdown_table(lines: Iterable[str]) -> bool:
     """Return True only for a Markdown table with a header, separator, and data row."""
@@ -2317,77 +2297,36 @@ def _verify_answer_format(
     variation = variation if isinstance(variation, Mapping) else {}
     words = re.findall(r"[\w'-]+", text, flags=re.UNICODE)
     lines = text.splitlines()
-    markdown_headings: list[tuple[int, int, str]] = []
-    in_markdown_fence = False
-    for line_index, line in enumerate(lines):
-        if line.startswith(chr(96) * 3):
-            in_markdown_fence = not in_markdown_fence
-            continue
-        if in_markdown_fence:
-            continue
-        match = re.match(r"^(#{1,6})\s+(.+)$", line)
-        if match:
-            markdown_headings.append(
-                (line_index, len(match.group(1)), match.group(2))
-            )
     heading_rows = [
-        (line_index, level)
-        for line_index, level, _heading in markdown_headings
+        (index, len(match.group(1)))
+        for index, line in enumerate(lines)
+        if (match := re.match(r"^(#{1,6})\s+\S", line.strip()))
     ]
-    first_content = next((line for line in lines if line.strip()), "")
+    first_content = next((line.strip() for line in lines if line.strip()), "")
     has_title = bool(re.match(r"^#\s+\S", first_content))
-    h1_count = sum(1 for _index, level, _heading in markdown_headings if level == 1)
+    h1_count = sum(1 for line in lines if re.match(r"^#\s+\S", line.strip()))
     has_markdown_table = _has_markdown_table(lines)
     h2_headings = [
-        heading for _index, level, heading in markdown_headings if level == 2
+        match.group(1).strip()
+        for line in lines
+        if (match := re.match(r"^##\s+(.+?)\s*#*\s*$", line.strip()))
     ]
     h2_count = len(h2_headings)
     wikipro_required = _plan_requires_wikipro(plan)
-    nav_content = ""
-    nav_start_index: int | None = None
-    nav_open_pattern = re.compile(r"""^<nav\s+align=(["'])right\1\s*>$""", re.IGNORECASE)
-    nav_close_pattern = re.compile(r"^</nav>\s*$", re.IGNORECASE)
-    in_nav_scan_fence = False
-    for line_index, line in enumerate(lines):
-        if line.startswith(chr(96) * 3):
-            in_nav_scan_fence = not in_nav_scan_fence
-            continue
-        if in_nav_scan_fence or not nav_open_pattern.match(line):
-            continue
-        in_nav_content_fence = False
-        close_index: int | None = None
-        for index in range(line_index + 1, len(lines)):
-            if lines[index].startswith(chr(96) * 3):
-                in_nav_content_fence = not in_nav_content_fence
-                continue
-            if not in_nav_content_fence and nav_close_pattern.match(lines[index]):
-                close_index = index
-                break
-        if close_index is not None:
-            nav_start_index = line_index
-            nav_content = "\n".join(lines[line_index + 1:close_index])
-            break
-    nav_match = nav_start_index is not None
-    visible_nav_lines: list[str] = []
-    in_toc_fence = False
-    inline_code_pattern = re.compile(
-        chr(96) + r"[^" + chr(96) + r"]+" + chr(96)
+    nav_match = re.search(
+        r'<nav\s+align\s*=\s*"right"\s*>(.*?)</nav>',
+        text, flags=re.IGNORECASE | re.DOTALL,
     )
-    for nav_line in nav_content.splitlines():
-        if nav_line.startswith(chr(96) * 3):
-            in_toc_fence = not in_toc_fence
-            continue
-        if in_toc_fence:
-            continue
-        visible_nav_lines.append(inline_code_pattern.sub("", nav_line))
-    toc_targets = re.findall(r"\]\(#([^)]+)\)", "\n".join(visible_nav_lines))
+    nav_content = nav_match.group(1) if nav_match else ""
+    toc_targets = re.findall(r"\]\(#([^)]+)\)", nav_content)
+    required_toc_rows = 5 if intent == "person" else 4
     toc_tables = _markdown_table_blocks(nav_content.splitlines())
     nav_table_present = bool(toc_tables) and toc_tables[0][1] == 2
     facts_tables = _markdown_table_blocks(lines)
     facts_table_present = bool(facts_tables) and facts_tables[0][1] == 2
     facts_table_index = facts_tables[0][0] if facts_table_present else None
     title_index = next(
-        (index for index, level, _heading in markdown_headings if level == 1),
+        (index for index, line in enumerate(lines) if re.match(r"^#\s+\S", line.strip())),
         None,
     )
     lead_text = ""
@@ -2403,11 +2342,11 @@ def _verify_answer_format(
     lead_sentence_count = len(lead_sentences)
     facts_table_precedes_toc = (
         facts_table_index is not None
-        and (not nav_match or facts_table_index < nav_start_index)
+        and (not nav_match or facts_table_index < next(
+            (index for index, line in enumerate(lines) if line.strip().casefold() == '<nav align="right">'),
+            len(lines),
+        ))
     )
-    # WikiPro always requires a navigable TOC; three links are the shared minimum.
-    # The separate section-count rule still enforces 4/5 H2 sections by intent.
-    required_toc_rows = 3
     toc_required = wikipro_required
     missing_toc = bool(
         toc_required and (
@@ -2416,21 +2355,16 @@ def _verify_answer_format(
     )
     broken_toc_links = False
     if toc_required and not missing_toc:
-        used_heading_ids: set[str] = set()
-        expected_h2_slugs: list[str] = []
-        for _line_index, level, heading in markdown_headings:
-            base_slug = _wikipro_markdown_heading_slug(heading) or "section"
-            slug = base_slug
-            suffix = 1
-            while slug in used_heading_ids:
-                slug = f"{base_slug}-{suffix}"
-                suffix += 1
-            used_heading_ids.add(slug)
-            if level == 2:
-                expected_h2_slugs.append(slug)
-        # Match the browser renderer exactly: every H2 appears once, in order,
-        # with duplicate IDs resolved across all Markdown heading levels.
-        broken_toc_links = toc_targets != expected_h2_slugs
+        slugs = set()
+        for heading in h2_headings:
+            slug = re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE)
+            slug = re.sub(r"\s+", "-", slug.strip())
+            slugs.add(slug)
+        linked_slugs = set(toc_targets)
+        broken_toc_links = (
+            any(target not in slugs for target in toc_targets)
+            or any(slug not in linked_slugs for slug in slugs)
+        )
 
     fence_prefix = re.escape(chr(96) * 3)
     code_fence_count = sum(
@@ -2572,7 +2506,7 @@ def _verify_answer_format(
                 not wikipro_required or "missing_wikipro_sources_section" not in warnings
             ),
             "wikipro_toc_two_column_table_present_when_required": (
-                not toc_required or nav_table_present
+                not wikipro_required or nav_table_present
             ),
             "wikipro_table_of_contents_present_when_required": (
                 not toc_required or "missing_wikipro_table_of_contents" not in warnings

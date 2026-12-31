@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
-import unicodedata
 from typing import Iterable, Mapping, Sequence
 from urllib.parse import quote
 
@@ -60,13 +59,8 @@ def _clean(value: object, limit: int = 200_000) -> str:
 
 
 def _slug(value: str) -> str:
-    """Match the browser Markdown renderer's NFKC + lowercase heading IDs."""
-    normalized = unicodedata.normalize("NFKC", str(value or "")).lower()
-    slug = "".join(
-        char for char in normalized
-        if unicodedata.category(char)[0] in {"L", "N"} or char in "_ -"
-    )
-    return re.sub(r"\s+", "-", slug.strip()) or "section"
+    slug = re.sub(r"[^\w -]", "", value.casefold(), flags=re.UNICODE)
+    return re.sub(r"\s+", "-", slug.strip())
 
 
 def _sentences(text: str) -> list[str]:

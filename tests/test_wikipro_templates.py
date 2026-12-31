@@ -1,4 +1,4 @@
-from sifo.formatting.wikipro import _slug, compose_collection, get_template, render_article
+from sifo.formatting.wikipro import compose_collection, get_template, render_article
 
 
 def test_person_template_has_canonical_biography_sections():
@@ -98,11 +98,3 @@ def test_collection_rejects_single_article_over_limit_without_truncation():
         assert "article exceeds" in str(exc)
     else:
         raise AssertionError("oversized article must be rejected")
-
-
-def test_wikipro_heading_slugs_follow_browser_nfkc_lowercase_contract():
-    assert _slug("Straße") == "straße"
-    assert _slug("ＡＢＣ") == "abc"
-    assert _slug("Café 日本語") == "café-日本語"
-    assert _slug("Heading & details") == "heading-details"
-    assert _slug("!!!") == "section"

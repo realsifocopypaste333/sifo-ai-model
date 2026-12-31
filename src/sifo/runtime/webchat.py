@@ -507,107 +507,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
   function md(source){
    const lines=String(source??"").replace(/\r\n?/g,"\n").split("\n");
-   // Build or repair a navigable contents block from the article's real headings.
-   // Existing TOCs are preserved only when every H2 is linked exactly once.
-   let inArticleFence=false,hasArticleTitle=false;
-   const articleHeadings=[],explicitTocBlocks=[],articleFence=String.fromCharCode(96).repeat(3);
-   const findNavCloseIndex=(sourceLines,startIndex)=>{
-    let inNavFence=false;
-    for(let index=startIndex+1;index<sourceLines.length;index++){
-     if(sourceLines[index].startsWith(articleFence)){inNavFence=!inNavFence;continue}
-     if(!inNavFence&&/^<\/nav>\s*$/i.test(sourceLines[index]))return index;
-    }
-    return -1;
-   };
-   for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
-    const candidate=lines[lineIndex];
-    if(candidate.startsWith(articleFence)){
-     inArticleFence=!inArticleFence;continue;
-    }
-    if(inArticleFence)continue;
-    if(/^#\s+\S/.test(candidate))hasArticleTitle=true;
-    if(/^<nav\s+align=(["'])right\1\s*>$/i.test(candidate)){
-     const closeIndex=findNavCloseIndex(lines,lineIndex);
-     if(closeIndex>lineIndex){
-      explicitTocBlocks.push({
-       start:lineIndex,
-       end:closeIndex,
-       body:lines.slice(lineIndex+1,closeIndex).join("\n")
-      });
-      lineIndex=closeIndex;
-      continue;
-     }
-    }
-    const heading=candidate.match(/^(#{1,6})\s+(.+?)\s*#*\s*$/);
-    if(heading){
-     const title=heading[2].trim();
-     const baseSlug=title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
-     articleHeadings.push({level:heading[1].length,title,lineIndex,baseSlug});
-    }
-   }
-   // Mirror the renderer's heading-ID de-duplication across every heading level.
-   const usedSlugs=new Set(),expectedH2Slugs=[];
-   for(const item of articleHeadings){
-    let slug=item.baseSlug,suffix=1;
-    while(usedSlugs.has(slug)){slug=item.baseSlug+"-"+suffix++}
-    usedSlugs.add(slug);
-    item.slug=slug;
-    if(item.level===2)expectedH2Slugs.push(slug);
-   }
-   const hasValidExplicitToc=explicitTocBlocks.length===1&&(()=>{
-    const block=explicitTocBlocks[0];
-    let inTocFence=false;
-    const visibleLines=[];
-    for(const tocLine of block.body.split("\n")){
-     if(tocLine.startsWith(articleFence)){inTocFence=!inTocFence;continue}
-     if(!inTocFence)visibleLines.push(tocLine);
-    }
-    const inlineTick=String.fromCharCode(96);
-    const inlineCodePattern=new RegExp(inlineTick+"([^"+inlineTick+"]+)"+inlineTick,"g");
-    const visibleTocText=visibleLines.map(line=>line.replace(inlineCodePattern,"")).join("\n");
-    const anchors=[...visibleTocText.matchAll(/\]\(#([\p{L}\p{N}_-]+)\)/gu)].map(match=>match[1]);
-    let firstTableColumns=null;
-    for(let index=0;index+2<visibleLines.length;index++){
-     const headerLine=visibleLines[index].trim();
-     const separatorLine=visibleLines[index+1].trim();
-     const dataLine=visibleLines[index+2].trim();
-     if(!headerLine.includes("|")||!dataLine.includes("|"))continue;
-     const cells=value=>value.trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(cell=>cell.trim());
-     const headerCells=cells(headerLine);
-     const separatorCells=cells(separatorLine);
-     const dataCells=cells(dataLine);
-     if(headerCells.length>=2&&headerCells.length===separatorCells.length&&
-        headerCells.length===dataCells.length&&
-        separatorCells.every(cell=>/^:?-{3,}:?$/.test(cell))){
-      firstTableColumns=headerCells.length;break;
-     }
-    }
-    return firstTableColumns===2&&anchors.length===expectedH2Slugs.length&&
-     anchors.every((slug,index)=>slug===expectedH2Slugs[index]);
-   })();
-   if(hasArticleTitle&&expectedH2Slugs.length>=3&&!hasValidExplicitToc){
-    const tocRows=articleHeadings.filter(item=>item.level===2).map((item,index)=>
-      "| "+String(index+1).padStart(2,"0")+" | ["+item.title.replaceAll("|","—").replaceAll("]","—") +"](#"+item.slug+") |"
-    );
-    const firstSectionLine=articleHeadings.find(item=>item.level===2).lineIndex;
-    const generatedNav=[
-     '<nav align="right">',"",
-     "| Contents | Section |","|---|---|",
-     ...tocRows,"",
-     "</nav>",""
-    ];
-    if(explicitTocBlocks.length){
-     const removedBefore=explicitTocBlocks.reduce((total,block)=>
-      total+(block.start<firstSectionLine?Math.min(block.end+1,firstSectionLine)-block.start:0),0
-     );
-     for(const block of [...explicitTocBlocks].reverse()){
-      lines.splice(block.start,block.end-block.start+1);
-     }
-     lines.splice(Math.max(0,firstSectionLine-removedBefore),0,...generatedNav);
-    }else{
-     lines.splice(firstSectionLine,0,...generatedNav);
-    }
-   }
    const output=[];
    let paragraph=[],list=null,codeLines=null;
    const inline=value=>{
@@ -657,8 +556,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     const navOpen=line.match(/^<nav\s+align=(["'])right\1\s*>$/i);
     if(navOpen){
      flushAll();
-     const closeIndex=findNavCloseIndex(lines,i);
-     if(closeIndex>i){
+     let closeIndex=i+1;
+     while(closeIndex<lines.length&&!/^<\/nav>\s*$/i.test(lines[closeIndex]))closeIndex++;
+     if(closeIndex<lines.length){
       const navBody=lines.slice(i+1,closeIndex).join("\n");
       output.push('<nav class="wikipro-toc" aria-label="Table of contents">'+md(navBody)+'</nav>');
       i=closeIndex;continue;
@@ -1580,7 +1480,7 @@ function safeExternalUrl(value){
   });
   if(busy&&!c.messages.some(x=>x.streaming)){const row=document.createElement("div");row.className="msg assistant";row.innerHTML='<div class="avatar">S</div><div class="body"><div class="who">'+esc(busyLabel)+'</div><div class="typing">● ● ●</div></div>';m.append(row)}if(!busy){const assistantTexts=m.querySelectorAll(".msg.assistant .text");const latest=assistantTexts.length?assistantTexts[assistantTexts.length-1]:null;updateGeneratedCharacterMetric(latest?String(latest.innerText||latest.textContent||""):"")}scrollToLatest()
  }
- function fresh(){const previousRequestActive=busy;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;$("prompt").value="";resize();pendingFiles=[];renderPendingFiles();save();render();$("prompt").focus();if(previousRequestActive)notify("New chat opened. The previous response will continue in its original conversation.")}
+ function fresh(){const previousRequestActive=busy;const c={id:id(),messages:[],createdAt:new Date().toISOString(),hidden:false};chats.unshift(c);active=c.id;showHidden=false;save();render();$("prompt").focus();if(previousRequestActive)notify("New chat opened. The previous response will continue in its original conversation.")}
  function hideChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=true;c.hiddenAt=new Date().toISOString();if(active===chatId)active=null;save();render();notify("Chat hidden. Its messages are still saved.")}
  function restoreChat(chatId){const c=chats.find(x=>x.id===chatId);if(!c)return;c.hidden=false;delete c.hiddenAt;showHidden=false;active=chatId;save();render();notify("Conversation restored.")}
  function resize(){const t=$("prompt");t.style.height="auto";t.style.height=Math.min(t.scrollHeight,170)+"px"}
