@@ -2,10 +2,9 @@
 
 import time
 
-import pytest
 
 
-def test_chromium_displays_real_native_inference_answer(monkeypatch):
+def test_chromium_displays_real_native_inference_answer():
     import os
 
     base_url = os.environ.get("SIFO_WEBCHAT_E2E_URL", "").rstrip("/")
