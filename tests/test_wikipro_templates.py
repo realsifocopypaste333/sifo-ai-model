@@ -105,3 +105,4 @@ def test_wikipro_heading_slugs_follow_browser_nfkc_lowercase_contract():
     assert _slug("ＡＢＣ") == "abc"
     assert _slug("Café 日本語") == "café-日本語"
     assert _slug("Heading & details") == "heading-details"
+    assert _slug("!!!") == "section"
