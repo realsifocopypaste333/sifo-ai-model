@@ -419,3 +419,78 @@ def test_direct_search_status_can_be_stopped_and_retried_without_native_ai():
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+def test_new_chat_replaces_idle_active_conversation_and_persists_after_reload():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WebChatE2EHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    old_chat_id = "known-old-conversation"
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.add_init_script(
+                    """(() => {
+                        const oldId = "known-old-conversation";
+                        localStorage.setItem("sifo-webchat-v1", JSON.stringify([{
+                            id: oldId,
+                            createdAt: "2026-12-31T00:00:00.000Z",
+                            hidden: false,
+                            messages: [
+                                {role: "user", content: "old conversation must stay separate"},
+                                {role: "assistant", content: "old response must not reappear"}
+                            ]
+                        }]));
+                        localStorage.setItem("sifo-webchat-active-v1", oldId);
+                        localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                            autoWebSearch: false,
+                            memoryEnabled: false,
+                            memoryReviewedOnly: true,
+                            autoSaveChats: false
+                        }));
+                    })();"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+                expect(page.locator("#topTitle")).to_have_text(
+                    "old conversation must stay separate"
+                )
+                expect(page.locator("#messages")).to_contain_text(
+                    "old response must not reappear"
+                )
+
+                page.locator("#new").click()
+                expect(page.locator("#topTitle")).to_have_text("New conversation")
+                expect(page.locator("#welcome")).to_be_visible()
+                expect(page.locator("#messages")).to_be_hidden()
+                expect(page.locator("#messages .msg")).to_have_count(0)
+
+                state = page.evaluate(
+                    """() => ({
+                        active: localStorage.getItem("sifo-webchat-active-v1"),
+                        chats: JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")
+                    })"""
+                )
+                active_chat = next(chat for chat in state["chats"] if chat["id"] == state["active"])
+                old_chat = next(chat for chat in state["chats"] if chat["id"] == "known-old-conversation")
+                assert active_chat["id"] != old_chat_id
+                assert active_chat["messages"] == []
+                assert old_chat["messages"][-1]["content"] == "old response must not reappear"
+
+                page.reload(wait_until="domcontentloaded")
+                expect(page.locator("#topTitle")).to_have_text("New conversation")
+                expect(page.locator("#welcome")).to_be_visible()
+                expect(page.locator("#messages")).to_be_hidden()
+                expect(page.locator("#messages .msg")).to_have_count(0)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
