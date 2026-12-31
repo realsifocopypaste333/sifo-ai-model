@@ -4,12 +4,14 @@ REPO="realsifocopypaste333/sifo-ai-model"
 SIFO_HOME="$HOME/.local/share/sifo"
 BIN_DIR="$HOME/.local/bin"
 DB="$SIFO_HOME/models/olmo3-native.sqlite3"
-SIFO_BACKEND="${SIFO_BACKEND:-auto}"
+SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"
 case "$SIFO_BACKEND" in
-  auto|cpu|vulkan) ;;
-  *) printf "Unsupported SIFO_BACKEND: %s (use auto, cpu or vulkan).\n" "$SIFO_BACKEND" >&2; exit 2 ;;
+  vulkan) ;;
+  *) printf "SIFO requires Vulkan inference; unsupported SIFO_BACKEND: %s (only vulkan is allowed).\n" "$SIFO_BACKEND" >&2; exit 2 ;;
 esac
 export SIFO_BACKEND
+export SIFO_REQUIRE_VULKAN=1
+export WGPU_BACKEND_TYPE=Vulkan
 RELEASE_JSON="$SIFO_HOME/downloads/release.json"
 DOWNLOAD_ROOT="$SIFO_HOME/downloads"
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
@@ -199,15 +201,15 @@ except Exception as exc:
 PY
 then
   VULKAN_AVAILABLE=1
-  ok "Vulkan compute initialized: physical GPU preferred, Mesa software Vulkan as second choice."
-  ok "Inference policy: Vulkan first; CPU is the final fallback only when neither Vulkan adapter is available."
+  ok "Required Vulkan compute initialized: physical GPU preferred, Mesa software Vulkan fallback."
+  ok "CPU model inference is forbidden; host CPU is reserved for I/O, tokenization and control flow."
 else
   VULKAN_AVAILABLE=0
-  printf '  %sVulkan compute probe did not initialize; installation will continue with the CPU fallback available. See adapter and VRAM diagnostics above.%s\n' "$Y" "$N"
+  printf '  %sREQUIRED VULKAN PROBE FAILED. Installation cannot continue without Vulkan.%s\n' "$Y" "$N"
   printf '  Optional performance improvement: install Mesa software Vulkan: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
   printf '  For physical GPUs, install/repair the matching vendor Vulkan driver.\n'
   printf '  Check with: vulkaninfo --summary\n'
-  ok "CPU inference fallback enabled; SIFO will use it only when physical and Mesa Vulkan are unavailable."
+  die "Vulkan is mandatory for SIFO inference. No CPU inference fallback is permitted."
 fi
 say "3/7 · Download and assemble the SIFO SQLite release (resumable)"
 if [[ ! -s "$DB" ]]; then
