@@ -193,6 +193,7 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                     }));"""
                 )
                 page.goto(base_url + "/", wait_until="domcontentloaded")
+                expect(page.locator("#aiStatus")).to_be_hidden()
                 status = page.evaluate(
                     "async () => await (await fetch('/api/status')).json()"
                 )
