@@ -1484,9 +1484,9 @@ class VulkanComputeBackend:
                 f"Vulkan attention head dimension {dim} exceeds the current 256-lane kernel limit"
             )
         kv_heads, key_tokens = int(k.shape[0]), int(k.shape[1])
-        if q.nbytes > self.safe_binding_bytes:
+        if num_query_heads * dim * 4 > self.safe_binding_bytes:
             raise VulkanBackendError(
-                "Vulkan attention query exceeds the safe storage-binding budget"
+                "Vulkan attention query row exceeds the safe storage-binding budget"
             )
 
         # Every binary16 pair is packed into one u32 storage element. Reserve
