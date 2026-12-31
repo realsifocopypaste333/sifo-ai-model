@@ -2254,11 +2254,11 @@ class NativeBridgeError(RuntimeError):
 
 def _markdown_fence_marker(line: str) -> tuple[str, int, str] | None:
     """Parse a CommonMark-style backtick or tilde fence opener/closer."""
-    match = re.match(r"^ {0,3}(\`{3,}|~{3,})(.*)$", str(line))
+    match = re.match(r"^ {0,3}([\x60]{3,}|~{3,})(.*)$", str(line))
     if not match:
         return None
     marker, suffix = match.group(1), match.group(2)
-    if marker[0] == "\`" and "\`" in suffix:
+    if marker[0] == chr(96) and chr(96) in suffix:
         return None
     return marker[0], len(marker), suffix
 
