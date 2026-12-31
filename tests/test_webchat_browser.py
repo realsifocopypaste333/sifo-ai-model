@@ -4,8 +4,6 @@ import time
 
 import pytest
 
-from sifo.runtime.ollama_native_bridge import create_native_ollama_server
-
 
 def test_chromium_displays_real_native_inference_answer(monkeypatch):
     import os
