@@ -16,6 +16,10 @@ from sifo.runtime.webchat import WEB_CHAT_HTML
 class _WebChatE2EServer(ThreadingHTTPServer):
     daemon_threads = True
 
+    def __init__(self, server_address, handler_class):
+        super().__init__(server_address, handler_class)
+        self.requests = []
+
 
 class _WebChatE2EHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -53,6 +57,7 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
             return
         size = int(self.headers.get("Content-Length", "0"))
         request = json.loads(self.rfile.read(size) or b"{}")
+        self.server.requests.append(request)
         messages = request.get("messages", [])
         if not messages or messages[-1].get("role") != "user":
             self._json(400, {"error": "expected a user message"})
@@ -206,6 +211,121 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                 reloaded_count = page.locator("#messages .msg.assistant .message-char-count")
                 expect(reloaded_count).to_have_text("Karakter: " + str(len(answer_text)), timeout=10000)
                 expect(page.locator("#metricGeneratedChars")).to_have_text(str(len(answer_text)), timeout=10000)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+
+def test_new_chat_queues_during_active_stream_without_sharing_history():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WebChatE2EHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false,
+                        tokens: 16,
+                        temperature: 0,
+                        repeatPenalty: 1.15,
+                        contextTokens: 3072,
+                        generationProfileVersion: 2,
+                        topP: 0.95
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+
+                first_prompt = "first conversation prompt"
+                second_prompt = "second isolated prompt"
+                page.locator("#prompt").fill(first_prompt)
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                page.wait_for_function(
+                    """() => {
+                        const nodes = document.querySelectorAll("#messages .msg.assistant .text");
+                        return nodes.length > 0
+                            && nodes[nodes.length - 1].textContent === "GNU/Linux "
+                            && nodes[nodes.length - 1].classList.contains("stream-live");
+                    }""",
+                    timeout=10000,
+                )
+
+                page.locator("#new").click()
+                expect(page.locator("#welcome")).to_be_visible()
+                page.locator("#prompt").fill(second_prompt)
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+
+                deadline = time.monotonic() + 10
+                while len(server.requests) < 2 and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                assert len(server.requests) == 2, (
+                    "the queued second conversation request did not start after the first stream"
+                )
+
+                first_request, second_request = server.requests
+                assert first_request["conversation_id"] != second_request["conversation_id"]
+                assert [message["content"] for message in first_request["messages"]] == [
+                    first_prompt
+                ]
+                assert [message["content"] for message in second_request["messages"]] == [
+                    second_prompt
+                ]
+
+                page.wait_for_function(
+                    """() => {
+                        const conversations = JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]");
+                        const first = conversations.find(c => c.id === arguments[0]);
+                        const second = conversations.find(c => c.id === arguments[1]);
+                        return Boolean(first && second
+                            && first.messages.some(m => m.role === "assistant"
+                                && m.content.includes("open-source operating system."))
+                            && second.messages.some(m => m.role === "assistant"
+                                && m.content.includes("open-source operating system.")));
+                    }""",
+                    arg=[first_request["conversation_id"], second_request["conversation_id"]],
+                    timeout=10000,
+                )
+                stored = page.evaluate(
+                    """() => JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")"""
+                )
+                first_chat = next(
+                    chat for chat in stored if chat["id"] == first_request["conversation_id"]
+                )
+                second_chat = next(
+                    chat for chat in stored if chat["id"] == second_request["conversation_id"]
+                )
+                first_users = [
+                    message["content"] for message in first_chat["messages"]
+                    if message.get("role") == "user"
+                ]
+                second_users = [
+                    message["content"] for message in second_chat["messages"]
+                    if message.get("role") == "user"
+                ]
+                assert first_users == [first_prompt]
+                assert second_users == [second_prompt]
+                assert all(
+                    first_prompt not in str(message.get("content", ""))
+                    for message in second_chat["messages"]
+                )
+
+                page.reload(wait_until="domcontentloaded")
+                expect(page.locator("#topTitle")).to_have_text("second isolated prompt")
+                expect(page.locator("#messages .msg.user .text").last).to_have_text(second_prompt)
             finally:
                 browser.close()
     finally:
