@@ -1,6 +1,5 @@
 """Real Chromium coverage for the SIFO Web Chat streaming experience."""
 
-import threading
 import time
 
 import pytest
