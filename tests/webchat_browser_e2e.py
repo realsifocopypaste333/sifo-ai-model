@@ -212,3 +212,301 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+class _WikiProFixtureHandler(_WebChatE2EHandler):
+    """Serve deterministic Markdown fixtures through the real browser chat UI."""
+
+    response_markdowns: list[str] = []
+
+    def do_POST(self):
+        if self.path != "/api/chat":
+            self._json(404, {"error": "not found"})
+            return
+        size = int(self.headers.get("Content-Length", "0"))
+        request = json.loads(self.rfile.read(size) or b"{}")
+        messages = request.get("messages", [])
+        if not messages or messages[-1].get("role") != "user":
+            self._json(400, {"error": "expected a user message"})
+            return
+        if not type(self).response_markdowns:
+            self._json(500, {"error": "no WikiPro fixture response configured"})
+            return
+        markdown = type(self).response_markdowns.pop(0)
+        self._json(200, {
+            "message": {"role": "assistant", "content": markdown},
+            "done": True,
+            "sifo": {
+                "answer_orchestration": {
+                    "intent": "definition",
+                    "label": "WikiPro deterministic fixture",
+                }
+            },
+        })
+
+
+def _wikipro_test_page(page):
+    page.add_init_script(
+        """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+            autoWebSearch: false,
+            memoryEnabled: false,
+            memoryReviewedOnly: true,
+            autoSaveChats: false,
+            tokens: 128,
+            temperature: 0,
+            repeatPenalty: 1.15,
+            contextTokens: 3072,
+            generationProfileVersion: 2,
+            topP: 0.95
+        }));"""
+    )
+
+
+def _submit_fixture_prompt(page, prompt):
+    from playwright.sync_api import expect
+
+    page.locator("#prompt").fill(prompt)
+    page.locator("#form").evaluate("(form) => form.requestSubmit()")
+    answer = page.locator("#messages .msg.assistant .text").last
+    expect(answer).to_contain_text(prompt.split()[0], timeout=10000)
+    expect(answer).not_to_have_class("text stream-live", timeout=10000)
+    return answer
+
+
+def test_chromium_builds_unicode_wikipro_toc_without_mutating_conversation_context():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    article = """# 東京とCafé
+
+This article provides a concise introduction to a Unicode subject. A second sentence describes the scope of the reference article.
+
+| Field | Details |
+|---|---|
+| Scope | Unicode heading and anchor regression |
+
+## はじめに
+
+The opening section.
+
+## はじめに
+
+The repeated heading remains a separate section.
+
+## Déjà vu & 日本語
+
+The mixed-language heading.
+
+## Straße
+
+The sharp-s heading must use browser lowercase rules.
+
+## ＡＢＣ
+
+The full-width heading must normalize to ASCII.
+
+## Sources and limitations
+
+The final section records source limits and unresolved details.
+
+```markdown
+# Fake title
+## Fake heading
+| Fake | Table |
+|---|---|
+| Not | Facts |
+<nav align="right">
+| Fake | Contents |
+|---|---|
+| [Fake](#fake) | [Fake](#fake-two) |
+</nav>
+```
+"""
+    _WikiProFixtureHandler.response_markdowns = [article]
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WikiProFixtureHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    page_errors = []
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 1280, "height": 900})
+                page.on("pageerror", lambda error: page_errors.append(str(error)))
+                _wikipro_test_page(page)
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+                answer = _submit_fixture_prompt(page, "Render the Unicode WikiPro fixture.")
+                nav = answer.locator("nav.wikipro-toc")
+                expect(nav).to_be_visible()
+                expect(answer.locator("h2")).to_have_count(6)
+                expect(nav.locator("a[href^='#']")).to_have_count(6)
+                assert answer.locator("nav.wikipro-toc").count() == 1
+                assert nav.evaluate("(element) => getComputedStyle(element).float") == "right"
+
+                hrefs = nav.locator("a[href^='#']").evaluate_all(
+                    "links => links.map(link => link.getAttribute('href'))"
+                )
+                assert hrefs == [
+                    "#はじめに",
+                    "#はじめに-1",
+                    "#déjà-vu-日本語",
+                    "#straße",
+                    "#abc",
+                    "#sources-and-limitations",
+                ], hrefs
+                resolved = answer.evaluate("""root => {
+                    const links = [...root.querySelectorAll("nav.wikipro-toc a[href^='#']")];
+                    const headings = [...root.querySelectorAll("h2")];
+                    return links.length === headings.length && links.every((link, index) => {
+                        const id = decodeURIComponent(link.getAttribute("href").slice(1));
+                        return id === headings[index].id
+                            && root.querySelector("#" + CSS.escape(id)) === headings[index];
+                    });
+                }""")
+                assert resolved, "every generated WikiPro link must resolve in section order"
+
+                page.set_viewport_size({"width": 390, "height": 844})
+                assert nav.evaluate("(element) => getComputedStyle(element).float") == "none"
+                assert answer.evaluate(
+                    "(element) => element.scrollWidth <= element.clientWidth + 1"
+                ), "mobile WikiPro layout must not overflow horizontally"
+
+                stored = page.evaluate(
+                    """() => JSON.parse(localStorage.getItem("sifo-webchat-v1") || "[]")"""
+                )
+                saved = [
+                    message.get("content")
+                    for chat in stored
+                    for message in chat.get("messages", [])
+                    if message.get("role") == "assistant"
+                ]
+                assert saved == [article.strip()], (
+                    "the display-only TOC fallback must not rewrite saved or future AI context"
+                )
+                assert not page_errors, page_errors
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_chromium_preserves_valid_wikipro_nav_repairs_broken_nav_and_skips_generic_answers():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    def article(nav: str | None, *, title: str, include_facts: bool = True) -> str:
+        facts = (
+            "| Field | Details |\n|---|---|\n| Scope | Navigation validation |\n\n"
+            if include_facts else ""
+        )
+        nav_text = (nav + "\n\n") if nav is not None else ""
+        return (
+            f"# {title}\n\n"
+            "This fixture describes a stable article structure. "
+            "A second sentence explains its limited verification purpose.\n\n"
+            + facts + nav_text
+            + "## Background\n\nBackground detail.\n\n"
+            + "## Key details\n\nKey detail.\n\n"
+            + "## Significance\n\nSignificance detail.\n\n"
+            + "## Sources and limitations\n\nSource boundaries and remaining uncertainty."
+        )
+
+    valid_nav = (
+        '<nav align="right">\n'
+        "| Contents | Section |\n|---|---|\n"
+        "| 01 | [Background](#background) |\n"
+        "| 02 | [Key details](#key-details) |\n"
+        "| 03 | [Significance](#significance) |\n"
+        "| 04 | [Sources](#sources-and-limitations) |\n'
+        "</nav>"
+    )
+    broken_nav = (
+        '<nav align="right">\n'
+        "- [Background](#background)\n"
+        "- [Key details](#wrong-anchor)\n"
+        "- [Significance](#significance)\n"
+        "- [Sources](#sources-and-limitations)\n'
+        "</nav>"
+    )
+    unclosed_nav = (
+        '<nav align="right">\n'
+        "| Contents | Section |\n|---|---|\n"
+        "| 01 | [Background](#background) |\n"
+    )
+    generic_answer = (
+        "# Ordinary long answer\n\n"
+        "This is an ordinary long-form response, not a WikiPro article. "
+        "A second sentence gives the reader context without adding a facts table.\n\n"
+        "## Background\n\nBackground.\n\n"
+        "## Details\n\nDetails.\n\n"
+        "## Examples\n\nExamples.\n\n"
+        "## Sources and limitations\n\nA source discussion without the WikiPro facts-table contract."
+    )
+    _WikiProFixtureHandler.response_markdowns = [
+        article(valid_nav, title="Explicit navigation article"),
+        article(broken_nav, title="Broken navigation article"),
+        article(unclosed_nav, title="Unclosed navigation article"),
+        article(None, title="Ordinary long answer", include_facts=False),
+        generic_answer,
+    ]
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WikiProFixtureHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    page_errors = []
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 1280, "height": 900})
+                page.on("pageerror", lambda error: page_errors.append(str(error)))
+                _wikipro_test_page(page)
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+
+                explicit = _submit_fixture_prompt(page, "Explicit fixture article.")
+                explicit_nav = explicit.locator("nav.wikipro-toc")
+                expect(explicit_nav).to_be_visible()
+                expect(explicit_nav.locator("a[href^='#']")).to_have_count(4)
+                expect(explicit_nav).to_contain_text("Contents")
+                assert explicit.locator("nav.wikipro-toc").count() == 1
+
+                repaired = _submit_fixture_prompt(page, "Broken fixture article.")
+                repaired_nav = repaired.locator("nav.wikipro-toc")
+                expect(repaired_nav).to_be_visible()
+                expect(repaired_nav.locator("table")).to_have_count(1)
+                expect(repaired_nav.locator("a[href^='#']")).to_have_count(4)
+                repaired_hrefs = repaired_nav.locator("a[href^='#']").evaluate_all(
+                    "links => links.map(link => link.getAttribute('href'))"
+                )
+                assert repaired_hrefs == [
+                    "#background",
+                    "#key-details",
+                    "#significance",
+                    "#sources-and-limitations",
+                ], repaired_hrefs
+
+                unclosed = _submit_fixture_prompt(page, "Unclosed fixture article.")
+                expect(unclosed.locator("nav.wikipro-toc")).to_be_visible()
+                expect(unclosed.locator("nav.wikipro-toc a[href^='#']")).to_have_count(4)
+                expect(unclosed.locator("h2")).to_have_count(4)
+                assert unclosed.locator("nav.wikipro-toc").count() == 1
+
+                ordinary = _submit_fixture_prompt(page, "Ordinary fixture answer.")
+                expect(ordinary.locator("h2")).to_have_count(4)
+                expect(ordinary.locator("nav.wikipro-toc")).to_have_count(0)
+
+                generic = _submit_fixture_prompt(page, "Generic fixture answer.")
+                expect(generic.locator("h2")).to_have_count(4)
+                expect(generic.locator("nav.wikipro-toc")).to_have_count(0)
+                assert not page_errors, page_errors
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
