@@ -2405,12 +2405,13 @@ def _verify_answer_format(
         facts_table_index is not None
         and (not nav_match or facts_table_index < nav_start_index)
     )
-    # Match the browser fallback exactly: a titled article with at least three H2s
-    # receives a TOC. The separate WikiPro section-count rule still enforces 4/5 sections.
-    toc_required = bool(wikipro_required and has_title and h2_count >= 3)
+    # WikiPro always requires a navigable TOC; three links are the shared minimum.
+    # The separate section-count rule still enforces 4/5 H2 sections by intent.
+    required_toc_rows = 3
+    toc_required = wikipro_required
     missing_toc = bool(
         toc_required and (
-            not nav_match or not nav_table_present or len(toc_targets) < h2_count
+            not nav_match or not nav_table_present or len(toc_targets) < required_toc_rows
         )
     )
     broken_toc_links = False
