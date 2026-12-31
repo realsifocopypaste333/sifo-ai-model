@@ -69,7 +69,23 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
             })
             return
         if self.path.startswith("/api/status"):
-            self._json(200, {"ready": True, "backend": "Browser E2E transport"})
+            params = parse_qs(urlsplit(self.path).query)
+            request_id = (params.get("request_id") or [""])[0]
+            if request_id:
+                match = next((item for item in self.server.requests
+                              if item.get("request_id") == request_id), None)
+                if match is not None:
+                    self._json(200, {
+                        "known": True, "active": True, "phase": "generating",
+                        "detail": "Browser E2E runtime accepted the request",
+                        "backend": "Browser E2E transport", "model": "OLMo 3 1B",
+                        "elapsed_seconds": 0, "prompt_tokens": 8,
+                        "processed_prompt_tokens": 8, "generated_tokens": 1,
+                    })
+                else:
+                    self._json(200, {"known": False, "request_id": request_id})
+            else:
+                self._json(200, {"ready": True, "backend": "Browser E2E transport"})
             return
         self._json(200, {"known": False, "ready": True})
 
@@ -151,6 +167,8 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                     "What is GNU/Linux? Answer in one concise factual sentence."
                 )
                 page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                expect(page.locator("#aiStatus")).to_be_visible(timeout=5000)
+                expect(page.locator("#activityTitle")).to_have_text("Generating response")
                 assistant = page.locator("#messages .msg.assistant").last
                 expect(assistant).to_be_visible(timeout=10000)
                 live_text = assistant.locator(".text")
