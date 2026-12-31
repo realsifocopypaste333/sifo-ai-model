@@ -120,8 +120,9 @@ def test_chromium_displays_real_native_inference_answer():
             assert len(h2_titles) >= 3, (
                 f"real model did not emit enough H2 sections: {h2_titles!r}"
             )
-            has_explicit_nav = bool(
-                re.search(r"<nav\\s+align=[\\\"']right[\\\"']", raw_answer, re.IGNORECASE)
+            has_explicit_nav = (
+                '<nav align="right">' in raw_answer
+                or "<nav align='right'>" in raw_answer
             )
 
             nav = live_text.locator("nav.wikipro-toc")
