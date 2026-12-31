@@ -8,6 +8,20 @@ import re
 import time
 
 
+def _visible_markdown_lines(markdown: str) -> list[str]:
+    """Mirror the Web Chat renderer when reading headings and nav from Markdown."""
+    visible_lines: list[str] = []
+    in_code_fence = False
+    fence = "`" * 3
+    for line in str(markdown or "").splitlines():
+        if line.startswith(fence):
+            in_code_fence = not in_code_fence
+            visible_lines.append("")
+            continue
+        visible_lines.append("" if in_code_fence else line)
+    return visible_lines
+
+
 def test_chromium_displays_real_native_inference_answer():
     import os
 
@@ -113,16 +127,22 @@ def test_chromium_displays_real_native_inference_answer():
             assert len(raw_answer) >= 100, (
                 f"real Vulkan WikiPro answer is too short: {raw_answer!r}"
             )
-            assert re.search(r"^#\s+GNU/Linux\s*$", raw_answer, re.MULTILINE), (
-                "model did not emit the requested Markdown H1"
-            )
-            h2_titles = re.findall(r"^##\s+(.+?)\s*$", raw_answer, re.MULTILINE)
+            visible_lines = _visible_markdown_lines(raw_answer)
+            assert any(
+                re.match(r"^#\s+GNU/Linux\s*$", line)
+                for line in visible_lines
+            ), "model did not emit the requested Markdown H1"
+            h2_titles = [
+                match.group(1)
+                for line in visible_lines
+                if (match := re.match(r"^##\s+(.+?)\s*$", line))
+            ]
             assert len(h2_titles) >= 3, (
                 f"real model did not emit enough H2 sections: {h2_titles!r}"
             )
-            has_explicit_nav = (
-                '<nav align="right">' in raw_answer
-                or "<nav align='right'>" in raw_answer
+            has_explicit_nav = any(
+                re.fullmatch(r"""<nav\s+align=(["'])right\1\s*>""", line, re.IGNORECASE)
+                for line in visible_lines
             )
 
             nav = live_text.locator("nav.wikipro-toc")
