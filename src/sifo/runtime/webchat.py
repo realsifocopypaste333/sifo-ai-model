@@ -506,7 +506,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  function current(){return chats.find(c=>c.id===active)}
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
   function md(source,context=null){
-   const lines=String(source??"").replace(/\r\n?/g,"\n").split("\n");
+   let lines=String(source??"").replace(/\r\n?/g,"\n").split("\n");
    const tick=String.fromCharCode(96);
    const fencePattern=new RegExp("^ {0,3}("+tick+"{3,}|~{3,})(.*)$");
    const fenceAt=line=>{
@@ -528,9 +528,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     return visible;
    };
    const visible=visibleLines();
-   const closeNavIndex=(start)=>{
+   const headingMatch=line=>String(line).match(/^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$/);
+   const navOpenPattern=/^ {0,3}<nav\s+align\s*=\s*(["'])right\1\s*>$/i;
+   const closeNavIndex=(startIndex)=>{
     let active=null;
-    for(let index=start+1;index<lines.length;index++){
+    for(let index=startIndex+1;index<lines.length;index++){
      const marker=fenceAt(lines[index]);
      if(active){
       if(marker&&marker.char===active.char&&marker.length>=active.length&&!marker.info.trim())active=null;
@@ -541,7 +543,6 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     }
     return -1;
    };
-   const headingMatch=line=>String(line).match(/^ {0,3}(#{1,6})[ \t]+(.+?)\s*#*\s*$/);
    const tableCells=line=>{
     let value=String(line).trim();
     if(value.startsWith("|"))value=value.slice(1);
@@ -562,20 +563,145 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      const heads=tableCells(header),rules=tableCells(separator),first=tableCells(data);
      if(heads.length>=2&&heads.length===rules.length&&heads.length===first.length&&
         rules.every(cell=>/^:?-{3,}:?$/.test(cell))){
-      blocks.push({index,columns:heads.length});index+=2;
+      blocks.push({index,columns:heads.length});
+      index+=2;
       while(index+1<rows.length&&rows[index+1].includes("|")&&rows[index+1].trim())index++;
      }
     }
     return blocks;
    };
+
    const navBlocks=[];let navScanFence=null;
    for(let index=0;index<visible.length;index++){
-    if(visible[index]===""&&fenceAt(lines[index])){const marker=fenceAt(lines[index]);if(!navScanFence)navScanFence={char:marker.char,length:marker.length};else if(marker.char===navScanFence.char&&marker.length>=navScanFence.length&&!marker.info.trim())navScanFence=null;continue}
-    if(navScanFence)continue;
-    if(/^ {0,3}<nav\s+align=(["'])right\1\s*>$/i.test(line)){
+    const marker=fenceAt(lines[index]);
+    if(marker){
+     if(!navScanFence)navScanFence={char:marker.char,length:marker.length};
+     else if(marker.char===navScanFence.char&&marker.length>=navScanFence.length&&!marker.info.trim())navScanFence=null;
+     continue;
+    }
+    if(navScanFence||!navOpenPattern.test(visible[index]))continue;
+    const close=closeNavIndex(index);
+    const firstSection=visible.findIndex((candidate,candidateIndex)=>
+     candidateIndex>index&&headingMatch(candidate)?.[1].length===2
+    );
+    let boundary,closed=false,strayClose=null;
+    if(close>index&&(firstSection<0||close<firstSection)){
+     boundary=close;closed=true;
+    }else if(firstSection>=0){
+     boundary=firstSection;
+     if(close>=firstSection)strayClose=close;
+    }else{
+     boundary=visible.length;
+     if(close>=0)strayClose=close;
+    }
+    const blockEnd=closed?close:boundary-1;
+    navBlocks.push({
+     start:index,end:blockEnd,boundary,closed,strayClose,
+     body:visible.slice(index+1,boundary)
+    });
+    index=blockEnd;
+   }
+   const navInterior=new Set();
+   for(const block of navBlocks){
+    for(let index=block.start;index<=block.end;index++)navInterior.add(index);
+    if(block.strayClose!==null)navInterior.add(block.strayClose);
+   }
+
+   const headings=[],usedSlugs=new Set();
+   for(let index=0;index<visible.length;index++){
+    if(navInterior.has(index))continue;
+    const heading=headingMatch(visible[index]);if(!heading)continue;
+    const level=heading[1].length,title=heading[2].trim();
+    const base=title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
+    let slug=base,suffix=1;
+    while(usedSlugs.has(slug)){slug=base+"-"+suffix++}
+    usedSlugs.add(slug);
+    headings.push({level,title,slug,lineIndex:index});
+   }
+   const h1=headings.filter(item=>item.level===1);
+   const h2=headings.filter(item=>item.level===2);
+   const firstH2=h2.length?h2[0].lineIndex:-1;
+   const articleLines=visible.map((line,index)=>navInterior.has(index)?"":line);
+   const articleTables=tableBlocks(articleLines);
+   const factsTable=articleTables.find(item=>
+    item.columns===2&&item.index>(h1[0]?.lineIndex??-1)&&(firstH2<0||item.index<firstH2)
+   );
+   const lastH2=h2.length?h2[h2.length-1].title:"";
+   const hasSourcesHeading=/(?:sources?|references?|sumber|referensi)/i.test(lastH2);
+   const hasLimitHeading=/(?:limitations?|information gaps?|caveats?|batasan|keterbatasan)/i.test(lastH2);
+   const intent=String(context?.intent||context?.answer_intent||"").toLowerCase();
+   const minimumH2=intent==="person"?5:4;
+   const firstNonempty=visible.findIndex(line=>line.trim());
+   const isWikiProArticle=h1.length===1&&h1[0].lineIndex===firstNonempty&&
+    factsTable!==undefined&&firstH2>factsTable.index&&h2.length>=minimumH2&&
+    hasSourcesHeading&&hasLimitHeading;
+   const expectedH2Slugs=h2.map(item=>item.slug);
+   const navIsValid=navBlocks.length===1&&navBlocks[0].closed&&navBlocks[0].strayClose===null&&
+    navBlocks[0].start<firstH2&&
+    tableBlocks(navBlocks[0].body).some(item=>item.columns===2)&&
+    [...navBlocks[0].body.join("\n").matchAll(/\]\(#([^\s)]+)\)/g)]
+     .map(match=>match[1]).join("\n")===expectedH2Slugs.join("\n");
+
+   if(isWikiProArticle&&!navIsValid){
+    const remove=new Set();
+    for(const block of navBlocks){
+     for(let index=block.start;index<=block.end;index++)remove.add(index);
+     if(block.strayClose!==null)remove.add(block.strayClose);
+    }
+    const kept=lines.filter((_,index)=>!remove.has(index));
+    const keptVisible=visible.filter((_,index)=>!remove.has(index));
+    const keptHeadings=[],used=new Set();
+    for(let index=0;index<keptVisible.length;index++){
+     const heading=headingMatch(keptVisible[index]);if(!heading)continue;
+     const title=heading[2].trim(),base=title.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}_ -]/gu,"").trim().replace(/\s+/g,"-")||"section";
+     let slug=base,suffix=1;while(used.has(slug)){slug=base+"-"+suffix++}used.add(slug);
+     keptHeadings.push({level:heading[1].length,title,slug,index});
+    }
+    const firstSection=keptHeadings.find(item=>item.level===2);
+    if(firstSection){
+     const rows=keptHeadings.filter(item=>item.level===2).map((item,index)=>
+      "| "+String(index+1).padStart(2,"0")+" | ["+item.title.replaceAll("|","—").replaceAll("]","—")+"](#"+item.slug+") |"
+     );
+     const nav=['<nav align="right">',"","| Contents | Section |","|---|---|",...rows,"","</nav>",""];
+     kept.splice(firstSection.index,0,...nav);
+     lines=kept;
+    }
+   }
+
+   const output=[];
+   let paragraph=[],list=null,codeLines=null,activeFence=null;
+   const inline=value=>{
+    let text=esc(value);
+    const code=[];
+    const codePattern=new RegExp(tick+"([^"+tick+"]+)"+tick,"g");
+    text=text.replace(codePattern,(_,item)=>{code.push("<code>"+item+"</code>");return "%%INLINECODE"+(code.length-1)+"%%"});
+    text=text.replace(/\[([^\]]+)\]\(#([\p{L}\p{N}_-]+)\)/gu,(_,label,anchor)=>'<a href="#'+anchor+'">'+label+"</a>");
+    text=text.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,(_,label,url)=>'<a href="'+url+'" target="_blank" rel="noopener noreferrer">'+label+"</a>");
+    text=text.replace(/\*\*(.+?)\*\*/g,"<strong>$1</strong>");
+    text=text.replace(/(^|[^\w])\*([^*\n]+)\*(?!\*)/g,"$1<em>$2</em>");
+    return text.replace(/%%INLINECODE(\d+)%%/g,(_,index)=>code[Number(index)]||"");
+   };
+   const flushParagraph=()=>{if(!paragraph.length)return;output.push("<p>"+paragraph.map(inline).join("<br>")+"</p>");paragraph=[]};
+   const flushList=()=>{if(!list)return;output.push("<"+list.tag+">"+list.items.map(item=>"<li>"+item+"</li>").join("")+"</"+list.tag+">");list=null};
+   const flushAll=()=>{flushParagraph();flushList()};
+   const headingIds=new Set();
+   const closingFence=line=>{
+    const marker=fenceAt(line);
+    return activeFence&&marker&&marker.char===activeFence.char&&marker.length>=activeFence.length&&!marker.info.trim();
+   };
+   for(let index=0;index<lines.length;index++){
+    const line=lines[index],marker=fenceAt(line);
+    if(codeLines!==null){
+     if(closingFence(line)){output.push("<pre><code>"+esc(codeLines.join("\n"))+"</code></pre>");codeLines=null;activeFence=null}
+     else codeLines.push(line);
+     continue;
+    }
+    if(marker){flushAll();codeLines=[];activeFence={char:marker.char,length:marker.length};continue}
+    if(!line.trim()){flushAll();continue}
+    if(navOpenPattern.test(line)){
      const block=navBlocks.find(item=>item.start===index);
-     const navEnd=closeNavIndex(index);
-     if(navEnd>index&&(isWikiProArticle||(block&&block.closed))){
+     const navEnd=isWikiProArticle?closeNavIndex(index):(block&&block.closed&&block.strayClose===null?block.end:-1);
+     if(navEnd>index){
       flushAll();
       const navBody=lines.slice(index+1,navEnd).join("\n");
       output.push('<nav class="wikipro-toc" aria-label="Table of contents">'+md(navBody,null)+'</nav>');
