@@ -3086,8 +3086,8 @@ def test_wikipro_audit_ignores_fake_navigation_and_headings_inside_code_fences()
         "# Article with code examples\n\n"
         "This introduction explains the scope of the article. It distinguishes "
         "the rendered article from illustrative markup.\n\n"
-        "| Field | Details |\n|---|---|\n| Scope | Markdown parsing |\n\n"
         "```html\n"
+        "| Field | Details |\n|---|---|\n| Scope | This table is inside code only |\n"
         '<nav align="right">\n'
         "| Contents | Section |\n|---|---|\n"
         "| [Fake one](#fake-one) | [Fake two](#fake-two) |\n"
@@ -3106,5 +3106,6 @@ def test_wikipro_audit_ignores_fake_navigation_and_headings_inside_code_fences()
     })
     assert result["status"] == "review_required"
     assert "missing_wikipro_table_of_contents" in result["warnings"]
+    assert "missing_wikipro_facts_table" in result["warnings"]
     assert "missing_wikipro_sections" in result["warnings"]
     assert result["table_of_contents_rows"] == 0
