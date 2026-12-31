@@ -16,6 +16,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import unicodedata
 from datetime import datetime, timezone
 from html import escape as html_escape
 from html.parser import HTMLParser
@@ -32,6 +33,14 @@ from email.parser import BytesParser
 from email.policy import default as email_policy
 
 from sifo.runtime.webchat import WEB_CHAT_HTML
+
+
+def _wikipro_markdown_heading_slug(value: Any) -> str:
+    """Match the browser Markdown renderer's NFKC + lowercase heading IDs."""
+    normalized = unicodedata.normalize("NFKC", str(value or "")).lower()
+    slug = re.sub(r"[^\\w -]", "", normalized, flags=re.UNICODE)
+    return re.sub(r"\\s+", "-", slug.strip())
+
 
 def _wikipro_article_fallback(
     answer: str,
@@ -180,10 +189,10 @@ def _wikipro_article_fallback(
     toc_rows = []
     for index in range(0, len(headings), 2):
         left = headings[index]
-        left_slug = re.sub(r"[^\w -]", "", left.casefold()).strip().replace(" ", "-")
+        left_slug = _wikipro_markdown_heading_slug(left)
         if index + 1 < len(headings):
             right = headings[index + 1]
-            right_slug = re.sub(r"[^\w -]", "", right.casefold()).strip().replace(" ", "-")
+            right_slug = _wikipro_markdown_heading_slug(right)
             right_cell = f"[{right}](#{right_slug})"
         else:
             right_cell = "—"
@@ -2357,8 +2366,7 @@ def _verify_answer_format(
     if toc_required and not missing_toc:
         slugs = set()
         for heading in h2_headings:
-            slug = re.sub(r"[^\w -]", "", heading.casefold(), flags=re.UNICODE)
-            slug = re.sub(r"\s+", "-", slug.strip())
+            slug = _wikipro_markdown_heading_slug(heading)
             slugs.add(slug)
         linked_slugs = set(toc_targets)
         broken_toc_links = (
