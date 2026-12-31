@@ -2354,13 +2354,15 @@ def _verify_answer_format(
             continue
         if in_nav_scan_fence or not nav_open_pattern.match(line):
             continue
-        close_index = next(
-            (
-                index for index in range(line_index + 1, len(lines))
-                if nav_close_pattern.match(lines[index])
-            ),
-            None,
-        )
+        in_nav_content_fence = False
+        close_index: int | None = None
+        for index in range(line_index + 1, len(lines)):
+            if lines[index].startswith(chr(96) * 3):
+                in_nav_content_fence = not in_nav_content_fence
+                continue
+            if not in_nav_content_fence and nav_close_pattern.match(lines[index]):
+                close_index = index
+                break
         if close_index is not None:
             nav_start_index = line_index
             nav_content = "\n".join(lines[line_index + 1:close_index])
@@ -2379,7 +2381,6 @@ def _verify_answer_format(
             continue
         visible_nav_lines.append(inline_code_pattern.sub("", nav_line))
     toc_targets = re.findall(r"\]\(#([^)]+)\)", "\n".join(visible_nav_lines))
-    required_toc_rows = 5 if intent == "person" else 4
     toc_tables = _markdown_table_blocks(nav_content.splitlines())
     nav_table_present = bool(toc_tables) and toc_tables[0][1] == 2
     facts_tables = _markdown_table_blocks(lines)
@@ -2404,10 +2405,12 @@ def _verify_answer_format(
         facts_table_index is not None
         and (not nav_match or facts_table_index < nav_start_index)
     )
-    toc_required = wikipro_required
+    # Match the browser fallback exactly: a titled article with at least three H2s
+    # receives a TOC. The separate WikiPro section-count rule still enforces 4/5 sections.
+    toc_required = bool(wikipro_required and has_title and h2_count >= 3)
     missing_toc = bool(
         toc_required and (
-            not nav_match or not nav_table_present or len(toc_targets) < required_toc_rows
+            not nav_match or not nav_table_present or len(toc_targets) < h2_count
         )
     )
     broken_toc_links = False
@@ -2568,7 +2571,7 @@ def _verify_answer_format(
                 not wikipro_required or "missing_wikipro_sources_section" not in warnings
             ),
             "wikipro_toc_two_column_table_present_when_required": (
-                not wikipro_required or nav_table_present
+                not toc_required or nav_table_present
             ),
             "wikipro_table_of_contents_present_when_required": (
                 not toc_required or "missing_wikipro_table_of_contents" not in warnings
