@@ -461,7 +461,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  </div>
  <div class="setting-group">
   <div class="group-title">AI GENERATION</div>
-  <label class="setting"><span>Temperature</span><input id="temp" type="number" min="0" max="2" step=".1" value=".7"></label>
+  <label class="setting"><span>Temperature</span><input id="temp" type="number" min="0" max="2" step=".1" value="0"></label>
+  <label class="setting"><span>Repeat penalty</span><input id="repeatPenalty" type="number" min="1" max="2" step=".01" value="1.15"></label>
+  <label class="setting"><span>Request context tokens<small>Request limit; model architecture capacity remains unchanged</small></span><input id="contextTokens" type="number" min="1" max="32768" step="128" value="4096"></label>
   <label class="setting"><span>Maximum new tokens</span><input id="tokens" type="number" min="1" max="1024" step="16" value="512"></label>
   <label class="setting"><span>Top-p</span><input id="topP" type="number" min=".01" max="1" step=".05" value=".95"></label>
  </div>
@@ -490,15 +492,15 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
 (()=> {
- const MODEL="sifo/olmo3:stage4",CHAT_KEY="sifo-webchat-v1",PREF_KEY="sifo-webchat-prefs-v1";
+ const MODEL="sifo/olmo3:stage4",CHAT_KEY="sifo-webchat-v1",PREF_KEY="sifo-webchat-prefs-v1",ACTIVE_CHAT_KEY="sifo-webchat-active-v1";
  const $=id=>document.getElementById(id);
  let chats=[],active=null,busy=false,showHidden=false,toastTimer=null,pendingFiles=[];
  let activeRequestId=null,requestController=null,statusPoller=null,statusHideTimer=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO",liveGeneratedText="";
- const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:.7,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false,autoWebSearch:true};
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:0,repeatPenalty:1.15,contextTokens:4096,generationProfileVersion:2,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false,autoWebSearch:true};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
- function save(){try{localStorage.setItem(CHAT_KEY,JSON.stringify(chats));return true}catch(e){notify("Browser storage is full. Export a chat backup.");return false}}
+ function save(){try{localStorage.setItem(CHAT_KEY,JSON.stringify(chats));localStorage.setItem(ACTIVE_CHAT_KEY,active||"");return true}catch(e){notify("Browser storage is full. Export a chat backup.");return false}}
  function savePrefs(){try{localStorage.setItem(PREF_KEY,JSON.stringify(prefs))}catch{}}
  function current(){return chats.find(c=>c.id===active)}
  function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
@@ -892,6 +894,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   $("fontValue").textContent=fontSize+" px";
   document.querySelectorAll(".accent-choice").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.value===prefs.accent)));
   $("temp").value=prefs.temperature;
+  $("repeatPenalty").value=prefs.repeatPenalty;
+  $("contextTokens").value=prefs.contextTokens;
   $("topP").value=prefs.topP;
   $("tokens").value=prefs.tokens;
   $("autoWebSearch").checked=prefs.autoWebSearch!==false;
@@ -933,7 +937,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  }
  function renderHistory(){const h=$("history");h.innerHTML="";const term=$("search").value.trim().toLowerCase();const visible=chats.filter(c=>Boolean(c.hidden)===showHidden).filter(c=>!term||title(c).toLowerCase().includes(term));$("chatCount").textContent=String(visible.length);$("activeTab").classList.toggle("active",!showHidden);$("hiddenTab").classList.toggle("active",showHidden);
   if(!visible.length){const empty=document.createElement("div");empty.className="empty-history";empty.textContent=term?"No matching conversations found.":(showHidden?"There are no hidden conversations yet.":"No conversations yet. Start a new chat.");h.append(empty);return}
-  visible.forEach(c=>{const row=document.createElement("div");row.className="chat-item"+(c.id===active?" active":"");const open=document.createElement("button");open.type="button";open.className="chat-open";open.textContent=title(c);open.title=title(c);open.onclick=()=>{active=c.id;render();closeMobileSidebar()};const action=document.createElement("button");action.type="button";action.className="chat-action";action.textContent=showHidden?"↶":"×";action.title=showHidden?"Restore conversation":"Hide from active list (messages are preserved)";action.setAttribute("aria-label",action.title);action.onclick=()=>{if(showHidden)restoreChat(c.id);else hideChat(c.id)};row.append(open,action);h.append(row)})
+  visible.forEach(c=>{const row=document.createElement("div");row.className="chat-item"+(c.id===active?" active":"");const open=document.createElement("button");open.type="button";open.className="chat-open";open.textContent=title(c);open.title=title(c);open.onclick=()=>{active=c.id;save();render();closeMobileSidebar()};const action=document.createElement("button");action.type="button";action.className="chat-action";action.textContent=showHidden?"↶":"×";action.title=showHidden?"Restore conversation":"Hide from active list (messages are preserved)";action.setAttribute("aria-label",action.title);action.onclick=()=>{if(showHidden)restoreChat(c.id);else hideChat(c.id)};row.append(open,action);h.append(row)})
  }
  async function navigateWebSearchPage(item,page,button){
   const search=item.search||{};
@@ -1351,7 +1355,7 @@ function safeExternalUrl(value){
   return wrap;
  }
  function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;return}w.hidden=true;m.hidden=false;m.innerHTML="";
-  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);if(x.answerOrchestration&&x.answerOrchestration.label){
+  c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);if(x.streamId)row.dataset.messageId=String(x.streamId);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);if(x.answerOrchestration&&x.answerOrchestration.label){
     const strategy=document.createElement("div");strategy.className="answer-strategy-note";
     strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label);
     if(x.answerOrchestration.scenario_id)strategy.textContent+=" · scenario "+String(x.answerOrchestration.scenario_id);
@@ -1778,11 +1782,12 @@ function safeExternalUrl(value){
     c.messages.push(result);
     await autoSaveSearchResults(result);
    }else{
-    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})})),memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,auto_web_search:prefs.autoWebSearch!==false,auto_save_search_sources:prefs.autoSaveSearchSources===true,stream:true,options:{temperature:Math.max(0,Math.min(2,Number($("temp").value)||.7)),top_p:Math.max(.01,Math.min(1,Number($("topP").value)||.95)),num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||512))}})});
-    liveDraft={role:"assistant",content:"",streaming:true};
-    const liveIndex=c.messages.push(liveDraft)-1;save();render();
+    const requestMessages=c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map(m=>({role:m.role,content:m.content,...(Array.isArray(m.attachments)&&m.attachments.length?{attachment_ids:m.attachments.map(a=>a.id)}:{})}));
+    liveDraft={role:"assistant",content:"",streaming:true,streamId:id()};
+    c.messages.push(liveDraft);save();if(active===c.id)render();
     let pendingLiveText="",livePaint=0;
-    const paintLiveText=()=>{livePaint=0;const target=$("messages").querySelector('[data-message-index="'+liveIndex+'"] .text');if(target){target.textContent=pendingLiveText;target.classList.add("stream-live");scrollToLatest()}};
+    const paintLiveText=()=>{livePaint=0;if(active!==c.id)return;let target=$("messages").querySelector('[data-message-id="'+liveDraft.streamId+'"] .text');if(!target){render();target=$("messages").querySelector('[data-message-id="'+liveDraft.streamId+'"] .text')}if(target){target.textContent=pendingLiveText;target.classList.add("stream-live");scrollToLatest()}};
+    const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:requestController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:requestMessages,memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,auto_web_search:prefs.autoWebSearch!==false,auto_save_search_sources:prefs.autoSaveSearchSources===true,stream:true,options:{temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0)),repeat_penalty:Math.max(1,Math.min(2,Number.isFinite(Number($("repeatPenalty").value))?Number($("repeatPenalty").value):1.15)),num_ctx:Math.max(1,Math.min(32768,Math.round(Number.isFinite(Number($("contextTokens").value))?Number($("contextTokens").value):4096))),top_p:Math.max(.01,Math.min(1,Number.isFinite(Number($("topP").value))?Number($("topP").value):.95)),num_predict:Math.max(1,Math.min(1024,Number.isFinite(Number($("tokens").value))?Number($("tokens").value):512))}})});
     const data=await readChatStream(r,partial=>{liveDraft.content=partial;pendingLiveText=partial;updateGeneratedCharacterMetric(partial);if(!livePaint)livePaint=requestAnimationFrame(paintLiveText)});
     if(livePaint)cancelAnimationFrame(livePaint);
     const answer=data.message&&data.message.content;if(typeof answer!=="string")throw Error("SIFO returned an invalid response");
@@ -1817,7 +1822,7 @@ function safeExternalUrl(value){
  }
  $("new").onclick=fresh;$("form").onsubmit=e=>{e.preventDefault();send($("prompt").value)};$("attachButton").onclick=()=>$("fileInput").click();$("fileInput").onchange=e=>{queueFiles(e.target.files);e.target.value=""};$("form").addEventListener("dragover",e=>{e.preventDefault()});$("form").addEventListener("drop",e=>{if(e.dataTransfer&&e.dataTransfer.files&&e.dataTransfer.files.length){e.preventDefault();queueFiles(e.dataTransfer.files)}});$("stop").onclick=stopGeneration;$("prompt").oninput=resize;$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}};
  $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=toggleSidebar;$("mobileOverlay").onclick=closeMobileSidebar;$("export").onclick=exportChats;$("search").oninput=renderHistory;
- $("activeTab").onclick=()=>{showHidden=false;if(current()&&current().hidden)active=null;render()};$("hiddenTab").onclick=()=>{showHidden=true;if(current()&&!current().hidden)active=null;render()};
+ $("activeTab").onclick=()=>{showHidden=false;if(current()&&current().hidden)active=null;save();render()};$("hiddenTab").onclick=()=>{showHidden=true;if(current()&&!current().hidden)active=null;save();render()};
  document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus();resize()});
  $("memoryEnabled").checked=prefs.memoryEnabled!==false;
   $("memoryEnabled").onchange=()=>{prefs.memoryEnabled=$("memoryEnabled").checked;savePrefs();notify(prefs.memoryEnabled?"Saved knowledge will be used when relevant.":"Saved knowledge retrieval is disabled.")};
@@ -1828,10 +1833,11 @@ function safeExternalUrl(value){
   $("rememberChat").onclick=rememberCurrentConversation;$("memorySearchButton").onclick=searchMemory;$("memoryQuery").onkeydown=event=>{if(event.key==="Enter"){event.preventDefault();searchMemory()}};
   $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value||"system";applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Math.max(13,Math.min(48,Number($("fontSize").value)||15));applyPrefs();savePrefs()};
  document.querySelectorAll(".accent-choice").forEach(b=>b.onclick=()=>{prefs.accent=b.dataset.value;applyPrefs();savePrefs()});
- ["temp","topP","tokens"].forEach((key)=>$(key).onchange=()=>{const v=Number($(key).value);if(!Number.isFinite(v))return;if(key==="temp")prefs.temperature=Math.max(0,Math.min(2,v));if(key==="topP")prefs.topP=Math.max(.01,Math.min(1,v));if(key==="tokens")prefs.tokens=Math.max(1,Math.min(1024,Math.round(v)));applyPrefs();savePrefs()});
+ ["temp","repeatPenalty","contextTokens","topP","tokens"].forEach((key)=>$(key).onchange=()=>{const v=Number($(key).value);if(!Number.isFinite(v))return;if(key==="temp")prefs.temperature=Math.max(0,Math.min(2,v));if(key==="repeatPenalty")prefs.repeatPenalty=Math.max(1,Math.min(2,v));if(key==="contextTokens")prefs.contextTokens=Math.max(1,Math.min(32768,Math.round(v)));if(key==="topP")prefs.topP=Math.max(.01,Math.min(1,v));if(key==="tokens")prefs.tokens=Math.max(1,Math.min(1024,Math.round(v)));applyPrefs();savePrefs()});
  window.addEventListener("resize",scrollToLatest,{passive:true});if(window.visualViewport)window.visualViewport.addEventListener("resize",scrollToLatest,{passive:true});
  try{const parsed=JSON.parse(localStorage.getItem(CHAT_KEY)||"[]");if(Array.isArray(parsed))chats=parsed.map(c=>({...c,hidden:Boolean(c.hidden),messages:Array.isArray(c.messages)?c.messages:[]}))}catch{chats=[]}
- try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})}}catch{prefs={...defaults}}
+ try{const savedActive=localStorage.getItem(ACTIVE_CHAT_KEY);const selected=chats.find(c=>c.id===savedActive&&!c.hidden);active=selected?selected.id:(savedActive===null?(chats.find(c=>!c.hidden)||{}).id||null:null)}catch{active=null}
+ try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})};if(!stored||stored.generationProfileVersion!==2){if(stored?.temperature===undefined||stored.temperature===.7)prefs.temperature=0;if(stored?.repeatPenalty===undefined)prefs.repeatPenalty=1.15;if(stored?.contextTokens===undefined)prefs.contextTokens=4096;prefs.generationProfileVersion=2;savePrefs()}}catch{prefs={...defaults}}
  applyPrefs();render();refreshMemoryStats();refreshAnswerOrchestrationStats();loadSystemFonts()
 })();
 </script>

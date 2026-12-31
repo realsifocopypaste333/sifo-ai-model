@@ -1,6 +1,16 @@
 from sifo.runtime.webchat import WEB_CHAT_HTML
 
 
+def test_active_conversation_is_restored_after_reload():
+    assert 'ACTIVE_CHAT_KEY="sifo-webchat-active-v1"' in WEB_CHAT_HTML
+    assert 'localStorage.setItem(ACTIVE_CHAT_KEY,active||"")' in WEB_CHAT_HTML
+    assert 'const savedActive=localStorage.getItem(ACTIVE_CHAT_KEY)' in WEB_CHAT_HTML
+    assert 'active=selected?selected.id' in WEB_CHAT_HTML
+    assert 'open.onclick=()=>{active=c.id;save();render();closeMobileSidebar()}' in WEB_CHAT_HTML
+    # The real-browser acceptance tests also verify the answer remains visible after reload.
+
+
+
 
 
 
@@ -128,7 +138,8 @@ def test_media_search_renders_lazy_official_players_for_multiple_platforms():
 
 def test_direct_search_user_requests_and_results_never_enter_the_native_ai_prompt():
     assert 'directSearch:true' in WEB_CHAT_HTML
-    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'const requestMessages=c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert "messages:requestMessages" in WEB_CHAT_HTML
     assert 'if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}' in WEB_CHAT_HTML
 
 
@@ -147,7 +158,8 @@ def test_web_search_can_add_readable_source_pages_to_chat():
     assert "function renderWebPageMessage(item)" in WEB_CHAT_HTML
     assert "SOURCE PAGE · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
     assert 'if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}' in WEB_CHAT_HTML
-    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'const requestMessages=c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert "messages:requestMessages" in WEB_CHAT_HTML
     renderer = WEB_CHAT_HTML.split("function renderWebSearchMessage(item){", 1)[1].split(
         "function detectDirectSearch", 1
     )[0]
@@ -165,13 +177,26 @@ def test_chat_ui_uses_streaming_fetch_and_decodes_ndjson_heartbeats():
 
 
 def test_chat_ui_renders_partial_assistant_text_before_stream_completion():
-    assert "liveDraft={role:\"assistant\",content:\"\",streaming:true}" in WEB_CHAT_HTML
     assert "onText(answer)" in WEB_CHAT_HTML
     assert "pendingLiveText=partial" in WEB_CHAT_HTML
     assert "requestAnimationFrame(paintLiveText)" in WEB_CHAT_HTML
     assert 'row.dataset.messageIndex=String(index)' in WEB_CHAT_HTML
     assert 'txt.classList.add("stream-live")' in WEB_CHAT_HTML
     assert "if(busy&&!c.messages.some(x=>x.streaming))" in WEB_CHAT_HTML
+
+
+def test_chat_ui_mounts_live_draft_before_network_wait_and_uses_stable_message_identity():
+    request_messages = WEB_CHAT_HTML.index("const requestMessages=c.messages.filter")
+    live_draft = WEB_CHAT_HTML.index(
+        'liveDraft={role:"assistant",content:"",streaming:true,streamId:id()}', request_messages
+    )
+    network_request = WEB_CHAT_HTML.index('const r=await fetch("/api/chat"', live_draft)
+    assert request_messages < live_draft < network_request
+    assert "messages:requestMessages" in WEB_CHAT_HTML
+    assert "row.dataset.messageId=String(x.streamId)" in WEB_CHAT_HTML
+    assert "if(active!==c.id)return" in WEB_CHAT_HTML
+    assert "data-message-id" in WEB_CHAT_HTML
+    assert "if(!target){render();target=" in WEB_CHAT_HTML
 
 
 def test_embedded_webchat_javascript_parses_when_node_is_available(tmp_path):
@@ -270,7 +295,8 @@ def test_wikipedia_queries_are_direct_searches_and_excluded_from_ai_prompts():
     assert 'if(direct){' in WEB_CHAT_HTML
     assert 'fetch("/api/web-search?"' in WEB_CHAT_HTML
     assert 'fetch("/api/chat"' in WEB_CHAT_HTML
-    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'const requestMessages=c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert "messages:requestMessages" in WEB_CHAT_HTML
 
 
 def test_direct_search_classifier_routes_web_wikipedia_audio_images_video_and_games_without_ai(tmp_path):
@@ -596,7 +622,15 @@ def test_wikipro_contents_links_resolve_to_real_unicode_heading_ids():
     assert 'const anchor=level===2?' in WEB_CHAT_HTML
 
 
-def test_chat_ui_uses_faster_default_response_budget_and_keeps_user_control():
+def test_chat_ui_uses_explicit_sampler_defaults_and_request_context():
+    assert 'id="temp" type="number" min="0" max="2" step=".1" value="0"' in WEB_CHAT_HTML
+    assert 'id="repeatPenalty" type="number" min="1" max="2" step=".01" value="1.15"' in WEB_CHAT_HTML
+    assert 'id="contextTokens" type="number" min="1" max="32768" step="128" value="4096"' in WEB_CHAT_HTML
     assert 'id="tokens" type="number" min="1" max="1024" step="16" value="512"' in WEB_CHAT_HTML
-    assert 'tokens:512' in WEB_CHAT_HTML
-    assert 'num_predict:Math.max(1,Math.min(1024,Number($("tokens").value)||512))' in WEB_CHAT_HTML
+    assert 'temperature:0,repeatPenalty:1.15,contextTokens:4096' in WEB_CHAT_HTML
+    assert 'repeat_penalty:Math.max(1,Math.min(2' in WEB_CHAT_HTML
+    assert 'num_ctx:Math.max(1,Math.min(32768' in WEB_CHAT_HTML
+    assert 'temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0))' in WEB_CHAT_HTML
+    assert 'Number($("temp").value)||.7' not in WEB_CHAT_HTML
+    assert 'Number($("repeatPenalty").value)||' not in WEB_CHAT_HTML
+    assert 'generationProfileVersion!==2' in WEB_CHAT_HTML

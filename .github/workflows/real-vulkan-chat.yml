@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - sifo-ai-native-004
+  pull_request:
+    branches:
+      - sifo-ai-native-004
   workflow_dispatch:
 
 permissions:
@@ -20,10 +23,8 @@ jobs:
       SIFO_REQUIRE_VULKAN: "1"
       PYTHONUNBUFFERED: "1"
     steps:
-      - name: Check out selected branch
+      - name: Check out commit under test
         uses: actions/checkout@v4
-        with:
-          ref: sifo-ai-native-004
       - name: Install Mesa software Vulkan
         run: |
           sudo apt-get update
@@ -33,15 +34,20 @@ jobs:
       - name: Install SIFO native inference dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[import,inference,vulkan]"
+          python -m pip install -e ".[dev,import,inference,vulkan]" playwright
       - name: Download and import pinned OLMo 3 weights into SQLite
         run: |
           python -m sifo.cli model-setup-native-olmo3 \
             --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
             --download-cache "$SIFO_HOME/downloads/huggingface"
-      - name: Run a real model chat prompt through Vulkan
+      - name: Run native model chat while installing Chromium in parallel
         run: |
           set -o pipefail
+          set +e
+          echo "[SIFO] Starting Chromium installation in the background."
+          python -m playwright install --with-deps chromium > "$RUNNER_TEMP/sifo-chromium-install.log" 2>&1 &
+          chromium_pid=$!
+          echo "[SIFO] Chromium installer PID: $chromium_pid"
           echo "[SIFO] Starting real OLMo 3 chat; Python output is unbuffered."
           echo "[SIFO] Live SIFO_PROGRESS events and generated text will appear below. Run: live-progress-enabled."
           python -u -m sifo.cli model-generate-olmo3 \
@@ -52,11 +58,25 @@ jobs:
             --top-k 1 \
             --top-p 1 \
             --seed 20261230 \
-            --context-tokens 256 \
+            --context-tokens 3072 \
             --tensor-cache-mib 8 \
             --backend vulkan \
             --profile-json "$RUNNER_TEMP/sifo-vulkan-chat-profile.json" \
             2>&1 | tee "$RUNNER_TEMP/sifo-vulkan-chat.log"
+          inference_status=$?
+          echo "[SIFO] Waiting for Chromium installation to finish."
+          wait "$chromium_pid"
+          chromium_status=$?
+          if [ "$chromium_status" -ne 0 ]; then
+            echo "[SIFO] Chromium installation failed:"
+            cat "$RUNNER_TEMP/sifo-chromium-install.log"
+            exit "$chromium_status"
+          fi
+          if [ "$inference_status" -ne 0 ]; then
+            echo "[SIFO] Native inference failed."
+            exit "$inference_status"
+          fi
+          echo "[SIFO] Chromium installation and native inference both completed successfully."
       - name: Assert real chat returned visible text
         run: |
           python - "$RUNNER_TEMP/sifo-vulkan-chat.log" <<'PY'
@@ -83,6 +103,42 @@ jobs:
           print(f"Validated OLMo 3 chat: {tokens} tokens, {len(text)} visible characters.")
           print(text)
           PY
+      - name: Start SIFO Web Chat against the imported native Vulkan model
+        run: |
+          nohup python -u -m sifo.cli ollama-native-serve \
+            --db "$SIFO_HOME/models/olmo3-native.sqlite3" \
+            --host 127.0.0.1 \
+            --port 11435 \
+            --tensor-cache-mib 8 \
+            --context-tokens 3072 \
+            --backend vulkan \
+            > "$RUNNER_TEMP/sifo-native-webchat.log" 2>&1 < /dev/null &
+          echo $! > "$RUNNER_TEMP/sifo-native-webchat.pid"
+          for attempt in $(seq 1 720); do
+            if curl --fail --silent http://127.0.0.1:11435/api/status > "$RUNNER_TEMP/sifo-webchat-status.json"; then
+              cat "$RUNNER_TEMP/sifo-webchat-status.json"
+              break
+            fi
+            if ! kill -0 "$(cat "$RUNNER_TEMP/sifo-native-webchat.pid")" 2>/dev/null; then
+              cat "$RUNNER_TEMP/sifo-native-webchat.log"
+              exit 1
+            fi
+            sleep 5
+          done
+          test -s "$RUNNER_TEMP/sifo-webchat-status.json" || {
+            cat "$RUNNER_TEMP/sifo-native-webchat.log"
+            exit 1
+          }
+      - name: Verify real OLMo 3 Vulkan answer in Chromium Web Chat
+        env:
+          SIFO_WEBCHAT_E2E_URL: http://127.0.0.1:11435
+        run: python -m pytest -q tests/real_native_webchat_acceptance.py::test_chromium_displays_real_native_inference_answer
+      - name: Stop real SIFO Web Chat server
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/sifo-native-webchat.pid" ]; then
+            kill "$(cat "$RUNNER_TEMP/sifo-native-webchat.pid")" 2>/dev/null || true
+          fi
       - name: Upload real inference output and runtime profile
         if: always()
         uses: actions/upload-artifact@v4
@@ -91,5 +147,7 @@ jobs:
           path: |
             ${{ runner.temp }}/sifo-vulkan-chat.log
             ${{ runner.temp }}/sifo-vulkan-chat-profile.json
+            ${{ runner.temp }}/sifo-native-webchat.log
+            ${{ runner.temp }}/sifo-webchat-status.json
           if-no-files-found: warn
           retention-days: 7
