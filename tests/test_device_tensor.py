@@ -291,6 +291,43 @@ def test_factory_close_cannot_miss_tensor_being_registered_during_allocation():
     assert factory._live_tensors == {}
 
 
+
+def test_factory_close_waits_for_upload_queue_write_to_finish():
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    write_entered = Event()
+    allow_write = Event()
+    close_started = Event()
+
+    class BlockingWriteQueue(FakeQueue):
+        def write_buffer(self, buffer, offset, data):
+            write_entered.set()
+            assert allow_write.wait(timeout=5)
+            return super().write_buffer(buffer, offset, data)
+
+    factory = DeviceTensorFactory(FakeDevice(), BlockingWriteQueue(), FakeWgpu)
+
+    def close_factory():
+        close_started.set()
+        factory.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        upload_future = pool.submit(
+            factory.upload, np.ones((8,), dtype=np.float32)
+        )
+        assert write_entered.wait(timeout=5)
+        close_future = pool.submit(close_factory)
+        assert close_started.wait(timeout=5)
+        allow_write.set()
+        tensor = upload_future.result(timeout=5)
+        close_future.result(timeout=5)
+
+    assert tensor.closed
+    assert tensor.buffer.destroyed
+    assert factory._live_tensors == {}
+
+
 def test_concurrent_tensor_close_and_factory_shutdown_do_not_deadlock():
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
