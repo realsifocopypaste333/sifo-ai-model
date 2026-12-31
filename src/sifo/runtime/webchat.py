@@ -511,6 +511,14 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
    // Existing TOCs are preserved only when every H2 is linked exactly once.
    let inArticleFence=false,hasArticleTitle=false;
    const articleHeadings=[],explicitTocBlocks=[],articleFence=String.fromCharCode(96).repeat(3);
+   const findNavCloseIndex=(sourceLines,startIndex)=>{
+    let inNavFence=false;
+    for(let index=startIndex+1;index<sourceLines.length;index++){
+     if(sourceLines[index].startsWith(articleFence)){inNavFence=!inNavFence;continue}
+     if(!inNavFence&&/^<\/nav>\s*$/i.test(sourceLines[index]))return index;
+    }
+    return -1;
+   };
    for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
     const candidate=lines[lineIndex];
     if(candidate.startsWith(articleFence)){
@@ -519,7 +527,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     if(inArticleFence)continue;
     if(/^#\s+\S/.test(candidate))hasArticleTitle=true;
     if(/^<nav\s+align=(["'])right\1\s*>$/i.test(candidate)){
-     const closeIndex=lines.findIndex((value,index)=>index>lineIndex&&/^<\/nav>\s*$/i.test(value));
+     const closeIndex=findNavCloseIndex(lines,lineIndex);
      if(closeIndex>lineIndex){
       explicitTocBlocks.push({
        start:lineIndex,
@@ -558,7 +566,24 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     const inlineCodePattern=new RegExp(inlineTick+"([^"+inlineTick+"]+)"+inlineTick,"g");
     const visibleTocText=visibleLines.map(line=>line.replace(inlineCodePattern,"")).join("\n");
     const anchors=[...visibleTocText.matchAll(/\]\(#([\p{L}\p{N}_-]+)\)/gu)].map(match=>match[1]);
-    return anchors.length===expectedH2Slugs.length&&anchors.every((slug,index)=>slug===expectedH2Slugs[index]);
+    let firstTableColumns=null;
+    for(let index=0;index+2<visibleLines.length;index++){
+     const headerLine=visibleLines[index].trim();
+     const separatorLine=visibleLines[index+1].trim();
+     const dataLine=visibleLines[index+2].trim();
+     if(!headerLine.includes("|")||!dataLine.includes("|"))continue;
+     const cells=value=>value.trim().replace(/^\|/,"").replace(/\|$/,"").split("|").map(cell=>cell.trim());
+     const headerCells=cells(headerLine);
+     const separatorCells=cells(separatorLine);
+     const dataCells=cells(dataLine);
+     if(headerCells.length>=2&&headerCells.length===separatorCells.length&&
+        headerCells.length===dataCells.length&&
+        separatorCells.every(cell=>/^:?-{3,}:?$/.test(cell))){
+      firstTableColumns=headerCells.length;break;
+     }
+    }
+    return firstTableColumns===2&&anchors.length===expectedH2Slugs.length&&
+     anchors.every((slug,index)=>slug===expectedH2Slugs[index]);
    })();
    if(hasArticleTitle&&expectedH2Slugs.length>=3&&!hasValidExplicitToc){
     const tocRows=articleHeadings.filter(item=>item.level===2).map((item,index)=>
@@ -632,9 +657,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
     const navOpen=line.match(/^<nav\s+align=(["'])right\1\s*>$/i);
     if(navOpen){
      flushAll();
-     let closeIndex=i+1;
-     while(closeIndex<lines.length&&!/^<\/nav>\s*$/i.test(lines[closeIndex]))closeIndex++;
-     if(closeIndex<lines.length){
+     const closeIndex=findNavCloseIndex(lines,i);
+     if(closeIndex>i){
       const navBody=lines.slice(i+1,closeIndex).join("\n");
       output.push('<nav class="wikipro-toc" aria-label="Table of contents">'+md(navBody)+'</nav>');
       i=closeIndex;continue;
