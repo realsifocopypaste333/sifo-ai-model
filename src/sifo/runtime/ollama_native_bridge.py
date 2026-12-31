@@ -4117,7 +4117,11 @@ def create_native_ollama_server(
                 if request_id:
                     with request_lock:
                         state = dict(request_states.get(request_id) or {})
-                    state.pop("started_monotonic", None)
+                    started_monotonic = state.pop("started_monotonic", None)
+                    if state.get("active") and isinstance(started_monotonic, (int, float)):
+                        state["elapsed_seconds"] = round(
+                            max(0.0, time.monotonic() - started_monotonic), 1
+                        )
                     self._send(200, {"request_id": request_id, "known": bool(state), **state})
                 else:
                     with request_lock:
@@ -4144,6 +4148,35 @@ def create_native_ollama_server(
             stream_disconnected = threading.Event()
             streamed_output = [False]
             request_error = [""]
+            request_id: str | None = None
+            cancel_event: threading.Event | None = None
+            status_registered = False
+
+            def _finalize_request_status(error: BaseException) -> None:
+                if not status_registered or not request_id:
+                    return
+                cancelled = bool(cancel_event is not None and cancel_event.is_set())
+                with request_lock:
+                    state = request_states.get(request_id)
+                    if state is not None and state.get("active"):
+                        state.update({
+                            "active": False,
+                            "phase": "cancelled" if cancelled else "error",
+                            "detail": (
+                                "Generation stopped" if cancelled
+                                else f"Request preparation failed: {str(error)[:300]}"
+                            ),
+                            "error": None if cancelled else str(error)[:500],
+                            "cancelled": cancelled,
+                        })
+                        started_monotonic = state.get("started_monotonic")
+                        if isinstance(started_monotonic, (int, float)):
+                            state["elapsed_seconds"] = round(
+                                max(0.0, time.monotonic() - started_monotonic), 1
+                            )
+                    request_events.pop(request_id, None)
+                    pending_cancel_expiry.pop(request_id, None)
+
             try:
                 payload = self._read()
                 if self.path == "/api/memory/remember":
@@ -4273,14 +4306,40 @@ def create_native_ollama_server(
                 request_id = payload.get("request_id") or uuid.uuid4().hex
                 if not isinstance(request_id, str) or not request_id or len(request_id) > 128:
                     raise ValueError("request_id must be a non-empty string of at most 128 characters")
+                request_started = time.monotonic()
+                state = {
+                    "active": True,
+                    "phase": "planning",
+                    "detail": "Preparing response route and conversation context",
+                    "prompt_tokens": 0,
+                    "processed_prompt_tokens": 0,
+                    "generated_tokens": 0,
+                    "backend": str(runtime.get("backend") or "Native"),
+                    "device": str(runtime.get("device") or "Local device"),
+                    "model": str(runtime.get("model") or "OLMo 3 1B"),
+                    "started_monotonic": request_started,
+                    "elapsed_seconds": 0.0,
+                    "cancelled": False,
+                }
                 with request_lock:
+                    existing = request_states.get(request_id)
+                    if existing is not None and existing.get("active"):
+                        raise ValueError("request_id is already active")
                     pending_cancel = request_events.get(request_id)
                     cancelled_before_planning = bool(
                         pending_cancel is not None and pending_cancel.is_set()
                     )
                     cancel_event = pending_cancel or threading.Event()
-                    if payload.get("stream", True):
-                        request_events[request_id] = cancel_event
+                    request_states[request_id] = state
+                    request_events[request_id] = cancel_event
+                    if len(request_states) > 64:
+                        for old_id, old_state in list(request_states.items()):
+                            if not old_state.get("active") and old_id != request_id:
+                                request_states.pop(old_id, None)
+                                request_events.pop(old_id, None)
+                                if len(request_states) <= 48:
+                                    break
+                status_registered = True
 
                 # Start NDJSON before orchestration/retrieval, which can involve
                 # SQLite and bounded web requests. Avoid leaving clients idle.
@@ -4491,6 +4550,11 @@ def create_native_ollama_server(
                             "policy_version": "not_started",
                         }
                     else:
+                        _set_state(
+                            request_id,
+                            phase="planning",
+                            detail="Selecting an answer route and retrieving relevant context",
+                        )
                         memory_enabled = payload.get("memory_enabled") is True
                         reviewed_only = payload.get("memory_reviewed_only", True) is not False
                         auto_web_search = payload.get("auto_web_search", True) is True
@@ -4624,6 +4688,11 @@ def create_native_ollama_server(
                         # Routing must never prevent a standard generate request from running.
                         answer_plan = None
 
+                _set_state(
+                    request_id,
+                    phase="preparing",
+                    detail="Context retrieval complete; preparing the native model prompt",
+                )
                 domain_guidance = _domain_accuracy_guidance(latest_user_query)
                 if domain_guidance:
                     if self.path == "/api/chat":
@@ -4662,33 +4731,12 @@ def create_native_ollama_server(
                         and len(conversation_id) <= 128
                     ):
                         options["_sifo_session_id"] = conversation_id.strip()
-                cancel_event = threading.Event()
-                started = time.monotonic()
-                state = {
-                    "active": True, "phase": "starting", "detail": "Preparing inference",
-                    "prompt_tokens": 0, "processed_prompt_tokens": 0, "generated_tokens": 0,
-                    "backend": str(runtime.get("backend") or "Native"),
-                    "device": str(runtime.get("device") or "Local device"),
-                    "model": str(runtime.get("model") or "OLMo 3 1B"),
-                    "started_monotonic": started, "elapsed_seconds": 0.0, "cancelled": False,
-                }
-                with request_lock:
-                    if request_id in request_states and request_states[request_id].get("active"):
-                        raise ValueError("request_id is already active")
-                    expires_at = pending_cancel_expiry.get(request_id)
-                    if expires_at is not None and expires_at <= time.monotonic():
-                        request_events.pop(request_id, None)
-                    cancel_event = request_events.get(request_id) or cancel_event
-                    pending_cancel_expiry.pop(request_id, None)
-                    request_states[request_id] = state
-                    request_events[request_id] = cancel_event
-                    if len(request_states) > 64:
-                        for old_id, old_state in list(request_states.items()):
-                            if not old_state.get("active") and old_id != request_id:
-                                request_states.pop(old_id, None)
-                                request_events.pop(old_id, None)
-                                if len(request_states) <= 48:
-                                    break
+                inference_started = time.monotonic()
+                _set_state(
+                    request_id,
+                    phase="preparing",
+                    detail="Response route and context ready; preparing native inference",
+                )
 
                 def progress(update: Mapping[str, Any]) -> None:
                     if not isinstance(update, Mapping):
@@ -4853,7 +4901,7 @@ def create_native_ollama_server(
                             )
                             final = {"model": public["name"], "created_at": public["modified_at"],
                                      "done": True, "cancelled": cancel_event.is_set(),
-                                     "total_duration": int((time.monotonic()-started)*1e9),
+                                     "total_duration": int((time.monotonic()-inference_started)*1e9),
                                      "sifo": {
                                          "memory_enabled": payload.get("memory_enabled") is True,
                                          "answer_verification": answer_verification,
@@ -4912,12 +4960,12 @@ def create_native_ollama_server(
                             output = {"model": public["name"], "created_at": public["modified_at"],
                                       "response": text, "done": True,
                                       "cancelled": cancel_event.is_set(),
-                                      "total_duration": int((time.monotonic()-started)*1e9)}
+                                      "total_duration": int((time.monotonic()-inference_started)*1e9)}
                         else:
                             output = {"model": public["name"], "created_at": public["modified_at"],
                                       "message": {"role": "assistant", "content": text}, "done": True,
                                       "cancelled": cancel_event.is_set(),
-                                      "total_duration": int((time.monotonic()-started)*1e9),
+                                      "total_duration": int((time.monotonic()-inference_started)*1e9),
                                       "sifo": {
                                           "memory_enabled": payload.get("memory_enabled") is True,
                                            "answer_verification": answer_verification,
@@ -4994,6 +5042,7 @@ def create_native_ollama_server(
                         request_events.pop(request_id, None)
                         pending_cancel_expiry.pop(request_id, None)
             except (ValueError, TypeError, json.JSONDecodeError) as exc:
+                _finalize_request_status(exc)
                 if streaming_response:
                     if stream_stop is not None:
                         stream_stop.set()
@@ -5011,6 +5060,7 @@ def create_native_ollama_server(
                     except OSError:
                         pass
             except Exception as exc:
+                _finalize_request_status(exc)
                 if streaming_response:
                     if stream_stop is not None:
                         stream_stop.set()
