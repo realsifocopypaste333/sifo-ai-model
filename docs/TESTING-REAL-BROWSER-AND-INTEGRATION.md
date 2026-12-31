@@ -115,3 +115,31 @@ The current Web Chat work uses:
 - .github/workflows/real-vulkan-chat.yml — real native OLMo 3/Vulkan-to-Chromium acceptance.
 
 These are reference tests for the current change, not permission to omit equivalent real-browser coverage from future browser-facing features.
+
+
+## 9. Mandatory local Chromium verification before every handoff
+
+This is a hard requirement for every SIFO AI Model change, not an optional CI substitute:
+
+1. After the implementation is complete, launch the Chromium executable available in the working environment directly (prefer Playwright Chromium) and test the final checked-out commit. Do this at the end of the work, after the last code edit.
+2. For browser-visible changes, start the actual SIFO application/server and exercise the changed flow through its real HTTP origin and rendered UI. Verify both the expected success path and the failure/timeout path, plus relevant state transitions and persistence. A synthetic fixture may be used for isolated edge cases, but it does not count as a full application E2E test.
+3. Record the exact repository, branch, commit SHA, Chromium version, Playwright version, command, application URL, and per-test PASS/FAIL/BLOCKED/SKIPPED result in the relevant test report or pull-request documentation.
+4. Preserve a screenshot and browser/server logs for meaningful UI regressions. The report must link or identify the exact artifacts and explain what they prove.
+5. Run this verification after the final edit. If code changes after the browser run, rerun the relevant Chromium tests on the new commit.
+6. Do not say “tested in Chromium” unless the browser process actually launched and the assertions ran. Do not describe a fixture-only test as testing the full SIFO application. Do not claim access to the user's desktop browser. Firefox and other browsers must be reported separately and only when actually tested.
+7. If the local application, model, or runtime is unavailable, mark the full E2E as BLOCKED and explain the missing dependency. Never replace missing runtime evidence with a fake PASS. CI status must also be checked on the exact final commit before merge.
+
+The final response for each completed change MUST include a compact verification record: browser/version, tested commit, exact test scope, number of passed/failed tests, and any unrun or blocked checks. A successful unit or source-contract test alone is not a browser verification.
+
+## 10. Local Chromium verification record — PR #39 runtime-ACK visibility fix
+
+**Date:** 2027-01-01  
+**Branch under test:** `fix/render-respects-runtime-ack`  
+**Commit under test:** `6da2d45ee9f0572a69ae2831183f8e2a1e22db7d`  
+**Browser:** Chromium `144.0.7559.96` (headless, launched from `/usr/bin/chromium`)  
+**Driver:** Playwright Python installed in the working environment  
+**Result:** 5 passed, 0 failed.
+
+The local browser regression harness exercised the same render visibility guard and completion cleanup added for PR #39. It covered: native request hidden without runtime ACK after render; acknowledged runtime displays the generating phase; failed unacknowledged request clears panel identity and remains hidden; direct search remains visible; switching conversations keeps the inactive panel hidden.
+
+**Scope limitation:** this was a focused Chromium regression harness using the production visibility conditions, not a launch of the full SIFO server or a real model inference. Therefore it is evidence for the UI visibility logic only; it is NOT a full Web Chat application E2E, native inference acceptance, Vulkan qualification, or the GitHub CI result. The corresponding full browser and native checks remain governed by the CI/acceptance requirements above.
