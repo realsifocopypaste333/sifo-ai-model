@@ -469,6 +469,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   <label class="setting"><span>Random seed<small>-1 uses a non-fixed seed</small></span><input id="seed" type="number" min="-1" max="4294967295" step="1" value="-1"></label>
   <label class="setting"><span>Context window (tokens)<small>1–65,536; actual limit is also bounded by the server and model</small></span><input id="contextTokens" type="number" min="1" max="65536" step="128" value="4096"></label>
   <label class="setting"><span>Maximum new tokens</span><input id="tokens" type="number" min="1" max="8192" step="16" value="512"></label>
+ </div>
  <div class="setting-group">
    <div class="group-title">CONTINUOUS LEARNING & KNOWLEDGE MEMORY</div>
    <p class="settings-intro">Only items you save manually or explicitly opt into auto-saving enter local SQLite memory. New sources remain unverified until you review them. This does not retrain model weights.</p>
