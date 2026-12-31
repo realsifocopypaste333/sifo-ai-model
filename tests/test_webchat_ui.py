@@ -612,15 +612,23 @@ def test_wikipro_contents_links_resolve_to_real_unicode_heading_ids():
     assert 'const anchor=level===2?' in WEB_CHAT_HTML
 
 
-def test_chat_ui_uses_explicit_sampler_defaults_and_request_context():
+def test_chat_ui_exposes_custom_generation_parameters_and_large_context():
     assert 'id="temp" type="number" min="0" max="2" step=".1" value="0"' in WEB_CHAT_HTML
+    assert 'id="topK" type="number" min="0" max="1000" step="1" value="50"' in WEB_CHAT_HTML
+    assert 'id="topP" type="number" min=".01" max="1" step=".01" value=".95"' in WEB_CHAT_HTML
     assert 'id="repeatPenalty" type="number" min="1" max="2" step=".01" value="1.15"' in WEB_CHAT_HTML
-    assert 'id="contextTokens" type="number" min="1" max="32768" step="128" value="4096"' in WEB_CHAT_HTML
-    assert 'id="tokens" type="number" min="1" max="1024" step="16" value="512"' in WEB_CHAT_HTML
-    assert 'temperature:0,repeatPenalty:1.15,contextTokens:4096' in WEB_CHAT_HTML
+    assert 'id="repeatLastN" type="number" min="0" max="4096" step="1" value="64"' in WEB_CHAT_HTML
+    assert 'id="seed" type="number" min="-1" max="4294967295" step="1" value="-1"' in WEB_CHAT_HTML
+    assert 'id="contextTokens" type="number" min="1" max="65536" step="128" value="4096"' in WEB_CHAT_HTML
+    assert 'id="tokens" type="number" min="1" max="8192" step="16" value="512"' in WEB_CHAT_HTML
+    assert 'generationProfileVersion:3' in WEB_CHAT_HTML
+    assert 'top_k:Math.max(0,Math.min(1000' in WEB_CHAT_HTML
+    assert 'top_p:Math.max(.01,Math.min(1' in WEB_CHAT_HTML
     assert 'repeat_penalty:Math.max(1,Math.min(2' in WEB_CHAT_HTML
-    assert 'num_ctx:Math.max(1,Math.min(32768' in WEB_CHAT_HTML
-    assert 'temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0))' in WEB_CHAT_HTML
+    assert 'repeat_last_n:Math.max(0,Math.min(4096' in WEB_CHAT_HTML
+    assert 'seed:Math.max(-1,Math.min(4294967295' in WEB_CHAT_HTML
+    assert 'num_ctx:Math.max(1,Math.min(65536' in WEB_CHAT_HTML
+    assert 'num_predict:Math.max(1,Math.min(8192' in WEB_CHAT_HTML
     assert 'Number($("temp").value)||.7' not in WEB_CHAT_HTML
     assert 'Number($("repeatPenalty").value)||' not in WEB_CHAT_HTML
-    assert 'generationProfileVersion!==2' in WEB_CHAT_HTML
+    assert 'generationProfileVersion!==3' in WEB_CHAT_HTML
