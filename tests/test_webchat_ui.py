@@ -37,6 +37,8 @@ def test_new_chat_empty_state_hides_and_clears_previous_message_dom():
     render_end = WEB_CHAT_HTML.index("function fresh(){", render_start)
     empty_state = WEB_CHAT_HTML[render_start:render_end]
     assert 'w.hidden=false;m.hidden=true;m.replaceChildren()' in empty_state
+    assert 'activityConversationId=null' in WEB_CHAT_HTML
+    assert 'messages.dataset.conversationId=c.id' in WEB_CHAT_HTML
 
 
 def test_chat_removal_only_hides_conversation_data():
