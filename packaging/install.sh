@@ -322,7 +322,10 @@ say "6/7 · Installation complete"
 printf '  %sCOMMANDS%s  sifo-start · sifo-stop · sifo-status · sifo-logs\n' "$B" "$N"
 [[ ":$PATH:" == *":$BIN_DIR:"* ]] || printf '  Add shortcut directory to PATH: export PATH="$HOME/.local/bin:$PATH"\n'
 
-say "7/7 · Start SIFO and open your default browser"
+say "7/7 · Restart SIFO and open your default browser"
+# Stop the tracked SIFO process, or discover it by its validated executable,
+# model path and SIFO_HOME environment if its PID file was lost.
+"$SIFO_HOME/bin/stop.sh"
 "$SIFO_HOME/bin/start.sh"
 WEB_HOST="${SIFO_HOST:-127.0.0.1}"
 WEB_PORT="${SIFO_PORT:-11435}"
