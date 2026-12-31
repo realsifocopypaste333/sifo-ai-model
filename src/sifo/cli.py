@@ -593,47 +593,47 @@ def main() -> None:
                     "CPU model inference is disabled."
                 )
             gpu_stats = selected_backend.cache_stats()
-                if int(gpu_stats.get("dispatches", 0)) < 1:
-                    raise SystemExit(
-                        "Vulkan selected but the startup smoke test produced no GPU dispatch."
-                    )
-                required_operator_counters = (
-                    "operator_rms_norm_dispatches",
-                    "operator_silu_dispatches",
-                    "operator_binary_dispatches",
-                    "operator_rope_dispatches",
-                    "operator_attention_dispatches",
-                    "operator_sample_dispatches",
+            if int(gpu_stats.get("dispatches", 0)) < 1:
+                raise SystemExit(
+                    "Vulkan selected but the startup smoke test produced no GPU dispatch."
                 )
-                missing_gpu_ops = [
-                    name for name in required_operator_counters
-                    if int(gpu_stats.get(name, 0)) < 1
-                ]
-                if missing_gpu_ops:
-                    raise SystemExit(
-                        "Vulkan startup rejected: mandatory model operators did not "
-                        "dispatch on Vulkan: " + ", ".join(missing_gpu_ops)
-                    )
-                cache_bypasses = int(gpu_stats.get("model_cache_bypasses", 0))
-                resident_bytes = int(gpu_stats.get("weight_cache_bytes", 0))
-                if resident_bytes < 1 and cache_bypasses < 1:
-                    raise SystemExit(
-                        "Vulkan dispatched but neither resident model weights nor the "
-                        "bounded streaming-weight path was observed."
-                    )
-                weight_mode = "streamed tiles" if cache_bypasses else "resident weights"
-                print(
-                    "Verifikasi Vulkan nyata lulus: "
-                    f"{gpu_stats['dispatches']} dispatch compute, "
-                    f"{resident_bytes / (1024 * 1024):.1f} MiB resident, "
-                    f"{gpu_stats['weight_cache_hits']} cache hit, "
-                    f"weight mode={weight_mode}.",
-                    flush=True,
+            required_operator_counters = (
+                "operator_rms_norm_dispatches",
+                "operator_silu_dispatches",
+                "operator_binary_dispatches",
+                "operator_rope_dispatches",
+                "operator_attention_dispatches",
+                "operator_sample_dispatches",
+            )
+            missing_gpu_ops = [
+                name for name in required_operator_counters
+                if int(gpu_stats.get(name, 0)) < 1
+            ]
+            if missing_gpu_ops:
+                raise SystemExit(
+                    "Vulkan startup rejected: mandatory model operators did not "
+                    "dispatch on Vulkan: " + ", ".join(missing_gpu_ops)
                 )
-                runtime_backend = (
-                    f"Vulkan model compute ({weight_mode}); CPU handles I/O/tokenizer"
+            cache_bypasses = int(gpu_stats.get("model_cache_bypasses", 0))
+            resident_bytes = int(gpu_stats.get("weight_cache_bytes", 0))
+            if resident_bytes < 1 and cache_bypasses < 1:
+                raise SystemExit(
+                    "Vulkan dispatched but neither resident model weights nor the "
+                    "bounded streaming-weight path was observed."
                 )
-                runtime_device = str(selected_backend.adapter_info)
+            weight_mode = "streamed tiles" if cache_bypasses else "resident weights"
+            print(
+                "Verifikasi Vulkan nyata lulus: "
+                f"{gpu_stats['dispatches']} dispatch compute, "
+                f"{resident_bytes / (1024 * 1024):.1f} MiB resident, "
+                f"{gpu_stats['weight_cache_hits']} cache hit, "
+                f"weight mode={weight_mode}.",
+                flush=True,
+            )
+            runtime_backend = (
+                f"Vulkan model compute ({weight_mode}); CPU handles I/O/tokenizer"
+            )
+            runtime_device = str(selected_backend.adapter_info)
             server = create_native_ollama_server(
                 args.host, args.port,
                 models={args.model_id: {
