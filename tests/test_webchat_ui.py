@@ -627,8 +627,10 @@ def test_wikipro_contents_links_resolve_to_real_unicode_heading_ids():
 
 
 def test_wikipro_toc_fallback_is_generated_only_for_structured_articles():
-    assert "hasArticleTitle&&!hasExplicitToc" in WEB_CHAT_HTML
-    assert "articleHeadings.filter(item=>item.level===2).length>=3" in WEB_CHAT_HTML
+    assert "hasArticleTitle&&expectedH2Slugs.length>=3&&!hasValidExplicitToc" in WEB_CHAT_HTML
+    assert "explicitTocBlocks.length===1" in WEB_CHAT_HTML
+    assert "anchors.length===expectedH2Slugs.length" in WEB_CHAT_HTML
+    assert "articleHeadings.filter(item=>item.level===2).length>=3" not in WEB_CHAT_HTML
     assert "const firstSectionLine=articleHeadings.find(item=>item.level===2).lineIndex" in WEB_CHAT_HTML
     assert 'class="wikipro-toc" aria-label="Table of contents"' in WEB_CHAT_HTML
     assert '@media(max-width:640px){.wikipro-toc{float:none' in WEB_CHAT_HTML
