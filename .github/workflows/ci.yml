@@ -156,5 +156,5 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Lint browser test
         run: python -m ruff check --select E4,E7,E9,F tests/webchat_browser_e2e.py
-      - name: Run Chromium Web Chat streaming and persistence E2E
-        run: python -m pytest -q tests/webchat_browser_e2e.py::test_chromium_streams_incrementally_and_persists_the_completed_answer
+      - name: Run Chromium Web Chat streaming and WikiPro TOC E2E
+        run: python -m pytest -q tests/webchat_browser_e2e.py
