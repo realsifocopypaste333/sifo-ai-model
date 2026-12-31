@@ -2309,19 +2309,29 @@ def _verify_answer_format(
     variation = variation if isinstance(variation, Mapping) else {}
     words = re.findall(r"[\w'-]+", text, flags=re.UNICODE)
     lines = text.splitlines()
+    markdown_headings: list[tuple[int, int, str]] = []
+    in_markdown_fence = False
+    for line_index, line in enumerate(lines):
+        if line.startswith(chr(96) * 3):
+            in_markdown_fence = not in_markdown_fence
+            continue
+        if in_markdown_fence:
+            continue
+        match = re.match(r"^(#{1,6})\\s+(.+)$", line)
+        if match:
+            markdown_headings.append(
+                (line_index, len(match.group(1)), match.group(2))
+            )
     heading_rows = [
-        (index, len(match.group(1)))
-        for index, line in enumerate(lines)
-        if (match := re.match(r"^(#{1,6})\s+\S", line.strip()))
+        (line_index, level)
+        for line_index, level, _heading in markdown_headings
     ]
-    first_content = next((line.strip() for line in lines if line.strip()), "")
-    has_title = bool(re.match(r"^#\s+\S", first_content))
-    h1_count = sum(1 for line in lines if re.match(r"^#\s+\S", line.strip()))
+    first_content = next((line for line in lines if line.strip()), "")
+    has_title = bool(re.match(r"^#\\s+\\S", first_content))
+    h1_count = sum(1 for _index, level, _heading in markdown_headings if level == 1)
     has_markdown_table = _has_markdown_table(lines)
     h2_headings = [
-        match.group(1).strip()
-        for line in lines
-        if (match := re.match(r"^##\s+(.+?)\s*#*\s*$", line.strip()))
+        heading for _index, level, heading in markdown_headings if level == 2
     ]
     h2_count = len(h2_headings)
     wikipro_required = _plan_requires_wikipro(plan)
@@ -2338,7 +2348,7 @@ def _verify_answer_format(
     facts_table_present = bool(facts_tables) and facts_tables[0][1] == 2
     facts_table_index = facts_tables[0][0] if facts_table_present else None
     title_index = next(
-        (index for index, line in enumerate(lines) if re.match(r"^#\s+\S", line.strip())),
+        (index for index, level, _heading in markdown_headings if level == 1),
         None,
     )
     lead_text = ""
@@ -2367,15 +2377,21 @@ def _verify_answer_format(
     )
     broken_toc_links = False
     if toc_required and not missing_toc:
-        slugs = set()
-        for heading in h2_headings:
-            slug = _wikipro_markdown_heading_slug(heading)
-            slugs.add(slug)
-        linked_slugs = set(toc_targets)
-        broken_toc_links = (
-            any(target not in slugs for target in toc_targets)
-            or any(slug not in linked_slugs for slug in slugs)
-        )
+        used_heading_ids: set[str] = set()
+        expected_h2_slugs: list[str] = []
+        for _line_index, level, heading in markdown_headings:
+            base_slug = _wikipro_markdown_heading_slug(heading) or "section"
+            slug = base_slug
+            suffix = 1
+            while slug in used_heading_ids:
+                slug = f"{base_slug}-{suffix}"
+                suffix += 1
+            used_heading_ids.add(slug)
+            if level == 2:
+                expected_h2_slugs.append(slug)
+        # Match the browser renderer exactly: every H2 appears once, in order,
+        # with duplicate IDs resolved across all Markdown heading levels.
+        broken_toc_links = toc_targets != expected_h2_slugs
 
     fence_prefix = re.escape(chr(96) * 3)
     code_fence_count = sum(
