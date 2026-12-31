@@ -38,7 +38,10 @@ from sifo.runtime.webchat import WEB_CHAT_HTML
 def _wikipro_markdown_heading_slug(value: Any) -> str:
     """Match the browser Markdown renderer's NFKC + lowercase heading IDs."""
     normalized = unicodedata.normalize("NFKC", str(value or "")).lower()
-    slug = re.sub(r"[^\w -]", "", normalized, flags=re.UNICODE)
+    slug = "".join(
+        char for char in normalized
+        if unicodedata.category(char)[0] in {"L", "N"} or char in "_ -"
+    )
     return re.sub(r"\s+", "-", slug.strip())
 
 
