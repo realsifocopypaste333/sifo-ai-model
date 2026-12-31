@@ -88,6 +88,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .suggestion:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--panel2)}
 .suggestion strong{display:block;color:var(--text);font-size:calc(12px * var(--ui-font-scale,1));margin-bottom:5px}
 .messages{width:min(var(--content-width),100%);min-height:100%;margin:0 auto;padding:32px clamp(16px,4vw,44px) 50px;display:flex;flex-direction:column;gap:25px}
+ .welcome[hidden],.messages[hidden]{display:none!important}
 .msg{display:grid;grid-template-columns:36px minmax(0,1fr);gap:13px;min-width:0;animation:appear .2s ease-out}
 @keyframes appear{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
 .avatar{width:34px;height:34px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);display:grid;place-items:center;font-size:calc(11px * var(--ui-font-scale,1));font-weight:900;color:var(--muted)}
@@ -1456,7 +1457,7 @@ function safeExternalUrl(value){
   });
   return wrap;
  }
- function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;if(!busy)updateGeneratedCharacterMetric("");return}w.hidden=true;m.hidden=false;m.innerHTML="";
+ function render(){renderHistory();const c=current(),w=$("welcome"),m=$("messages");$("topTitle").textContent=c?title(c):"SIFO Assistant";if(!c||!c.messages||!c.messages.length){w.hidden=false;m.hidden=true;m.replaceChildren();if(!busy)updateGeneratedCharacterMetric("");return}w.hidden=true;m.hidden=false;m.innerHTML="";
   c.messages.forEach((x,index)=>{if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}if(x.role==="media_search"){x.conversationId=c.id;m.append(renderMediaSearchMessage(x));return}const row=document.createElement("article");row.className="msg "+(x.role==="assistant"?"assistant":"user");row.dataset.messageIndex=String(index);if(x.streamId)row.dataset.messageId=String(x.streamId);const av=document.createElement("div");av.className="avatar";av.textContent=x.role==="assistant"?"S":"U";const body=document.createElement("div");body.className="body";const who=document.createElement("div");who.className="who";who.textContent=x.role==="assistant"?"SIFO":"YOU";const txt=document.createElement("div");txt.className="text";if(x.streaming){txt.classList.add("stream-live");if(x.content)txt.textContent=x.content;else txt.innerHTML='<span class="typing">● ● ●</span>'}else txt.innerHTML=md(x.content);body.append(who,txt);let charCount=null;if(x.role==="assistant"){charCount=document.createElement("div");charCount.className="message-char-count";charCount.setAttribute("aria-label","Jumlah karakter yang terlihat pada jawaban SIFO");body.append(charCount)}if(x.answerOrchestration&&x.answerOrchestration.label){
     const strategy=document.createElement("div");strategy.className="answer-strategy-note";
     strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label);
