@@ -540,8 +540,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
      item.slug=slug;
     }
     const tocRows=articleHeadings.filter(item=>item.level===2).map((item,index)=>
-     "| "+String(index+1).padStart(2,"0")+" | ["+item.title.replace(/[|\]]/g,"—")+"]( #"+item.slug+" ) |"
-      .replace("]( #","](#").replace(" ) |",") |")
+      "| "+String(index+1).padStart(2,"0")+" | ["+item.title.replace(/[|\\]]/g,"—")+"](#"+item.slug+") |"
     );
     const firstSectionLine=articleHeadings.find(item=>item.level===2).lineIndex;
     const generatedNav=[
