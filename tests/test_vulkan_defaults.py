@@ -1200,7 +1200,7 @@ def test_requested_vulkan_fails_closed_when_adapter_initialization_fails(monkeyp
     module.VulkanComputeBackend = BrokenBackend
     monkeypatch.setitem(sys.modules, "sifo.runtime.vulkan_backend", module)
 
-    with pytest.raises(RuntimeError, match="explicitly required but no usable Vulkan adapter"):
+    with pytest.raises(RuntimeError, match="Vulkan is mandatory for SIFO model inference"):
         _select_olmo3_backend(
             types.SimpleNamespace(), "vulkan", log=lambda _: None
         )
