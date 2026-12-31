@@ -278,9 +278,19 @@ def test_chromium_new_chat_after_direct_search_keeps_search_in_original_conversa
                 expect(page.locator("#stop")).to_be_visible(timeout=10000)
 
                 # New Chat must remain usable while the previous search is still
-                # running. Its result must later be saved to the original chat.
+                # running. It must also clear unsent composer state, without
+                # cancelling or moving the previous search.
+                page.locator("#prompt").fill("unsent draft from the previous chat")
+                page.locator("#fileInput").set_input_files({
+                    "name": "unsent-note.txt",
+                    "mimeType": "text/plain",
+                    "buffer": b"must not leak into the new chat",
+                })
+                expect(page.locator("#pendingFiles")).to_be_visible()
                 page.locator("#new").click()
                 expect(page.locator("#welcome")).to_be_visible(timeout=10000)
+                expect(page.locator("#prompt")).to_have_value("")
+                expect(page.locator("#pendingFiles")).to_be_hidden()
                 during_search = page.evaluate(
                     """() => ({
                         active: localStorage.getItem("sifo-webchat-active-v1"),
