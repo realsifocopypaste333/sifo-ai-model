@@ -774,7 +774,7 @@ def test_chromium_new_chat_during_streaming_keeps_both_conversations_isolated():
     page_errors = []
 
     try:
-        with playwright.sync_playwright() as playwright:
+        with playwright_api.sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             try:
                 page = browser.new_page()
