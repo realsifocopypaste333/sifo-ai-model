@@ -257,7 +257,7 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                     timeout=10000,
                 )
 
-                expect(page.locator("#aiStatus")).to_be_visible()
+                expect(page.locator("#aiStatus")).to_be_hidden()
                 expect(page.locator("#activityTitle")).to_have_text("Response complete")
                 answer_text = live_text.inner_text().strip()
                 assert answer_text == (
@@ -584,7 +584,7 @@ def test_chromium_keeps_completion_visible_when_stream_ack_beats_status_poll():
                 expect(page.locator("#activityTitle")).to_have_text(
                     "Response complete", timeout=5000
                 )
-                expect(page.locator("#aiStatus")).to_be_visible()
+                expect(page.locator("#aiStatus")).to_be_hidden()
                 assert len(server.requests) == 1
                 request_id = server.requests[0]["request_id"]
                 assert request_id in server.unacknowledged_request_ids
