@@ -7,9 +7,18 @@ PIDFILE="$HOME_SIFO/run/webchat.pid"
 C=$'\033[1;36m'; G=$'\033[1;32m'; Y=$'\033[1;33m'; R=$'\033[1;31m'; N=$'\033[0m'; [[ -t 1 ]] || { C=""; G=""; Y=""; R=""; N=""; }
 printf '\n%s╭──────────────────────────────────────────────╮%s\n%s│               SIFO · NATIVE STOP             │%s\n%s╰──────────────────────────────────────────────╯%s\n' "$C" "$N" "$C" "$N" "$C" "$N"
 
+process_is_running() {
+  local candidate="$1" state
+  [[ "$candidate" =~ ^[0-9]+$ ]] || return 1
+  kill -0 "$candidate" 2>/dev/null || return 1
+  [[ -r "/proc/$candidate/stat" ]] || return 1
+  state="$(sed 's/^.*) //' "/proc/$candidate/stat" | cut -d ' ' -f 1)"
+  [[ "$state" != "Z" && "$state" != "X" ]]
+}
+
 is_sifo_process() {
   local candidate="$1" command_line environment
-  [[ "$candidate" =~ ^[0-9]+$ ]] || return 1
+  process_is_running "$candidate" || return 1
   [[ -r "/proc/$candidate/cmdline" && -r "/proc/$candidate/environ" ]] || return 1
 
   command_line="$(tr '\0' ' ' < "/proc/$candidate/cmdline" 2>/dev/null || true)"
@@ -45,11 +54,11 @@ if [[ -e "$PIDFILE" ]]; then
   if [[ -s "$PIDFILE" ]]; then
     IFS= read -r pid < "$PIDFILE" || true
   fi
-  if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! kill -0 "$pid" 2>/dev/null; then
+  if [[ ! "$pid" =~ ^[0-9]+$ ]] || ! process_is_running "$pid"; then
     rm -f "$PIDFILE"
     pid=""
   elif ! is_sifo_process "$pid"; then
-    if kill -0 "$pid" 2>/dev/null; then
+    if process_is_running "$pid"; then
       printf '%sPID %s is not the expected SIFO model server. It will not be stopped.%s\n' "$R" "$pid" "$N" >&2
       exit 1
     fi
@@ -73,7 +82,7 @@ if [[ -z "$pid" ]]; then
 fi
 
 if ! is_sifo_process "$pid"; then
-  if ! kill -0 "$pid" 2>/dev/null; then
+  if ! process_is_running "$pid"; then
     remove_pidfile_for_pid "$pid"
     printf '%sSIFO process already exited.%s\n' "$Y" "$N"
     exit 0
@@ -84,7 +93,7 @@ fi
 
 printf 'Sending SIGTERM to verified SIFO PID %s...\n' "$pid"
 if ! kill -TERM "$pid" 2>/dev/null; then
-  if ! kill -0 "$pid" 2>/dev/null; then
+  if ! process_is_running "$pid"; then
     remove_pidfile_for_pid "$pid"
     printf '%sSIFO process already exited.%s\n' "$Y" "$N"
     exit 0
@@ -94,7 +103,7 @@ if ! kill -TERM "$pid" 2>/dev/null; then
 fi
 
 for i in $(seq 1 20); do
-  if ! kill -0 "$pid" 2>/dev/null; then
+  if ! process_is_running "$pid"; then
     remove_pidfile_for_pid "$pid"
     printf '%s✓ SIFO stopped successfully.%s\n' "$G" "$N"
     exit 0
@@ -105,12 +114,19 @@ done
 if is_sifo_process "$pid"; then
   printf '%sTimed out; sending SIGKILL to the still-verified SIFO PID.%s\n' "$Y" "$N"
   kill -KILL "$pid" 2>/dev/null || true
-  remove_pidfile_for_pid "$pid"
-  printf '%s✓ SIFO process stopped.%s\n' "$G" "$N"
-  exit 0
+  for i in $(seq 1 5); do
+    if ! process_is_running "$pid"; then
+      remove_pidfile_for_pid "$pid"
+      printf '%s✓ SIFO process stopped.%s\n' "$G" "$N"
+      exit 0
+    fi
+    sleep 1
+  done
+  printf '%sSIFO PID %s did not exit after SIGKILL.%s\n' "$R" "$pid" "$N" >&2
+  exit 1
 fi
 
-if kill -0 "$pid" 2>/dev/null; then
+if process_is_running "$pid"; then
   printf '%sPID %s no longer identifies the verified SIFO process. Refusing SIGKILL.%s\n' "$R" "$pid" "$N" >&2
   exit 1
 fi
