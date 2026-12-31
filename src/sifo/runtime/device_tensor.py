@@ -134,6 +134,9 @@ class DeviceTensorFactory:
         self._on_release = on_release
         self._lock = RLock()
         self._condition = Condition(self._lock)
+        # Serialize queue uploads without holding the factory state lock. This
+        # lets close() close admission immediately, then wait on upload leases.
+        self._upload_lock = RLock()
         self._closed = False
         self._closing = False
         self._inflight_uploads = 0
@@ -237,9 +240,10 @@ class DeviceTensorFactory:
             tensor = self.empty(
                 tuple(array.shape), array.dtype, label=label, _allow_closing=True
             )
-            with self._lock:
-                # The upload lease guarantees that close() cannot retire this
-                # factory until write_buffer has returned.
+            # Keep queue writes serialized, but do not hold the factory state
+            # lock here: close() must be able to close upload admission while
+            # an accepted write is in flight, then wait for its operation lease.
+            with self._upload_lock:
                 self.queue.write_buffer(tensor.buffer, 0, array.tobytes(order="C"))
             return tensor
         except Exception:
