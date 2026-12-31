@@ -310,3 +310,222 @@ def test_chromium_generates_right_aligned_wikipro_toc_when_article_omits_nav():
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+
+class _WikiProRegressionE2EHandler(_WebChatE2EHandler):
+    """Response fixture is switched between browser regression scenarios."""
+
+
+def test_chromium_wikipro_toc_handles_unicode_duplicates_and_code_fences():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(
+        ("127.0.0.1", 0), _WikiProRegressionE2EHandler
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+
+    article = """# 東京とCafé
+
+A short introduction to this Unicode article.
+
+## はじめに
+
+The first section.
+
+## はじめに
+
+The second section repeats the heading.
+
+## Déjà vu & 日本語
+
+A mixed Latin and Japanese heading.
+
+```markdown
+# Hidden code title
+## Hidden code heading
+<nav align="right">
+This is code, not a real table of contents.
+</nav>
+```
+"""
+    _WikiProRegressionE2EHandler.response_fragments = (article,)
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 1280, "height": 900})
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false,
+                        tokens: 128,
+                        temperature: 0,
+                        repeatPenalty: 1.15,
+                        contextTokens: 3072,
+                        generationProfileVersion: 2,
+                        topP: 0.95
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+                page.locator("#prompt").fill("Show the Unicode article.")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+
+                answer = page.locator("#messages .msg.assistant .text").last
+                expect(answer).to_contain_text("東京とCafé", timeout=10000)
+                expect(answer).not_to_have_class("text stream-live", timeout=10000)
+                expect(answer.locator("h2")).to_have_count(3)
+                nav = answer.locator("nav.wikipro-toc")
+                expect(nav).to_be_visible()
+                expect(nav.locator("a[href^='#']")).to_have_count(3)
+                assert answer.locator("nav.wikipro-toc").count() == 1
+
+                hrefs = nav.locator("a[href^='#']").evaluate_all(
+                    "links => links.map(link => link.getAttribute('href'))"
+                )
+                assert hrefs == [
+                    "#はじめに",
+                    "#はじめに-1",
+                    "#déjà-vu-日本語",
+                ], hrefs
+                resolves = answer.evaluate(
+                    """root => [...root.querySelectorAll("nav.wikipro-toc a[href^='#']")]
+                        .every(link => {
+                            const target = root.querySelector(
+                                "#" + CSS.escape(decodeURIComponent(
+                                    link.getAttribute("href").slice(1)
+                                ))
+                            );
+                            return target && target.tagName === "H2";
+                        })"""
+                )
+                assert resolves, "Unicode and duplicate TOC links must resolve"
+                assert answer.locator("h2").all_text_contents() == [
+                    "はじめに",
+                    "はじめに",
+                    "Déjà vu & 日本語",
+                ]
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def test_chromium_wikipro_toc_preserves_explicit_nav_and_skips_short_chats():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(
+        ("127.0.0.1", 0), _WikiProRegressionE2EHandler
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+
+    explicit_article = """# Explicit contents article
+
+<nav align="right">
+
+| Contents | Section |
+|---|---|
+| 01 | [Manual overview](#overview) |
+
+</nav>
+
+## Overview
+
+The first section.
+
+## Details
+
+The second section.
+
+## Sources
+
+The third section.
+"""
+    short_chat = """# Short answer
+
+## First section
+
+One.
+
+## Second section
+
+Two.
+"""
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 1280, "height": 900})
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false,
+                        tokens: 128,
+                        temperature: 0,
+                        repeatPenalty: 1.15,
+                        contextTokens: 3072,
+                        generationProfileVersion: 2,
+                        topP: 0.95
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+
+                _WikiProRegressionE2EHandler.response_fragments = (
+                    explicit_article,
+                )
+                page.locator("#prompt").fill("Show the explicitly linked article.")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                explicit_answer = page.locator(
+                    "#messages .msg.assistant .text"
+                ).last
+                expect(explicit_answer).to_contain_text(
+                    "Explicit contents article", timeout=10000
+                )
+                expect(explicit_answer).not_to_have_class(
+                    "text stream-live", timeout=10000
+                )
+                expect(explicit_answer.locator("nav.wikipro-toc")).to_have_count(1)
+                expect(
+                    explicit_answer.locator("nav.wikipro-toc a[href^='#']")
+                ).to_have_count(1)
+                expect(
+                    explicit_answer.locator("nav.wikipro-toc")
+                ).to_contain_text("Manual overview")
+                assert explicit_answer.locator("h2").count() == 3
+
+                _WikiProRegressionE2EHandler.response_fragments = (
+                    short_chat,
+                )
+                page.locator("#prompt").fill("Give me a short answer.")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                short_answer = page.locator(
+                    "#messages .msg.assistant .text"
+                ).last
+                expect(short_answer).to_contain_text(
+                    "Short answer", timeout=10000
+                )
+                expect(short_answer).not_to_have_class(
+                    "text stream-live", timeout=10000
+                )
+                expect(short_answer.locator("h2")).to_have_count(2)
+                expect(short_answer.locator("nav.wikipro-toc")).to_have_count(0)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
