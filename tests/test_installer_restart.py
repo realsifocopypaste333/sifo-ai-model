@@ -148,3 +148,27 @@ def test_stop_does_not_kill_process_with_unrecognized_server_command(tmp_path):
         assert not pidfile.exists()
     finally:
         _terminate_if_running(process)
+
+def test_stop_recovers_when_pidfile_points_to_a_reused_unrelated_pid(tmp_path):
+    process, stop_env, pidfile = _start_fake_sifo(tmp_path)
+    unrelated = subprocess.Popen(
+        ["sleep", "30"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        pidfile.parent.mkdir(parents=True, exist_ok=True)
+        pidfile.write_text(f"{unrelated.pid}\\n", encoding="utf-8")
+
+        result = _run_stop(stop_env)
+
+        assert result.returncode == 0, result.stderr + result.stdout
+        assert "discarding the stale PID file" in result.stdout
+        assert f"Discovered SIFO server without a PID file (PID {process.pid})." in result.stdout
+        assert "SIFO stopped successfully" in result.stdout
+        process.wait(timeout=5)
+        assert unrelated.poll() is None, "stop helper must never signal the unrelated reused-PID process"
+        assert not pidfile.exists()
+    finally:
+        _terminate_if_running(process)
+        _terminate_if_running(unrelated)
