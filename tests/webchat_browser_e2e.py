@@ -594,3 +594,120 @@ The final section.
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+
+
+
+def test_chromium_wikipro_toc_repairs_list_navigation_and_ignores_fenced_fake_nav_close():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(
+        ("127.0.0.1", 0), _WikiProRegressionE2EHandler
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+
+    list_toc_article = """# List-only contents article
+
+The lead describes the article and its scope. A second sentence explains that all three sections are already present below.
+
+<nav align="right">
+- [Background](#background)
+- [Career](#career)
+- [Sources](#sources-and-limitations)
+</nav>
+
+## Background
+
+This section describes the documented background.
+
+## Career
+
+This section describes the documented career.
+
+## Sources and limitations
+
+This section records source boundaries and limitations.
+"""
+
+    fence = chr(96) * 3
+    fenced_nav_article = (
+        "# Explicit table with a fenced closing-tag example\\n\\n"
+        "The lead describes the article and its scope. A second sentence explains the navigation example.\\n\\n"
+        '<nav align="right">\\n'
+        + fence + "html\\n"
+        + "</nav>\\n"
+        + '<a href="#not-a-real-section">This is fenced example text.</a>\\n'
+        + fence + "\\n\\n"
+        + "| Contents | Section |\\n"
+        + "|---|---|\\n"
+        + "| 01 | [Background](#background) |\\n"
+        + "| 02 | [Career](#career) |\\n"
+        + "| 03 | [Sources](#sources-and-limitations) |\\n"
+        + "</nav>\\n\\n"
+        + "## Background\\n\\nThe background section.\\n\\n"
+        + "## Career\\n\\nThe career section.\\n\\n"
+        + "## Sources and limitations\\n\\nThe sources section."
+    )
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page(viewport={"width": 1280, "height": 900})
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false,
+                        tokens: 128,
+                        temperature: 0,
+                        repeatPenalty: 1.15,
+                        contextTokens: 3072,
+                        generationProfileVersion: 2,
+                        topP: 0.95
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+
+                _WikiProRegressionE2EHandler.response_fragments = (list_toc_article,)
+                page.locator("#prompt").fill("Repair a list-style contents block.")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                list_answer = page.locator("#messages .msg.assistant .text").last
+                expect(list_answer).to_contain_text("List-only contents article", timeout=10000)
+                expect(list_answer).not_to_have_class("text stream-live", timeout=10000)
+                list_nav = list_answer.locator("nav.wikipro-toc")
+                expect(list_nav).to_be_visible()
+                expect(list_nav.locator("table")).to_have_count(1)
+                expect(list_nav.locator("a[href^='#']")).to_have_count(3)
+                hrefs = list_nav.locator("a[href^='#']").evaluate_all(
+                    "links => links.map(link => link.getAttribute('href'))"
+                )
+                assert hrefs == [
+                    "#background",
+                    "#career",
+                    "#sources-and-limitations",
+                ], hrefs
+
+                _WikiProRegressionE2EHandler.response_fragments = (fenced_nav_article,)
+                page.locator("#prompt").fill("Render a table with a fenced nav example.")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                fenced_answer = page.locator("#messages .msg.assistant .text").last
+                expect(fenced_answer).to_contain_text(
+                    "Explicit table with a fenced closing-tag example", timeout=10000
+                )
+                expect(fenced_answer).not_to_have_class("text stream-live", timeout=10000)
+                fenced_nav = fenced_answer.locator("nav.wikipro-toc")
+                expect(fenced_nav).to_be_visible()
+                expect(fenced_nav.locator("a[href^='#']")).to_have_count(3)
+                expect(fenced_nav.locator("pre code")).to_contain_text("</nav>")
+                assert fenced_nav.locator("a[href='#not-a-real-section']").count() == 0
+                assert fenced_answer.locator("nav.wikipro-toc").count() == 1
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
