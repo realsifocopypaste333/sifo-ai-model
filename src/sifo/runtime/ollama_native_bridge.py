@@ -4309,8 +4309,8 @@ def create_native_ollama_server(
                 request_started = time.monotonic()
                 state = {
                     "active": True,
-                    "phase": "planning",
-                    "detail": "Preparing response route and conversation context",
+                    "phase": "starting",
+                    "detail": "Native runtime accepted the request; preparing response route and conversation context",
                     "prompt_tokens": 0,
                     "processed_prompt_tokens": 0,
                     "generated_tokens": 0,
