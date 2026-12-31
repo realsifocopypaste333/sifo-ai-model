@@ -203,7 +203,7 @@ then
   ok "Inference policy: Vulkan first; CPU is the final fallback only when neither Vulkan adapter is available."
 else
   VULKAN_AVAILABLE=0
-  printf '  %sVulkan compute probe did not initialize; installation will continue with the CPU fallback available. See adapter and VRAM diagnostics above.%s\\n' "$Y" "$N"
+  printf '  %sVulkan compute probe did not initialize; installation will continue with the CPU fallback available. See adapter and VRAM diagnostics above.%s\n' "$Y" "$N"
   printf '  Optional performance improvement: install Mesa software Vulkan: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
   printf '  For physical GPUs, install/repair the matching vendor Vulkan driver.\n'
   printf '  Check with: vulkaninfo --summary\n'
