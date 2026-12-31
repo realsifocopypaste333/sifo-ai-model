@@ -29,4 +29,5 @@ def test_installer_checks_the_refreshed_search_status_runtime():
     assert "DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS" in installer
     assert "direct search timeout/status runtime check: PASS" in installer
     wrapper = (ROOT / "install.sh").read_text(encoding="utf-8")
-    assert 'exec "$ROOT/packaging/install.sh" "$@"' in wrapper
+    assert 'exec bash "$INSTALLER" "$@"' in wrapper
+    assert '[[ -r "$INSTALLER" ]]' in wrapper
