@@ -33,6 +33,11 @@ from email.policy import default as email_policy
 
 from sifo.runtime.webchat import WEB_CHAT_HTML
 
+NativeExecutor = Callable[[str, list[dict[str, str]], Mapping[str, Any]], str | Iterable[str]]
+
+# Keep browser fetches alive while native prefill/decode work is running.
+_STREAM_HEARTBEAT_INTERVAL_SECONDS = 8.0
+
 _SIFO_CHAT_SYSTEM_GUIDANCE = """You are SIFO. Answer the latest question directly in the user's language; put the answer in sentence one, with no preamble.
 Simple questions need 1–3 short paragraphs. Use WikiPro only when the route requests a substantive article; lead with the answer, then concise sourced sections.
 Preserve context and canonical names. Use well-spaced Markdown when useful; do not force articles onto calculations, translations, code-only requests, or drafts.
