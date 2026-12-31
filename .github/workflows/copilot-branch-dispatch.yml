@@ -1,9 +1,8 @@
 name: Dispatch Copilot branch tasks
 
 on:
+  # Automatic repository monitoring paused at user request.
   workflow_dispatch:
-  schedule:
-    - cron: "13 * * * *"
 
 permissions:
   contents: read
