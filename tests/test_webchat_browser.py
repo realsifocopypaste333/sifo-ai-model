@@ -125,7 +125,13 @@ def test_chromium_displays_real_native_inference_answer(monkeypatch):
                     autoWebSearch: false,
                     memoryEnabled: false,
                     memoryReviewedOnly: true,
-                    autoSaveChats: false
+                    autoSaveChats: false,
+                    tokens: 64,
+                    temperature: 0,
+                    repeatPenalty: 1.15,
+                    contextTokens: 3072,
+                    generationProfileVersion: 2,
+                    topP: 0.95
                 }));"""
             )
             page.goto(base_url + "/", wait_until="domcontentloaded")
