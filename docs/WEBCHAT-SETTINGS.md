@@ -114,9 +114,9 @@ See [Continuous Learning and Knowledge Memory](CONTINUOUS-LEARNING-KNOWLEDGE-MEM
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | Native HTTP bind address |
 | SIFO_PORT | 11435 | Native HTTP port |
-| SIFO_BACKEND | auto | Accepted: auto, cpu, vulkan |
+| SIFO_BACKEND | vulkan | Accepted: vulkan only; `auto` and `cpu` are unsupported for model inference |
 | SIFO_START_TIMEOUT | 120 | Positive integer; HTTP readiness wait |
-| SIFO_REQUIRE_VULKAN | 0 | Installer preflight; 1 makes a failed hardware Vulkan probe fatal |
+| SIFO_REQUIRE_VULKAN | 0 | Legacy installer preflight flag; it does not enable a CPU inference fallback and must not be used to weaken the Vulkan-required runtime policy |
 
 These settings are independent of browser localStorage. The service binds to loopback by default. Do not enable public-interface binding without a deliberate network-security design.
 
