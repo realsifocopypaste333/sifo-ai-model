@@ -36,6 +36,7 @@ modules:
       - install -Dm755 packaging/flatpak/bin/sifo-flatpak-launch /app/bin/sifo-flatpak-launch
       - install -Dm755 packaging/flatpak/bin/sifo-flatpak-setup /app/bin/sifo-flatpak-setup
       - install -Dm755 packaging/flatpak/bin/sifo-flatpak-cli /app/bin/sifo-flatpak-cli
+      - install -Dm755 packaging/flatpak/bin/sifo-flatpak-python /app/bin/sifo-flatpak-python
       - install -Dm755 packaging/flatpak/bin/sifo-flatpak-logs /app/bin/sifo-flatpak-logs
       - install -Dm644 packaging/flatpak/io.github.realsifocopypaste333.SifoAI.desktop /app/share/applications/io.github.realsifocopypaste333.SifoAI.desktop
       - install -Dm644 packaging/flatpak/io.github.realsifocopypaste333.SifoAI-Setup.desktop /app/share/applications/io.github.realsifocopypaste333.SifoAI-Setup.desktop

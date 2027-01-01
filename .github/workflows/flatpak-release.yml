@@ -66,7 +66,7 @@ jobs:
       - name: Smoke-test SIFO CLI and Python dependencies inside the Flatpak sandbox
         run: |
           flatpak-builder --run flatpak-build "$MANIFEST" sifo-flatpak-cli --help
-          flatpak-builder --run flatpak-build "$MANIFEST" python3 -c \
+          flatpak-builder --run flatpak-build "$MANIFEST" sifo-flatpak-python -c \
             'import sifo, numpy, tokenizers, wgpu, safetensors, huggingface_hub; print("SIFO Flatpak imports: OK")'
 
       - name: Probe a real Vulkan adapter inside the Flatpak sandbox
