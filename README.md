@@ -90,7 +90,7 @@ This separation is intentional: model weights do not belong in Git, and the nati
 - **Local AI chat** through SIFO's browser interface.
 - **Configurable generation controls** for temperature, top-p and response length, with up to 1,024 new tokens per response.
 - **SQLite-backed OLMo 3 inference** through SIFO's native runtime.
-- **Vulkan-required model inference**: physical GPU first, Mesa software Vulkan only when no compatible GPU exists; CPU model inference is forbidden. SQLite tensor streaming uses bounded host-RAM staging and Vulkan buffers; full GPU-resident transformer execution remains in progress.
+- **Vulkan-required model inference**: the current OLMo 3 reference path uses a DeviceTensor-chained Vulkan graph with device-resident activations, KV cache, logits and sampling. SQLite weights use bounded resident caching or tiled streaming. Software-Vulkan qualification is distinct from physical-GPU qualification; CPU model inference is forbidden.
 - **Direct web, news and Wikipedia search** from the chat interface.
 - **Image, video, music and audio discovery** with separate result views and pagination.
 - **A SIFO-owned HTTP service** with an experimental Ollama-compatible subset for client applications.
