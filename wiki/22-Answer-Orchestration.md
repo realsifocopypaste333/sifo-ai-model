@@ -76,15 +76,15 @@ The coordinator labels Wikipedia revision timestamps as last-revised dates rathe
 
 ## WikiPro biographical profile
 
-Substantial public-person biographies use a stable WikiPro layout by default: canonical title, a concise identifying lead, a compact facts table, then ordered sections for background, career, major work or contributions, and influence or legacy. The table includes only facts supported by retrieved references; missing dates, affiliations, awards, and other unknown fields are omitted rather than guessed. Brief answers and explicit user-requested formats take precedence.
+Substantial public-person biography routes use the WikiPro profile shape: one canonical title, an identifying lead, a two-column facts table, four biography sections in order (background, career, major work/contributions, influence/legacy), and a final Sources and limitations section. The TOC links every H2. Facts and citations depend on retrieved evidence; unknown dates, affiliations, awards, and other fields must not be guessed. Short conversational answers and explicitly requested non-article formats remain separate from article routes.
 
-A post-generation format audit checks the title, Markdown table, section structure, and code fences. When a sourced biography misses the required WikiPro structure or is only an apology/incomplete response, the bridge performs one controlled retry. If that still fails, a conservative extractive fallback is available only when a relevant Wikipedia extract was actually retrieved. This makes the layout repeatable without pretending the format audit proves factual accuracy.
+The native bridge audits completed answers. Streaming tokens are forwarded immediately and are not held for format retry; the audit result is returned when the stream completes. Rewrite is disabled by default. It can be enabled only for non-streaming `/api/chat` or `/api/generate` requests with a WikiPro route by setting `SIFO_WIKIPRO_AUTO_RETRY=1` (also accepts `true`, `yes`, or `on`). The bridge then allows one full rewrite after a failed audit. If that retry also fails, the request returns an error. The current retry path does not automatically replace the failed answer with an extractive Wikipedia response or synthetic article. The audit checks structure, not factual accuracy or citation support.
 
+## WikiPro table of contents for reference articles
 
-## WikiPro table of contents for substantial reference articles
+Every H2 in a recognised WikiPro article is represented in the two-column TOC, in article order; the renderer does not cap it at three to six entries. Heading anchors use Unicode NFKC normalization and lowercase conversion, retain Unicode letters/numbers plus underscore, spaces and hyphens, remove punctuation, convert whitespace to hyphens, and use `section` if no characters remain. Duplicate IDs get suffixes `-1`, `-2`, and so on. Python, native audit, and browser renderer are tested against matching Unicode and duplicate-heading cases.
 
-Substantial WikiPro articles place a compact two-column table of contents near the upper-right after the lead and facts table. Each entry links to a real section heading, with three to six useful entries. At narrow widths, the block becomes full-width above the first section. Short answers, translations, copy-ready drafts, code-only responses, and explicit user formats remain exempt. The structural audit checks headings and anchors only; it does not prove factual accuracy.
-
+When it recognises a WikiPro article, Web Chat can rebuild a missing, malformed, incomplete, or out-of-order TOC from the real H2 headings. This is display-only: the original conversation Markdown remains unchanged. Generic responses and content that fails article recognition are not repaired. On wide screens the TOC floats right; at widths of 640 px or below it becomes full-width above the sections. Structural validation does not establish factual accuracy.
 
 ## Speed-first answers with WikiPro quality
 

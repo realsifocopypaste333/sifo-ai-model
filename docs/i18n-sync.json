@@ -15,7 +15,7 @@
     {
       "source": "docs/ANSWER-ORCHESTRATION.md",
       "translation": "docs/id/ANSWER-ORCHESTRATION.md",
-      "source_blob_sha": "560b5176f8783ba86cfdbe62585f28b0cd48df0e"
+      "source_blob_sha": "6dbf448683ba5651e37c77ceb431fe262db22c8f"
     },
     {
       "source": "docs/ARCHITECTURE.md",
@@ -310,7 +310,7 @@
     {
       "source": "wiki/22-Answer-Orchestration.md",
       "translation": "wiki/id/22-Orkestrasi-Jawaban.md",
-      "source_blob_sha": "fe8e1cf84be748e1c701348390d023bc7e1e798d"
+      "source_blob_sha": "1b99b304add9341ff6c5ffcb3be38edd8068e848"
     },
     {
       "source": "wiki/Home.md",
@@ -321,6 +321,11 @@
       "source": "workflows/README.md",
       "translation": "workflows/README.id.md",
       "source_blob_sha": "6362afa213b1a0df25141b08c5494e3dcc689659"
+    },
+    {
+      "source": "docs/WIKIPRO-TEMPLATES-AND-BULK-COMPOSITION.md",
+      "translation": "docs/id/WIKIPRO-TEMPLATES-AND-BULK-COMPOSITION.md",
+      "source_blob_sha": "ec35a0a468a05d14a27fdf90b3073e3a6d99a4db"
     }
   ]
 }
