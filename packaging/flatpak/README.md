@@ -75,6 +75,16 @@ The runtime must expose a working Vulkan loader and driver. A compatible physica
 
 The first GitHub-owned package targets x86_64 only. Additional architectures require their own runtime, dependency, Vulkan, and model qualification.
 
-## GitHub release process
+## Automatic GitHub Releases from master
 
-The workflow `.github/workflows/flatpak-release.yml` builds a bundle on pushes and pull requests and publishes the resulting `.flatpak` asset when a tag matching `flatpak-v*` is pushed. The tag and release are created in this repository, so the repository remains the primary source and distribution record.
+The workflow `.github/workflows/flatpak-release.yml` runs on every push to `master` (including a merge into master). For each master commit it:
+
+1. Checks out that exact commit from this repository.
+2. Builds and validates the Flatpak, including the SIFO Python import smoke test and Vulkan adapter probe in the sandbox.
+3. Exports `sifo-ai.flatpak` and calculates its SHA-256 checksum.
+4. Creates a GitHub Release in this repository with tag `sifo-flatpak-master-<12-character-commit>`.
+5. Publishes the bundle, `SHA256SUMS`, build information, and automatically generated release notes describing the changes since the previous release.
+
+Every master commit has a unique concurrency group so a rapid sequence of pushes is not collapsed into a single pending build. A failed build does not publish a release. Pull-request builds validate but do not publish. Maintainers can also create a manually versioned release by pushing a `flatpak-v*` tag.
+
+**Distribution ownership:** the GitHub repository and its GitHub Releases are the source of truth for SIFO code, manifests, build history, and application bundles. SIFO is not submitted to or released through Flathub. The workflow currently downloads the upstream GNOME Platform/SDK as a Flatpak runtime/build dependency only; it does not obtain SIFO application source from Flathub.
