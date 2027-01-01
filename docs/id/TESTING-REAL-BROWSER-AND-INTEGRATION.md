@@ -115,3 +115,20 @@ Pekerjaan Web Chat saat ini menggunakan:
 - .github/workflows/real-vulkan-chat.yml — acceptance nyata OLMo 3/Vulkan sampai Chromium.
 
 Ini adalah cakupan referensi untuk perubahan saat ini, bukan alasan untuk menghilangkan cakupan browser nyata yang setara pada fitur browser di masa depan.
+
+## 9. PR #39 — catatan regresi visibilitas runtime acknowledgement
+
+**Repository:** `realsifocopypaste333/sifo-ai-model`  
+**Branch tujuan:** `sifo-ai-native-004`  
+**Branch sumber:** `fix/render-respects-runtime-ack`  
+**Pull request:** [#39](https://github.com/realsifocopypaste333/sifo-ai-model/pull/39)  
+**Merge commit:** `4b8efb44350efe1f494f5f5a379bdbe100e395a3`  
+**Status merge:** MERGED (2027-01-01).
+
+Perubahan yang di-merge memperbaiki guard visibilitas panel aktivitas native pada tingkat render. Selama request native masih berjalan tetapi runtime belum memberikan acknowledgement, proses render tidak boleh menampilkan kembali panel `Starting AI`. Aktivitas native yang telah mendapat acknowledgement boleh terlihat pada percakapan aktif. Aktivitas direct search tetap independen karena memiliki lifecycle provider sendiri. Saat proses selesai, cleanup menghapus identitas panel dan menyembunyikan panel.
+
+PR ini memuat assertion kontrak UI dan cakupan regresi browser Chromium untuk startup tanpa acknowledgement setelah render, aktivitas yang telah di-acknowledge, request tanpa acknowledgement yang gagal, visibilitas direct search, perpindahan percakapan, serta kondisi stream cepat yang mendahului status poll. Catatan verifikasi lokal PR melaporkan **5 lulus, 0 gagal** menggunakan Chromium 144.0.7559.96 dan Playwright Python pada commit `6da2d45ee9f0572a69ae2831183f8e2a1e22db7d`.
+
+**Batas bukti:** catatan lokal tersebut merupakan harness regresi Chromium terfokus yang menggunakan kondisi visibilitas produksi. Catatan itu bukan bukti bahwa server SIFO penuh dijalankan, inferensi model nyata diuji, atau kualifikasi backend Vulkan/GPU fisik lulus. Diskusi PR juga mencatat HTTP 429 akibat rate limit infrastruktur pada satu workflow no-Vulkan sebelum assertion fail-closed tercapai. Kegagalan tersebut tidak boleh diubah menjadi PASS produk. Periksa run dan artefak GitHub Actions yang tepat sebelum membuat klaim status CI.
+
+Merge membuktikan perubahan kode PR #39 telah masuk ke branch tujuan pada merge commit tersebut. Merge ini tidak menghapus gerbang terpisah untuk full-application browser E2E, native inference, kualifikasi Vulkan software/fisik, atau pengujian performa yang dijelaskan di atas.
