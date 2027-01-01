@@ -114,9 +114,9 @@ Lihat [Continuous Learning and Knowledge Memory](../CONTINUOUS-LEARNING-KNOWLEDG
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | Alamat bind HTTP native |
 | SIFO_PORT | 11435 | Port HTTP native |
-| SIFO_BACKEND | auto | Nilai: auto, cpu, vulkan |
+| SIFO_BACKEND | vulkan | Nilai yang didukung untuk inferensi model: `vulkan`; `auto` dan `cpu` tidak didukung |
 | SIFO_START_TIMEOUT | 120 | Integer positif; waktu tunggu kesiapan HTTP |
-| SIFO_REQUIRE_VULKAN | 0 | Preflight installer; nilai 1 membuat kegagalan pemeriksaan Vulkan perangkat keras fatal |
+| SIFO_REQUIRE_VULKAN | 0 | Flag preflight installer legacy; flag ini tidak mengaktifkan fallback inferensi CPU dan tidak boleh melemahkan kebijakan runtime wajib Vulkan |
 
 Pengaturan ini terpisah dari localStorage browser. Secara default layanan bind ke loopback. Jangan mengaktifkan binding antarmuka publik tanpa rancangan keamanan jaringan yang disengaja.
 
