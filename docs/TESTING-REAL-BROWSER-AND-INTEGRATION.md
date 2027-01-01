@@ -143,3 +143,20 @@ The final response for each completed change MUST include a compact verification
 The local browser regression harness exercised the same render visibility guard and completion cleanup added for PR #39. It covered: native request hidden without runtime ACK after render; acknowledged runtime displays the generating phase; failed unacknowledged request clears panel identity and remains hidden; direct search remains visible; switching conversations keeps the inactive panel hidden.
 
 **Scope limitation:** this was a focused Chromium regression harness using the production visibility conditions, not a launch of the full SIFO server or a real model inference. Therefore it is evidence for the UI visibility logic only; it is NOT a full Web Chat application E2E, native inference acceptance, Vulkan qualification, or the GitHub CI result. The corresponding full browser and native checks remain governed by the CI/acceptance requirements above.
+
+## 9. PR #39 — runtime acknowledgement visibility regression record
+
+**Repository:** `realsifocopypaste333/sifo-ai-model`  
+**Target branch:** `sifo-ai-native-004`  
+**Source branch:** `fix/render-respects-runtime-ack`  
+**Pull request:** [#39](https://github.com/realsifocopypaste333/sifo-ai-model/pull/39)  
+**Merge commit:** `4b8efb44350efe1f494f5f5a379bdbe100e395a3`  
+**Merge status:** MERGED (2027-01-01).
+
+The merged change fixes the render-level visibility guard for the native activity panel. While a native request is busy but runtime acknowledgement has not arrived, rendering must not reveal the `Starting AI` panel again. Acknowledged native activity can become visible for the active conversation. Direct-search activity remains independent because it follows its own provider lifecycle. Completion cleanup clears the panel identity and hides the panel.
+
+The PR includes UI contract assertions and Chromium browser regression coverage for unacknowledged startup after render, acknowledged activity, failed unacknowledged requests, direct-search visibility, conversation switching, and the fast-stream/status-poll race. The PR's local verification record reports **5 passed, 0 failed** using Chromium 144.0.7559.96 and Playwright Python on commit `6da2d45ee9f0572a69ae2831183f8e2a1e22db7d`.
+
+**Evidence boundary:** this local record is a focused Chromium regression harness using production visibility conditions. It is not evidence that the full SIFO server was launched, that real model inference was exercised, or that physical-GPU/Vulkan backend qualification passed. The PR discussion also documented infrastructure rate limiting (HTTP 429) in one no-Vulkan workflow before its fail-closed assertion. Do not convert that failure into a product PASS. Consult the exact GitHub Actions run and artifacts for any claim about CI status.
+
+The merge establishes that PR #39's code changes are in the target branch at the merge commit. It does not waive the separate full-application browser E2E, native inference, Vulkan software/physical qualification, or performance gates defined above.
