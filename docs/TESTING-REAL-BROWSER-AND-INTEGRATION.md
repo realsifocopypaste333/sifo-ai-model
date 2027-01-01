@@ -144,7 +144,7 @@ The local browser regression harness exercised the same render visibility guard 
 
 **Scope limitation:** this was a focused Chromium regression harness using the production visibility conditions, not a launch of the full SIFO server or a real model inference. Therefore it is evidence for the UI visibility logic only; it is NOT a full Web Chat application E2E, native inference acceptance, Vulkan qualification, or the GitHub CI result. The corresponding full browser and native checks remain governed by the CI/acceptance requirements above.
 
-## 10. PR #39 — runtime acknowledgement visibility regression record
+## 11. PR #39 — runtime acknowledgement visibility regression record
 
 **Repository:** `realsifocopypaste333/sifo-ai-model`  
 **Target branch:** `sifo-ai-native-004`  
