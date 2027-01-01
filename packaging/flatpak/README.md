@@ -1,0 +1,80 @@
+# SIFO AI Flatpak — GitHub-owned packaging
+
+This directory is the source of truth for the SIFO Flatpak packaging. The application source, Flatpak manifest, launcher scripts, metadata, CI workflow, and release assets are maintained in:
+
+- Repository: https://github.com/realsifocopypaste333/sifo-ai-model
+- Branch for packaging work: `packaging/flatpak`
+- Integration target: `master`
+
+**SIFO is not being published to Flathub.** GitHub Releases in this repository are the distribution channel for SIFO application bundles. The GNOME Platform 50 runtime is a system dependency; it is not the source of SIFO application code.
+
+## What this package contains
+
+- The current SIFO Python package and CLI.
+- The existing SIFO-native OLMo 3 service and browser-based Web Chat.
+- Vulkan runtime dependencies and the SIFO-required Vulkan-only backend policy.
+- Desktop launchers for SIFO AI and first-run model setup.
+- Local logs and model data under the app-private Flatpak data directory.
+
+The OLMo 3 model weights are **not** embedded in the application bundle. The separate setup command downloads the pinned model checkpoint and imports it into SQLite. This avoids creating a multi-gigabyte Flatpak just to distribute the application.
+
+The current interface remains SIFO's browser-based Web Chat. The desktop entry starts the service and opens that local interface; it does not replace it with a new native GTK frontend.
+
+## Build locally
+
+Use Flatpak and flatpak-builder on an x86_64 Linux host. Install the GNOME Platform and matching SDK 50 from a configured runtime remote, then run from the repository root:
+
+```bash
+flatpak-builder --user --force-clean --repo=flatpak-repo \
+  flatpak-build packaging/flatpak/io.github.realsifocopypaste333.SifoAI.yml
+
+flatpak build-bundle flatpak-repo sifo-ai.flatpak \
+  io.github.realsifocopypaste333.SifoAI stable
+```
+
+The manifest enables network only for its Python dependency build step, because pip resolves the extras declared in the repository's `pyproject.toml`. Release CI validates the desktop metadata, builds the package, imports the SIFO modules, and probes the Vulkan adapter in the sandbox.
+
+## Install a GitHub-built bundle
+
+Download `sifo-ai.flatpak` from the corresponding GitHub Release, then:
+
+```bash
+flatpak install --user ./sifo-ai.flatpak
+```
+
+Flatpak must also have access to the matching `org.gnome.Platform//50` runtime. The install command can obtain that runtime from a configured remote.
+
+## First run
+
+1. Open **SIFO AI Model Setup** from the desktop application menu, or run:
+
+   ```bash
+   flatpak run --command=sifo-flatpak-setup io.github.realsifocopypaste333.SifoAI
+   ```
+
+2. Keep the terminal open while the pinned OLMo 3 checkpoint is downloaded, imported into SQLite, and verified. This is a multi-gigabyte download.
+3. Start **SIFO AI** from the desktop menu, or run:
+
+   ```bash
+   flatpak run io.github.realsifocopypaste333.SifoAI
+   ```
+
+4. The launcher starts the native Vulkan service bound only to `127.0.0.1` and opens `http://127.0.0.1:11435/` in the default browser. Keep the terminal window open while using SIFO; press Ctrl+C there to stop the service.
+
+The default `SIFO_HOME` is `$XDG_DATA_HOME/sifo`, which Flatpak maps to the app's private data directory under `~/.var/app/io.github.realsifocopypaste333.SifoAI/data/sifo`. The package does not request broad host-home access.
+
+## Vulkan and sandbox permissions
+
+The manifest grants only the permissions currently needed by the application:
+
+- `--device=dri` for Vulkan GPU device access.
+- `--share=network` for model acquisition, direct web/media search, and the local HTTP service.
+- No broad `home`, `host`, or `host-os` filesystem permission.
+
+The runtime must expose a working Vulkan loader and driver. A compatible physical Vulkan GPU is preferred. Mesa Lavapipe/llvmpipe is the supported software-Vulkan fallback. If neither adapter can initialize, SIFO must fail closed; this package does not enable CPU model inference.
+
+The first GitHub-owned package targets x86_64 only. Additional architectures require their own runtime, dependency, Vulkan, and model qualification.
+
+## GitHub release process
+
+The workflow `.github/workflows/flatpak-release.yml` builds a bundle on pushes and pull requests and publishes the resulting `.flatpak` asset when a tag matching `flatpak-v*` is pushed. The tag and release are created in this repository, so the repository remains the primary source and distribution record.

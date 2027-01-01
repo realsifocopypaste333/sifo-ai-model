@@ -1,0 +1,110 @@
+name: SIFO Flatpak build
+
+on:
+  push:
+    branches:
+      - master
+      - packaging/flatpak
+    tags:
+      - 'flatpak-v*'
+    paths:
+      - 'packaging/flatpak/**'
+      - '.github/workflows/flatpak-release.yml'
+      - 'pyproject.toml'
+      - 'src/**'
+      - 'tests/**'
+  pull_request:
+    branches:
+      - master
+    paths:
+      - 'packaging/flatpak/**'
+      - '.github/workflows/flatpak-release.yml'
+      - 'pyproject.toml'
+      - 'src/**'
+      - 'tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sifo-flatpak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      APP_ID: io.github.realsifocopypaste333.SifoAI
+      MANIFEST: packaging/flatpak/io.github.realsifocopypaste333.SifoAI.yml
+    steps:
+      - name: Check out repository source
+        uses: actions/checkout@v4
+
+      - name: Install Flatpak build and validation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder appstream desktop-file-utils libvulkan1 mesa-vulkan-drivers
+
+      - name: Install GNOME 50 runtime and SDK
+        run: |
+          flatpak remote-add --user --if-not-exists gnome-runtime https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive -y gnome-runtime org.gnome.Platform//50 org.gnome.Sdk//50
+        # The remote is used only to obtain the upstream GNOME build/runtime dependency.
+        # SIFO source, manifest, bundles, and releases remain in this GitHub repository.
+
+      - name: Validate desktop entries and AppStream metadata
+        run: |
+          desktop-file-validate packaging/flatpak/io.github.realsifocopypaste333.SifoAI.desktop
+          desktop-file-validate packaging/flatpak/io.github.realsifocopypaste333.SifoAI-Setup.desktop
+          appstreamcli validate --no-net packaging/flatpak/io.github.realsifocopypaste333.SifoAI.metainfo.xml
+          bash -n packaging/flatpak/bin/sifo-flatpak-common.sh
+          bash -n packaging/flatpak/bin/sifo-flatpak-launch
+          bash -n packaging/flatpak/bin/sifo-flatpak-setup
+          bash -n packaging/flatpak/bin/sifo-flatpak-cli
+          bash -n packaging/flatpak/bin/sifo-flatpak-logs
+
+      - name: Build the GitHub-sourced SIFO Flatpak
+        run: |
+          flatpak-builder --user --force-clean --repo=flatpak-repo flatpak-build "$MANIFEST"
+
+      - name: Smoke-test SIFO CLI and Python dependencies inside the Flatpak sandbox
+        run: |
+          flatpak-builder --run flatpak-build "$MANIFEST" sifo-flatpak-cli --help
+          flatpak-builder --run flatpak-build "$MANIFEST" python3 -c \
+            'import sifo, numpy, tokenizers, wgpu, safetensors, huggingface_hub; print("SIFO Flatpak imports: OK")'
+
+      - name: Probe a real Vulkan adapter inside the Flatpak sandbox
+        env:
+          WGPU_BACKEND_TYPE: Vulkan
+          SIFO_VULKAN_ALLOW_SOFTWARE: '1'
+        run: |
+          flatpak-builder --run flatpak-build "$MANIFEST" python3 -c \
+            'import wgpu; adapter=wgpu.gpu.request_adapter_sync(power_preference="low-power"); print(adapter.info if adapter else ""); assert adapter is not None, "No Vulkan adapter available inside Flatpak"'
+
+      - name: Export a single-file Flatpak bundle
+        run: |
+          mkdir -p artifacts
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            flatpak-repo artifacts/sifo-ai.flatpak "$APP_ID" stable
+          sha256sum artifacts/sifo-ai.flatpak | tee artifacts/SHA256SUMS
+
+      - name: Upload GitHub Actions build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sifo-ai-flatpak-${{ github.sha }}
+          path: |
+            artifacts/sifo-ai.flatpak
+            artifacts/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish the Flatpak bundle to this repository's GitHub Release
+        if: startsWith(github.ref, 'refs/tags/flatpak-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" artifacts/sifo-ai.flatpak artifacts/SHA256SUMS \
+            --title "SIFO AI Flatpak $GITHUB_REF_NAME" \
+            --generate-notes

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=SIFO AI
+GenericName=Local AI Platform
+Comment=Start SIFO native Vulkan AI and open its local Web Chat
+Exec=sifo-flatpak-launch
+Icon=io.github.realsifocopypaste333.SifoAI
+Terminal=true
+Type=Application
+Categories=Utility;Development;Education;
+Keywords=AI;LLM;SQLite;Vulkan;Local;Chat;
+StartupNotify=false

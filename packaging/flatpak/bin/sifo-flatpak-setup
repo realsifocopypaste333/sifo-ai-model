@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+. /app/libexec/sifo-flatpak-common.sh
+
+echo "SIFO Flatpak — first-run model setup"
+echo "Data directory : $SIFO_HOME"
+echo "Model database : $MODEL_DB"
+echo "Backend policy : Vulkan required; physical GPU first, Mesa software Vulkan fallback"
+echo
+if [ -s "$MODEL_DB" ]; then
+  echo "An OLMo 3 SQLite database already exists. Verifying it without replacing it..."
+  /app/bin/sifo model-verify-olmo3 --db "$MODEL_DB"
+else
+  echo "The pinned OLMo 3 checkpoint will be downloaded and imported into SQLite."
+  echo "This is a multi-gigabyte download. Keep this terminal open until verification finishes."
+  /app/bin/sifo model-setup-native-olmo3 \
+    --db "$MODEL_DB" \
+    --download-cache "$DOWNLOAD_CACHE"
+  echo
+  echo "Verifying the imported SQLite checkpoint..."
+  /app/bin/sifo model-verify-olmo3 --db "$MODEL_DB"
+fi
+echo
+echo "Setup complete. Launch SIFO AI from the desktop menu or run:"
+echo "  flatpak run $APP_ID"

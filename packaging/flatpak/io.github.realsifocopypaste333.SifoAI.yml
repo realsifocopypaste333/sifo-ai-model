@@ -1,0 +1,46 @@
+id: io.github.realsifocopypaste333.SifoAI
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: sifo-flatpak-launch
+default-branch: stable
+separate-locales: false
+only-arches:
+  - x86_64
+finish-args:
+  # The model setup, online search, media discovery, and localhost API need networking.
+  - --share=network
+  # SIFO's native inference is Vulkan-only. Mesa software Vulkan remains the only fallback.
+  - --device=dri
+  - --env=WGPU_BACKEND_TYPE=Vulkan
+  - --env=SIFO_BACKEND=vulkan
+  - --env=SIFO_REQUIRE_VULKAN=1
+  - --env=SIFO_VULKAN_ALLOW_SOFTWARE=1
+  - --env=PYTHONUNBUFFERED=1
+  - --env=PYTHONDONTWRITEBYTECODE=1
+modules:
+  - name: sifo-ai
+    buildsystem: simple
+    build-options:
+      # This GitHub-owned build is not a Flathub submission. Network is enabled only
+      # in this module so pip can resolve the dependencies declared by pyproject.toml.
+      build-args:
+        - --share=network
+      env:
+        PIP_DISABLE_PIP_VERSION_CHECK: '1'
+        PIP_NO_CACHE_DIR: '1'
+        PYTHONUNBUFFERED: '1'
+    build-commands:
+      - python3 -m pip install --prefix=/app --no-compile --no-warn-script-location '.[import,inference,server,vulkan,websearch,attachments]'
+      - install -Dm755 packaging/flatpak/bin/sifo-flatpak-common.sh /app/libexec/sifo-flatpak-common.sh
+      - install -Dm755 packaging/flatpak/bin/sifo-flatpak-launch /app/bin/sifo-flatpak-launch
+      - install -Dm755 packaging/flatpak/bin/sifo-flatpak-setup /app/bin/sifo-flatpak-setup
+      - install -Dm755 packaging/flatpak/bin/sifo-flatpak-cli /app/bin/sifo-flatpak-cli
+      - install -Dm755 packaging/flatpak/bin/sifo-flatpak-logs /app/bin/sifo-flatpak-logs
+      - install -Dm644 packaging/flatpak/io.github.realsifocopypaste333.SifoAI.desktop /app/share/applications/io.github.realsifocopypaste333.SifoAI.desktop
+      - install -Dm644 packaging/flatpak/io.github.realsifocopypaste333.SifoAI-Setup.desktop /app/share/applications/io.github.realsifocopypaste333.SifoAI-Setup.desktop
+      - install -Dm644 packaging/flatpak/io.github.realsifocopypaste333.SifoAI.svg /app/share/icons/hicolor/scalable/apps/io.github.realsifocopypaste333.SifoAI.svg
+      - install -Dm644 packaging/flatpak/io.github.realsifocopypaste333.SifoAI.metainfo.xml /app/share/metainfo/io.github.realsifocopypaste333.SifoAI.metainfo.xml
+    sources:
+      - type: dir
+        path: ../..

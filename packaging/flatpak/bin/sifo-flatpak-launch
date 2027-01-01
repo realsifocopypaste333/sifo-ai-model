@@ -1,0 +1,133 @@
+#!/bin/sh
+set -eu
+. /app/libexec/sifo-flatpak-common.sh
+
+probe_server() {
+  python3 - "$WEB_URL" <<'PY'
+import sys
+import urllib.error
+import urllib.request
+
+try:
+    with urllib.request.urlopen(sys.argv[1] + "api/status", timeout=2) as response:
+        response.read()
+    raise SystemExit(0)
+except (OSError, urllib.error.URLError, TimeoutError):
+    raise SystemExit(1)
+PY
+}
+
+open_chat() {
+  if command -v gio >/dev/null 2>&1; then
+    gio open "$WEB_URL" >/dev/null 2>&1 || true
+  else
+    echo "Open this SIFO Web Chat address in your browser: $WEB_URL"
+  fi
+}
+
+echo "SIFO AI — native Vulkan service"
+echo "Local address: $WEB_URL"
+echo "Data directory: $SIFO_HOME"
+
+if probe_server; then
+  echo "A SIFO server is already responding. Opening the existing Web Chat."
+  open_chat
+  exit 0
+fi
+
+if [ ! -s "$MODEL_DB" ]; then
+  echo
+  echo "No installed OLMo 3 model was found."
+  echo "Run the SIFO AI Model Setup desktop launcher, or execute:"
+  echo "  flatpak run --command=sifo-flatpak-setup $APP_ID"
+  exit 2
+fi
+
+case "$SIFO_PORT" in
+  ''|*[!0-9]*) echo "SIFO_PORT must be a numeric TCP port." >&2; exit 2 ;;
+esac
+if [ "$SIFO_PORT" -lt 1 ] || [ "$SIFO_PORT" -gt 65535 ]; then
+  echo "SIFO_PORT must be between 1 and 65535." >&2
+  exit 2
+fi
+case "$SIFO_CONTEXT_TOKENS" in
+  ''|*[!0-9]*) echo "SIFO_CONTEXT_TOKENS must be numeric." >&2; exit 2 ;;
+esac
+if [ "$SIFO_CONTEXT_TOKENS" -lt 1 ] || [ "$SIFO_CONTEXT_TOKENS" -gt 65536 ]; then
+  echo "SIFO_CONTEXT_TOKENS must be between 1 and 65536." >&2
+  exit 2
+fi
+
+if [ -s "$PID_FILE" ]; then
+  old_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+  case "$old_pid" in
+    ''|*[!0-9]*) old_pid="" ;;
+  esac
+  if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+    old_cmd="$(tr '\000' ' ' < "/proc/$old_pid/cmdline" 2>/dev/null || true)"
+    case "$old_cmd" in
+      *ollama-native-serve*)
+        echo "The previous SIFO server process is still active but not yet healthy."
+        echo "Inspect its log with: flatpak run --command=sifo-flatpak-logs $APP_ID"
+        exit 1
+        ;;
+      *)
+        echo "Refusing to reuse a PID file that points to another process: $old_pid" >&2
+        exit 1
+        ;;
+    esac
+  fi
+  rm -f "$PID_FILE"
+fi
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "Python 3 is unavailable in the selected Flatpak runtime." >&2
+  exit 1
+fi
+
+echo
+echo "Starting SIFO native OLMo 3 server with Vulkan..."
+echo "Logs: $LOG_FILE"
+python3 -u -m sifo.cli ollama-native-serve \
+  --db "$MODEL_DB" \
+  --host "$SIFO_HOST" \
+  --port "$SIFO_PORT" \
+  --backend vulkan \
+  --context-tokens "$SIFO_CONTEXT_TOKENS" \
+  --tensor-cache-mib "$SIFO_TENSOR_CACHE_MIB" \
+  >>"$LOG_FILE" 2>&1 &
+SERVER_PID=$!
+printf '%s\n' "$SERVER_PID" > "$PID_FILE"
+
+cleanup() {
+  if kill -0 "$SERVER_PID" 2>/dev/null; then
+    kill -TERM "$SERVER_PID" 2>/dev/null || true
+    wait "$SERVER_PID" 2>/dev/null || true
+  fi
+  rm -f "$PID_FILE"
+}
+trap cleanup EXIT HUP INT TERM
+
+attempt=0
+while [ "$attempt" -lt "$SIFO_START_TIMEOUT" ]; do
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "SIFO failed during startup. Recent log output:"
+    tail -n 60 "$LOG_FILE" 2>/dev/null || true
+    exit 1
+  fi
+  if probe_server; then
+    echo "SIFO native server is ready."
+    echo "Opening Web Chat: $WEB_URL"
+    open_chat
+    echo "Keep this terminal open while using SIFO. Press Ctrl+C to stop the server."
+    wait "$SERVER_PID"
+    exit $?
+  fi
+  attempt=$((attempt + 1))
+  sleep 1
+done
+
+echo "SIFO did not become ready within $SIFO_START_TIMEOUT seconds."
+echo "Recent log output:"
+tail -n 60 "$LOG_FILE" 2>/dev/null || true
+exit 1
