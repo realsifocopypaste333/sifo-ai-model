@@ -14,7 +14,7 @@ This chapter is the operator-facing overview of SIFO's Vulkan execution contract
 
 ## Current status
 
-**In progress — not yet accepted as a fully GPU-resident transformer.** The active development branch is `sifo-ai-native-004`. Device discovery, shader smoke tests, SQLite streaming and partial kernels are separate milestones. None alone proves end-to-end inference.
+**Implemented and software-Vulkan verified for the documented OLMo 3 reference scope; physical-GPU qualification and Vulkan-max performance acceptance remain open.** The active integration branch is `sifo-ai-native-004`. The DeviceTensor-chained graph keeps intermediate activations, Q/K/V, attention and MLP intermediates, KV ring cache, final hidden state, logits and sampling on the device across dependent operators. Weights are kept in a bounded Vulkan resident cache when safe, or streamed from SQLite in bounded tiles. P4/P5/P6-SOFTWARE implementation and pinned-checkpoint Mesa Vulkan parity are recorded in the shader specification. Do not interpret this as physical-GPU qualification or a completed Vulkan-max performance release.
 
 The active reference model is OLMo 3 1B Stage 4 Instruct. SQLite is the canonical model store.
 
@@ -64,4 +64,4 @@ See [Troubleshooting](11-Troubleshooting.md) for runtime diagnostics and [Engine
 
 P1 lifecycle regression coverage was expanded with 25 repeated allocate/close cycles and simulated cancellation cleanup, asserting allocation/release balance after each cycle. The test is in `tests/test_device_tensor.py`; its CI result must be checked against the exact branch head before calling the gate passed.
 
-**Important distinction:** unit tests for counters do not constitute a full-checkpoint transfer profile. Mesa software Vulkan CI does not constitute physical-GPU qualification. The OLMo 3 generation graph is still not fully GPU-resident.
+**Important distinction:** unit tests for counters do not constitute a full-checkpoint transfer profile. Mesa software Vulkan CI does not constitute physical-GPU qualification. The OLMo 3 software-Vulkan reference graph is DeviceTensor-chained and device-resident for its documented scope. Physical-device qualification and performance acceptance remain separate.
