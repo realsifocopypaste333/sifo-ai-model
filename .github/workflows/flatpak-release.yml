@@ -7,12 +7,6 @@ on:
       - packaging/flatpak
     tags:
       - 'flatpak-v*'
-    paths:
-      - 'packaging/flatpak/**'
-      - '.github/workflows/flatpak-release.yml'
-      - 'pyproject.toml'
-      - 'src/**'
-      - 'tests/**'
   pull_request:
     branches:
       - master
