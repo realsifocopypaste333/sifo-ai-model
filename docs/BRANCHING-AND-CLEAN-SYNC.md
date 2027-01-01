@@ -23,6 +23,8 @@ Snapshot verified on **29 December 2026**:
 | Recorded CI run | 52418197207 |
 | Recorded CI result | python and olmo3-reference-parity succeeded |
 
+**Post-PR #39 snapshot (2027-01-01):** PR [#39](https://github.com/realsifocopypaste333/sifo-ai-model/pull/39) from `fix/render-respects-runtime-ack` has been MERGED into `sifo-ai-native-004`. Merge commit: `4b8efb44350efe1f494f5f5a379bdbe100e395a3`. The target branch was verified at that merge commit before the subsequent documentation-only updates. The branch has advanced through those documentation commits; fetch its latest SHA before synchronizing a local checkout.
+
 This is a dated record, not a permanent promise that the branch will never move. Always fetch before making a new claim that a local checkout is current.
 
 - [Integration branch](https://github.com/realsifocopypaste333/sifo-ai-model/tree/sifo-ai-native-004)
