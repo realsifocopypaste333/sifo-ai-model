@@ -14,7 +14,7 @@ Bab ini merupakan ringkasan kontrak eksekusi Vulkan untuk operator SIFO. Untuk s
 
 ## Status saat ini
 
-**Dalam pengerjaan — belum diterima sebagai transformer GPU-resident penuh.** Branch pengembangan aktif adalah `sifo-ai-native-004`. Penemuan device, shader smoke test, streaming SQLite dan kernel parsial adalah milestone yang terpisah. Tidak satu pun membuktikan inferensi end-to-end dengan sendirinya.
+**Telah diimplementasikan dan diverifikasi melalui software Vulkan untuk cakupan referensi OLMo 3 yang didokumentasikan; kualifikasi GPU fisik dan penerimaan performa Vulkan-max masih terbuka.** Branch integrasi aktif adalah `sifo-ai-native-004`. Graf DeviceTensor-chained mempertahankan aktivasi, Q/K/V, intermediate attention dan MLP, KV ring cache, hidden state akhir, logits, serta sampling di perangkat di antara operator dependen. Bobot disimpan dalam cache Vulkan terbatas jika aman, atau dialirkan dari SQLite dalam tile terbatas. Implementasi P4/P5/P6-SOFTWARE dan parity checkpoint penuh Mesa Vulkan tercatat di spesifikasi shader. Jangan artikan ini sebagai kualifikasi GPU fisik atau rilis performa Vulkan-max yang telah selesai.
 
 Model referensi aktif adalah OLMo 3 1B Stage 4 Instruct. SQLite merupakan penyimpanan model kanonis.
 
