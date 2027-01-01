@@ -22,6 +22,8 @@ class _WebChatE2EServer(ThreadingHTTPServer):
         self.requests = []
         self.search_requests = []
         self.unacknowledged_request_ids = set()
+        self.continue_stream = threading.Event()
+        self.continue_generating = threading.Event()
         self.webchat_html = WEB_CHAT_HTML
 
 
@@ -80,11 +82,14 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
                 )
                 if match is not None:
                     self._json(200, {
-                        "known": True, "active": True, "phase": "generating",
-                        "detail": "Browser E2E runtime accepted the request",
+                        "known": True, "active": True,
+                        "phase": "generating" if self.server.continue_generating.is_set() else "starting",
+                        "detail": "Browser E2E runtime is generating" if self.server.continue_generating.is_set()
+                        else "Browser E2E runtime accepted the request",
                         "backend": "Browser E2E transport", "model": "OLMo 3 1B",
                         "elapsed_seconds": 0, "prompt_tokens": 8,
-                        "processed_prompt_tokens": 8, "generated_tokens": 1,
+                        "processed_prompt_tokens": 8,
+                        "generated_tokens": 1 if self.server.continue_generating.is_set() else 0,
                     })
                 else:
                     self._json(200, {"known": False, "request_id": request_id})
@@ -101,6 +106,21 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
         request = json.loads(self.rfile.read(size) or b"{}")
         self.server.requests.append(request)
         messages = request.get("messages", [])
+        if messages and messages[-1].get("content") == "fast stream before status poll":
+            self.server.unacknowledged_request_ids.add(request.get("request_id", ""))
+            frames = [
+                json.dumps({"message": {"role": "assistant", "content": "Fast answer."}, "done": False}).encode("utf-8") + b"\n",
+                json.dumps({"done": True, "sifo": {}}).encode("utf-8") + b"\n",
+            ]
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(sum(map(len, frames))))
+            self.end_headers()
+            for frame in frames:
+                self.wfile.write(frame)
+                self.wfile.flush()
+            return
         if messages and messages[-1].get("content") == "runtime never acknowledges this request":
             self.server.unacknowledged_request_ids.add(request.get("request_id", ""))
             time.sleep(2)
@@ -135,9 +155,12 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
         for index, frame in enumerate(frames):
             self.wfile.write(frame)
             self.wfile.flush()
+            if index == 0:
+                # Hold the response open until Chromium has observed the real
+                # generating state and first streamed fragment. This prevents
+                # a fast CI runner from racing the transient status assertion.
+                self.server.continue_stream.wait(timeout=10)
             if index < 2:
-                # Keep each content frame observable in a separate browser paint
-                # before the terminal frame lets send() finalize and re-render.
                 time.sleep(0.4)
 
 
@@ -170,6 +193,7 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                     }));"""
                 )
                 page.goto(base_url + "/", wait_until="domcontentloaded")
+                expect(page.locator("#aiStatus")).to_be_hidden()
                 status = page.evaluate(
                     "async () => await (await fetch('/api/status')).json()"
                 )
@@ -180,7 +204,9 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                 )
                 page.locator("#form").evaluate("(form) => form.requestSubmit()")
                 expect(page.locator("#aiStatus")).to_be_visible(timeout=5000)
-                expect(page.locator("#activityTitle")).to_have_text("Generating response")
+                expect(page.locator("#activityTitle")).to_have_text("Starting AI")
+                server.continue_generating.set()
+                expect(page.locator("#activityTitle")).to_have_text("Generating response", timeout=5000)
                 assistant = page.locator("#messages .msg.assistant").last
                 expect(assistant).to_be_visible(timeout=10000)
                 live_text = assistant.locator(".text")
@@ -206,6 +232,7 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                     const count = Array.from(new Intl.Segmenter(undefined, {granularity:"grapheme"}).segment(bubble.innerText)).length;
                     return counter.textContent === "Karakter: " + count && metric.textContent === String(count);
                 }""", timeout=10000)
+                server.continue_stream.set()
 
                 page.wait_for_function(
                     """(initialText) => {
@@ -231,6 +258,8 @@ def test_chromium_streams_incrementally_and_persists_the_completed_answer():
                     timeout=10000,
                 )
 
+                expect(page.locator("#aiStatus")).to_be_hidden()
+                expect(page.locator("#activityTitle")).to_have_text("Response complete")
                 answer_text = live_text.inner_text().strip()
                 assert answer_text == (
                     "GNU/Linux is a free and open-source operating system."
@@ -322,6 +351,11 @@ def test_new_chat_queues_during_active_stream_without_sharing_history():
                 expect(page.locator("#messages .msg")).to_have_count(0)
                 page.locator("#prompt").fill(second_prompt)
                 page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                # The handler deliberately holds the first stream open until the
+                # browser has observed its first fragment. Release it now so the
+                # serialized send queue can complete the first turn and dispatch
+                # the second conversation within this test.
+                server.continue_stream.set()
 
                 deadline = time.monotonic() + 10
                 while len(server.requests) < 2 and time.monotonic() < deadline:
@@ -468,6 +502,9 @@ def test_new_chat_replaces_idle_active_conversation_and_persists_after_reload():
                 page = browser.new_page()
                 page.add_init_script(
                     """(() => {
+                        // add_init_script runs on every navigation, including reload.
+                        // Seed only once so reload verifies the app's persisted active ID.
+                        if (localStorage.getItem("__sifo-webchat-e2e-seeded") === "1") return;
                         const oldId = "known-old-conversation";
                         localStorage.setItem("sifo-webchat-v1", JSON.stringify([{
                             id: oldId,
@@ -479,6 +516,7 @@ def test_new_chat_replaces_idle_active_conversation_and_persists_after_reload():
                             ]
                         }]));
                         localStorage.setItem("sifo-webchat-active-v1", oldId);
+                        localStorage.setItem("__sifo-webchat-e2e-seeded", "1");
                         localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
                             autoWebSearch: false,
                             memoryEnabled: false,
@@ -518,6 +556,48 @@ def test_new_chat_replaces_idle_active_conversation_and_persists_after_reload():
                 expect(page.locator("#welcome")).to_be_visible()
                 expect(page.locator("#messages")).to_be_hidden()
                 expect(page.locator("#messages .msg")).to_have_count(0)
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+
+
+def test_chromium_keeps_completion_visible_when_stream_ack_beats_status_poll():
+    import playwright.sync_api as playwright_api
+    from playwright.sync_api import expect
+
+    server = _WebChatE2EServer(("127.0.0.1", 0), _WebChatE2EHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+
+    try:
+        with playwright_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            try:
+                page = browser.new_page()
+                page.add_init_script(
+                    """localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
+                        autoWebSearch: false,
+                        memoryEnabled: false,
+                        memoryReviewedOnly: true,
+                        autoSaveChats: false
+                    }));"""
+                )
+                page.goto(base_url + "/", wait_until="domcontentloaded")
+                page.locator("#prompt").fill("fast stream before status poll")
+                page.locator("#form").evaluate("(form) => form.requestSubmit()")
+                expect(page.locator("#activityTitle")).to_have_text(
+                    "Response complete", timeout=5000
+                )
+                expect(page.locator("#aiStatus")).to_be_hidden()
+                assert len(server.requests) == 1
+                request_id = server.requests[0]["request_id"]
+                assert request_id in server.unacknowledged_request_ids
             finally:
                 browser.close()
     finally:
