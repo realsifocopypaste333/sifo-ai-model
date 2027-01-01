@@ -141,9 +141,9 @@ These environment variables are separate from browser Settings. Installed helper
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | HTTP bind address |
 | SIFO_PORT | 11435 | HTTP port |
-| SIFO_BACKEND | vulkan | Backend: auto (Vulkan when compatible GPU exists; CPU only without one), cpu (no-GPU only), or vulkan |
+| SIFO_BACKEND | vulkan | Required model-inference backend. `auto` and `cpu` are unsupported; physical Vulkan GPU first, Mesa software Vulkan only when no compatible physical GPU exists. |
 | SIFO_START_TIMEOUT | 120 | Positive integer seconds to wait for HTTP readiness |
-| SIFO_REQUIRE_VULKAN | 0 | Installer preflight only; 1 makes a failed hardware Vulkan probe fatal |
+| SIFO_REQUIRE_VULKAN | 0 | Legacy installer preflight flag. It does not authorize CPU inference or override the mandatory Vulkan policy. |
 
 Examples:
 
@@ -152,7 +152,7 @@ SIFO_PORT=11436 sifo-start
 SIFO_REQUIRE_VULKAN=1 ./install.sh
 ~~~
 
-Backend meanings: **vulkan** is the required default and fails if a compatible adapter or required operator is unavailable. **cpu** is a hardware-compatibility mode for machines without a compatible physical Vulkan GPU; do not select it when such a GPU is present. `auto` is a legacy selector and must not be used to bypass Vulkan memory/operator failures.
+Backend meaning: **vulkan** is the only supported model-inference backend. SIFO prefers a compatible physical Vulkan GPU and uses Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists. If neither Vulkan path can safely execute the workload, inference fails closed. `auto` and `cpu` are unsupported and must not be used as inference selectors.
 
 The service binds to 127.0.0.1 by default. Do not bind to 0.0.0.0 or another externally reachable interface without deliberately configuring authentication, firewalling, TLS, or a protected reverse proxy. SIFO is primarily designed for local use.
 
