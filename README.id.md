@@ -83,7 +83,7 @@ Pemisahan ini disengaja: bobot model tidak disimpan di Git, dan runtime native t
 - **Chat AI lokal** melalui antarmuka browser SIFO.
 - **Kontrol generasi yang dapat diatur**, termasuk temperature, top-p, dan panjang jawaban hingga 1.024 token baru per respons.
 - **Inferensi OLMo 3 berbasis SQLite** melalui runtime native SIFO.
-- **Inferensi model wajib Vulkan** pada semua mesin: GPU fisik kompatibel diutamakan, Mesa software Vulkan menjadi satu-satunya fallback komputasi; inferensi CPU dilarang. Streaming tensor SQLite menggunakan staging RAM host dan buffer Vulkan terbatas; eksekusi transformer yang sepenuhnya GPU-resident masih dalam proses.
+- **Inferensi model wajib Vulkan** pada semua mesin: jalur referensi OLMo 3 saat ini menggunakan graf DeviceTensor-chained Vulkan dengan aktivasi, KV cache, logits, dan sampling resident di perangkat. Bobot SQLite menggunakan cache resident terbatas atau streaming tile. Kualifikasi software Vulkan berbeda dari kualifikasi GPU fisik; inferensi model CPU dilarang.
 - **Pencarian langsung** untuk web, berita, dan Wikipedia dari antarmuka chat.
 - **Penelusuran gambar, video, musik, dan audio** dengan tampilan hasil serta paginasi terpisah.
 - **Layanan HTTP milik SIFO** dengan subset kompatibilitas Ollama eksperimental untuk aplikasi klien.
