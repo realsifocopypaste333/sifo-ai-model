@@ -112,6 +112,27 @@ def test_kv_cache_uses_ring_window_for_swa_and_full_context_for_global_layers():
     np.testing.assert_array_equal(full[0, :, 0], [0, 1, 2, 3, 4])
 
 
+def test_kv_cache_allocates_capacity_on_demand_and_bounds_rollback_after_ring_wrap():
+    profile = OLMo3Profile.from_config(_config())
+    cache = OLMo3KVCache(profile, context_tokens=8)
+    first = np.ones((1, 2), dtype=np.float32)
+    for layer_index in range(profile.layers):
+        cache.append(layer_index, 0, first, first)
+    assert cache._layers[3].keys.shape[1] == 1
+    assert cache.nbytes < 8 * 1 * 2 * 2 * np.dtype(np.float16).itemsize
+
+    for position in range(1, 6):
+        key = np.full((1, 2), position, dtype=np.float32)
+        for layer_index in range(profile.layers):
+            cache.append(layer_index, position, key, key)
+    assert cache._layers[0].keys.shape[1] == 3
+    assert not cache.can_truncate(3)
+    assert cache.can_truncate(6)
+    cache.truncate(0)
+    assert cache.nbytes == 0
+    assert cache.length(0) == 0
+
+
 def test_kv_cache_returns_zero_copy_slices_until_ring_wraps():
     profile = OLMo3Profile.from_config(_config())
     cache = OLMo3KVCache(profile, context_tokens=8)
@@ -218,6 +239,38 @@ def test_olmo3_cpu_reference_graph_runs_token_through_all_layers():
     assert graph.kv.length(0) == 0
 
 
+def test_incremental_prefill_matches_one_shot_prefill_and_keeps_absolute_positions():
+    tokens = [1, 2, 3, 4, 5]
+    one_shot = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    expected_hidden = one_shot.prefill_tokens(tokens)
+    expected_logits = one_shot.logits(expected_hidden[-1:])
+
+    incremental = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    incremental.prefill_tokens(tokens[:2])
+    actual_hidden = incremental.prefill_tokens(tokens[2:])
+    actual_logits = incremental.logits(actual_hidden[-1:])
+
+    assert incremental._position == len(tokens)
+    assert all(incremental.kv.length(i) == len(tokens) for i in range(incremental.profile.layers))
+    np.testing.assert_allclose(actual_logits, expected_logits, rtol=1e-5, atol=1e-6)
+
+
+def test_incremental_prefill_after_rollback_matches_fresh_prefill():
+    prefix = [1, 2, 3]
+    suffix = [5, 6]
+    reused = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    reused.prefill_tokens(prefix)
+    reused.kv.truncate(2)
+    reused._position = 2
+    actual_hidden = reused.prefill_tokens(suffix)
+    actual_logits = reused.logits(actual_hidden[-1:])
+
+    fresh = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
+    expected_hidden = fresh.prefill_tokens(prefix[:2] + suffix)
+    expected_logits = fresh.logits(expected_hidden[-1:])
+    np.testing.assert_allclose(actual_logits, expected_logits, rtol=1e-5, atol=1e-6)
+
+
 def test_olmo3_cpu_graph_generates_autoregressively_without_external_runtime():
     graph = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8)
     output = graph.generate("hello", max_new_tokens=3, temperature=0, top_k=1, top_p=1)
@@ -233,6 +286,40 @@ def test_olmo3_graph_dispatches_dense_products_to_optional_backend():
         def matmul(self, left, right):
             self.calls += 1
             return np.matmul(left, right)
+
+        def rms_norm(self, values, weight, eps):
+            x = np.asarray(values, dtype=np.float32)
+            w = np.asarray(weight, dtype=np.float32)
+            return x * (1.0 / np.sqrt(np.mean(x * x, axis=-1, keepdims=True) + eps)) * w
+
+        def silu(self, values):
+            x = np.asarray(values, dtype=np.float32)
+            return x / (1.0 + np.exp(-np.clip(x, -80.0, 80.0)))
+
+        def add(self, left, right):
+            return np.asarray(left, dtype=np.float32) + np.asarray(right, dtype=np.float32)
+
+        def multiply(self, left, right):
+            return np.asarray(left, dtype=np.float32) * np.asarray(right, dtype=np.float32)
+
+        def apply_rope(self, query, key, inv_freq, *, start_position, attention_factor=1.0):
+            return apply_rope(
+                query, key, start_position, inv_freq, attention_factor, backend=None
+            )
+
+        def grouped_attention(
+            self, query, keys, values, *, num_query_heads,
+            query_start_position=0, key_start_position=0, sliding_window=None,
+        ):
+            return grouped_causal_attention_sequence(
+                query, np.transpose(keys, (1, 0, 2)),
+                np.transpose(values, (1, 0, 2)),
+                num_query_heads=num_query_heads,
+                query_start_position=query_start_position,
+                key_start_position=key_start_position,
+                sliding_window=sliding_window,
+                backend=None,
+            )
 
     backend = RecordingBackend()
     graph = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=8, backend=backend)
@@ -389,7 +476,7 @@ def test_graph_logits_keeps_bf16_vocabulary_tiles_on_capable_backend():
     np.testing.assert_allclose(logits,expected.reshape(-1),rtol=1e-6,atol=1e-6)
     assert len(seen)==3
     assert all(dtype==np.uint16 for dtype,_,_ in seen)
-    assert all(key[0]=="fixture:vocab" for _,key,_ in seen)
+    assert all(key[0]=="fixture" for _,key,_ in seen)
 
 
 
@@ -580,7 +667,10 @@ def test_batched_kv_append_matches_sequential_ring_cache():
         np.testing.assert_array_equal(bv,sv)
 
 
-def test_batched_prefill_matches_sequential_token_forward_and_kv_state():
+def test_batched_prefill_matches_sequential_token_forward_and_kv_state(monkeypatch):
+    from sifo.runtime import olmo3_graph as graph_module
+
+    monkeypatch.setattr(graph_module, "_PREFILL_CHUNK_TOKENS", 2)
     token_ids=[1,2,3,4,5,6]
     batch_graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
     reference_graph=OLMo3CPUReferenceGraph(_FakeModel(),context_tokens=8)
@@ -612,6 +702,46 @@ def test_generate_uses_batched_prefill_once():
     assert calls==[((1,2), {"cancel_event", "progress_callback"})]
 
 
+def test_generate_reuses_cached_prefix_and_reports_new_suffix_only():
+    graph = OLMo3CPUReferenceGraph(_FakeModel(), context_tokens=16)
+    prefill_calls = []
+    original_prefill = graph.prefill_tokens
+
+    def counted_prefill(token_ids, **kwargs):
+        prefill_calls.append(tuple(token_ids))
+        return original_prefill(token_ids, **kwargs)
+
+    graph.prefill_tokens = counted_prefill
+    sampled_tokens = iter([3, 4, 5])
+    graph._sample = lambda *_args, **_kwargs: next(sampled_tokens)
+
+    graph.generate(
+        "first turn",
+        prompt_token_ids=[1, 2],
+        max_new_tokens=2,
+        temperature=0,
+        top_k=1,
+        top_p=1,
+    )
+    assert graph._position == 3
+
+    progress = []
+    graph.generate(
+        "second turn",
+        prompt_token_ids=[1, 2, 3, 6, 7],
+        reuse_prefix_tokens=3,
+        max_new_tokens=1,
+        temperature=0,
+        top_k=1,
+        top_p=1,
+        progress_callback=progress.append,
+    )
+
+    assert prefill_calls == [(1, 2), (6, 7)]
+    assert graph._position == 5
+    details = [str(item.get("detail") or "") for item in progress]
+    assert any("Reusing 3 verified cached prompt tokens" in detail for detail in details)
+    assert any("reused 3 cached prefix tokens" in detail for detail in details)
 
 
 
@@ -667,9 +797,9 @@ def test_batched_prefill_can_be_cancelled_between_layers_and_resets_kv_state():
         )
     assert graph._position==0
     assert graph.kv.length(0)==0
-    assert len(progress)==1
-    assert progress[0]["layer_index"] == 0
-    assert progress[0]["detail"].startswith("Completed transformer layer 1/")
+    assert len(progress) > 1
+    assert progress[-1]["layer_index"] == 0
+    assert progress[-1]["detail"].startswith("Completed transformer layer 1/")
 
 
 def test_sequence_attention_checks_cancellation_between_query_tiles():
@@ -716,3 +846,122 @@ def test_fallback_stream_decoder_reduces_full_prefix_decode_work():
 
     assert decode_lengths == [1, 4, 8, 9]
     assert "".join(fragments) == result
+
+
+def test_graph_logits_uses_resident_int8_vocab_without_loading_host_tiles():
+    seen = []
+
+    class Checkpoint:
+        model_id = "fixture"
+        config = {"vocab_size": 5}
+
+    class Model:
+        checkpoint = Checkpoint()
+        projection_weight_format = "int8"
+        output_vocab_tensor_name = "lm_head.weight"
+        output_vocab_projection_bytes_int8 = 1024
+
+        @property
+        def output_vocab_size(self):
+            return 5
+
+        def output_rows(self, start, stop):
+            raise AssertionError("resident output-head weights must not be reread from host")
+
+    class Backend:
+        def matmul_int8_weighted(self, left, right, *, cache_key, cache_model_bytes=None):
+            return left @ np.zeros(right.shape, dtype=np.float32)
+
+        def has_cached_int8_weight(self, cache_key, weight_shape, *, left_rows=1):
+            seen.append(("check", cache_key, weight_shape, left_rows))
+            return True
+
+        def matmul_int8_cached(self, left, weight_shape, *, cache_key):
+            start = int(cache_key[2])
+            return np.full((left.shape[0], weight_shape[1]), float(start), dtype=np.float32)
+
+    graph = object.__new__(OLMo3CPUReferenceGraph)
+    graph.model = Model()
+    graph.backend = Backend()
+    logits = graph.logits(np.ones((1, 4), dtype=np.float32), vocab_tile=2)
+
+    np.testing.assert_array_equal(logits, np.array([0, 0, 2, 2, 4], dtype=np.float32))
+    assert len(seen) == 3
+    assert all(item[0] == "check" for item in seen)
+
+
+def test_default_logits_vocabulary_tile_reduces_per_token_dispatch_count():
+    calls = []
+
+    class Checkpoint:
+        model_id = "fixture"
+        config = {"vocab_size": 17000}
+
+    class Model:
+        checkpoint = Checkpoint()
+        projection_weight_format = "bfloat16"
+
+        @property
+        def output_vocab_size(self):
+            return 17000
+
+        def output_rows(self, start, stop):
+            return np.zeros((stop - start, 2), dtype=np.uint16)
+
+    class Backend:
+        def matmul_bf16_weighted(self, left, right, *, cache_key, cache_model_bytes=None):
+            calls.append((right.shape[1], cache_key))
+            return np.zeros((left.shape[0], right.shape[1]), dtype=np.float32)
+
+    graph = object.__new__(OLMo3CPUReferenceGraph)
+    graph.model = Model()
+    graph.backend = Backend()
+    logits = graph.logits(np.ones((1, 2), dtype=np.float32))
+
+    assert logits.shape == (17000,)
+    assert [width for width, _ in calls] == [8192, 8192, 616]
+
+
+def test_cpu_default_logits_uses_smaller_vocabulary_tiles():
+    seen = []
+
+    class Checkpoint:
+        model_id = "fixture"
+        config = {"vocab_size": 5000}
+
+    class Model:
+        checkpoint = Checkpoint()
+        projection_weight_format = "bfloat16"
+
+        @property
+        def output_vocab_size(self):
+            return 5000
+
+        def output_rows(self, start, stop):
+            seen.append((start, stop))
+            return np.zeros((stop - start, 2), dtype=np.uint16)
+
+    graph = object.__new__(OLMo3CPUReferenceGraph)
+    graph.model = Model()
+    graph.backend = None
+    logits = graph.logits(np.ones((1, 2), dtype=np.float32))
+
+    assert logits.shape == (5000,)
+    assert [stop - start for start, stop in seen] == [2048, 2048, 904]
+
+
+def test_chunked_sliding_attention_matches_full_sequence_absolute_positions():
+    rng = np.random.default_rng(741)
+    query = rng.normal(size=(12, 4, 8)).astype(np.float32)
+    keys = rng.normal(size=(12, 2, 8)).astype(np.float16)
+    values = rng.normal(size=(12, 2, 8)).astype(np.float16)
+
+    full = grouped_causal_attention_sequence(
+        query, keys, values, num_query_heads=4, sliding_window=4,
+    )
+    chunk = grouped_causal_attention_sequence(
+        query[5:8], keys, values, num_query_heads=4, sliding_window=4,
+        query_start_position=5, key_start_position=0,
+    )
+
+    np.testing.assert_allclose(chunk, full[5:8], rtol=1e-6, atol=1e-6)

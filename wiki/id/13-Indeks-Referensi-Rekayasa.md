@@ -2,14 +2,12 @@
 
 - [Membangun SIFO dari Nol](17-Membangun-SIFO-dari-Nol.md) — panduan pengembang yang dapat direproduksi untuk implementasi saat ini, batas subsistem, perintah, pengujian, dan urutan perluasan.
 
-Untuk alasan arsitektur platform, model orkestrasi, dan alur lampiran, mulai dari:
+Untuk arsitektur platform, orkestrasi model, dan alur lampiran, mulai dari:
 - [Lampiran Chat dan Input Multimodal](16-Lampiran-Chat-dan-Input-Multimodal.md)
 - [Mengapa SIFO Berbeda](14-Mengapa-SIFO-Berbeda.md)
 - [Orkestrasi SQLite-Git](15-Orkestrasi-SQLite-Git.md)
 
-Halaman Wiki menjelaskan perilaku SIFO dengan urutan yang mudah dinavigasi. Indeks ini menghubungkan pembaca ke kontrak rekayasa dan catatan implementasi yang lebih mendalam di repositori.
-
-File asli di docs/ dipertahankan agar tautan dan referensi sumber yang telah ada tetap stabil. Dokumen tersebut adalah referensi teknis, bukan halaman orientasi pemula. Perlakukan dokumen yang berorientasi masa depan sebagai kontrak desain, kecuali implementasi dan pengujiannya membuktikan fitur tersebut.
+Halaman Wiki menjelaskan perilaku SIFO dengan urutan yang mudah dinavigasi. Indeks ini menghubungkan pembaca ke kontrak rekayasa dan catatan implementasi yang lebih mendalam. Dokumen berorientasi masa depan adalah kontrak desain, bukan bukti implementasi.
 
 ## Runtime, model, dan arsitektur
 
@@ -44,24 +42,27 @@ File asli di docs/ dipertahankan agar tautan dan referensi sumber yang telah ada
 - [Orkestrasi terfederasi dan Model Council](../../docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md)
 - [Sistem skill dan plugin](../../docs/SKILL-PLUGIN-SYSTEM.md)
 
-Dokumen ini menjelaskan kontrak arsitektur dan arah masa depan. Jangan gunakan sebagai bukti bahwa semua subsistem yang dijelaskan sudah diimplementasikan.
+Dokumen ini menjelaskan kontrak arsitektur dan arah masa depan, bukan bukti semua subsistem telah diimplementasikan.
 
 ## Rekayasa Vulkan dan GPU
 
+- [Kontrak Rekayasa dan Rencana Penerimaan Vulkan GPU-Resident](../../docs/id/VULKAN-GPU-RESIDENT-ACCEPTANCE.md)
 - [Spesifikasi shader Vulkan](../../docs/VULKAN-SHADER-SPEC.md)
 - [Runtime Vulkan–SQLite](../../docs/VULKAN-SQLITE-RUNTIME.md)
+- [Bab Wiki inferensi GPU-resident](23-Inferensi-Vulkan-GPU-Resident.md)
 
 ## Operasional dan pelacakan proyek
 
 - [Catatan operasional](../../docs/OPERATIONS.md)
-- [Perbaikan audit](../../AUDIT-FIXES.md)
-- [Peta jalan proyek](../../ROADMAP.md)
-- [Kebijakan keamanan](../../SECURITY.md)
+- [Perbaikan audit](../../AUDIT-FIXES.id.md)
+- [Peta jalan proyek](../../ROADMAP.id.md)
+- [Kebijakan keamanan](../../SECURITY.id.md)
 
 ## Urutan membaca
 
 1. [Gambaran Umum Proyek](01-Gambaran-Umum-Proyek.md)
 2. [Mulai Menggunakan SIFO](02-Mulai-Menggunakan-SIFO.md)
 3. [Inferensi dan Arsitektur](05-Inferensi-dan-Arsitektur.md)
-4. [Penyimpanan Model dan Paket](04-Penyimpanan-Model-dan-Paket.md)
-5. Catatan rekayasa khusus yang diperlukan dari daftar di atas.
+4. [Inferensi Vulkan GPU-Resident](23-Inferensi-Vulkan-GPU-Resident.md)
+5. [Penyimpanan Model dan Paket](04-Penyimpanan-Model-dan-Paket.md)
+6. Baca spesifikasi rekayasa yang relevan di atas.

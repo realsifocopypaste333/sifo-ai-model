@@ -1,4 +1,17 @@
+> **ABSOLUTE INFERENCE POLICY — VULKAN IS REQUIRED (NORMATIVE, ALL PHASES P0–P6)**  
+> 1. Every SIFO model-inference command, installer, and native server MUST use the Vulkan backend by default. `SIFO_BACKEND` defaults to `vulkan`; `auto` and `cpu` inference modes are not supported.  
+> 2. Prefer a compatible physical Vulkan compute GPU. If none exists, use Mesa Lavapipe/llvmpipe (software Vulkan). Both paths use the Vulkan compute API.  
+> 3. If neither physical Vulkan nor Mesa software Vulkan can initialize, or any required Vulkan operation/allocation/dispatch fails, fail closed with an actionable error. Never continue installation or inference on CPU.  
+> 4. CPU model arithmetic and inference are FORBIDDEN. CPU is permitted only for SQLite/file/model-weight I/O, bounded host-RAM staging, tokenization, scheduling/control flow, HTTP/API handling, and text decoding.  
+> 5. Never silently switch to NumPy CPU inference, OpenGL, SwiftShader, or another non-Vulkan compute backend.  
+> 6. This policy applies to development, tests, CI, packaging, installation, launchers, and production runtime for every phase P0–P6. A software-only CI runner does not qualify physical-GPU acceleration.  
+> 7. **New Chat isolation is mandatory:** New Chat MUST always create a separate conversation, even while another response is streaming. The existing response remains bound to its original conversation; new messages are queued for their selected conversation. Conversation IDs, prompts, attachments, history, streaming output, status indicators, and Stop controls MUST never leak across conversations. This is a release-blocking invariant with a real-browser regression test.  
+>
+> This block is authoritative and overrides any older contradictory wording elsewhere in this document. Vulkan is mandatory; Mesa software Vulkan is the only compute fallback, not CPU inference.
+
 # SIFO — A Native AI Platform Built Around SQLite
+
+> **Mandatory inference backend policy:** Prefer a compatible physical Vulkan compute GPU. Only when no compatible physical Vulkan GPU exists, use Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan remains the compute API in both cases. Never switch model arithmetic to ordinary CPU, OpenGL, SwiftShader or another backend. If Mesa Vulkan is unavailable or a mandatory Vulkan operation fails, stop with a clear diagnostic. CPU may perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow and independent reference tests.
 
 **Bahasa / Language:** [Bahasa Indonesia — README](README.id.md) · [Wiki Indonesia](wiki/id/Home.md) | [English README](README.md) · [English Wiki](wiki/Home.md)
 
@@ -15,7 +28,7 @@ SIFO is an experimental, local-first AI platform built around a different idea: 
 
 SIFO brings together SQLite-backed model storage, durable SQLite-Git orchestration, a SIFO-native inference path, and a local web interface with direct web and media search. Its long-term direction is a common way to import, validate, manage and execute many kinds of AI models through one coherent platform.
 
-> **Current status:** experimental engineering preview. The active model-port target on `sifo-native-ai-003` is Molmo3-4B (Qwen3-derived language decoder + SigLIP 2 vision encoder + grounding heads). The existing OLMo 3 1B code remains a separate reference implementation; it is not a drop-in Molmo3 runtime. Molmo3 native inference, vision and grounding are not yet implemented or qualified. Vulkan currently accelerates dense matrix multiplication only. See [Molmo3-4B native port plan](docs/MOLMO3-4B-PORTING.md) and [model manifest](models/molmo3-4b.json).
+> **Current status (branch `sifo-ai-native-004`):** experimental engineering preview centered on the OLMo 3 1B Stage 4 Instruct reference runtime. The DeviceTensor-chained Vulkan graph keeps hidden activations, Q/K/V, attention and residual/MLP intermediates, KV ring cache, final hidden states, logits and sampling device-resident across dependent operators. Model weights use a bounded Vulkan resident cache when safe, or bounded SQLite tile streaming otherwise. P4/P5/P6-SOFTWARE implementation and pinned-checkpoint Mesa Vulkan parity are recorded as verified in the shader specification. Physical-GPU qualification and Vulkan-max performance acceptance remain separate and NOT_RUN. Vulkan model inference is mandatory on every machine: use a compatible physical Vulkan GPU first, then Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists. If neither Vulkan adapter is usable, fail closed. CPU model inference is forbidden. SQLite/file I/O, bounded host-RAM staging, tokenization and control flow may remain on the host. See [Vulkan shader specification](docs/VULKAN-SHADER-SPEC.md) for implementation details and remaining acceptance gates.
 
 <p align="center">
   <a href="wiki/Home.md"><strong>Explore the SIFO Wiki</strong></a> ·
@@ -44,7 +57,7 @@ The native runtime can read selected tensor chunks and matrix tiles from SQLite 
 
 ### 2. Native inference — not an Ollama or llama.cpp wrapper
 
-The current OLMo 3 path is executed by SIFO's own native runtime. The runtime reads the SQLite checkpoint and performs model execution through SIFO's CPU graph, with limited Vulkan acceleration for dense matrix multiplication.
+SIFO's production model-compute backend is always Vulkan: physical GPU first, Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists. Missing kernels, insufficient device memory or any Vulkan failure produce an explicit error, never ordinary CPU model inference. CPU remains available for SQLite I/O, bounded RAM staging, tokenization/control flow and independent reference tests.
 
 **SIFO does not need the stock Ollama daemon, `ollama serve`, llama.cpp or `llama-server` to perform this native inference path.** An Ollama-compatible HTTP interface exists so compatible client applications can talk to SIFO; that protocol adapter is a doorway into SIFO, not the engine running the model.
 
@@ -76,14 +89,16 @@ This separation is intentional: model weights do not belong in Git, and the nati
 
 - **Local AI chat** through SIFO's browser interface.
 - **Configurable generation controls** for temperature, top-p and response length, with up to 1,024 new tokens per response.
-- **SQLite-backed OLMo 3 inference** through SIFO's native CPU execution path.
-- **Limited Vulkan acceleration** for dense matrix multiplication on supported systems.
+- **SQLite-backed OLMo 3 inference** through SIFO's native runtime.
+- **Vulkan-required model inference**: the current OLMo 3 reference path uses a DeviceTensor-chained Vulkan graph with device-resident activations, KV cache, logits and sampling. SQLite weights use bounded resident caching or tiled streaming. Software-Vulkan qualification is distinct from physical-GPU qualification; CPU model inference is forbidden.
 - **Direct web, news and Wikipedia search** from the chat interface.
 - **Image, video, music and audio discovery** with separate result views and pagination.
 - **A SIFO-owned HTTP service** with an experimental Ollama-compatible subset for client applications.
 - **Portable `.sifomodel` import/export** for SIFO-managed model packages.
 
 SIFO's local inference path is designed to run on your machine. Web and media search, source previews, installation downloads and model acquisition require internet access.
+
+**New Chat isolation invariant:** creating a new conversation must never be blocked by an active response. The old response continues in its original chat, while messages sent to the new chat enter a separate queue and retain their own conversation history and attachments. The streaming indicator and Stop action stay scoped to the conversation that owns the active request.
 
 ## File uploads and multimodal chat
 
@@ -100,13 +115,13 @@ The current implementation accepts common PDFs, DOCX/ODT/RTF documents, TXT/Mark
 The current installer targets 64-bit Debian-based Linux systems and requires Python 3.11 or newer. It checks required disk space before installing dependencies or downloading the model database.
 
 ~~~bash
-git clone --branch sifo-native-ai-004 --single-branch \
+git clone --branch sifo-ai-native-004 --single-branch \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
 ./install.sh
 ~~~
 
-After successful model verification, the installer starts SIFO and asks your desktop's default browser to open:
+The installer defaults to `SIFO_BACKEND=vulkan`, probes a Vulkan compute adapter, and stops if physical or Mesa software Vulkan cannot initialize. CPU model inference is never enabled. After successful model verification, the installer starts SIFO and asks your desktop's default browser to open:
 
 **http://127.0.0.1:11435/**
 
@@ -125,9 +140,7 @@ Start with the [Getting Started guide](wiki/02-Getting-Started.md), then read th
 
 ## Current capabilities and honest boundaries
 
-SIFO's current native reference target is **OLMo 3 1B Stage 4 Instruct**. Its native CPU generation path reads the SQLite-backed checkpoint. The full-checkpoint acceptance workflow tests the configured import, integrity and generation path.
-
-Vulkan currently accelerates dense matrix multiplication only. Attention, positional encoding, normalization, KV-cache operations and other model graph work are not yet fully executed on the GPU. The project has not published a verified minimum RAM/VRAM requirement or a universal performance guarantee.
+SIFO's current native reference target is **OLMo 3 1B Stage 4 Instruct**. The CPU graph is retained as a correctness/reference oracle, not as an inference fallback. The runtime prefers a compatible physical Vulkan GPU; only when none is available does it use Mesa Vulkan software (Lavapipe/llvmpipe). If neither is available, or a required Vulkan operation fails, inference stops with a clear diagnostic. CPU remains responsible for SQLite/file I/O, bounded host-RAM staging, embedding-row retrieval, tokenization and request/control flow. OLMo 3 activations, attention/MLP intermediates, KV cache, logits and sampling are chained on Vulkan; model weights are cached when admitted by the safe memory budget and otherwise streamed from SQLite in bounded tiles. P5 and P6-SOFTWARE are verified; physical-GPU qualification remains separate and NOT_RUN. See [the end-to-end Vulkan-resident execution gate](docs/VULKAN-SHADER-SPEC.md#end-to-end-olmo-3-gpu-resident-execution-gate).
 
 The SQLite-Git orchestration engine persists and validates workflow actions. Its deterministic planning path does not need an external model; a separate optional model-planning adapter can connect to an Ollama-compatible endpoint when explicitly selected. That optional integration is distinct from, and is not required by, SIFO-native OLMo inference.
 

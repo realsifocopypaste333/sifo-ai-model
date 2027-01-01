@@ -1,4 +1,16 @@
+> **KEBIJAKAN RUNTIME ABSOLUT — SEMUA FASE P0–P6**  
+> 1. Jika GPU fisik kompatibel Vulkan tersedia, runtime WAJIB memilih GPU fisik tersebut.  
+> 2. Jika tidak ada GPU fisik kompatibel Vulkan, runtime WAJIB otomatis menggunakan Mesa Lavapipe/llvmpipe (Software Vulkan). Ini fallback operasional wajib, bukan opsi khusus CI.  
+> 3. Jika kedua jalur Vulkan gagal diinisialisasi atau dieksekusi dengan aman, runtime WAJIB berhenti (fail-closed) dengan error yang jelas dan dapat ditindaklanjuti.  
+> 4. Fallback komputasi aritmetika/inferensi model ke CPU DILARANG. CPU hanya untuk tokenisasi, I/O SQLite/bobot dan staging terbatas, scheduling/alur kontrol, API, serta decoding teks.  
+> 5. Dilarang diam-diam beralih ke CPU untuk aritmetika model, OpenGL, SwiftShader, atau backend non-Vulkan lain.  
+> 6. Aturan ini berlaku tanpa pengecualian pada P0, P1, P2, P3, P4, P5, P6, pengembangan, tes, CI, packaging, installer, dan runtime produksi.  
+>
+> Aturan ini normatif dan mengesampingkan teks historis atau instruksi fase yang bertentangan. Software Vulkan adalah fallback runtime wajib saat GPU fisik kompatibel tidak tersedia; hasilnya tidak boleh disebut akselerasi GPU fisik.
+
 # Arsitektur — OLMo 3 1B Stage 4 Instruct, SQLite-first
+
+> **Kebijakan backend inferensi wajib:** Utamakan GPU fisik kompatibel Vulkan. Jika tidak tersedia, otomatis gunakan Mesa Lavapipe/llvmpipe (Software Vulkan) sebagai fallback runtime wajib, bukan inferensi CPU. Jika Software Vulkan tidak tersedia atau tidak dapat menjalankan workload dengan aman, hentikan dengan diagnostik jelas. Komputasi aritmetika model di CPU dilarang dalam semua kondisi; CPU hanya menangani I/O SQLite/file, staging RAM host terbatas, tokenisasi/alur kontrol, API, dan tes referensi independen.
 
 Dokumen ini menjelaskan batas tanggung jawab dan jalur referensi native SIFO. Rincian implementasi yang sudah berubah harus diperiksa bersama kode pada branch aktif.
 
@@ -23,17 +35,17 @@ Impor bukan inferensi. OLMoEngine saat ini khusus arsitektur OLMo 1 yang lebih l
 
 ## Eksekusi
 
-Runtime membaca chunk terverifikasi untuk layer aktif ke staging host yang dibatasi, mengeksekusi layer, lalu menghapus/menggunakan ulang bobot setelah komputasi selesai. Aktivasi, scratch attention, KV cache, workspace kuantisasi, cache halaman SQLite, dan alokasi driver Vulkan perlu anggaran masing-masing.
+Runtime membaca chunk SQLite yang telah diverifikasi ke staging RAM host terbatas, mengunggahnya ke Vulkan, lalu menjalankan aritmetika model melalui graf DeviceTensor-chained Vulkan. Jalur OLMo 3 software-Vulkan yang telah diverifikasi mempertahankan aktivasi tersembunyi, Q/K/V, intermediate attention, intermediate residual/MLP, KV ring cache, hidden state akhir, logits, dan sampling di perangkat di antara operator yang saling bergantung. Bobot model dipertahankan dalam cache Vulkan terbatas jika aman, atau dialirkan dari SQLite dalam tile terbatas. Pekerjaan host tetap dibatasi pada I/O, staging, tokenisasi, alur kontrol, dan API. Aktivasi, scratch attention, KV cache, workspace kuantisasi, cache halaman SQLite, dan alokasi driver Vulkan memerlukan anggaran masing-masing.
 
 Graf OLMo 3 yang tepat harus menerapkan embedding dan proyeksi sesuai konfigurasi; jadwal sliding-window/full-attention 3:1; mask sliding-window lokal 4.096 token; RoPE asli pada layer SWA dan YaRN terkonfigurasi hanya pada layer Full-Attention; semantik normalisasi/MLP tepat; tata letak KV cache dan perhitungan konteks yang benar; serta tokenizer/template chat yang tepat.
 
 ## Batas backend Vulkan
 
-Prototipe Vulkan yang ada mempercepat tiled matrix multiplication saja. Ini bukan inferensi OLMo 3 lengkap. Backend produksi harus memeriksa perangkat dan memory heap yang nyata, menerapkan setiap operator yang dibutuhkan, membatasi staging/aktivasi/KV cache, melakukan sinkronisasi sebelum buffer digunakan ulang, dan membandingkan keluaran operator dengan referensi tepercaya.
+Backend Vulkan wajib digunakan pada semua mesin. Utamakan GPU fisik kompatibel Vulkan; jika tidak tersedia, gunakan Mesa Lavapipe/llvmpipe software Vulkan. Jangan pernah menggunakan CPU untuk aritmetika model. Graf OLMo 3 DeviceTensor-chained saat ini dan parity checkpoint penuh melalui software Vulkan tercatat di `VULKAN-SHADER-SPEC.md` sebagai telah diterapkan untuk cakupan P4/P5/P6-SOFTWARE. Hasil tersebut tidak mengualifikasi GPU fisik dan tidak membuktikan performa Vulkan-max. Kualifikasi perangkat fisik dan penerimaan performa tetap merupakan gerbang terpisah. Operator yang belum tersedia, admission memori tidak aman, kegagalan alokasi, atau error runtime Vulkan harus menghentikan inferensi (fail-closed). Graf CPU hanya menjadi oracle kebenaran. Jika tidak ada adapter Vulkan aman, permintaan inferensi harus gagal secara eksplisit.
 
 Permintaan Vulkan eksplisit harus gagal jelas jika tidak tersedia; jangan diam-diam mengganti target Vulkan ke CPU.
 
-**Status implementasi saat ini:** jalur OLMo 3 CPU native telah tersedia; Vulkan di branch aktif hanya mempercepat perkalian matriks padat, sedangkan attention, RoPE, normalisasi, KV cache, dan bagian graf lain tetap dijalankan host-side. Jangan menyebutnya full-GPU.
+**Status implementasi saat ini:** jalur referensi OLMo 3 menggunakan graf DeviceTensor-chained Vulkan. Aktivasi, Q/K/V, intermediate attention dan MLP, KV ring cache, hidden state akhir, logits, dan sampling berada di perangkat di antara operator dependen; bobot model di-cache di Vulkan sesuai anggaran memori atau di-stream dari SQLite dalam tile terbatas. Implementasi dan parity checkpoint melalui Mesa software Vulkan telah diverifikasi untuk cakupan P4/P5/P6-SOFTWARE. Kualifikasi GPU fisik dan penerimaan performa Vulkan-max masih NOT_RUN. GPU fisik tetap diprioritaskan, Mesa software Vulkan menjadi fallback wajib jika GPU fisik kompatibel tidak ada. Jika Vulkan tidak dapat digunakan dengan aman, fail closed; inferensi CPU dilarang.
 
 ## Kebijakan sumber daya
 

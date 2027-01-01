@@ -89,8 +89,7 @@ def test_projection_file_cache_rejects_insufficient_disk_reserve(tmp_path):
     cache.close()
 
 
-def test_native_projection_uses_file_cache_after_sqlite_tile_is_warmed(tmp_path):
-    from collections import OrderedDict
+def test_native_projection_reads_sqlite_each_time_and_ignores_sidecar_cache(tmp_path):
     from sifo.runtime.olmo3_native import SQLiteNativeOLMo3Model
 
     matrix = np.arange(32, dtype=np.uint16).reshape(8, 4)
@@ -117,14 +116,9 @@ def test_native_projection_uses_file_cache_after_sqlite_tile_is_warmed(tmp_path)
     model.projection_cache_misses = 0
     model.projection_cache_hits = 0
     model.projection_cache_evictions = 0
-    model._projection_cache = OrderedDict()
+    model._projection_cache = __import__("collections").OrderedDict()
     model._projection_cache_bytes = 0
-    model._projection_file_cache = SQLiteProjectionFileCache(
-        tmp_path / "projection-cache",
-        model_id="fixture",
-        tensors=_inventory(matrix),
-        reserve_bytes=0,
-    )
+    model._projection_file_cache = None
     class Stager:
         def clear(self):
             return None
@@ -134,8 +128,7 @@ def test_native_projection_uses_file_cache_after_sqlite_tile_is_warmed(tmp_path)
     second = model._projection_tile(name, 2, 5, max_read_bytes=1024)
     np.testing.assert_array_equal(first, matrix[2:5])
     np.testing.assert_array_equal(second, matrix[2:5])
-    assert model.checkpoint.calls == 1
-    assert model.projection_cache_hits == 1
-    assert model._projection_file_cache.cache_stats()["writes"] == 1
-    assert model._projection_file_cache.cache_stats()["hits"] == 1
+    assert model.checkpoint.calls == 2
+    assert model.projection_cache_hits == 0
+    assert model.cache_stats()["projection_file_cache"]["enabled"] is False
     model.close()

@@ -1,5 +1,7 @@
 # Installation and Operations
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 This page collects the operator-level information that does not belong in the introductory README.
 
 ## Installation environment
@@ -85,15 +87,14 @@ The default HTTP port is 11435 and the default bind address is 127.0.0.1.
 Configuration examples:
 
 ~~~bash
-SIFO_BACKEND=cpu sifo-start
-SIFO_BACKEND=auto SIFO_PORT=11436 sifo-start
+SIFO_BACKEND=vulkan SIFO_PORT=11436 sifo-start
 SIFO_START_TIMEOUT=180 sifo-start
 ~~~
 
 Backend choices:
-- `auto`: try Vulkan and fall back to the CPU reference backend if Vulkan cannot initialize.
-- `cpu`: use CPU.
-- `vulkan`: require Vulkan; fail if the required adapter cannot initialize.
+- `auto` (recommended default): use Vulkan whenever a compatible physical Vulkan GPU is available; use CPU only when no compatible Vulkan GPU exists. If a detected Vulkan GPU fails initialization, memory admission, or a required operator, stop with an error—do not fall back to CPU.
+- `cpu`: hardware-compatibility mode only; allowed only when no compatible physical Vulkan GPU is available. It must be rejected if such a GPU is present.
+- `vulkan`: require Vulkan and fail if no compatible adapter or required operator is available.
 
 The startup wait defaults to 120 seconds. The bind address and port can be configured through the server's supported options/environment. Keep the service on localhost unless you have intentionally designed a secured remote-access setup.
 
@@ -106,18 +107,16 @@ The installed service helpers read these variables when starting or checking SIF
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | HTTP bind address |
 | SIFO_PORT | 11435 | HTTP port |
-| SIFO_BACKEND | auto | auto, cpu, or vulkan |
+| SIFO_BACKEND | vulkan | auto (Vulkan-first; CPU only without compatible Vulkan GPU), cpu (no-GPU only), or vulkan |
 | SIFO_START_TIMEOUT | 120 | Positive integer seconds to wait for HTTP readiness |
 | SIFO_REQUIRE_VULKAN | 0 | Installer preflight only; set to 1 to make a failed hardware Vulkan probe fatal |
 
 ~~~bash
-SIFO_BACKEND=cpu sifo-start
 SIFO_PORT=11436 sifo-start
-SIFO_BACKEND=cpu SIFO_PORT=11436 SIFO_START_TIMEOUT=180 sifo-start
 SIFO_REQUIRE_VULKAN=1 ./install.sh
 ~~~
 
-The service binds to loopback by default. Do not bind it to an externally reachable interface without deliberate authentication, firewall, TLS, or protected reverse-proxy configuration. Stop the old process before changing backend or port.
+The service binds to loopback by default. Do not bind it to an externally reachable interface without deliberate authentication, firewall, TLS, or protected reverse-proxy configuration. Stop the old process before changing backend or port. A compatible physical Vulkan GPU makes Vulkan mandatory; CPU mode is rejected on such systems.
 
 Browser preferences are documented in [Settings and Configuration](20-Settings-and-Configuration.md). These variables control service launch, not browser preferences.
 

@@ -4,6 +4,14 @@ REPO="realsifocopypaste333/sifo-ai-model"
 SIFO_HOME="$HOME/.local/share/sifo"
 BIN_DIR="$HOME/.local/bin"
 DB="$SIFO_HOME/models/olmo3-native.sqlite3"
+SIFO_BACKEND="${SIFO_BACKEND:-vulkan}"
+case "$SIFO_BACKEND" in
+  vulkan) ;;
+  *) printf "SIFO requires Vulkan inference; unsupported SIFO_BACKEND: %s (only vulkan is allowed).\n" "$SIFO_BACKEND" >&2; exit 2 ;;
+esac
+export SIFO_BACKEND
+export SIFO_REQUIRE_VULKAN=1
+export WGPU_BACKEND_TYPE=Vulkan
 RELEASE_JSON="$SIFO_HOME/downloads/release.json"
 DOWNLOAD_ROOT="$SIFO_HOME/downloads"
 SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "$0")")" && pwd -P)"
@@ -132,6 +140,8 @@ python3 -m venv "$SIFO_HOME/venv" || die "Could not create the private Python en
 "$SIFO_HOME/venv/bin/python" - <<'PY'
 from importlib.metadata import PackageNotFoundError, version
 from ddgs import DDGS
+from sifo.runtime.ollama_native_bridge import DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS
+from sifo.runtime.webchat import WEB_CHAT_HTML
 import py7zr
 import requests
 import yt_dlp
@@ -153,61 +163,64 @@ assert callable(DDGS)
 assert hasattr(yt_dlp, "YoutubeDL")
 assert hasattr(py7zr, "SevenZipFile")
 assert callable(requests.get)
+assert DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS > 0
+assert 'phase:"searching"' in WEB_CHAT_HTML
+assert 'Search timed out after ' in WEB_CHAT_HTML
 print("  direct web/media search dependency check: PASS")
+print("  direct search timeout/status runtime check: PASS")
 PY
 ok "SIFO package and all direct web/media search dependencies installed/refreshed in private virtualenv."
 
 # wgpu installs the user-space compute binding, not the system Vulkan loader or
 # GPU driver. Probe the actual adapter without modifying OS drivers or settings.
 say "2b/7 · Probe Vulkan GPU and device limits"
+VULKAN_AVAILABLE=0
 if WGPU_BACKEND_TYPE=Vulkan "$SIFO_HOME/venv/bin/python" - <<'PY'
+import json
 import sys
 
 try:
-    import wgpu
-    adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
-    if adapter is None:
-        raise RuntimeError("wgpu returned no Vulkan adapter")
-    info = dict(adapter.info)
-    adapter_type = str(info.get("adapter_type", "unknown"))
-    adapter_key = adapter_type.lower().replace(" ", "").replace("_", "").replace("-", "")
-    software = bool(getattr(adapter, "is_software", False)) or adapter_key in {"cpu", "software"}
-    default_cache_mib = 0 if software else 384 if adapter_key == "discretegpu" else 128
-    device = adapter.request_device_sync()
-    limits = dict(getattr(device, "limits", {}) or {})
-    print("Vulkan adapter:", info)
-    print("Vulkan device limits:", {
-        key: limits.get(key) for key in (
-            "max_buffer_size", "max_storage_buffer_binding_size",
-            "max_compute_workgroups_per_dimension",
-        ) if key in limits
-    })
-    print(f"SIFO GPU weight-cache default: {default_cache_mib} MiB (override SIFO_VULKAN_WEIGHT_CACHE_MIB)")
-    print("SIFO max storage binding: 32 MiB default (override SIFO_VULKAN_MAX_BINDING_MIB)")
-    print("Adapter class:", "software/CPU" if software else "hardware/unknown")
-    device.destroy()
-    if software:
-        raise RuntimeError("only a software/CPU Vulkan adapter was selected")
+    from sifo.runtime.vulkan_backend import VulkanComputeBackend
+
+    backend = VulkanComputeBackend()
+    try:
+        print("Vulkan adapter:", backend.adapter_info)
+        print("Vulkan runtime memory/capability profile:")
+        print(json.dumps(backend.capability_info, indent=2, sort_keys=True))
+        print(
+            "SIFO storage binding: 128 MiB default, capped by hardware limits "
+            "and the measured free-VRAM working budget "
+            "(override SIFO_VULKAN_MAX_BINDING_MIB to lower it)."
+        )
+        print(
+            "SIFO weight policy: resident cache uses at most 75% of safe free "
+            "VRAM; remaining capacity is reserved for GPU scratch/staging. "
+            "Forced Vulkan streams bounded weight tiles when the full model "
+            "does not fit."
+        )
+        print("Adapter policy: physical Vulkan first; Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists.")
+    finally:
+        backend.close()
 except Exception as exc:
     print("VULKAN PROBE FAILED:", exc, file=sys.stderr)
     raise SystemExit(3)
 PY
 then
-  ok "A Vulkan compute adapter is available."
+  VULKAN_AVAILABLE=1
+  ok "Required Vulkan compute initialized: physical GPU preferred, Mesa software Vulkan fallback."
+  ok "CPU model inference is forbidden; host CPU is reserved for I/O, tokenization and control flow."
 else
-  printf '  %sVulkan GPU not ready. SIFO can still install and run with CPU fallback.%s\n' "$Y" "$N"
-  printf '  Debian/Ubuntu AMD/Intel: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
-  printf '  NVIDIA: install the matching vendor driver for this kernel, then reboot.\n'
+  VULKAN_AVAILABLE=0
+  printf '  %sREQUIRED VULKAN PROBE FAILED. Installation cannot continue without Vulkan.%s\n' "$Y" "$N"
+  printf '  Optional performance improvement: install Mesa software Vulkan: sudo apt install libvulkan1 mesa-vulkan-drivers vulkan-tools\n'
+  printf '  For physical GPUs, install/repair the matching vendor Vulkan driver.\n'
   printf '  Check with: vulkaninfo --summary\n'
-  if [[ "${SIFO_REQUIRE_VULKAN:-0}" == "1" ]]; then
-    die "SIFO_REQUIRE_VULKAN=1 but a hardware Vulkan adapter could not be initialized."
-  fi
+  die "Vulkan is mandatory for SIFO inference. No CPU inference fallback is permitted."
 fi
-
 say "3/7 · Download and assemble the SIFO SQLite release (resumable)"
 if [[ ! -s "$DB" ]]; then
   python3 - "$RELEASE_JSON" "$DOWNLOAD_ROOT" "$DB" <<'PY'
-import hashlib, json, pathlib, shutil, subprocess, sys, os
+import hashlib, json, pathlib, shutil, subprocess, sys, os, time
 metadata, base, output = map(pathlib.Path, sys.argv[1:])
 release = json.loads(metadata.read_text())
 assets = sorted(
@@ -226,22 +239,56 @@ folder.mkdir(parents=True, exist_ok=True)
 print(f"Release {release['tag_name']} · {len(assets)} parts · resumable download", flush=True)
 for index, asset in enumerate(assets, 1):
     target = folder / asset["name"]
-    subprocess.run(
-        ["wget", "-c", "--tries=10", "--timeout=30", "--show-progress",
-         asset["browser_download_url"]],
-        cwd=folder, check=True,
-    )
-    if target.stat().st_size != int(asset["size"]):
-        raise SystemExit(f"Wrong/incomplete size: {asset['name']}")
+    expected_size = int(asset["size"])
     expected = (asset.get("digest") or "").removeprefix("sha256:")
     if not expected:
         raise SystemExit(f"Release asset has no published SHA-256 digest: {asset['name']}")
-    digest = hashlib.sha256()
-    with target.open("rb") as stream:
-        for block in iter(lambda: stream.read(8*1024*1024), b""):
-            digest.update(block)
-    if digest.hexdigest() != expected:
-        raise SystemExit(f"SHA-256 mismatch: {asset['name']}")
+
+    verified = False
+    last_error = "download did not produce a complete file"
+    for attempt in range(1, 4):
+        result = subprocess.run(
+            ["wget", "-c", "--tries=10", "--timeout=30", "--show-progress",
+             asset["browser_download_url"]],
+            cwd=folder, check=False,
+        )
+        if target.is_file() and target.stat().st_size == expected_size:
+            digest = hashlib.sha256()
+            with target.open("rb") as stream:
+                for block in iter(lambda: stream.read(8*1024*1024), b""):
+                    digest.update(block)
+            actual = digest.hexdigest()
+            if actual == expected:
+                verified = True
+                break
+            last_error = f"SHA-256 mismatch (expected {expected}, got {actual})"
+            # A full-size corrupt part cannot be repaired by wget -c; remove it
+            # before retrying so the next attempt downloads a clean copy.
+            target.unlink(missing_ok=True)
+        else:
+            actual_size = target.stat().st_size if target.exists() else 0
+            last_error = (
+                f"incomplete size ({actual_size:,} of {expected_size:,} bytes; "
+                f"wget exit {result.returncode})"
+            )
+            # Preserve shorter partial files so wget -c can resume them. A file
+            # larger than the release object is not resumable and must be reset.
+            if actual_size > expected_size:
+                target.unlink(missing_ok=True)
+
+        if attempt < 3:
+            print(
+                f"  retry {attempt + 1}/3 for {asset['name']}: {last_error}",
+                flush=True,
+            )
+            time.sleep(attempt * 2)
+
+    if not verified:
+        target.unlink(missing_ok=True)
+        raise SystemExit(
+            f"Could not download a verified copy of {asset['name']} after 3 attempts: "
+            f"{last_error}. The corrupt part was removed; rerun install.sh to retry."
+        )
     print(f"  verified {index}/{len(assets)} · {asset['name']}", flush=True)
 temporary = output.with_suffix(".assembling")
 with temporary.open("wb") as destination:
@@ -283,7 +330,11 @@ say "6/7 · Installation complete"
 printf '  %sCOMMANDS%s  sifo-start · sifo-stop · sifo-status · sifo-logs\n' "$B" "$N"
 [[ ":$PATH:" == *":$BIN_DIR:"* ]] || printf '  Add shortcut directory to PATH: export PATH="$HOME/.local/bin:$PATH"\n'
 
-say "7/7 · Start SIFO and open your default browser"
+say "7/7 · Restart SIFO and open your default browser"
+# The installer has replaced the Python package. Stop an existing server so
+# the next process imports the refreshed Web Chat code instead of continuing
+# to serve the previously loaded version.
+"$SIFO_HOME/bin/stop.sh" || die "Could not safely stop the previous SIFO process; refusing to start a second server."
 "$SIFO_HOME/bin/start.sh"
 WEB_HOST="${SIFO_HOST:-127.0.0.1}"
 WEB_PORT="${SIFO_PORT:-11435}"

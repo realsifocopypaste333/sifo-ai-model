@@ -1,5 +1,7 @@
 ## Wiki SIFO — Bahasa Indonesia
 
+**Bahasa:** [Indonesia](Home.md) · [English](../Home.md)
+
 - [Beranda](Home.md)
 - [Mengapa SIFO Berbeda](14-Mengapa-SIFO-Berbeda.md)
 - [Gambaran Umum Proyek](01-Gambaran-Umum-Proyek.md)
@@ -10,7 +12,11 @@
 - [Branch dan Sinkronisasi Bersih](19-Branch-dan-Sinkronisasi-Bersih.md)
 - [Penyimpanan Model dan Paket](04-Penyimpanan-Model-dan-Paket.md)
 - [Inferensi dan Arsitektur](05-Inferensi-dan-Arsitektur.md)
+- [Inferensi Vulkan GPU-Resident](23-Inferensi-Vulkan-GPU-Resident.md)
+- [P6-SOFTWARE: Kualifikasi Mesa Vulkan](24-P6-Software-Vulkan-Mesa.md)
+- [Runner Chat OLMo 3 Asli — Tes Vulkan Software](25-Runner-Chat-OLMo3-Asli.md)
 - [Orkestrasi SQLite-Git](15-Orkestrasi-SQLite-Git.md)
+- [Orkestrasi Jawaban](22-Orkestrasi-Jawaban.md)
 - [Lampiran Chat dan Input Multimodal](16-Lampiran-Chat-dan-Input-Multimodal.md)
 - [Pencarian Web dan Media](06-Pencarian-Web-dan-Media.md)
 - [API HTTP dan Kompatibilitas Klien](07-API-HTTP-dan-Kompatibilitas-Klien.md)
@@ -23,4 +29,3 @@
 - [Glosarium](12-Glosarium.md)
 - [Indeks Referensi Rekayasa](13-Indeks-Referensi-Rekayasa.md)
 
-Bahasa: [Indonesia](Home.md) · [English](../Home.md)

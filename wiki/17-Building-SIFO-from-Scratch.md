@@ -1,5 +1,7 @@
 # Building SIFO from Scratch: A Practical Engineering Walkthrough
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 This guide explains how to reproduce the current SIFO engineering baseline from a clean checkout, how its main subsystems fit together, and how to extend the implementation without confusing completed code with future design goals.
 
 It is written for developers who want to understand **how SIFO is built**, not only how to install the finished application.
@@ -69,8 +71,8 @@ Keep this distinction visible whenever you plan work or write documentation.
 | Reference model | OLMo 3 1B Stage 4 Instruct | Universal support for arbitrary models |
 | Model storage | SQLite tensor catalog, chunked payloads, assets, hashes | One-click conversion of every upstream model |
 | Import | Pinned OLMo 3 Safetensors importer and complete-checkpoint validation | General importer for every architecture and format |
-| Inference | Native CPU OLMo 3 generation path | Full graph execution on GPU |
-| Vulkan | Dense matrix multiplication acceleration | GPU execution of all attention, normalization, RoPE, and KV-cache operations |
+| Inference | CPU correctness/reference graph; Vulkan-required production inference on compatible GPUs | Full device-resident graph and transfer elimination |
+| Vulkan | Mandatory compute backend for supported model operators on compatible GPUs | Complete device residency, GPU KV cache and no routine operator readback |
 | Orchestration | SQLite records, deterministic planning, validated actions, explicit approval for writes | Fully SIFO-native model planner in every workflow |
 | Chat | Local browser UI and local HTTP service | Production multi-user internet hosting |
 | Attachments | Original-file storage, document extraction, media upload and preview | Raw image understanding, OCR, audio transcription, and video understanding |
@@ -431,7 +433,7 @@ The general engineering order should be:
 
 A tensor stored in SQLite is not an inference engine. A successful matrix multiplication test is not a complete transformer. A hidden-state test is not proof of generated text. End-to-end acceptance must generate tokens from the imported checkpoint.
 
-### 8.4 Run a native CPU generation test
+### 8.4 Run the CPU reference test (or no-Vulkan hardware fallback)
 
 After a verified model is present:
 
@@ -442,14 +444,14 @@ sifo model-generate-olmo3 \
   --prompt "Explain what SQLite is in simple terms." \
   --max-tokens 128 \
   --context-tokens 2048 \
-  --backend cpu
+  --backend vulkan
 ~~~
 
-CPU is the clearest reference path for initial debugging. Test a short prompt first, then test longer prompts and context boundaries.
+The CPU graph is a correctness reference and may run production inference only when no compatible physical Vulkan GPU exists. On Vulkan-capable hardware, use Vulkan for inference; do not use CPU to bypass a missing kernel or memory-admission failure.
 
 The command exposes controls such as maximum new tokens, temperature, top-k, top-p, seed, context length, tensor cache size, and backend selection. Record the exact command and environment when reporting a result.
 
-### 8.5 Add Vulkan acceleration only after CPU correctness
+### 8.5 Require Vulkan for production inference on Vulkan-capable hardware
 
 The current Vulkan implementation is in src/sifo/runtime/vulkan_backend.py and uses wgpu with a Vulkan backend. It performs actual GPU buffer uploads, compute dispatch, and readback for dense matrix multiplication.
 
@@ -461,9 +463,9 @@ The current boundary is important:
 - normalization and KV-cache bookkeeping remain on the host;
 - the complete OLMo 3 graph is not yet executed on the GPU.
 
-The runtime's auto mode can fall back to CPU when Vulkan is unavailable. A forced Vulkan mode should fail with a clear error if the adapter cannot be initialized.
+Auto mode must choose Vulkan whenever a compatible physical Vulkan GPU is available. CPU model inference is allowed only when no such GPU exists. If a detected Vulkan GPU cannot initialize or a required operator/allocation fails, return a clear error instead of falling back to CPU.
 
-Do not make the default CPU path depend on the presence of a Vulkan device. Do not let the application install, replace, or reconfigure system Vulkan drivers as a side effect.
+Do not use CPU model inference as the default on machines with a compatible Vulkan GPU. Do not let the application install, replace, or reconfigure system Vulkan drivers as a side effect.
 
 Run the backend and graph tests on a machine with a supported driver, and report skipped hardware tests as skipped—not as successful GPU validation.
 

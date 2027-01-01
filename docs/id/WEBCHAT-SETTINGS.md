@@ -86,6 +86,8 @@ Batas saat ini:
 
 Browser menetapkan identifier model sifo/olmo3:stage4. Tidak ada pemilih model di Settings. Kontrol token membatasi token baru yang dihasilkan; bukan pemilih jendela konteks.
 
+Untuk /api/chat native, browser meneruskan conversation_id sebagai kunci sesi ke executor. SIFO hanya mempertahankan prefix token persis yang sudah tersedia di KV cache sesi, lalu melakukan prefill pada suffix baru. Ketidakcocokan token, pemadatan konteks, sesi yang tidak ada, atau pengusiran cache akan secara aman memicu prefill baru. Cache ini hanya berlaku selama proses server berjalan dan dibatasi oleh SIFO_SESSION_KV_CACHE_MIB (default 256 MiB) serta SIFO_SESSION_KV_CACHE_MAX_SESSIONS (default 8). Sesi tidak aktif yang paling lama digunakan akan diusir lebih dahulu; sesi aktif yang melampaui batas byte akan dibuang setelah respons saat ini. Cache ini menyimpan state KV sementara, bukan bobot model atau rekaman percakapan persisten.
+
 ### Ketidaksesuaian temperature nol
 
 Pembentuk request menggunakan ekspresi yang setara dengan Number(input) || 0.7. Karena JavaScript memperlakukan angka nol sebagai falsy, nilai 0.0 menyebabkan request membawa 0.7. Input HTML mengizinkan nol, tetapi jalur request tidak mempertahankannya. Perbaiki bersama regression test sebelum mendokumentasikan dukungan nilai tepat nol sebagai berfungsi.
@@ -112,9 +114,9 @@ Lihat [Continuous Learning and Knowledge Memory](../CONTINUOUS-LEARNING-KNOWLEDG
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | Alamat bind HTTP native |
 | SIFO_PORT | 11435 | Port HTTP native |
-| SIFO_BACKEND | auto | Nilai: auto, cpu, vulkan |
+| SIFO_BACKEND | vulkan | Nilai yang didukung untuk inferensi model: `vulkan`; `auto` dan `cpu` tidak didukung |
 | SIFO_START_TIMEOUT | 120 | Integer positif; waktu tunggu kesiapan HTTP |
-| SIFO_REQUIRE_VULKAN | 0 | Preflight installer; nilai 1 membuat kegagalan pemeriksaan Vulkan perangkat keras fatal |
+| SIFO_REQUIRE_VULKAN | 0 | Flag preflight installer legacy; flag ini tidak mengaktifkan fallback inferensi CPU dan tidak boleh melemahkan kebijakan runtime wajib Vulkan |
 
 Pengaturan ini terpisah dari localStorage browser. Secara default layanan bind ke loopback. Jangan mengaktifkan binding antarmuka publik tanpa rancangan keamanan jaringan yang disengaja.
 

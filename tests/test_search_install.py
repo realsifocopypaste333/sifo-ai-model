@@ -23,3 +23,11 @@ def test_installer_smoke_checks_search_provider_runtime_and_archive_support():
     for dependency in ('"ddgs"', '"yt-dlp"', '"yt-dlp-ejs"', '"deno"', '"py7zr"', '"requests"'):
         assert dependency in installer
     assert "direct web/media search dependency check: PASS" in installer
+
+def test_installer_checks_the_refreshed_search_status_runtime():
+    installer = (ROOT / "packaging" / "install.sh").read_text(encoding="utf-8")
+    assert "DIRECT_SEARCH_PROVIDER_TIMEOUT_SECONDS" in installer
+    assert "direct search timeout/status runtime check: PASS" in installer
+    wrapper = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert 'exec bash "$INSTALLER" "$@"' in wrapper
+    assert '[[ -r "$INSTALLER" ]]' in wrapper

@@ -1,5 +1,7 @@
 # Troubleshooting
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## The installer says there is not enough disk space
 
 The installer measures the filesystem that contains `~/.local/share/sifo`, not just the directory where the repository was cloned.
@@ -66,7 +68,7 @@ Use the matching local URL with the chosen port.
 
 ## Vulkan is unavailable
 
-SIFO's default backend mode is `auto`, which attempts Vulkan and can fall back to the CPU reference backend when Vulkan cannot initialize.
+SIFO's `auto` mode must select Vulkan whenever a compatible physical Vulkan GPU is present. CPU model inference is allowed only when no compatible Vulkan GPU exists. If a detected Vulkan GPU fails initialization, memory admission or a required operator, SIFO must stop with a clear error instead of falling back to CPU.
 
 On Debian, the documented diagnostics are:
 
@@ -77,19 +79,13 @@ vulkaninfo --summary
 
 The correct driver depends on the GPU and system. Do not install a random driver package or replace a working GPU stack without checking the device and distribution documentation.
 
-To force CPU mode:
-
-~~~bash
-SIFO_BACKEND=cpu sifo-start
-~~~
-
-To require Vulkan and fail if it is unavailable:
+To explicitly require Vulkan and fail if a compatible adapter is unavailable:
 
 ~~~bash
 SIFO_BACKEND=vulkan sifo-start
 ~~~
 
-Remember that current Vulkan acceleration covers dense matrix multiplication only; it is not full-GPU inference.
+The current GPU operator coverage and GPU-resident graph are still being completed. Missing Vulkan operators must be treated as blocking errors on Vulkan-capable hardware; they must not be silently run on CPU.
 
 ## Direct web or media search returns an error
 

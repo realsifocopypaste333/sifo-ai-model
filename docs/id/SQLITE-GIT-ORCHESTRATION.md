@@ -137,3 +137,34 @@ Repositori saat ini mencakup subsistem orkestrasi SQLite-Git, perencanaan determ
 Planner berbasis model opsional saat ini menggunakan endpoint kompatibel Ollama ketika dipilih secara eksplisit. Planner tersebut belum sepenuhnya native SIFO. Status ini terpisah dari inferensi OLMo 3 native yang memiliki jalur eksekusi CPU berbasis SQLite sendiri.
 
 Koordinator federasi penuh lintas database/repositori dan Model Council produksi pada dokumen arsitektur masa depan belum diterapkan sebagai subsistem produksi lengkap.
+
+## Orkestrasi jawaban untuk Native Chat
+
+Repositori ini juga memiliki orkestrator jawaban terpisah yang didukung SQLite. Subsistem ini mengklasifikasikan pertanyaan pengguna ke keluarga respons (orang, tempat, sebab, pemrograman, troubleshooting, cara melakukan, perbandingan, rekomendasi, definisi, ringkasan, analisis, matematika, terjemahan, penulisan, kreatif, dan faktual umum), lalu menyusun blueprint respons yang versinya dikelola Git.
+
+Subsistem jawaban ini bukan planner tindakan Git di atas. Subsistem ini tidak membuat tindakan Git dan tidak menjalankan shell. Git mengelola versi katalog strategi dan aturan respons; SQLite menyimpan keluarga yang dipilih, pilihan variasi, estimasi confidence, dan audit route dalam database orkestrasi lokal yang sama dengan tabel khusus berawalan answer. Teks pertanyaan mentah tidak ditulis ke event route; hanya fingerprint SHA-256 yang disimpan.
+
+Katalog respons bersifat komposisional, bukan direktori jawaban siap pakai. Dimensi kompatibel seperti kedalaman, audiens, nada, struktur, contoh, gaya bukti, lensa penalaran, pembuka, penutup, interaksi, dan register bahasa membentuk ruang desain teoritis lebih dari 4,8 miliar kombinasi pada versi ini. Ini adalah batas atas, bukan miliaran template yang ditulis atau divalidasi satu per satu. Router membatasi pilihan berdasarkan keluarga pertanyaan dan permintaan pengguna.
+
+Native Chat menerima blueprint terpilih sebelum inferensi. Referensi Wiki/Wikipedia dan dokumen tersimpan tetap berasal dari fitur retrieval Knowledge Memory yang terpisah; routing jawaban dan retrieval sumber saling melengkapi.
+
+Ringkasan route tersedia melalui endpoint lokal hanya-baca `GET /api/answer-orchestration`. Lihat [Orkestrasi Jawaban SIFO](ANSWER-ORCHESTRATION.md) untuk taksonomi, skema SQLite, desain variasi, privasi, dan batasan.
+
+
+## Koordinator utama jawaban: merencanakan, mengambil data, meriset, mengevaluasi
+
+Planner tindakan Git dan koordinator jawaban Native Chat mempunyai tanggung jawab berbeda. Planner tindakan Git mengusulkan tindakan repositori/database bertipe dan mengunci operasi tulis dengan persetujuan eksplisit. Koordinator jawaban mengatur workflow penalaran untuk respons chat biasa; koordinator ini tidak mengeksekusi tindakan repositori.
+
+Koordinator jawaban menggabungkan:
+- Answer Orchestrator berversi Git untuk keluarga pertanyaan, struktur jawaban, dan variasi respons;
+- Knowledge Memory SQLite lokal sebagai sumber bukti pertama, mengikuti preferensi reviewed-only pengguna;
+- adapter pencarian publik yang sudah ada ketika informasi terkini dibutuhkan, bukti eksternal diminta, atau cakupan lokal lemah;
+- pembaca halaman publik yang sudah ada untuk maksimal dua ekstraksi halaman terbatas ketika cuplikan belum memadai;
+- inferensi Native OLMo 3 dengan blok bukti terbatas yang secara eksplisit tidak tepercaya;
+- audit route/riset SQLite dan feedback pengguna yang eksplisit.
+
+Pencarian otomatis bersifat kondisional. Secara default koordinator menjalankan maksimal satu query pencarian per giliran; pertanyaan orang/tempat dapat mencari Wikipedia dan indeks web secara paralel. Koordinator menyimpan maksimal enam hasil web dan lima referensi lokal. Pembacaan halaman asli dibatasi dua halaman, masing-masing 1 MB, dan timeout lima detik. Pertanyaan kode dan troubleshooting tetap lokal kecuali pengguna meminta dokumentasi eksternal terkini; permintaan yang menyerupai kredensial tidak dikirim ke pencarian publik. Cuplikan pencarian tidak pernah dinyatakan sebagai halaman yang telah dibaca atau diverifikasi penuh.
+
+Koordinator mencatat route ID, fingerprint pertanyaan SHA-256, keputusan pencarian, cakupan bukti, jumlah halaman yang dibaca, hasil feedback, latensi, dan versi kebijakan. Teks pertanyaan mentah tidak disimpan dalam audit koordinator. Sinyal feedback dapat merekomendasikan keluarga pertanyaan untuk ditinjau manusia, tetapi tidak otomatis menulis ulang katalog atau melatih model.
+
+Kegagalan route, provider pencarian yang tidak tersedia, atau kegagalan pembacaan halaman tidak menghalangi inferensi native. Model diarahkan untuk menyatakan kekurangan bukti, memakai hanya fakta yang didukung, dan meminta klarifikasi ketika bukti yang hilang bersifat penting. Cakupan bukti adalah heuristik leksikal untuk routing, bukan skor kebenaran terkalibrasi. Lihat [Orkestrasi Jawaban](ANSWER-ORCHESTRATION.md) dan [pipeline pembelajaran yang ditinjau](LEARNING-PIPELINE.md).

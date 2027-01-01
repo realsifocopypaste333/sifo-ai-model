@@ -134,3 +134,7 @@ Lihat juga:
 - [Inferensi dan Arsitektur](05-Inferensi-dan-Arsitektur.md)
 - [Catatan rekayasa Orkestrasi SQLite-Git](../../docs/SQLITE-GIT-ORCHESTRATION.md)
 - [Orkestrasi Terfederasi dan Model Council](../../docs/FEDERATED-ORCHESTRATION-AND-MODEL-COUNCIL.md)
+
+## Orkestrasi jawaban merupakan subsistem terpisah
+
+Native Chat juga menggunakan katalog strategi jawaban yang versinya dikelola Git dan disimpan dalam tabel SQLite khusus. Sistem mengklasifikasikan pertanyaan (orang, tempat, sebab, pemrograman, troubleshooting, cara melakukan, dan keluarga lainnya), menyusun blueprint respons profesional dari dimensi variasi yang kompatibel, serta mencatat fingerprint pertanyaan SHA-256 bersama metadata route. Ini bukan planner tindakan Git dan tidak memberikan kewenangan shell, penulisan Git, atau SQL arbitrer. Ruang komposisi teoritis melampaui 4,8 miliar kombinasi pada katalog saat ini; variasi disusun dari dimensi saat runtime, bukan jawaban lengkap yang ditulis satu per satu. Lihat [Orkestrasi Jawaban](22-Orkestrasi-Jawaban.md) dan [panduan implementasi](../../docs/id/ANSWER-ORCHESTRATION.md).

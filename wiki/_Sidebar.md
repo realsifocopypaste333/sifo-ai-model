@@ -2,7 +2,6 @@
 
 **Language:** [English](Home.md) · [Bahasa Indonesia](id/Home.md)
 
-
 - [Home](Home.md)
 - [Why SIFO Is Different](14-Why-SIFO-Is-Different.md)
 - [Project Overview](01-Project-Overview.md)
@@ -13,7 +12,11 @@
 - [Branching and Clean Synchronization](19-Branching-and-Clean-Synchronization.md)
 - [Model Storage and Packages](04-Model-Storage-and-Packages.md)
 - [Inference and Architecture](05-Inference-and-Architecture.md)
+- [Vulkan GPU-Resident Inference](23-Vulkan-GPU-Resident-Inference.md)
+- [P6-SOFTWARE: Mesa Vulkan Qualification](24-P6-Software-Vulkan-Mesa.md)
+- [Real OLMo 3 Chat Runner — Vulkan Software Test](25-Real-OLMo3-Chat-Runner.md)
 - [SQLite-Git Orchestration](15-SQLite-Git-Orchestration.md)
+- [Answer Orchestration](22-Answer-Orchestration.md)
 - [Chat Attachments and Multimodal Input](16-Chat-Attachments-and-Multimodal-Input.md)
 - [Web and Media Search](06-Web-and-Media-Search.md)
 - [HTTP API and Client Compatibility](07-HTTP-API-and-Client-Compatibility.md)

@@ -1,5 +1,7 @@
 # Inference and Architecture
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## The defining distinction: SIFO runs its own native inference path
 
 SIFO is not simply a frontend for the stock Ollama daemon or a launcher for llama.cpp. The current OLMo 3 reference model is stored in SQLite and executed through SIFO's own native checkpoint reader and model graph.
@@ -26,9 +28,11 @@ SQLite model store
        v
 SIFO-native OLMo 3 runtime
        |
-       +---- CPU reference graph
+       +---- CPU reference graph (tests / no-compatible-GPU hardware fallback)
        |
-       +---- Vulkan dense matrix multiplication
+       +---- Vulkan model-compute path (mandatory on compatible physical GPUs)
+       |
+       +---- SQLite → bounded host-RAM staging → Vulkan buffers
        |
        v
 SIFO local HTTP service
@@ -62,18 +66,15 @@ The runtime must preserve the model's exact configuration, including its attenti
 
 The native runtime reads model data through the SQLite checkpoint interface. Large projection matrices can be processed as bounded row tiles; a byte-bounded tensor cache avoids eagerly loading the complete checkpoint.
 
-The repository's configured full-checkpoint acceptance workflow exercises the selected checkpoint's import, integrity and CPU generation path. This is a meaningful implementation milestone, not a production-quality or performance guarantee for every system.
+The repository's full-checkpoint workflow validates checkpoint import and integrity. CPU generation is a reference/hardware-fallback path only; Vulkan-capable machines must run production model inference through Vulkan. This is a meaningful implementation milestone, not a production-quality or performance guarantee for every system.
 
 ## CPU and Vulkan boundaries
 
-CPU is the reference execution path. The current Vulkan backend accelerates **dense matrix multiplication**. Attention, RoPE/positional handling, normalization, KV-cache operations and other OLMo 3 graph work are not yet fully GPU-executed.
+Vulkan is the mandatory model-inference backend whenever a compatible physical Vulkan GPU exists. Every model-compute operator must execute through Vulkan; a missing shader, unsupported operator, allocation failure, or dispatch error is a hard inference error, never permission to run that operation on CPU. CPU model inference is permitted only when no compatible physical Vulkan GPU exists. CPU remains valid for SQLite/file I/O, bounded host-RAM staging, tokenization, request/control flow, and CPU-reference tests.
 
-Therefore:
-- SIFO is not yet a full-GPU OLMo 3 runtime.
-- Vulkan support depends on the operating-system loader and GPU driver.
-- A Vulkan-capable device does not imply that every model operation runs on the GPU.
-- The project has not published a verified universal minimum RAM/VRAM requirement.
-- A 2 GB RAM + 2 GB VRAM device is an engineering target to measure, not a guarantee.
+Model tensor data is read from SQLite in bounded chunks, staged in a bounded amount of host RAM, then uploaded to reusable Vulkan buffers. This permits out-of-core weight access without requiring the complete model to fit in VRAM. RAM staging does not mean CPU performs model arithmetic: Vulkan remains responsible for model computation. Low VRAM must lead to smaller tiles/cache budgets or a clear Vulkan allocation error, never CPU inference fallback.
+
+The current graph is not yet fully GPU-resident. Device-resident hidden states and KV-cache, Vulkan attention/MLP/logits, and removal of routine host readbacks between operators remain explicit implementation and acceptance gates. Do not describe the current runtime as a completed Vulkan transformer. No universal minimum RAM/VRAM or performance guarantee has been verified.
 
 ## Ollama-compatible protocol is not Ollama inference
 

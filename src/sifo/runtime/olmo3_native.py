@@ -7,8 +7,10 @@ arrays during token execution.
 from __future__ import annotations
 
 from collections import OrderedDict
+import os
 from dataclasses import dataclass
-from typing import Any, Iterable
+from time import perf_counter
+from typing import Any, Callable, Iterable, Mapping
 
 import numpy as np
 
@@ -17,26 +19,18 @@ _MIB = 1024 * 1024
 
 
 def _recommended_cache_budgets() -> tuple[int, int]:
-    """Choose cache budgets while preserving a conservative host-RAM reserve."""
+    """Bound small vector staging; keep dense weights solely in SQLite."""
     try:
         from sifo.runtime.adaptive import read_linux_ram
         _, available = read_linux_ram()
     except Exception:
         available = 0
     if available <= 0:
-        return 8 * _MIB, 64 * _MIB
+        return 8 * _MIB, 0
     tensor_cache = min(32 * _MIB, max(1 * _MIB, available // 96))
-    reserve = max(768 * _MIB, min(1280 * _MIB, available // 5 + 256 * _MIB))
-    # The complete BF16 transformer projection set is larger than 2 GiB
-    # for this checkpoint.  A 2 GiB hard cap silently disabled the entire
-    # cache on otherwise capable workstations, forcing every decode token to
-    # reread and decompress the same SQLite weight chunks.  Use only memory
-    # reported as currently available, retain the existing safety reserve,
-    # and allow a larger cache when the host genuinely has room.
-    projection_cache = min(
-        16 * 1024 * _MIB, max(0, available - reserve - tensor_cache)
-    )
-    return tensor_cache, projection_cache
+    # Dense weights are not copied into a second host cache or sidecar file.
+    # Vulkan VRAM residency is managed independently by the compute backend.
+    return tensor_cache, 0
 
 
 class NativeRuntimeError(RuntimeError):
@@ -260,7 +254,7 @@ class SQLiteNativeOLMo3Model:
             checkpoint, max_bytes=tensor_cache_bytes, output_dtype="float32"
         )
         self.projection_tile_bytes = int(projection_tile_bytes)
-        self.projection_cache_limit = int(projection_cache_bytes)
+        self.projection_cache_limit = 0
         self.projection_tile_dtype = (
             "bfloat16" if getattr(checkpoint, "supports_bfloat16_tiles", False)
             else "float32"
@@ -346,23 +340,54 @@ class SQLiteNativeOLMo3Model:
             raise NativeRuntimeError(
                 "native OLMo 3 checkpoint requires BF16 weights: " + "; ".join(non_bf16[:8])
             )
-        # The Vulkan cache is useful across decode steps only when the complete
-        # set of dense layer projections can remain resident. Weights are
-        # currently expanded from BF16 to FP32 for the shader, so budget 4
-        # bytes per matrix element. Embeddings/logit tables stay CPU-side.
-        projection_elements = sum(
-            int(np.prod(shape, dtype=np.int64))
-            for name, shape in expected_shapes.items()
+        projection_shapes = [
+            shape for name, shape in expected_shapes.items()
             if name.startswith("model.layers.") and len(shape) == 2
+        ]
+        projection_elements = sum(
+            int(np.prod(shape, dtype=np.int64)) for shape in projection_shapes
         )
         self.device_projection_bytes = projection_elements * 4
         self.device_projection_bytes_bf16 = projection_elements * 2
+        # Symmetric per-output-channel INT8 storage: one signed byte per weight
+        # plus one FP32 scale per output channel. Include each tensor's padding.
+        self.device_projection_bytes_int8 = sum(
+            ((int(np.prod(shape, dtype=np.int64)) + 3) // 4) * 4
+            + int(shape[0]) * 4
+            for shape in projection_shapes
+        )
+        # Keep source BF16 weights lossless and let Vulkan shaders decode
+        # them on-device. INT8 is an explicit opt-in because quantizing source
+        # weights before upload would otherwise add CPU-side model processing.
+        self.projection_weight_format = os.environ.get(
+            "SIFO_VULKAN_WEIGHT_FORMAT", "bfloat16"
+        ).strip().lower()
+        if self.projection_weight_format not in {"int8", "bfloat16"}:
+            raise NativeRuntimeError(
+                "SIFO_VULKAN_WEIGHT_FORMAT must be 'int8' or 'bfloat16'"
+            )
         self.output_vocab_tensor_name = (
             "model.embed_tokens.weight"
             if tie_word_embeddings else "lm_head.weight"
         )
+        output_vocab_shape = expected_shapes[self.output_vocab_tensor_name]
         self.output_vocab_projection_bytes_bf16 = (
-            int(np.prod(expected_shapes[self.output_vocab_tensor_name], dtype=np.int64)) * 2
+            int(np.prod(output_vocab_shape, dtype=np.int64)) * 2
+        )
+        self.device_projection_cache_bytes_bf16 = (
+            self.device_projection_bytes_bf16
+            + self.output_vocab_projection_bytes_bf16
+        )
+        self.output_vocab_projection_bytes_int8 = (
+            ((int(np.prod(output_vocab_shape, dtype=np.int64)) + 3) // 4) * 4
+            + int(output_vocab_shape[0]) * 4
+        )
+        # Admission must cover the complete recurrent decode working set, including
+        # the output head. Separate per-model policies otherwise over-admit both
+        # caches and can evict hot transformer weights during every decode step.
+        self.device_projection_cache_bytes_int8 = (
+            self.device_projection_bytes_int8
+            + self.output_vocab_projection_bytes_int8
         )
         self.projection_cache_source_bytes = (
             self.device_projection_bytes_bf16
@@ -371,59 +396,12 @@ class SQLiteNativeOLMo3Model:
         )
         # A partial LRU cannot produce cross-token hits when the full
         # autoregressive projection working set exceeds RAM cache capacity.
-        self.projection_cache_admitted = (
-            self.projection_cache_limit > 0
-            and self.projection_cache_source_bytes <= self.projection_cache_limit
-        )
+        self.projection_cache_admitted = False
         self.projection_cache_bypasses = 0
 
-        # If RAM cannot hold the complete projection working set, keep the
-        # verified BF16 bytes in a disposable memory-mapped cache on disk.
-        # SQLite remains authoritative; missing or damaged tiles are rebuilt
-        # directly from checksum-verified SQLite chunks.
+        # SQLite remains the only persistent dense-weight store.
         self._projection_file_cache = None
-        if (
-            not self.projection_cache_admitted
-            and self.projection_tile_dtype == "bfloat16"
-        ):
-            import hashlib
-            import os
-            from pathlib import Path
-
-            store_path = getattr(checkpoint.store, "path", None)
-            if store_path is not None:
-                configured_cache_dir = os.environ.get("SIFO_PROJECTION_CACHE_DIR", "").strip()
-                base_cache_dir = (
-                    Path(configured_cache_dir).expanduser()
-                    if configured_cache_dir
-                    else Path(str(store_path) + ".projection-cache")
-                )
-                model_cache_key = hashlib.sha256(
-                    self.checkpoint.model_id.encode("utf-8")
-                ).hexdigest()[:20]
-                cache_tensor_names = {
-                    name for name, shape in expected_shapes.items()
-                    if len(shape) == 2
-                    and (
-                        name.startswith("model.layers.")
-                        or name == self.output_vocab_tensor_name
-                    )
-                }
-                cache_inventory = {
-                    name: tensor_rows[name]
-                    for name in cache_tensor_names
-                    if name in tensor_rows
-                }
-                try:
-                    from sifo.runtime.projection_file_cache import SQLiteProjectionFileCache
-
-                    self._projection_file_cache = SQLiteProjectionFileCache(
-                        base_cache_dir / model_cache_key,
-                        model_id=self.checkpoint.model_id,
-                        tensors=cache_inventory,
-                    )
-                except (OSError, ValueError) as exc:
-                    self._projection_file_cache_error = str(exc)
+        self._projection_file_cache_error = "disabled: SQLite is the only weight store"
 
     def layer(self, index: int) -> dict[str, np.ndarray]:
         """Load only normalization vectors and optional attention biases.
@@ -453,95 +431,61 @@ class SQLiteNativeOLMo3Model:
     def _projection_tile(
         self, tensor_name: str, start: int, stop: int, *, max_read_bytes: int
     ) -> np.ndarray:
-        """Return a decoded projection tile from the bounded warm-weight LRU."""
-        cache = getattr(self, "_projection_cache", None)
-        if cache is None:
-            cache = OrderedDict()
-            self._projection_cache = cache
-            self._projection_cache_bytes = 0
-            self.projection_cache_hits = 0
-            self.projection_cache_misses = 0
-            self.projection_cache_evictions = 0
-        key = (tensor_name, start, stop)
-        tile = cache.pop(key, None)
-        if tile is not None:
-            cache[key] = tile
-            self.projection_cache_hits += 1
-            return tile
-
-        file_cache = getattr(self, "_projection_file_cache", None)
-        if file_cache is not None:
-            cached_tile = file_cache.read(tensor_name, start, stop)
-            if cached_tile is not None:
-                self.projection_cache_hits += 1
-                return cached_tile
-
-        self.projection_cache_misses += 1
-        tile_dtype = getattr(self, "projection_tile_dtype", "float32")
-        tile = self.checkpoint.tensor_array_range(
-            tensor_name, start, stop, output_dtype=tile_dtype,
+        """Read one bounded dense-weight tile from SQLite; retain no host LRU."""
+        self.projection_cache_misses = int(
+            getattr(self, "projection_cache_misses", 0)
+        ) + 1
+        self.projection_cache_bypasses = int(
+            getattr(self, "projection_cache_bypasses", 0)
+        ) + 1
+        return self.checkpoint.tensor_array_range(
+            tensor_name, start, stop,
+            output_dtype=getattr(self, "projection_tile_dtype", "float32"),
             max_bytes=max_read_bytes,
         )
-        if file_cache is not None and tile_dtype == "bfloat16":
-            file_cache.write(tensor_name, start, stop, tile)
-        cache_admitted = bool(getattr(self, "projection_cache_admitted", True))
-        limit = int(getattr(self, "projection_cache_limit", 0)) if cache_admitted else 0
-        if not cache_admitted:
-            self.projection_cache_bypasses = int(
-                getattr(self, "projection_cache_bypasses", 0)
-            ) + 1
-        size = int(tile.nbytes)
-        if limit > 0 and size <= limit:
-            while cache and self._projection_cache_bytes + size > limit:
-                _, evicted = cache.popitem(last=False)
-                self._projection_cache_bytes -= int(evicted.nbytes)
-                self.projection_cache_evictions += 1
-            cache[key] = tile
-            self._projection_cache_bytes += size
-        return tile
 
     def cache_stats(self) -> dict[str, Any]:
         """Expose RAM, SQLite projection, and disposable file-cache telemetry."""
         stager = getattr(self, "stager", None)
         admitted = bool(getattr(self, "projection_cache_admitted", True))
         configured_limit = int(getattr(self, "projection_cache_limit", 0))
-        file_cache = getattr(self, "_projection_file_cache", None)
-        file_cache_stats = (
-            file_cache.cache_stats() if file_cache is not None
-            else {
-                "enabled": False,
-                "reason": getattr(
-                    self, "_projection_file_cache_error",
-                    "not required or SQLite store path is unavailable",
-                ),
-                "required_bytes": 0,
-                "existing_bytes": 0,
-                "available_bytes_at_start": 0,
-                "cached_file_bytes": 0,
-                "hits": 0,
-                "misses": 0,
-                "writes": 0,
-                "bytes_written": 0,
-                "corruptions": 0,
-                "errors": 0,
-            }
-        )
+        file_cache_stats = {
+            "enabled": False,
+            "reason": "disabled: SQLite is the only weight store",
+            "required_bytes": 0,
+            "existing_bytes": 0,
+            "available_bytes_at_start": 0,
+            "cached_file_bytes": 0,
+            "hits": 0,
+            "misses": 0,
+            "writes": 0,
+            "bytes_written": 0,
+            "corruptions": 0,
+            "errors": 0,
+        }
         return {
             "tensor_cache_bytes": int(getattr(stager, "cached_bytes", 0)),
             "projection_cache_bytes": int(getattr(self, "_projection_cache_bytes", 0)),
-            "projection_cache_limit_bytes": configured_limit if admitted else 0,
-            "projection_cache_configured_limit_bytes": configured_limit,
+            "projection_cache_limit_bytes": 0,
+            "projection_cache_configured_limit_bytes": 0,
             "projection_cache_hits": int(getattr(self, "projection_cache_hits", 0)),
             "projection_cache_misses": int(getattr(self, "projection_cache_misses", 0)),
             "projection_cache_evictions": int(getattr(self, "projection_cache_evictions", 0)),
-            "projection_cache_admitted": int(getattr(self, "projection_cache_admitted", True)),
+            "projection_cache_admitted": 0,
             "projection_cache_bypasses": int(getattr(self, "projection_cache_bypasses", 0)),
             "device_projection_bytes": int(getattr(self, "device_projection_bytes", 0)),
             "device_projection_bytes_bf16": int(getattr(self, "device_projection_bytes_bf16", 0)),
+            "device_projection_bytes_int8": int(getattr(self, "device_projection_bytes_int8", 0)),
+            "projection_weight_format": str(getattr(self, "projection_weight_format", "bfloat16")),
+            "output_vocab_projection_bytes_int8": int(getattr(self, "output_vocab_projection_bytes_int8", 0)),
+            "device_projection_cache_bytes_int8": int(getattr(self, "device_projection_cache_bytes_int8", 0)),
             "projection_cache_source_bytes": int(getattr(self, "projection_cache_source_bytes", 0)),
             "projection_tile_itemsize": int(getattr(self, "projection_source_itemsize", 4)),
             "output_vocab_projection_bytes_bf16": int(
                 getattr(self, "output_vocab_projection_bytes_bf16", 0)
+            ),
+            "device_projection_cache_bytes_bf16": int(
+                getattr(self, "device_projection_cache_bytes_bf16", 0)
             ),
             "projection_file_cache": file_cache_stats,
         }
@@ -578,6 +522,42 @@ class SQLiteNativeOLMo3Model:
         max_read_bytes = tile_rows * bytes_per_row
         for start in range(0, output_rows, tile_rows):
             stop = min(output_rows, start + tile_rows)
+            cache_key = (self.checkpoint.model_id, tensor_name, start, stop)
+            int8_backend = (
+                getattr(backend, "matmul_int8_cached", None)
+                if backend is not None and getattr(self, "projection_weight_format", "bfloat16") == "int8"
+                else None
+            )
+            has_cached = getattr(backend, "has_cached_int8_weight", None) if int8_backend else None
+            if callable(has_cached) and has_cached(
+                cache_key, (input_columns, stop - start), left_rows=flattened.shape[0]
+            ):
+                product = int8_backend(
+                    flattened, (input_columns, stop - start), cache_key=cache_key
+                )
+                # A competing request may evict an optimistic hit before the
+                # backend acquires its lock. In that case, reload the source tile.
+                if product is not None:
+                    output[:, start:stop] = product
+                    continue
+            if (
+                backend is not None
+                and getattr(self, "projection_tile_dtype", "float32") == "bfloat16"
+                and getattr(self, "projection_weight_format", "bfloat16") == "bfloat16"
+            ):
+                has_cached = getattr(backend, "has_cached_bf16_weight", None)
+                cached_matmul = getattr(backend, "matmul_bf16_cached", None)
+                if callable(has_cached) and callable(cached_matmul) and has_cached(
+                    cache_key, (input_columns, stop - start),
+                    left_rows=flattened.shape[0],
+                ):
+                    product = cached_matmul(
+                        flattened, (input_columns, stop - start),
+                        cache_key=cache_key,
+                    )
+                    if product is not None:
+                        output[:, start:stop] = product
+                        continue
             tile = self._projection_tile(
                 tensor_name, start, stop, max_read_bytes=max_read_bytes,
             )
@@ -586,17 +566,30 @@ class SQLiteNativeOLMo3Model:
                     f"SQLite returned an invalid projection tile for {tensor_name}: {tile.shape}"
                 )
             is_bfloat16 = tile.dtype == np.uint16
+            cache_key = (self.checkpoint.model_id, tensor_name, start, stop)
+            int8_matmul = (
+                getattr(backend, "matmul_int8_weighted", None)
+                if is_bfloat16 and backend is not None
+                and getattr(self, "projection_weight_format", "bfloat16") == "int8"
+                else None
+            )
             bf16_matmul = (
                 getattr(backend, "matmul_bf16_weighted", None)
                 if is_bfloat16 and backend is not None else None
             )
-            if callable(bf16_matmul):
-                product = bf16_matmul(
-                    flattened,
-                    tile.T,
-                    cache_key=(self.checkpoint.model_id, tensor_name, start, stop),
+            if callable(int8_matmul):
+                product = int8_matmul(
+                    flattened, tile.T, cache_key=cache_key,
                     cache_model_bytes=int(getattr(
-                        self, "device_projection_bytes_bf16",
+                        self, "device_projection_cache_bytes_int8",
+                        self.device_projection_bytes_bf16,
+                    )),
+                )
+            elif callable(bf16_matmul):
+                product = bf16_matmul(
+                    flattened, tile.T, cache_key=cache_key,
+                    cache_model_bytes=int(getattr(
+                        self, "device_projection_cache_bytes_bf16",
                         self.device_projection_bytes,
                     )),
                 )
@@ -621,6 +614,107 @@ class SQLiteNativeOLMo3Model:
                     product = backend.matmul(flattened, tile32.T)
             output[:, start:stop] = product
         return output.reshape(*values.shape[:-1], output_rows)
+
+    def linear_device(
+        self,
+        tensor_name: str,
+        inputs: Any,
+        *,
+        backend: Any,
+    ) -> Any:
+        """Project a resident activation using bounded SQLite weight tiles.
+
+        Weight tiles cross the host/device boundary once per tile. Activations
+        and projection outputs remain resident; output shards are copied into
+        their final row-major allocation without a host readback.
+        """
+        from .device_tensor import DeviceTensor
+
+        if not isinstance(inputs, DeviceTensor):
+            raise TypeError("linear_device inputs must be a DeviceTensor")
+        inputs.require_device(backend.device)
+        if inputs.dtype != np.dtype(np.float32) or inputs.ndim != 2:
+            raise NativeRuntimeError("resident projection input must be FP32 [tokens,hidden]")
+        shape = getattr(self, "_tensor_shapes", {}).get(tensor_name)
+        if shape is None:
+            info = self.checkpoint.store.tensor_info(self.checkpoint.model_id, tensor_name)
+            shape = tuple(int(value) for value in info["shape"])
+        if len(shape) != 2:
+            raise NativeRuntimeError(f"projection weight must be a matrix: {tensor_name}")
+        output_rows, input_columns = map(int, shape)
+        if inputs.shape[1] != input_columns:
+            raise NativeRuntimeError(
+                f"resident input shape {inputs.shape} does not match {tensor_name} {shape}"
+            )
+        source_itemsize = int(getattr(self, "projection_source_itemsize", 4))
+        bytes_per_row = input_columns * source_itemsize
+        tile_rows = int(self.projection_tile_bytes) // max(1, bytes_per_row)
+        if tile_rows < 1:
+            raise NativeRuntimeError(
+                f"one source row of {tensor_name} exceeds the projection tile budget"
+            )
+        output = backend._tensor_factory.empty(
+            (inputs.shape[0], output_rows), np.float32,
+            label=f"sifo-projection-{tensor_name.rsplit('.', 1)[0]}",
+        )
+        # Retain the complete model working set only when it fits inside the
+        # backend's guarded persistent-weight budget. A partial cyclic cache
+        # would thrash on every autoregressive token and is deliberately avoided.
+        cache_entire_projection_set = (
+            int(getattr(backend, "weight_cache_limit_bytes", 0))
+            >= int(getattr(self, "device_projection_cache_bytes_bf16", 0))
+        )
+        try:
+            for start in range(0, output_rows, tile_rows):
+                stop = min(output_rows, start + tile_rows)
+                tile = self._projection_tile(
+                    tensor_name, start, stop,
+                    max_read_bytes=(stop - start) * bytes_per_row,
+                )
+                if tile.shape != (stop - start, input_columns):
+                    raise NativeRuntimeError(
+                        f"SQLite returned invalid resident projection tile for {tensor_name}: {tile.shape}"
+                    )
+                if tile.dtype == np.uint16:
+                    # Keep source BF16 compressed on Vulkan whenever the
+                    # packed storage words are aligned.
+                    if (input_columns * (stop - start)) % 2 == 0:
+                        weight_values = np.ascontiguousarray(tile.T)
+                        weight_format = "bfloat16"
+                    else:
+                        tile32 = (tile.astype(np.uint32) << 16).view(np.float32)
+                        weight_values = np.ascontiguousarray(tile32.T)
+                        weight_format = "float32"
+                else:
+                    weight_values = np.ascontiguousarray(tile.T, dtype=np.float32)
+                    weight_format = "float32"
+                cache_key = (
+                    (self.checkpoint.model_id, tensor_name, start, stop)
+                    if cache_entire_projection_set else None
+                )
+                shard = None
+                try:
+                    shard = backend.matmul_device(
+                        inputs, weight_values, weight_format=weight_format,
+                        cache_key=cache_key,
+                    )
+                    row_bytes = (stop - start) * np.dtype(np.float32).itemsize
+                    for row in range(inputs.shape[0]):
+                        backend.copy_device_tensor_range(
+                            shard, output,
+                            source_offset_bytes=row * row_bytes,
+                            destination_offset_bytes=(
+                                row * output_rows + start
+                            ) * np.dtype(np.float32).itemsize,
+                            size_bytes=row_bytes,
+                        )
+                finally:
+                    if shard is not None:
+                        shard.close()
+            return output
+        except Exception:
+            output.close()
+            raise
 
     def linear_many(
         self,
@@ -662,6 +756,72 @@ class SQLiteNativeOLMo3Model:
             )
         flattened = values.reshape(-1, input_columns)
         source_dtype = getattr(self, "projection_tile_dtype", "float32")
+        weight_format = getattr(self, "projection_weight_format", "bfloat16")
+        cache_has_name = (
+            "has_cached_int8_weight" if weight_format == "int8"
+            else "has_cached_bf16_weight" if weight_format == "bfloat16"
+            else ""
+        )
+        cache_matmul_name = (
+            "matmul_int8_cached" if weight_format == "int8"
+            else "matmul_bf16_cached" if weight_format == "bfloat16"
+            else ""
+        )
+        if backend is not None and source_dtype == "bfloat16" and cache_has_name:
+            has_cached = getattr(backend, cache_has_name, None)
+            cached_matmul = getattr(backend, cache_matmul_name, None)
+            tile_rows = int(self.projection_tile_bytes) // max(1, input_columns * 2)
+            if tile_rows >= 1 and callable(has_cached) and callable(cached_matmul):
+                planned_tiles = []
+                all_resident = True
+                max_output_rows = max(output_rows for output_rows, _ in shapes)
+                model_id = self.checkpoint.model_id
+                for start in range(0, max_output_rows, tile_rows):
+                    part_specs: list[tuple[int, int]] = []
+                    total_rows = 0
+                    for projection_index, (output_rows, _) in enumerate(shapes):
+                        if start >= output_rows:
+                            continue
+                        stop = min(output_rows, start + tile_rows)
+                        part_specs.append((projection_index, stop))
+                        total_rows += stop - start
+                    cache_key = (
+                        model_id, "fused-projections", *names, start,
+                        tuple(stop for _, stop in part_specs),
+                    )
+                    weight_shape = (input_columns, total_rows)
+                    if not has_cached(
+                        cache_key, weight_shape, left_rows=flattened.shape[0]
+                    ):
+                        all_resident = False
+                        break
+                    planned_tiles.append((start, part_specs, cache_key, weight_shape))
+                if all_resident and planned_tiles:
+                    cached_outputs = [
+                        np.empty((flattened.shape[0], output_rows), dtype=np.float32)
+                        for output_rows, _ in shapes
+                    ]
+                    cache_hit = True
+                    for start, part_specs, cache_key, weight_shape in planned_tiles:
+                        product = cached_matmul(
+                            flattened, weight_shape, cache_key=cache_key
+                        )
+                        if product is None:
+                            cache_hit = False
+                            break
+                        cursor = 0
+                        for projection_index, stop in part_specs:
+                            count = stop - start
+                            cached_outputs[projection_index][:, start:stop] = (
+                                product[:, cursor:cursor + count]
+                            )
+                            cursor += count
+                    if cache_hit:
+                        return tuple(
+                            output.reshape(*values.shape[:-1], output.shape[-1])
+                            for output in cached_outputs
+                        )
+
         itemsize = int(getattr(
             self, "projection_source_itemsize",
             2 if source_dtype == "bfloat16" else 4,
@@ -682,13 +842,22 @@ class SQLiteNativeOLMo3Model:
             for output_rows, _ in shapes
         ]
         max_output_rows = max(output_rows for output_rows, _ in shapes)
+        int8_mode = (
+            backend is not None
+            and source_dtype == "bfloat16"
+            and getattr(self, "projection_weight_format", "bfloat16") == "int8"
+            and callable(getattr(backend, "matmul_int8_weighted", None))
+        )
         full_model_bytes = int(getattr(
             self,
-            "device_projection_bytes_bf16" if source_dtype == "bfloat16"
-            else "device_projection_bytes",
+            (
+                "device_projection_cache_bytes_int8" if int8_mode else
+                "device_projection_cache_bytes_bf16" if source_dtype == "bfloat16" else
+                "device_projection_bytes"
+            ),
             0,
         ))
-        model_id = self.checkpoint.model_id
+        model_id = str(getattr(self.checkpoint, "model_id", "native-model"))
 
         for start in range(0, max_output_rows, tile_rows):
             parts: list[tuple[int, int, np.ndarray]] = []
@@ -731,7 +900,16 @@ class SQLiteNativeOLMo3Model:
                 model_id, "fused-projections", *names, start,
                 tuple(stop for _, stop, _ in parts),
             )
-            if callable(bf16_matmul):
+            int8_matmul = (
+                getattr(backend, "matmul_int8_weighted", None)
+                if int8_mode else None
+            )
+            if callable(int8_matmul):
+                product = int8_matmul(
+                    flattened, combined.T, cache_key=fused_key,
+                    cache_model_bytes=full_model_bytes,
+                )
+            elif callable(bf16_matmul):
                 product = bf16_matmul(
                     flattened, combined.T, cache_key=fused_key,
                     cache_model_bytes=full_model_bytes,
@@ -826,6 +1004,299 @@ class SQLiteNativeOLMo3Model:
 
     def final_norm(self) -> np.ndarray:
         return self.stager.get("model.norm.weight")
+
+    def create_device_graph(self, backend: Any, *, context_tokens: int) -> Any:
+        """Create a resident OLMo 3 graph with bounded SQLite projection streaming.
+
+        Only small per-layer normalization/bias vectors and RoPE frequencies
+        are uploaded persistently. Dense matrices are fetched one bounded tile
+        at a time by linear_device().
+        """
+        from .olmo3_device_graph import OLMo3DeviceGraph
+        from .olmo3_graph import rope_parameters
+
+        owned = []
+        layer_weights: dict[int, dict[str, Any]] = {}
+        frequencies: dict[str, Any] = {}
+        factors: dict[str, float] = {}
+        try:
+            for index in range(self.profile.layers):
+                layer_weights[index] = {}
+                for name, array in self.layer(index).items():
+                    tensor = backend.upload_tensor(
+                        np.asarray(array, dtype=np.float32),
+                        label=f"olmo3-layer-{index}-" + name.rsplit(".", 2)[-2],
+                    )
+                    owned.append(tensor)
+                    layer_weights[index][name] = tensor
+            for kind in set(self.profile.layer_types):
+                inv_freq, factor = rope_parameters(self.checkpoint.config, kind)
+                frequencies[kind] = backend.upload_tensor(
+                    inv_freq, label=f"olmo3-rope-{kind}",
+                )
+                owned.append(frequencies[kind])
+                factors[kind] = float(factor)
+            final_norm = backend.upload_tensor(
+                np.asarray(self.final_norm(), dtype=np.float32),
+                label="olmo3-final-norm",
+            )
+            owned.append(final_norm)
+            graph = OLMo3DeviceGraph(
+                backend, self.profile,
+                projector=lambda name, hidden: self.linear_device(
+                    name, hidden, backend=backend,
+                ),
+                layer_weights=layer_weights,
+                final_norm_weight=final_norm,
+                rope_frequencies=frequencies,
+                rope_attention_factors=factors,
+                context_tokens=context_tokens,
+                owned_tensors=owned,
+            )
+            return graph
+        except Exception:
+            for tensor in reversed(owned):
+                try:
+                    tensor.close()
+                except Exception:
+                    pass
+            raise
+
+
+    def generate_device(
+        self,
+        token_ids: Iterable[int],
+        *,
+        backend: Any,
+        max_new_tokens: int,
+        context_tokens: int | None = None,
+        temperature: float = 0.0,
+        top_k: int = 0,
+        top_p: float = 1.0,
+        repeat_penalty: float = 1.0,
+        repeat_last_n: int = 64,
+        eos_token_id: int | None = None,
+        rng: np.random.Generator | None = None,
+        cancel_event: Any | None = None,
+        telemetry_callback: Callable[[Mapping[str, Any]], None] | None = None,
+    ) -> list[int]:
+        """Generate token IDs through the resident P5 Vulkan path.
+
+        SQLite supplies bounded embedding rows and output-head weight tiles.
+        Hidden states, KV state, logits, and sampling remain on Vulkan. The
+        only tensor readback is the selected scalar token ID per decode step.
+        Cancellation is checked between bounded SQLite reads and GPU dispatches;
+        in-flight work is retired by the graph/backend before owned buffers close.
+        """
+        from .olmo3_graph import GenerationCancelledError
+
+        if cancel_event is not None and not callable(getattr(cancel_event, "is_set", None)):
+            raise TypeError("cancel_event must expose an is_set() method")
+
+        def check_cancelled() -> None:
+            if cancel_event is not None and cancel_event.is_set():
+                raise GenerationCancelledError("Vulkan generation cancelled")
+
+        check_cancelled()
+        prompt = tuple(int(value) for value in token_ids)
+        if not prompt:
+            raise ValueError("device generation requires at least one prompt token")
+        if any(value < 0 or value >= self.output_vocab_size for value in prompt):
+            raise ValueError("prompt token ID is outside the model vocabulary")
+        if (
+            isinstance(max_new_tokens, bool) or not isinstance(max_new_tokens, int)
+            or max_new_tokens < 0
+        ):
+            raise ValueError("max_new_tokens must be a non-negative integer")
+        if (
+            isinstance(repeat_last_n, bool) or not isinstance(repeat_last_n, int)
+            or repeat_last_n < 0
+        ):
+            raise ValueError("repeat_last_n must be a non-negative integer")
+        if max_new_tokens == 0:
+            return []
+        selected_context = self.profile.max_context if context_tokens is None else int(context_tokens)
+        if selected_context < len(prompt) + max_new_tokens or selected_context > self.profile.max_context:
+            raise ValueError("context_tokens must fit prompt plus requested generation")
+        if eos_token_id is not None and not 0 <= int(eos_token_id) < self.output_vocab_size:
+            raise ValueError("eos_token_id is outside the model vocabulary")
+        random_source = rng if rng is not None else np.random.default_rng()
+        if not isinstance(random_source, np.random.Generator):
+            raise TypeError("rng must be a numpy.random.Generator")
+        true_vocab = int(
+            self.checkpoint.config.get("true_vocab_size")
+            or self.checkpoint.config.get("vocab_size")
+            or self.output_vocab_size
+        )
+        vocabulary_size = min(true_vocab, self.output_vocab_size)
+        graph = None
+        input_tensor = hidden = None
+        generated: list[int] = []
+        history = list(prompt)
+        generation_started = perf_counter()
+        first_visible_character_seconds: float | None = None
+        last_visible_character_seconds: float | None = None
+        last_visible_character_count = 0
+
+        def stats_snapshot() -> dict[str, Any]:
+            if telemetry_callback is None:
+                return {}
+            snapshot = {
+                "dispatches": 0,
+                "upload_bytes": 0,
+                "readback_bytes": 0,
+                "queue_wait_calls": 0,
+                "queue_wait_us": 0,
+                "resident_tensor_bytes": 0,
+                "device_buffer_bytes": 0,
+            }
+            cache_stats = getattr(backend, "cache_stats", None)
+            if callable(cache_stats):
+                snapshot.update(cache_stats())
+            return snapshot
+
+        def emit_timing(
+            operation: str, started: float, before_stats: Mapping[str, Any],
+            *, token_index: int | None = None,
+        ) -> None:
+            if telemetry_callback is None:
+                return
+            after_stats = stats_snapshot()
+
+            def delta(key: str) -> int:
+                return int(after_stats.get(key, 0)) - int(before_stats.get(key, 0))
+
+            queue_calls = sum(
+                delta(key) for key in after_stats
+                if key.startswith("queue_wait_") and key.endswith("_calls")
+            )
+            queue_microseconds = sum(
+                delta(key) for key in after_stats
+                if key.startswith("queue_wait_") and key.endswith("_us")
+            )
+            event = {
+                "operation": operation,
+                "elapsed_seconds": max(0.0, perf_counter() - started),
+                "dispatches_delta": delta("dispatches"),
+                "upload_bytes_delta": delta("upload_bytes"),
+                "readback_bytes_delta": delta("readback_bytes"),
+                "queue_wait_calls_delta": queue_calls,
+                "queue_wait_microseconds_delta": queue_microseconds,
+                "resident_tensor_bytes_after": int(
+                    after_stats.get("resident_tensor_bytes", 0)
+                ),
+                "device_buffer_bytes_after": int(
+                    after_stats.get("device_buffer_bytes", 0)
+                ),
+            }
+            if token_index is not None:
+                event["token_index"] = int(token_index)
+            telemetry_callback(event)
+
+        try:
+            setup_before = stats_snapshot()
+            started = perf_counter()
+            graph = self.create_device_graph(backend, context_tokens=selected_context)
+            emit_timing("session_setup", started, setup_before)
+            check_cancelled()
+            embeddings = np.asarray(self.embedding_rows(prompt), dtype=np.float32)
+            check_cancelled()
+            if embeddings.shape != (len(prompt), self.profile.hidden_size):
+                raise NativeRuntimeError("SQLite prompt embeddings have an invalid shape")
+            upload_before = stats_snapshot()
+            started = perf_counter()
+            input_tensor = backend.upload_tensor(embeddings, label="olmo3-p5-prompt-embeddings")
+            emit_timing("prefill_embedding_upload", started, upload_before)
+            prefill_before = stats_snapshot()
+            started = perf_counter()
+            hidden = graph.forward(input_tensor, cancel_event=cancel_event)
+            emit_timing("prefill", started, prefill_before)
+            input_tensor.close()
+            input_tensor = None
+
+            for index in range(max_new_tokens):
+                check_cancelled()
+                sampling_before = stats_snapshot()
+                started = perf_counter()
+                token_id = graph.sample_next_token(
+                    hidden, output_head_name=self.output_vocab_tensor_name,
+                    temperature=temperature, top_k=top_k, top_p=top_p,
+                    repeat_token_ids=history[-repeat_last_n:] if repeat_last_n else (),
+                    repeat_penalty=repeat_penalty,
+                    random_value=float(random_source.random()),
+                    vocabulary_size=vocabulary_size,
+                )
+                emit_timing(
+                    "sampling", started, sampling_before, token_index=index,
+                )
+                check_cancelled()
+                generated.append(token_id)
+                history.append(token_id)
+                visible_text = self.checkpoint.decode(
+                    generated, skip_special_tokens=True
+                )
+                visible_count = len(visible_text)
+                if visible_count > 0 and first_visible_character_seconds is None:
+                    first_visible_character_seconds = max(
+                        0.0, perf_counter() - generation_started
+                    )
+                    if telemetry_callback is not None:
+                        telemetry_callback({
+                            "operation": "first_visible_character",
+                            "elapsed_seconds": first_visible_character_seconds,
+                            "generated_characters": visible_count,
+                            "token_index": index,
+                        })
+                if visible_count > last_visible_character_count:
+                    last_visible_character_seconds = max(
+                        0.0, perf_counter() - generation_started
+                    )
+                    last_visible_character_count = visible_count
+                if eos_token_id is not None and token_id == int(eos_token_id):
+                    break
+                if index + 1 >= max_new_tokens:
+                    break
+
+                hidden.close()
+                hidden = None
+                embedding = np.asarray(self.embedding_row(token_id), dtype=np.float32)
+                if embedding.shape != (self.profile.hidden_size,):
+                    raise NativeRuntimeError("SQLite decode embedding has an invalid shape")
+                upload_before = stats_snapshot()
+                started = perf_counter()
+                input_tensor = backend.upload_tensor(
+                    embedding.reshape(1, -1), label=f"olmo3-p5-decode-embedding-{index}",
+                )
+                emit_timing(
+                    "decode_embedding_upload", started, upload_before,
+                    token_index=index,
+                )
+                decode_before = stats_snapshot()
+                started = perf_counter()
+                hidden = graph.forward(input_tensor, cancel_event=cancel_event)
+                emit_timing(
+                    "decode_forward", started, decode_before, token_index=index,
+                )
+                input_tensor.close()
+                input_tensor = None
+            if (
+                telemetry_callback is not None
+                and last_visible_character_seconds is not None
+            ):
+                telemetry_callback({
+                    "operation": "last_visible_character",
+                    "elapsed_seconds": last_visible_character_seconds,
+                    "generated_characters": last_visible_character_count,
+                    "token_index": max(0, len(generated) - 1),
+                })
+            return generated
+        finally:
+            if hidden is not None and not hidden.closed:
+                hidden.close()
+            if input_tensor is not None and not input_tensor.closed:
+                input_tensor.close()
+            if graph is not None:
+                graph.close()
 
     def close(self) -> None:
         self.stager.clear()

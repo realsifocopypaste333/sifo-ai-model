@@ -1,5 +1,7 @@
 # Inference runtime status
 
+> **Mandatory inference backend policy:** Prefer a compatible physical Vulkan GPU. Only when none exists, use Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan remains the compute API in both cases. Never switch model arithmetic to ordinary CPU, OpenGL or SwiftShader. If Mesa Vulkan is unavailable or a mandatory Vulkan operation fails, stop with a clear diagnostic. CPU remains available for SQLite/file I/O, bounded staging, tokenization/control flow and independent reference tests.
+
 ## Primary target: OLMo 3 1B Stage 4 Instruct SFT
 
 The primary checkpoint is `ArchSpace-Collection/OLMo3-1B-stage4-instruct`. Its architecture is `Olmo3ForCausalLM`, not the legacy `hf_olmo` / `OLMoForCausalLM` architecture used by the original SIFO inference engine.
@@ -22,9 +24,7 @@ Do not pass OLMo 3 checkpoints to `OLMoEngine`. The CLI blocks the selected OLMo
 
 ## Existing Vulkan adapter
 
-The existing `VulkanComputeBackend` uses wgpu-native and a tiled WGSL matrix multiplication kernel. It performs real Vulkan buffer upload/dispatch/readback for matrix multiplication, but it does not implement the complete OLMo 3 graph. Attention masks, sliding-window attention, RoPE/YaRN, KV cache, normalization, MLP orchestration, sampling and tokenization are not thereby GPU-accelerated.
-
-The target is Vulkan. A required Vulkan run must fail explicitly if the adapter/device/operator is unavailable; it must not silently fall back to CPU.
+The `VulkanComputeBackend` is the required model-compute backend. Adapter selection prefers a compatible physical Vulkan GPU and selects Mesa Lavapipe/llvmpipe only when no compatible physical GPU exists. The CPU graph is a correctness oracle, never a runtime fallback. The OLMo 3 DeviceTensor path keeps transformer activations, attention/MLP intermediates, KV cache, logits and sampling on Vulkan while reading bounded embedding and weight tiles from SQLite. Missing Vulkan adapters, failed allocations, unsupported operators, shader errors and dispatch/device failures stop inference with explicit diagnostics. P5 and P6-SOFTWARE have passed; physical-GPU qualification remains NOT_RUN.
 
 ## Required OLMo 3 acceptance sequence
 
@@ -44,4 +44,26 @@ The primary benchmark is 4 GB system RAM + 2 GB discrete VRAM; 2 GB RAM + 2 GB V
 
 ## Legacy OLMo-1 generation
 
-The existing legacy CLI generation path remains available for its own imported `hf_olmo` checkpoint only. It is not the selected model path and is not a fallback for OLMo 3.
+The legacy CLI generation path is isolated to its own imported `hf_olmo` checkpoint and is not a backend fallback for the selected OLMo 3 path.
+
+## Native context budget and serving defaults
+
+The pinned Stage 4 model manifest records a 32,768-token training sequence and a 65,536-token maximum context. SIFO's native CLI and native Ollama-compatible server now default to **32,768 context tokens** instead of 2,048. This is a real graph/KV-cache capacity increase, not only prompt truncation or client-side metadata.
+
+Use `--context-tokens 65536` to request the checkpoint's full architectural limit, or set `SIFO_CONTEXT_TOKENS=65536` when launching `sifo-start`. The serving process must be restarted after changing the setting. The actual graph rejects any value above the checkpoint's configured maximum. Higher context increases KV-cache memory use; 32K remains the recommended default, while 64K should be selected only when the host has enough RAM/VRAM. A client's `num_ctx` option may lower the active context for a request, but cannot increase the server graph's startup capacity.
+
+## Native low-memory decode optimization
+
+The native Vulkan path supports a runtime-only per-output-channel INT8 projection cache. The authoritative SQLite checkpoint remains BF16; BF16 tiles are quantized when first admitted to the device cache, dequantized in the shader, and accumulated in FP32. The cache admission estimate includes both transformer projections and the vocabulary head. On a discrete GPU, the default cache budget is 1,280 MiB; use `SIFO_VULKAN_WEIGHT_CACHE_MIB` to lower it for display/driver headroom.
+
+During prompt prefill, the runtime keeps batched fused projections. During one-token decode, it reuses the fused INT8 device tiles directly and avoids rereading projection tiles from SQLite or the file-backed cache. The vocabulary projection default tile is 8,192 rows rather than 2,048 to reduce per-token dispatch/readback overhead. Auto backend mode may retry a request on CPU only when a Vulkan backend error occurs before any text has been emitted. Explicit `--backend vulkan` remains fail-closed.
+
+INT8 cache mode is an approximate-weight execution path, not bit-identical BF16 inference. It uses symmetric per-output-channel scales and FP32 accumulation. Compare answer quality against the BF16 CPU correctness reference on representative prompts before treating it as production-accurate. Set `SIFO_VULKAN_WEIGHT_FORMAT=bfloat16` to select the BF16 GPU path where memory allows. Quantization does not change the source checkpoint or the saved model weights.
+
+
+For low-RAM hosts, the decoded host projection LRU is capped at 128 MiB by default rather than using nearly all currently available memory. Set `SIFO_HOST_PROJECTION_CACHE_MIB` to raise that cap for systems without a compatible Vulkan GPU and with more RAM, or set it to `0` to keep decoded BF16 tiles file-backed. The disposable, checksum-verified projection mmap remains rebuildable from SQLite.
+
+
+### Bounded-memory prompt prefill
+
+Prompt prefill is processed in 128-token chunks. K/V for the current layer is prepared in bounded chunks, then query, attention output, and gate/up MLP activations are computed chunk-by-chunk. The final layer K/V is committed to the normal bounded/full-attention or SWA ring cache only after that layer has completed. Absolute query/key positions preserve causal masking across chunk boundaries, and sliding-window attention skips key tiles older than the active window. This reduces peak activation memory; it does not reduce the configured prompt-token budget or discard prompt text. Chunked prefill is covered by parity tests against sequential token forward and full-sequence sliding attention.

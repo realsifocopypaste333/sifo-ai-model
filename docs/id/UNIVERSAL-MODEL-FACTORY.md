@@ -1,8 +1,10 @@
 # SIFO Universal Model Factory dan Sistem Adapter Native
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 ## Aturan produk
 
-SIFO adalah platform model, bukan runtime satu model. SIFO harus dapat memeriksa, mendaftarkan, menyimpan dan merutekan banyak keluarga model melalui adapter milik SIFO serta operator CPU/Vulkan native. Model tidak boleh diganti secara diam-diam dan tidak boleh ada fallback tersembunyi ke server inferensi eksternal.
+SIFO adalah platform model, bukan runtime satu model. SIFO harus dapat memeriksa, mendaftarkan, menyimpan dan merutekan banyak keluarga model melalui adapter milik SIFO serta operator Vulkan wajib setiap kali GPU fisik kompatibel tersedia; eksekusi graf CPU hanya fallback perangkat keras jika GPU tersebut tidak ada. Model tidak boleh diganti secara diam-diam dan tidak boleh ada fallback tersembunyi ke server inferensi eksternal.
 
 Istilah "universal" menjelaskan sistem inspeksi, kontrak, registry dan perencanaan yang dapat diperluas. Istilah ini **bukan** berarti semua arsitektur memakai satu graph atau semua model sudah memiliki implementasi native.
 
@@ -10,7 +12,7 @@ Istilah "universal" menjelaskan sistem inspeksi, kontrak, registry dan perencana
 
 1. **Inspeksi:** mengenali arsitektur, keluarga, tugas dan modalitas yang dinyatakan oleh konfigurasi serta metadata file model.
 2. **Resolusi:** memilih satu adapter yang telah didaftarkan secara eksplisit dan kontraknya benar-benar menerima model tersebut.
-3. **Perencanaan:** memilih runtime CPU atau Vulkan native yang menyatakan operator, dukungan dtype, ABI runtime, kemampuan streaming dan anggaran memori aman yang diperlukan.
+3. **Perencanaan:** memilih runtime Vulkan native pada hardware yang kompatibel, atau runtime fallback CPU hanya jika tidak ada GPU Vulkan kompatibel yang menyatakan operator, dukungan dtype, ABI runtime, kemampuan streaming dan anggaran memori aman yang diperlukan.
 
 Inspeksi berhasil bukan berarti adapter kompatibel. Adapter kompatibel bukan berarti inferensi sudah bisa dijalankan. Factory melaporkan setiap tahap secara terpisah.
 
@@ -63,7 +65,7 @@ Setiap adapter konkret milik SIFO menyatakan kontrak `AdapterCapabilities`:
 - dtype tensor dan skema quantization yang didukung;
 - operator native yang tersedia;
 - dukungan streaming bobot;
-- apakah graph CPU native dan/atau graph Vulkan native telah dikualifikasi;
+- apakah graph Vulkan native telah dikualifikasi, dengan graph CPU sebagai referensi/fallback hardware hanya untuk mesin tanpa GPU Vulkan kompatibel;
 - rentang ABI runtime yang kompatibel.
 
 Adapter mengimplementasikan `validate()` dan `build_model_ir()`. Pemeriksaan nama tensor, bentuk tensor, aturan tied-weight, tokenizer dan processor yang spesifik model harus berada pada kontrak validasi/impor adapter tersebut. Factory generik tidak menciptakan pemetaan tensor sendiri.
@@ -81,13 +83,13 @@ Gunakan `registry.explain(descriptor)` atau `UniversalModelFactory.explain(inspe
 
 `AdapterRegistry.plan_execution()` menerima `RuntimeCapabilities` terbaru yang diberikan oleh pemeriksa runtime. Setiap target menyatakan:
 
-- backend (`cpu` atau `vulkan`);
+- backend (`vulkan`, atau `cpu` hanya pada hardware tanpa GPU Vulkan kompatibel);
 - versi ABI runtime;
 - operator yang tersedia dan dtype yang didukung;
 - sisa anggaran memori aman dalam byte;
 - kemampuan melakukan streaming bobot.
 
-Planner memeriksa kualifikasi adapter, rentang ABI, cakupan operator, deklarasi dtype, kebutuhan streaming dan ukuran working set yang diperkirakan. Target dipertimbangkan sesuai urutan yang diberikan pemanggil; ini memungkinkan kebijakan Vulkan-first dengan fallback CPU, tetapi hanya bila setiap kandidat lolos seluruh pemeriksaan secara mandiri. Planner tidak dapat memeriksa atau mengonfigurasi hardware sendiri. Runtime harus memberikan angka sisa memori terkini setelah reservasi, bukan total RAM/VRAM yang diiklankan.
+Planner memeriksa kualifikasi adapter, rentang ABI, cakupan operator, deklarasi dtype, kebutuhan streaming dan ukuran working set yang diperkirakan. Pada mesin dengan GPU fisik kompatibel Vulkan, Vulkan wajib dan CPU tidak boleh dipertimbangkan sebagai target alternatif. CPU hanya dapat dipilih jika GPU Vulkan kompatibel tidak tersedia; ini memungkinkan kebijakan Vulkan-first dengan fallback CPU, tetapi hanya bila setiap kandidat lolos seluruh pemeriksaan secara mandiri. Planner tidak dapat memeriksa atau mengonfigurasi hardware sendiri. Runtime harus memberikan angka sisa memori terkini setelah reservasi, bukan total RAM/VRAM yang diiklankan.
 
 ## Contoh adapter
 

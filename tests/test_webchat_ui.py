@@ -1,19 +1,44 @@
 from sifo.runtime.webchat import WEB_CHAT_HTML
 
 
+def test_active_conversation_is_restored_after_reload():
+    assert 'ACTIVE_CHAT_KEY="sifo-webchat-active-v1"' in WEB_CHAT_HTML
+    assert 'localStorage.setItem(ACTIVE_CHAT_KEY,active||"")' in WEB_CHAT_HTML
+    assert 'const savedActive=localStorage.getItem(ACTIVE_CHAT_KEY)' in WEB_CHAT_HTML
+    assert 'active=selected?selected.id' in WEB_CHAT_HTML
+    assert 'open.onclick=()=>{active=c.id;save();render();closeMobileSidebar()}' in WEB_CHAT_HTML
+    # The real-browser acceptance tests also verify the answer remains visible after reload.
 
 
 
-def test_new_chat_button_always_opens_a_conversation_during_active_requests():
+
+
+
+def test_new_chat_queues_messages_in_their_own_conversation_during_active_requests():
     assert 'id="new" type="button"' in WEB_CHAT_HTML
     start = WEB_CHAT_HTML.index("function fresh(){")
     end = WEB_CHAT_HTML.index("function hideChat(", start)
     handler = WEB_CHAT_HTML[start:end]
     assert "const previousRequestActive=busy" in handler
-    assert "if(busy)return" not in handler
-    assert "chats.unshift(c);active=c.id;showHidden=false;save();render()" in handler
-    assert "previous response will continue in its original conversation" in handler.lower()
+    assert "return c" in handler
+    assert "Messages here are queued separately from the active conversation" in handler
+    assert "function queueSend(value)" in WEB_CHAT_HTML
+    assert "sendQueue=sendQueue.then(run,run)" in WEB_CHAT_HTML
+    assert "async function send(value,c,filesToUpload)" in WEB_CHAT_HTML
+    assert "activeRequestConversationId=c.id" in WEB_CHAT_HTML
+    assert "activeRequestConversationId===active" in WEB_CHAT_HTML
+    assert 'if(busy){notify("The previous response is still running' not in WEB_CHAT_HTML
     assert '$("new").onclick=fresh' in WEB_CHAT_HTML
+    assert '$("form").onsubmit=e=>{e.preventDefault();queueSend($("prompt").value)}' in WEB_CHAT_HTML
+
+def test_new_chat_empty_state_hides_and_clears_previous_message_dom():
+    assert ".welcome[hidden],.messages[hidden]{display:none!important}" in WEB_CHAT_HTML
+    render_start = WEB_CHAT_HTML.index("function render(){")
+    render_end = WEB_CHAT_HTML.index("function fresh(){", render_start)
+    empty_state = WEB_CHAT_HTML[render_start:render_end]
+    assert 'w.hidden=false;m.hidden=true;m.replaceChildren()' in empty_state
+    assert 'activityConversationId=null' in WEB_CHAT_HTML
+    assert 'messages.dataset.conversationId=c.id' in WEB_CHAT_HTML
 
 
 def test_chat_removal_only_hides_conversation_data():
@@ -39,9 +64,35 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
     assert 'id="metricElapsed"' in WEB_CHAT_HTML
     assert 'id="metricPrompt"' in WEB_CHAT_HTML
     assert 'id="metricGenerated"' in WEB_CHAT_HTML
+    assert 'id="metricGeneratedChars"' in WEB_CHAT_HTML
+    assert "function countVisibleCharacters(value)" in WEB_CHAT_HTML
+    assert "granularity:\"grapheme\"" in WEB_CHAT_HTML
+    assert "function updateMessageCharacterCount(textElement,countElement)" in WEB_CHAT_HTML
+    assert "className=\"message-char-count\"" in WEB_CHAT_HTML
+    assert "updateGeneratedCharacterMetric(visibleText)" in WEB_CHAT_HTML
+    assert 'String(latest.innerText||latest.textContent||"")' in WEB_CHAT_HTML
+    assert 'function finishActivity(completed,summary="")' in WEB_CHAT_HTML
+    assert '"Response complete"' in WEB_CHAT_HTML
+    assert "panel.hidden=pollNative||conversationId!==active" in WEB_CHAT_HTML
+    assert '!activityConversationId||activityConversationId!==active||(!runtimeStatusAcknowledged&&busy&&busyLabel!=="SEARCH")' in WEB_CHAT_HTML
+    assert '$("aiStatus").hidden=true;activityConversationId=null' in WEB_CHAT_HTML
+    assert "RUNTIME_STATUS_ACK_TIMEOUT_MS=15000" in WEB_CHAT_HTML
+    assert "runtimeStartupTimedOut=true;if(requestController)requestController.abort()" in WEB_CHAT_HTML
+    assert "The local runtime did not acknowledge this request within " in WEB_CHAT_HTML
+    assert "void autoSaveConversation(c)" in WEB_CHAT_HTML
+    assert 'planning:["Preparing response","Selecting a response route and gathering relevant context"]' in WEB_CHAT_HTML
+    assert "Math.max(backendElapsed,clientElapsed).toFixed(1)" in WEB_CHAT_HTML
+    assert '"final count"' in WEB_CHAT_HTML
+    assert '$("aiStatus").hidden=true;activityConversationId=null' in WEB_CHAT_HTML
     assert 'fetch("/api/cancel"' in WEB_CHAT_HTML
     assert 'fetch("/api/status?request_id="' in WEB_CHAT_HTML
     assert "function stopGeneration()" in WEB_CHAT_HTML
+    assert 'searching:["Searching public sources","Querying independent public search providers"]' in WEB_CHAT_HTML
+    assert 'startActivity({phase:"searching"' in WEB_CHAT_HTML
+    assert "requestStartedAt=Date.now()" in WEB_CHAT_HTML
+    assert "directTimedOut=true;sendController.abort()" in WEB_CHAT_HTML
+    assert "Search timed out after " in WEB_CHAT_HTML
+    assert "void autoSaveSearchResults(result)" in WEB_CHAT_HTML
     assert "@keyframes equalize" in WEB_CHAT_HTML
     assert "@keyframes spin" in WEB_CHAT_HTML
 
@@ -119,7 +170,8 @@ def test_media_search_renders_lazy_official_players_for_multiple_platforms():
 
 def test_direct_search_user_requests_and_results_never_enter_the_native_ai_prompt():
     assert 'directSearch:true' in WEB_CHAT_HTML
-    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'const requestMessages=c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert "messages:requestMessages" in WEB_CHAT_HTML
     assert 'if(x.role==="web_search"){m.append(renderWebSearchMessage(x));return}' in WEB_CHAT_HTML
 
 
@@ -138,7 +190,8 @@ def test_web_search_can_add_readable_source_pages_to_chat():
     assert "function renderWebPageMessage(item)" in WEB_CHAT_HTML
     assert "SOURCE PAGE · INDEPENDENT · NOT SENT TO AI" in WEB_CHAT_HTML
     assert 'if(x.role==="web_page"){m.append(renderWebPageMessage(x));return}' in WEB_CHAT_HTML
-    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'const requestMessages=c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert "messages:requestMessages" in WEB_CHAT_HTML
     renderer = WEB_CHAT_HTML.split("function renderWebSearchMessage(item){", 1)[1].split(
         "function detectDirectSearch", 1
     )[0]
@@ -156,13 +209,27 @@ def test_chat_ui_uses_streaming_fetch_and_decodes_ndjson_heartbeats():
 
 
 def test_chat_ui_renders_partial_assistant_text_before_stream_completion():
-    assert "liveDraft={role:\"assistant\",content:\"\",streaming:true}" in WEB_CHAT_HTML
     assert "onText(answer)" in WEB_CHAT_HTML
     assert "pendingLiveText=partial" in WEB_CHAT_HTML
     assert "requestAnimationFrame(paintLiveText)" in WEB_CHAT_HTML
     assert 'row.dataset.messageIndex=String(index)' in WEB_CHAT_HTML
     assert 'txt.classList.add("stream-live")' in WEB_CHAT_HTML
-    assert "if(busy&&!c.messages.some(x=>x.streaming))" in WEB_CHAT_HTML
+    assert "if(busy&&activeRequestConversationId===c.id&&!c.messages.some(x=>x.streaming))" in WEB_CHAT_HTML
+
+
+def test_chat_ui_mounts_live_draft_before_network_wait_and_uses_stable_message_identity():
+    request_messages = WEB_CHAT_HTML.index("const requestMessages=c.messages.filter")
+    live_draft = WEB_CHAT_HTML.index(
+        'liveDraft={role:"assistant",content:"",streaming:true,streamId:id()}', request_messages
+    )
+    network_request = WEB_CHAT_HTML.index('const r=await fetch("/api/chat"', live_draft)
+    assert request_messages < live_draft < network_request
+    assert "messages:requestMessages" in WEB_CHAT_HTML
+    assert "row.dataset.messageId=String(x.streamId)" in WEB_CHAT_HTML
+    assert "if(active!==c.id)return" in WEB_CHAT_HTML
+    assert "data-message-id" in WEB_CHAT_HTML
+    assert 'let row=$("messages").querySelector(\'[data-message-id="\'+liveDraft.streamId+\'"]\');let target=row&&row.querySelector(".text")' in WEB_CHAT_HTML
+    assert 'if(!target){render();row=$("messages").querySelector(\'[data-message-id="\'+liveDraft.streamId+\'"]\');target=row&&row.querySelector(".text")}' in WEB_CHAT_HTML
 
 
 def test_embedded_webchat_javascript_parses_when_node_is_available(tmp_path):
@@ -250,6 +317,7 @@ def test_ai_stop_waits_for_server_cancellation_ack_instead_of_aborting_chat_fetc
     start = WEB_CHAT_HTML.index("async function stopGeneration(){")
     end = WEB_CHAT_HTML.index("function toggleSidebar()", start)
     stop_handler = WEB_CHAT_HTML[start:end]
+    assert 'if(!busy||!activeRequestId||activeRequestConversationId!==active)return;' in stop_handler
     assert 'if(busyLabel==="SEARCH"){stopAccepted=true;if(requestController)requestController.abort();return}' in stop_handler
     assert 'data.accepted===true||data.cancelled===true' in stop_handler
     assert "requestController.abort()" not in stop_handler[stop_handler.index('fetch("/api/cancel"'):]
@@ -261,7 +329,8 @@ def test_wikipedia_queries_are_direct_searches_and_excluded_from_ai_prompts():
     assert 'if(direct){' in WEB_CHAT_HTML
     assert 'fetch("/api/web-search?"' in WEB_CHAT_HTML
     assert 'fetch("/api/chat"' in WEB_CHAT_HTML
-    assert 'messages:c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert 'const requestMessages=c.messages.filter(m=>(m.role==="user"&&!m.directSearch)||m.role==="assistant").map' in WEB_CHAT_HTML
+    assert "messages:requestMessages" in WEB_CHAT_HTML
 
 
 def test_direct_search_classifier_routes_web_wikipedia_audio_images_video_and_games_without_ai(tmp_path):
@@ -469,11 +538,71 @@ def test_webchat_supports_reviewed_only_memory_and_promoting_records():
 
 
 
-def test_chat_discloses_when_saved_knowledge_was_used():
+def test_settings_show_answer_orchestration_catalogue_stats():
+    assert 'id="answerOrchestrationStats"' in WEB_CHAT_HTML
+    assert 'fetch("/api/answer-orchestration"' in WEB_CHAT_HTML
+    assert "refreshAnswerOrchestrationStats()" in WEB_CHAT_HTML
+    assert "theoretical combinations" in WEB_CHAT_HTML
+    assert "info.workflow_blueprints" in WEB_CHAT_HTML
+    assert "info.workflow_stages" in WEB_CHAT_HTML
+    assert "info.scenarios_recorded" in WEB_CHAT_HTML
+    assert "coordinator.average_latency_ms" in WEB_CHAT_HTML
+    assert "coordinator.p95_latency_ms" in WEB_CHAT_HTML
+    assert "Question families and variations flagged for human review" in WEB_CHAT_HTML
+    assert "Variation combinations to evaluate" in WEB_CHAT_HTML
+
+
+def test_answer_coordinator_web_search_toggle_is_sent_to_native_chat():
+    assert 'id="autoWebSearch" type="checkbox" checked' in WEB_CHAT_HTML
+    assert "auto_web_search:prefs.autoWebSearch!==false" in WEB_CHAT_HTML
+    assert 'prefs.autoWebSearch=$("autoWebSearch").checked' in WEB_CHAT_HTML
+    assert "SIFO may search public sources when evidence is insufficient." in WEB_CHAT_HTML
+
+
+def test_settings_show_question_families_flagged_for_human_review():
+    assert 'id="answerOrchestrationReview"' in WEB_CHAT_HTML
+    assert "coordinator.review_queue" in WEB_CHAT_HTML
+    assert "coordinator.variation_review_queue" in WEB_CHAT_HTML
+    assert "Question families and variations flagged for human review" in WEB_CHAT_HTML
+    assert "Variation combinations to evaluate" in WEB_CHAT_HTML
+    assert "Number(item.needs_work||0)+" in WEB_CHAT_HTML
+    assert "Number(item.rated||0)+" in WEB_CHAT_HTML
+    assert 'reasonLine.textContent="Feedback reasons · "+tagSummary' in WEB_CHAT_HTML
+
+
+def test_answer_coordinator_sources_feedback_and_decision_are_rendered():
+    assert "x.coordinator&&x.coordinator.decision" in WEB_CHAT_HTML
+    assert "x.coordinator.plan_steps" in WEB_CHAT_HTML
+    assert "Coordinator · " in WEB_CHAT_HTML
+    assert 'strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label)' in WEB_CHAT_HTML
+    assert 'x.answerOrchestration.scenario_id' in WEB_CHAT_HTML
+    assert 'x.coordinator.scenario_id' in WEB_CHAT_HTML
+    assert "x.webSources" in WEB_CHAT_HTML
+    assert 'fetch("/api/answer-orchestration/feedback"' in WEB_CHAT_HTML
+    assert "body:JSON.stringify({route_id:x.answerOrchestration.route_id,outcome,tag})" in WEB_CHAT_HTML
+    assert '["accuracy","Accuracy"]' in WEB_CHAT_HTML
+    assert "answer-feedback-reason" in WEB_CHAT_HTML
+    assert 'x.answerFeedback=outcome' in WEB_CHAT_HTML
+    assert "feedbackStats.needs_work" in WEB_CHAT_HTML
+
+
+def test_chat_discloses_answer_strategy_and_saved_knowledge_sources():
+    assert "answer-strategy-note" in WEB_CHAT_HTML
+    assert 'strategy.textContent="Answer strategy · "+String(x.answerOrchestration.label)' in WEB_CHAT_HTML
+    assert 'liveDraft.answerOrchestration=data.sifo?.answer_orchestration||null' in WEB_CHAT_HTML
+    assert 'liveDraft.answerVerification=data.sifo?.answer_verification||null' in WEB_CHAT_HTML
+    assert "Citation integrity check" in WEB_CHAT_HTML
+    assert "factual truth is not certified" in WEB_CHAT_HTML
     assert "memory-source-note" in WEB_CHAT_HTML
-    assert 'note.textContent="Saved knowledge used ("+x.memorySources.length+"): "' in WEB_CHAT_HTML
+    assert 'lead.textContent="Saved knowledge used ("+x.memorySources.length+"): "' in WEB_CHAT_HTML
+    assert 'link.href=safeUrl' in WEB_CHAT_HTML
+    assert 'link.rel="noopener noreferrer"' in WEB_CHAT_HTML
     assert "liveDraft.memorySources=Array.isArray(data.sifo?.memory_sources)?data.sifo.memory_sources:[]" in WEB_CHAT_HTML
 
+
+def test_streaming_chat_preserves_terminal_sifo_metadata():
+    assert "sifo:terminal.sifo||{}" in WEB_CHAT_HTML
+    assert "cancelled:Boolean(terminal.cancelled)" in WEB_CHAT_HTML
 
 
 def test_font_settings_use_installed_gnu_linux_families_and_allow_larger_text():
@@ -506,3 +635,36 @@ def test_web_chat_includes_many_named_color_themes():
     assert '<optgroup label="Pastel & nature">' in WEB_CHAT_HTML
     assert 'prefs.theme=$("theme").value' in WEB_CHAT_HTML
     assert 'savePrefs()' in WEB_CHAT_HTML
+
+
+def test_chat_stream_can_reset_a_buffered_draft_before_biography_retry():
+    assert "item.sifo&&item.sifo.reset_response===true" in WEB_CHAT_HTML
+    assert 'answer="";if(typeof onText==="function")onText(answer)' in WEB_CHAT_HTML
+
+
+def test_wikipro_right_aligned_toc_wrapper_is_rendered_as_safe_responsive_navigation():
+    assert "const navOpen=line.match(/^<nav" in WEB_CHAT_HTML
+    assert 'class="wikipro-toc" aria-label="Table of contents"' in WEB_CHAT_HTML
+    assert ".wikipro-toc{float:right" in WEB_CHAT_HTML
+    assert "@media(max-width:640px){.wikipro-toc{float:none" in WEB_CHAT_HTML
+
+
+def test_wikipro_contents_links_resolve_to_real_unicode_heading_ids():
+    assert r'text.replace(/\[([^\]]+)\]\(#([\p{L}\p{N}_-]+)\)/gu' in WEB_CHAT_HTML
+    assert 'const headingIds=new Set()' in WEB_CHAT_HTML
+    assert 'heading[2].normalize("NFKC").toLowerCase()' in WEB_CHAT_HTML
+    assert 'const anchor=level===2?' in WEB_CHAT_HTML
+
+
+def test_chat_ui_uses_explicit_sampler_defaults_and_request_context():
+    assert 'id="temp" type="number" min="0" max="2" step=".1" value="0"' in WEB_CHAT_HTML
+    assert 'id="repeatPenalty" type="number" min="1" max="2" step=".01" value="1.15"' in WEB_CHAT_HTML
+    assert 'id="contextTokens" type="number" min="1" max="32768" step="128" value="4096"' in WEB_CHAT_HTML
+    assert 'id="tokens" type="number" min="1" max="1024" step="16" value="512"' in WEB_CHAT_HTML
+    assert 'temperature:0,repeatPenalty:1.15,contextTokens:4096' in WEB_CHAT_HTML
+    assert 'repeat_penalty:Math.max(1,Math.min(2' in WEB_CHAT_HTML
+    assert 'num_ctx:Math.max(1,Math.min(32768' in WEB_CHAT_HTML
+    assert 'temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0))' in WEB_CHAT_HTML
+    assert 'Number($("temp").value)||.7' not in WEB_CHAT_HTML
+    assert 'Number($("repeatPenalty").value)||' not in WEB_CHAT_HTML
+    assert 'generationProfileVersion!==2' in WEB_CHAT_HTML

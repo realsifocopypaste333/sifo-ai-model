@@ -86,6 +86,8 @@ Current bounds:
 
 The browser currently fixes its model identifier to sifo/olmo3:stage4. There is no model picker in Settings. The token control limits newly generated tokens; it is not a context-window selector.
 
+For native /api/chat, the browser conversation_id is passed to the executor as a session key. SIFO retains only the exact token prefix already represented in the session KV cache and pre-fills the new suffix. A token mismatch, prompt compaction, missing session, or cache eviction safely falls back to a fresh prefill. The cache is process-local and bounded by SIFO_SESSION_KV_CACHE_MIB (default 256 MiB) and SIFO_SESSION_KV_CACHE_MAX_SESSIONS (default 8). Least-recently-used inactive sessions are evicted first; an active session larger than the byte budget is discarded after the current response. This cache holds transient KV state, not model weights or persistent conversation records.
+
 ### Known zero-temperature discrepancy
 
 The request builder uses an expression equivalent to Number(input) || 0.7. Since JavaScript treats numeric zero as falsy, entering 0.0 causes the request to carry 0.7. The HTML input allows zero, but the request path does not preserve it. Fix this with a regression test before documenting exact-zero support as working.
@@ -112,9 +114,9 @@ See [Continuous Learning and Knowledge Memory](CONTINUOUS-LEARNING-KNOWLEDGE-MEM
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | Native HTTP bind address |
 | SIFO_PORT | 11435 | Native HTTP port |
-| SIFO_BACKEND | auto | Accepted: auto, cpu, vulkan |
+| SIFO_BACKEND | vulkan | Accepted: vulkan only; `auto` and `cpu` are unsupported for model inference |
 | SIFO_START_TIMEOUT | 120 | Positive integer; HTTP readiness wait |
-| SIFO_REQUIRE_VULKAN | 0 | Installer preflight; 1 makes a failed hardware Vulkan probe fatal |
+| SIFO_REQUIRE_VULKAN | 0 | Legacy installer preflight flag; it does not enable a CPU inference fallback and must not be used to weaken the Vulkan-required runtime policy |
 
 These settings are independent of browser localStorage. The service binds to loopback by default. Do not enable public-interface binding without a deliberate network-security design.
 

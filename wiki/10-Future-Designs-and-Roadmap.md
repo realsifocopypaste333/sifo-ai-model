@@ -1,5 +1,7 @@
 # Future Designs and Roadmap
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 SIFO's long-term vision is larger than a single chat model. The project aims to become a local-first AI platform with a unified model lifecycle, SQLite-backed storage and orchestration, and native execution adapters for many model architectures.
 
 This page separates that vision from the current implementation.
@@ -8,7 +10,7 @@ This page separates that vision from the current implementation.
 
 The active branch is centred on:
 - SQLite-backed OLMo 3 model storage;
-- a SIFO-native OLMo 3 CPU generation path and full-checkpoint acceptance workflow;
+- a SIFO-native OLMo 3 CPU correctness/reference path and full-checkpoint acceptance workflow;
 - limited Vulkan acceleration for dense matrix multiplication;
 - SQLite-Git orchestration for typed, persisted repository actions;
 - a SIFO-owned local service and browser chat;
@@ -28,7 +30,7 @@ The long-term goal is to make supported models follow one SIFO-managed lifecycle
 4. Convert the model into a versioned SIFO manifest and SQLite-managed tensor store.
 5. Verify hashes, inventory and stored data before marking the model available.
 6. Select a native architecture/task adapter for execution.
-7. Test CPU and Vulkan implementations against trusted reference outputs.
+7. Use CPU as a correctness oracle and validate the mandatory Vulkan production path against trusted reference outputs.
 8. Publish a truthful compatibility level and measured resource profile.
 
 The goal is not to force every model into one identical neural-network graph. Storage, metadata, provenance and orchestration can share common contracts while each architecture keeps the operators and processor logic it actually needs.
@@ -66,7 +68,7 @@ The first attachment foundation is now implemented: multi-file upload, drag-and-
 
 ## Completing the native runtime
 
-The current Vulkan implementation accelerates dense matrix multiplication only. The longer-term runtime needs complete, correct and tested operator coverage, including attention, positional encoding, normalization, MLP operations, KV-cache management and the other operations required by each selected architecture.
+Vulkan is the required production inference backend whenever a compatible physical GPU exists; the CPU graph is a reference and no-compatible-GPU fallback only. The current Vulkan operator coverage and GPU residency still need completion. The longer-term runtime needs complete, correct and tested operator coverage, including attention, positional encoding, normalization, MLP operations, KV-cache management and the other operations required by each selected architecture.
 
 Full Vulkan execution, operator parity, memory budgets, device selection and performance benchmarks remain engineering work.
 

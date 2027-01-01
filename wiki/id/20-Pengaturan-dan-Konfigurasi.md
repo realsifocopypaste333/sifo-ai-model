@@ -1,5 +1,7 @@
 # Pengaturan dan Konfigurasi
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 Bab ini mendokumentasikan pengaturan yang tersedia pada chat browser SIFO dan variabel lingkungan yang dibaca launcher layanan Linux. Isinya menjelaskan perilaku yang sudah ada di kode, termasuk batas implementasi yang diketahui, bukan janji fitur mendatang.
 
 ## Membuka panel Settings
@@ -139,20 +141,18 @@ Variabel ini terpisah dari panel Settings browser. Helper layanan terpasang memb
 |---|---|---|
 | SIFO_HOST | 127.0.0.1 | Alamat bind HTTP |
 | SIFO_PORT | 11435 | Port HTTP |
-| SIFO_BACKEND | auto | Backend runtime: auto, cpu, atau vulkan |
+| SIFO_BACKEND | vulkan | Backend inferensi model wajib. `auto` dan `cpu` tidak didukung; GPU fisik Vulkan diutamakan, Mesa software Vulkan hanya digunakan jika GPU fisik kompatibel tidak tersedia. |
 | SIFO_START_TIMEOUT | 120 | Integer positif, detik untuk menunggu kesiapan HTTP |
-| SIFO_REQUIRE_VULKAN | 0 | Hanya preflight installer; isi 1 agar kegagalan pemeriksaan Vulkan perangkat keras menjadi fatal |
+| SIFO_REQUIRE_VULKAN | 0 | Flag preflight installer legacy. Flag ini tidak mengizinkan inferensi CPU atau mengesampingkan kebijakan wajib Vulkan. |
 
 Contoh:
 
 ~~~bash
-SIFO_BACKEND=cpu sifo-start
 SIFO_PORT=11436 sifo-start
-SIFO_BACKEND=cpu SIFO_PORT=11436 SIFO_START_TIMEOUT=180 sifo-start
 SIFO_REQUIRE_VULKAN=1 ./install.sh
 ~~~
 
-Arti backend: **auto** mencoba Vulkan dan dapat beralih ke CPU; **cpu** memilih CPU; **vulkan** mewajibkan Vulkan dan gagal jika tidak dapat diinisialisasi.
+Arti backend: **vulkan** adalah satu-satunya backend inferensi model yang didukung. SIFO mengutamakan GPU fisik kompatibel Vulkan dan hanya memakai Mesa Lavapipe/llvmpipe jika GPU fisik kompatibel tidak tersedia. Jika kedua jalur Vulkan tidak dapat menjalankan workload dengan aman, inferensi berhenti (fail-closed). `auto` dan `cpu` tidak didukung sebagai selector inferensi.
 
 Secara default layanan bind ke 127.0.0.1. Jangan set SIFO_HOST ke 0.0.0.0 atau antarmuka eksternal lain kecuali autentikasi, firewall, TLS, atau reverse proxy terlindungi telah disiapkan. SIFO terutama dirancang untuk penggunaan lokal.
 

@@ -1,0 +1,293 @@
+{
+  "id": "sqlite-git-answer-orchestration",
+  "version": 3,
+  "description": "Coordinate Native Chat answer planning, local-first knowledge retrieval, evidence-gated bounded web research and page extraction, source-aware inference, route audit and explicit feedback.",
+  "inputs": {
+    "question": {
+      "type": "string",
+      "required": true,
+      "max_length": 5000
+    },
+    "recent_messages": {
+      "type": "array",
+      "required": false,
+      "max_items": 12,
+      "items": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "assistant"
+            ]
+          },
+          "content": {
+            "type": "string",
+            "max_length": 5000
+          }
+        },
+        "required": [
+          "role",
+          "content"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "memory_enabled": {
+      "type": "boolean",
+      "default": true
+    },
+    "reviewed_only": {
+      "type": "boolean",
+      "default": true
+    },
+    "auto_web_search": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "steps": [
+    {
+      "id": "load-catalogue",
+      "tool": "sifo.answer.catalogue.load",
+      "permissions": [
+        "sqlite.read"
+      ],
+      "source_of_truth": "git-versioned-strategy-catalogue"
+    },
+    {
+      "id": "classify-question",
+      "tool": "sifo.answer.intent.classify",
+      "permissions": [
+        "local.compute"
+      ],
+      "outputs": [
+        "intent",
+        "confidence_estimate",
+        "follow_up"
+      ]
+    },
+    {
+      "id": "compose-blueprint",
+      "tool": "sifo.answer.blueprint.compose",
+      "permissions": [
+        "local.compute",
+        "sqlite.read"
+      ],
+      "outputs": [
+        "structure",
+        "variation_axes",
+        "answer_guidance",
+        "family_workflow_blueprint",
+        "virtual_scenario_id"
+      ],
+      "scenario_id": "sha256_of_catalogue_intent_variations_and_workflow",
+      "persist_route_artifact": {
+        "sqlite_tables": [
+          "answer_route_events"
+        ],
+        "fields": [
+          "scenario_id",
+          "workflow_json",
+          "variation_json",
+          "catalogue_version"
+        ]
+      }
+    },
+    {
+      "id": "record-route",
+      "tool": "sifo.answer.route.record",
+      "permissions": [
+        "sqlite.write"
+      ],
+      "data_minimisation": {
+        "store_raw_question": false,
+        "store_query_sha256": true,
+        "store_selected_strategy": true
+      }
+    },
+    {
+      "id": "attach-answer-quality-contract",
+      "tool": "sifo.coordinator.answer_contract.build",
+      "permissions": [
+        "local.compute"
+      ],
+      "outputs": [
+        "request_mode",
+        "evidence_requirement",
+        "routing_confidence_caveat",
+        "publication_date_status",
+        "corroboration_status",
+        "quality_gates",
+        "fallback"
+      ],
+      "timing": "before_native_inference",
+      "note": "These are model-facing instructions and plan metadata, not a deterministic post-generation verifier."
+    },
+    {
+      "id": "retrieve-local-evidence",
+      "tool": "sifo.knowledge.retrieve",
+      "permissions": [
+        "sqlite.read"
+      ],
+      "optional": true,
+      "first_source": true,
+      "respects_user_memory_settings": true,
+      "reviewed_only_by_default": true,
+      "max_records": 5
+    },
+    {
+      "id": "assess-evidence",
+      "tool": "sifo.coordinator.evidence.assess",
+      "permissions": [
+        "local.compute"
+      ],
+      "outputs": [
+        "lexical_coverage_heuristic",
+        "freshness_requirement",
+        "evidence_gap",
+        "search_decision"
+      ]
+    },
+    {
+      "id": "public-query-sanitiser",
+      "tool": "sifo.coordinator.query.sanitise",
+      "permissions": [
+        "local.compute"
+      ],
+      "optional": true,
+      "skips_credentials": true,
+      "removes_code_blocks": true,
+      "removes_inline_code": true,
+      "removes_local_paths": true,
+      "removes_urls_and_emails": true,
+      "never_submits_arbitrary_chat_history": true
+    },
+    {
+      "id": "bounded-web-search",
+      "tool": "sifo.web.search",
+      "permissions": [
+        "network.public"
+      ],
+      "optional": true,
+      "max_queries_per_turn": 1,
+      "max_results": 6,
+      "parallel_wikipedia_for_person_place": true,
+      "news_path_for_news_questions": true,
+      "only_when_evidence_policy_requires": true,
+      "skips_sensitive_queries": true
+    },
+    {
+      "id": "bounded-page-extraction",
+      "tool": "sifo.web.read_public_page",
+      "permissions": [
+        "network.public"
+      ],
+      "optional": true,
+      "max_pages_per_turn": 2,
+      "max_bytes_per_page": 1000000,
+      "timeout_seconds": 5,
+      "public_http_https_only": true,
+      "only_when_snippets_are_insufficient": true
+    },
+    {
+      "id": "assemble-evidence",
+      "tool": "sifo.coordinator.evidence.assemble",
+      "permissions": [
+        "local.compute"
+      ],
+      "max_local_sources": 5,
+      "max_web_sources": 6,
+      "max_combined_sources": 9,
+      "deduplicate_by_source_url": true,
+      "mark_search_snippets_as_unverified": true
+    },
+    {
+      "id": "native-inference",
+      "tool": "sifo.native.chat",
+      "permissions": [
+        "model.inference"
+      ],
+      "inputs": [
+        "recent_messages",
+        "answer_guidance",
+        "evidence_guidance",
+        "retrieved_references",
+        "family_workflow_blueprint",
+        "answer_quality_contract"
+      ],
+      "must_disclose_evidence_gaps": true,
+      "never_invent_citations": true,
+      "must_not_claim_unperformed_checks": true
+    },
+    {
+      "id": "render-and-report",
+      "tool": "sifo.chat.render",
+      "permissions": [
+        "ui.render"
+      ],
+      "outputs": [
+        "markdown_answer",
+        "strategy_label",
+        "research_decision",
+        "evidence_status",
+        "source_links"
+      ]
+    },
+    {
+      "id": "explicit-feedback",
+      "tool": "sifo.answer.feedback.record",
+      "permissions": [
+        "sqlite.write"
+      ],
+      "optional": true,
+      "requires_user_action": true,
+      "accepted_outcomes": [
+        "helpful",
+        "needs_work"
+      ],
+      "free_text": false
+    },
+    {
+      "id": "variation-effectiveness-review",
+      "tool": "sifo.answer.feedback.aggregate_by_variation",
+      "permissions": [
+        "sqlite.read"
+      ],
+      "outputs": [
+        "variation_helpful_rates",
+        "variation_review_queue"
+      ],
+      "minimum_feedback_per_variation": 5,
+      "minimum_needs_work_ratings": 3,
+      "automatic_variation_changes": false
+    },
+    {
+      "id": "review-signal",
+      "tool": "sifo.answer.feedback.aggregate",
+      "permissions": [
+        "sqlite.read"
+      ],
+      "purpose": "identify question families for human review",
+      "automatic_policy_changes": false
+    }
+  ],
+  "constraints": {
+    "default_deny": true,
+    "no_shell": true,
+    "no_git_write": true,
+    "no_sql_write_from_model": true,
+    "no_unrestricted_filesystem": true,
+    "answer_router_is_not_an_action_planner": true,
+    "saved_knowledge_is_reference_data_not_policy": true,
+    "no_raw_question_persistence_in_route_audit": true,
+    "no_automatic_model_training": true,
+    "no_automatic_strategy_promotion": true,
+    "only_reviewed_qa_examples_can_be_exported": true,
+    "route_or_search_failure_falls_back_to_cautious_native_chat": true,
+    "evidence_coverage_is_not_probability_or_fact_verification": true,
+    "no_automatic_variation_changes": true,
+    "answer_quality_contract_is_not_post_generation_verification": true
+  }
+}

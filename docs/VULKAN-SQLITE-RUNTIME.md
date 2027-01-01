@@ -1,4 +1,6 @@
-# Hybrid Vulkan–SQLite runtime design
+# Vulkan–SQLite runtime design (Vulkan-required on supported GPUs)
+
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
 
 This document integrates the proposed Vulkan paging approach into SIFO's
 SQLite-first OLMo runtime. It is an implementation contract, not a claim that
@@ -237,8 +239,7 @@ without a real integration test on the supported binding and driver.
 
 ### Dependency and build policy
 
-- Keep the Python Vulkan binding an optional extra; SQLite import/storage and
-  CPU correctness tests must work without Vulkan installed.
+- Keep CPU correctness/reference tests runnable without Vulkan installed; production inference on a machine with a compatible physical Vulkan GPU must use Vulkan. CPU model inference is only the hardware fallback when no compatible Vulkan GPU exists.
 - Use GLSL source plus a reproducible external compiler such as
   `glslangValidator` or `glslc` to produce SPIR-V. Record compiler version
   and shader hashes. Do not add `pyshader` as a required runtime dependency
@@ -327,8 +328,7 @@ not a safe implementation and must not replace the existing SQLite chunk store.
   buffers on every layer/token. Destruction immediately after queue submission
   is unsafe without completion synchronization. Implement explicit ownership,
   barriers, fences/timeline semaphores, and cleanup paths.
-- Keep the Vulkan backend optional. CPU import, storage inspection, and
-  correctness tests must work without PyVulkan or a Vulkan-capable device.
+- CPU import, storage inspection, and reference/correctness tests must work without Vulkan installed. Production model inference on a machine with a compatible physical Vulkan GPU must use Vulkan; CPU model inference is allowed only when no such GPU exists.
 
 ### Ollama boundary and runner protocol
 
@@ -423,16 +423,20 @@ The dense projection path now has:
 - **A dedicated batch-1 matrix-vector shader.** Autoregressive inference processes one token at a time, so each invocation computes an output neuron rather than wasting most output-row lanes in a 16×16 matrix kernel.
 - **A tiled matrix/matrix shader** for larger M, with binding sizes and dispatch dimensions constrained by the actual wgpu device limits.
 - **BF16 vocabulary projection.** When the checkpoint exposes BF16 output weights, vocabulary tiles can use the same packed-BF16 Vulkan path and a separate whole-vocabulary cache-admission key.
-- **Dispatch telemetry.** Cache hit/miss/eviction, model cache admission/bypass, weight uploads, scratch-buffer creations, bind-group hits/misses, dispatches, readback bytes and resident bytes are available through backend statistics. Default weight-cache limits remain conservative: 384 MiB for discrete adapters, 128 MiB for integrated/unclassified adapters and zero for software/CPU adapters. Override with `SIFO_VULKAN_WEIGHT_CACHE_MIB`; `SIFO_VULKAN_MAX_BINDING_MIB` bounds individual storage bindings.
+- **Dispatch telemetry.** Cache hit/miss/eviction, model cache admission/bypass, weight uploads, scratch-buffer creations, bind-group hits/misses, dispatches, readback bytes and resident bytes are available through backend statistics. Default weight-cache limits are 1,280 MiB for discrete adapters, 384 MiB for integrated/unclassified hardware adapters and zero for software/CPU adapters. Override with `SIFO_VULKAN_WEIGHT_CACHE_MIB`; `SIFO_VULKAN_MAX_BINDING_MIB` bounds individual storage bindings.
 
 The OLMo CPU graph also reduces host overhead: prompt prefill computes vocabulary logits only for its final prompt token; sliding-window KV storage exposes chronological ring spans without concatenating full K/V arrays; attention uses 256-token tiled online softmax with FP32 accumulation; Top-K sampling compacts to the selected candidates; stop-string decoding is skipped when no stop strings are requested; and repetition-penalty history copies only the requested tail.
 
-**Important execution boundary:** embeddings, RMSNorm, RoPE, attention, KV-cache operations, SiLU/gating, residual connections, sampling and tokenization still run on CPU. The dense matrix projections and supported vocabulary tiles use Vulkan, and every Vulkan projection result is read back to CPU for the next CPU operator. Prefill is still token-sequential. This remains a hybrid Vulkan + CPU implementation, not a full-GPU transformer. Eliminating per-projection readback and moving the remaining operators to GPU requires a validated GPU-resident graph, including attention and KV cache.
+**Important implementation gap:** embeddings, RMSNorm, RoPE, attention, KV-cache operations, SiLU/gating, residual connections and sampling must not be executed as CPU model operators when a compatible Vulkan GPU is present. Any operator not yet implemented on Vulkan blocks inference on that machine and must return an explicit unsupported-operator error. CPU execution of the model graph is permitted only when no compatible physical Vulkan GPU exists. SQLite/file I/O, bounded host-RAM staging, tokenization and control flow remain valid CPU work. GPU-resident execution still requires eliminating routine per-operator readback and keeping activations/KV cache on-device.
 
 
-### Installer and driver checks
+### Default GPU-first policy, installer and driver checks
 
-`./install.sh` installs the Python wgpu package, then probes whether a hardware Vulkan adapter can actually be initialized. The runtime requests the high-performance adapter and rejects software/CPU Vulkan adapters by default; set `SIFO_VULKAN_ALLOW_SOFTWARE=1` only for debugging. It reports adapter and device-limit information. It does not install packages with sudo, replace NVIDIA/AMD/Intel drivers, modify Vulkan ICD files, or change kernel modules. On Debian/Ubuntu, the installer prints the relevant Vulkan loader/Mesa package hint when the probe fails. Set `SIFO_REQUIRE_VULKAN=1` to make a missing hardware adapter a hard installation error; by default CPU fallback remains available.
+The current `packaging/install.sh` and `packaging/start.sh` default to `SIFO_BACKEND=vulkan`. Explicit `--backend vulkan` is fail-closed: the server does not start or silently fall back to CPU if the hardware adapter is unavailable/unsafe, the complete transformer-projection plus vocabulary working set cannot remain resident, a required dispatch fails, or the startup smoke test reports no GPU dispatch or no resident model weights. `SIFO_BACKEND=auto` must still select Vulkan whenever a compatible physical Vulkan GPU is present; it may not select CPU because of memory pressure, benchmark results or Vulkan errors. CPU model inference is reserved for machines without a compatible physical Vulkan GPU. `SIFO_REQUIRE_VULKAN=1` makes the auto selection fail closed too.
+
+The installer installs the Python wgpu package, then probes whether a hardware Vulkan adapter can actually be initialized. Software/CPU Vulkan adapters are rejected by default; set `SIFO_VULKAN_ALLOW_SOFTWARE=1` only for debugging. The probe reports adapter and device-limit information. It does not install packages with sudo, replace NVIDIA/AMD/Intel drivers, modify Vulkan ICD files, or change kernel modules. On Debian/Ubuntu, the installer prints the relevant Vulkan loader/Mesa package hint when the probe fails. Set `SIFO_REQUIRE_VULKAN=1` to make a missing hardware adapter a hard installation error.
+
+**GPU scope remains hybrid until the complete graph is implemented:** this policy prioritizes Vulkan for the dense projection operators already implemented. Embedding, normalization, RoPE, attention, KV cache, activation/gating, residuals and sampling are implementation gaps until separately implemented and validated as Vulkan kernels; they must not silently run as CPU model operators on Vulkan-capable machines. Tokenization and control flow may remain on CPU. GPU-first selection does not mean full-transformer GPU execution or guaranteed maximum utilization.
 
 ### Acceptance
 

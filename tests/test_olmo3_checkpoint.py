@@ -35,6 +35,7 @@ def test_olmo3_checkpoint_adapter_exposes_model_metadata_and_layers(tmp_path):
         "qk_norm_mode": "full_projection", "rms_norm_eps": 1e-6,
     }))
     (source / "tokenizer.json").write_text('{"version":"1.0","truncation":null,"padding":null,"added_tokens":[],"normalizer":null,"pre_tokenizer":null,"post_processor":null,"decoder":null,"model":{"type":"WordLevel","vocab":{"hello":0,"[UNK]":1},"unk_token":"[UNK]"}}')
+    (source / "tokenizer_config.json").write_text("{}")
     safetensors.save_file({
         f"model.layers.{index}.self_attn.q_proj.weight": np.ones((8, 8), dtype=np.float16)
         for index in range(16)
@@ -54,12 +55,12 @@ def test_olmo3_checkpoint_adapter_exposes_model_metadata_and_layers(tmp_path):
     assert report["ok"] is True
     assert report["database_integrity"]["ok"] is True
     assert report["database_integrity"]["foreign_key_violations"] == 0
-    assert report["verified_tensor_count"] == 18
-    assert report["verified_storage_entry_count"] == 18
+    assert report["verified_tensor_count"] == 19
+    assert report["verified_storage_entry_count"] == 19
     assert report["source_weight_tensor_count"] == 16
     assert report["verified_upstream_sha256sum_count"] == 0
-    assert report["verified_asset_count"] == 2
-    assert report["source_file_count"] == 3
+    assert report["verified_asset_count"] == 3
+    assert report["source_file_count"] == 4
     assert report["layer_tensor_counts"]["15"] == 1
     assert report["tokenizer_vocab_size"] > 0
 
@@ -85,8 +86,8 @@ def test_olmo3_checkpoint_adapter_exposes_model_metadata_and_layers(tmp_path):
     )
     repeated_report = SQLiteOLMo3Checkpoint(store).verify_integrity()
     assert repeated_report["ok"] is True
-    assert repeated_report["verified_tensor_count"] == 20
-    assert repeated_report["verified_asset_count"] == 2
+    assert repeated_report["verified_tensor_count"] == 21
+    assert repeated_report["verified_asset_count"] == 3
 
 
 def test_olmo3_checkpoint_integrity_detects_corrupted_tensor(tmp_path):
@@ -105,6 +106,7 @@ def test_olmo3_checkpoint_integrity_detects_corrupted_tensor(tmp_path):
         "qk_norm_mode": "full_projection", "rms_norm_eps": 1e-6,
     }))
     (source / "tokenizer.json").write_text('{"version":"1.0","truncation":null,"padding":null,"added_tokens":[],"normalizer":null,"pre_tokenizer":null,"post_processor":null,"decoder":null,"model":{"type":"WordLevel","vocab":{"hello":0},"unk_token":"[UNK]"}}')
+    (source / "tokenizer_config.json").write_text("{}")
     safetensors.save_file({
         f"model.layers.{index}.self_attn.q_proj.weight": np.ones((8, 8), dtype=np.float16)
         for index in range(16)
@@ -138,6 +140,7 @@ def test_olmo3_checkpoint_reads_bounded_tensor_row_ranges(tmp_path):
     }
     (source / "config.json").write_text(json.dumps(config))
     (source / "tokenizer.json").write_text('{"model": {}}')
+    (source / "tokenizer_config.json").write_text("{}")
     safetensors.save_file({
         f"model.layers.{index}.self_attn.q_proj.weight": np.ones((8, 8), dtype=np.float16)
         for index in range(16)
@@ -150,10 +153,23 @@ def test_olmo3_checkpoint_reads_bounded_tensor_row_ranges(tmp_path):
         dtype="F16", shape=matrix.shape, compression=False,
     )
     checkpoint = SQLiteOLMo3Checkpoint(store)
+    metadata_reads = []
+    original_tensor_info = store.tensor_info
+
+    def counted_tensor_info(model_id, tensor_name):
+        metadata_reads.append((model_id, tensor_name))
+        return original_tensor_info(model_id, tensor_name)
+
+    store.tensor_info = counted_tensor_info
     result = checkpoint.tensor_array_range(
         "fixture.matrix", 2, 5, output_dtype="float32", max_bytes=128,
     )
+    repeated = checkpoint.tensor_array_range(
+        "fixture.matrix", 1, 3, output_dtype="float32", max_bytes=128,
+    )
     np.testing.assert_array_equal(result, matrix[2:5].astype(np.float32))
+    np.testing.assert_array_equal(repeated, matrix[1:3].astype(np.float32))
+    assert metadata_reads == [("olmo3-1b-stage4-instruct", "fixture.matrix")]
     with pytest.raises(Exception, match="max_bytes"):
         checkpoint.tensor_array_range("fixture.matrix", 0, 6, max_bytes=16)
 

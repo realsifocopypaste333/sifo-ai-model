@@ -1,12 +1,14 @@
 # Rancangan Masa Depan dan Peta Jalan
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 Visi jangka panjang SIFO lebih luas daripada satu model chat. Proyek ini bertujuan menjadi platform AI local-first dengan siklus hidup model terpadu, penyimpanan dan orkestrasi berbasis SQLite, serta adapter eksekusi native untuk berbagai arsitektur model.
 
 Halaman ini memisahkan visi tersebut dari implementasi saat ini.
 
 ## Fondasi yang sedang dibangun
 
-Branch aktif berfokus pada penyimpanan model OLMo 3 berbasis SQLite, jalur generasi CPU OLMo 3 native SIFO dan alur penerimaan full-checkpoint, akselerasi Vulkan terbatas untuk perkalian matriks padat, orkestrasi SQLite-Git untuk tindakan repositori bertipe dan persisten, layanan lokal dan browser chat milik SIFO, pencarian langsung web/berita/gambar/video/audio, antarmuka klien kompatibel Ollama yang eksperimental, serta impor/ekspor .sifomodel portabel.
+Branch aktif berfokus pada penyimpanan model OLMo 3 berbasis SQLite, jalur referensi/kebenaran CPU OLMo 3 native SIFO dan alur penerimaan full-checkpoint, akselerasi Vulkan terbatas untuk perkalian matriks padat, orkestrasi SQLite-Git untuk tindakan repositori bertipe dan persisten, layanan lokal dan browser chat milik SIFO, pencarian langsung web/berita/gambar/video/audio, antarmuka klien kompatibel Ollama yang eksperimental, serta impor/ekspor .sifomodel portabel.
 
 Jalur inferensi OLMo 3 native tidak membutuhkan daemon Ollama standar atau llama.cpp. Opsi perencanaan berbasis model pada modul orkestrasi merupakan adapter kompatibel Ollama yang opsional dan terpisah; lihat [Orkestrasi SQLite-Git](15-Orkestrasi-SQLite-Git.md).
 
@@ -19,7 +21,7 @@ Tujuan jangka panjangnya adalah membuat model yang didukung mengikuti siklus hid
 4. Mengonversi model menjadi manifes SIFO berversi serta penyimpanan tensor SQLite.
 5. Memverifikasi hash, inventaris, dan data tersimpan sebelum model ditandai tersedia.
 6. Memilih adapter arsitektur/tugas native untuk eksekusi.
-7. Menguji implementasi CPU dan Vulkan terhadap keluaran referensi tepercaya.
+7. Gunakan CPU sebagai oracle kebenaran dan validasi jalur produksi Vulkan yang wajib terhadap keluaran referensi tepercaya.
 8. Menerbitkan tingkat kompatibilitas yang jujur dan profil sumber daya terukur.
 
 Tujuannya bukan memaksa semua model menjadi graf jaringan saraf yang identik. Penyimpanan, metadata, asal-usul, dan orkestrasi dapat berbagi kontrak umum, sedangkan tiap arsitektur tetap memiliki operator dan logika prosesor yang dibutuhkannya.
@@ -40,7 +42,7 @@ Fondasi lampiran awal sudah tersedia: unggah banyak file, drag-and-drop, API ung
 
 ## Menyelesaikan runtime native
 
-Implementasi Vulkan saat ini hanya mempercepat perkalian matriks padat. Runtime jangka panjang membutuhkan cakupan operator lengkap, benar, dan teruji, termasuk attention, positional encoding, normalisasi, operasi MLP, pengelolaan KV-cache, serta operasi lain yang dibutuhkan tiap arsitektur. Eksekusi Vulkan penuh, parity operator, anggaran memori, pemilihan perangkat, dan benchmark masih menjadi pekerjaan rekayasa.
+Vulkan adalah backend inferensi produksi yang wajib ketika GPU fisik kompatibel tersedia; graf CPU hanya untuk referensi dan fallback jika GPU kompatibel tidak ada. Cakupan operator Vulkan dan residensi GPU masih harus diselesaikan. Runtime jangka panjang membutuhkan cakupan operator lengkap, benar, dan teruji, termasuk attention, positional encoding, normalisasi, operasi MLP, pengelolaan KV-cache, serta operasi lain yang dibutuhkan tiap arsitektur. Eksekusi Vulkan penuh, parity operator, anggaran memori, pemilihan perangkat, dan benchmark masih menjadi pekerjaan rekayasa.
 
 ## Perencana orkestrasi yang sepenuhnya native SIFO
 
@@ -60,7 +62,7 @@ Desain skill/plugin menjelaskan paket kemampuan berversi dengan manifes, input/o
 
 ## Apa arti dukungan model yang nyata?
 
-Model seharusnya melewati tingkat kompatibilitas eksplisit: diperiksa, dapat diimpor, penyimpanan terverifikasi, dapat dieksekusi di CPU, dapat dieksekusi di Vulkan, siap API, dan terkualifikasi untuk produksi.
+Model seharusnya melewati tingkat kompatibilitas eksplisit: diperiksa, dapat diimpor, penyimpanan terverifikasi, dapat diuji dengan referensi CPU, dapat dieksekusi di Vulkan, siap API, dan terkualifikasi untuk produksi.
 
 Model tidak boleh dipasarkan sebagai dapat dijalankan hanya karena checkpoint dapat diunduh atau tensor dapat dimasukkan ke SQLite. Importer, graf eksekusi native, kebenaran keluaran, profil sumber daya, dan perilaku kegagalan semuanya membutuhkan bukti.
 

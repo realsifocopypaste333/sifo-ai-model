@@ -1,5 +1,7 @@
 # Project Overview
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## What is SIFO?
 
 **SIFO is an experimental local-first AI platform designed to own the model lifecycle.** Instead of only presenting a chat interface in front of a separate inference server, SIFO is building its own model storage, orchestration and native execution path.
@@ -35,7 +37,7 @@ SQLite supplies structured model data and durable orchestration state. The nativ
 ## The advantages SIFO is pursuing
 
 1. **A model store, not only a chat database.** SQLite holds model tensors, metadata, tokenizer/configuration assets and integrity information.
-2. **Native execution.** The current OLMo 3 runtime reads its model from SQLite and runs through SIFO's own CPU graph. It does not depend on the stock Ollama daemon or llama.cpp for native inference.
+2. **Native execution.** The current OLMo 3 runtime reads model data from SQLite and must use Vulkan for production model inference whenever a compatible physical Vulkan GPU exists. CPU is retained as a correctness reference and as a hardware fallback only when no compatible Vulkan GPU is present. It does not depend on the stock Ollama daemon or llama.cpp for native inference.
 3. **Durable orchestration.** SQLite persists plans, task states, results and audit events while Git performs scoped repository actions.
 4. **Controlled operations.** Typed actions are validated; database inspection is read-only; repository writes require explicit approval.
 5. **A path beyond one model.** The Universal Model Factory design aims to add more model families through dedicated import and architecture adapters, rather than treating all model architectures as interchangeable.
@@ -49,8 +51,8 @@ See [Why SIFO Is Different](14-Why-SIFO-Is-Different.md) for a detailed explanat
 | Local AI chat | Browser interface served by SIFO's local HTTP process. |
 | Generation controls | Browser settings for temperature, top-p and maximum new tokens (1–1,024). |
 | SQLite model store | Model tensors, assets, metadata and integrity records are stored in SQLite for the selected reference model. |
-| Native CPU generation | SIFO-owned OLMo 3 CPU generation path with a repository acceptance workflow. |
-| Vulkan compute | Dense matrix multiplication acceleration; the complete OLMo 3 graph is not yet GPU-executed. |
+| Native model inference | Vulkan is mandatory on compatible physical GPUs; CPU model inference is allowed only when no compatible physical Vulkan GPU exists. |
+| Vulkan compute | Model operators must execute through Vulkan on compatible GPUs. Unsupported operators, allocation failures and dispatch errors stop inference; they never trigger CPU model-inference fallback. Full device residency remains in progress. |
 | SQLite-Git orchestration | Persistent run/task/audit records and validated Git/SQLite actions. |
 | Direct web and news search | Search is handled by external providers separately from the model prompt. |
 | Wikipedia lookup | English and Indonesian MediaWiki search API alongside web search. |
@@ -65,7 +67,7 @@ External search requires internet access. Provider availability, rate limits, re
 
 ## What SIFO does not promise yet
 
-- Full GPU inference across every OLMo 3 operator.
+- A fully device-resident transformer/KV-cache or completed end-to-end Vulkan graph; these remain explicit engineering acceptance gates.
 - A verified minimum RAM/VRAM requirement or universal performance guarantee.
 - Production-grade multi-user hosting or public-internet deployment.
 - Full Ollama API compatibility.

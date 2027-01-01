@@ -137,3 +137,34 @@ The current repository includes the SQLite-Git orchestration subsystem, determin
 The optional model-generated planner currently uses an Ollama-compatible endpoint when explicitly selected. It is not yet a fully SIFO-native model planner. This status is separate from native OLMo 3 inference, which has its own SQLite-backed CPU execution path.
 
 The complete federated database/repository coordinator and production Model Council described in future architecture documents are not implemented as a complete production subsystem.
+
+## Answer orchestration for Native Chat
+
+The repository also contains a separate SQLite-backed answer orchestrator. It classifies user questions into response families (person, place, cause, programming, troubleshooting, how-to, comparison, recommendation, definition, summary, analysis, mathematics, translation, writing, creative, and general factual), then composes a versioned response blueprint.
+
+This answer subsystem is not the Git-action planner above. It does not create Git actions or execute shell commands. Git versions the strategy catalogue and response rules; SQLite stores the selected family, variation choices, confidence estimate, and route audit in the same local orchestration database using dedicated answer-prefixed tables. Raw question text is not written to route events; only a SHA-256 fingerprint is stored.
+
+The response catalogue is compositional rather than a directory of prewritten answers. Compatible axes such as depth, audience, tone, structure, examples, evidence style, reasoning lens, opening, ending, interaction, and language register create a theoretical design space exceeding 4.8 billion combinations in this version. This is an upper bound, not billions of hand-authored or individually validated templates. The router constrains options to the question family and the user's request.
+
+Native Chat receives the selected blueprint before inference. Saved Wiki/Wikipedia and document references continue to come from the separate Knowledge Memory retrieval feature; answer routing and source retrieval complement each other.
+
+The route summary is available through the local read-only endpoint `GET /api/answer-orchestration`. See [SIFO Answer Orchestration](ANSWER-ORCHESTRATION.md) for the taxonomy, SQLite schema, variation design, privacy model, and limitations.
+
+
+## Main answer coordinator: plan, retrieve, research, evaluate
+
+The existing Git-action planner and the Native Chat answer coordinator have different responsibilities. The Git-action planner proposes typed repository/database actions and gates writes through explicit approval. The answer coordinator manages the reasoning workflow for a normal chat response; it does not execute repository actions.
+
+The answer coordinator composes:
+- the Git-versioned Answer Orchestrator for question family, answer structure and response variations;
+- local SQLite Knowledge Memory as the first evidence source, respecting the user's reviewed-only preference;
+- the existing public-search adapters when current information is needed, external evidence is requested, or local coverage is weak;
+- the existing public-page reader for at most two bounded page extracts when snippets are insufficient;
+- Native OLMo 3 inference with a bounded, explicitly untrusted evidence block;
+- SQLite route/research audit and explicit user feedback.
+
+Automatic search is conditional. The coordinator makes at most one search query per turn by default; person/place requests can query Wikipedia and the web index in parallel. It retains at most six web results and five local references. Original-page reads are limited to two pages, 1 MB per page, and a five-second timeout. Code and troubleshooting queries remain local unless the user asks for fresh external documentation; credential-like requests are not sent to public search. Search snippets are never represented as fully read or verified pages.
+
+The coordinator records route IDs, a SHA-256 question fingerprint, search decisions, evidence coverage, page-read counts, feedback outcomes, latency and policy version. It does not store raw question text in the coordinator audit. Feedback signals can nominate a question family for human review, but they do not automatically rewrite the catalogue or retrain the model.
+
+A route failure, missing search provider, or page-read failure does not block native inference. The model receives instructions to disclose the evidence gap, use supported facts only, and ask for clarification when the missing evidence is essential. Evidence coverage is a lexical routing heuristic, not a calibrated truth score. See [Answer Orchestration](ANSWER-ORCHESTRATION.md) and [the reviewed learning pipeline](LEARNING-PIPELINE.md).

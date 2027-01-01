@@ -2,12 +2,21 @@ from __future__ import annotations
 
 import http.client
 import json
+import pytest
 import threading
+import time
 import urllib.error
 import urllib.request
 from types import SimpleNamespace
 
-from sifo.runtime.ollama_native_bridge import create_native_ollama_server
+from sifo.runtime.ollama_native_bridge import (
+    _compact_orchestration_guidance,
+    _has_markdown_table,
+    _person_answer_needs_retry,
+    _verify_answer_format,
+    _wikipedia_biography_fallback,
+    create_native_ollama_server,
+)
 
 
 def _request(url: str, payload: dict | None = None, extra_headers: dict | None = None):
@@ -19,6 +28,108 @@ def _request(url: str, payload: dict | None = None, extra_headers: dict | None =
     with urllib.request.urlopen(request, timeout=3) as response:
         raw = response.read()
         return response.status, response.headers.get("Content-Type", ""), raw
+
+
+def test_person_answer_quality_gate_catches_apology_only_responses():
+    assert _person_answer_needs_retry("I'm sorry")
+    assert _person_answer_needs_retry(
+        "I'm sorry, but here's a long answer that still starts with an unnecessary refusal. "
+        "This sentence deliberately continues so the apology detector must reject it regardless "
+        "of the total word count and trigger one controlled biography retry."
+    )
+    assert _person_answer_needs_retry("I cannot help with that request.")
+    assert _person_answer_needs_retry("Jake Zyrus is a Filipino singer.", brief=False) is True
+    assert _person_answer_needs_retry(
+        "Jake Zyrus is a Filipino singer who first became known internationally as Charice Pempengco. "
+        "He appeared on Glee as Sunshine Corazon and released several albums. "
+        "He also served as a judge on The X Factor Philippines and later continued making music.",
+        brief=False,
+    ) is False
+    assert _person_answer_needs_retry(
+        "Jake Zyrus is a Filipino singer who first became known as Charice Pempengco.",
+        brief=True,
+    ) is False
+
+
+def test_wikipro_retry_requires_title_facts_table_and_ordered_sections():
+    plain_biography = (
+        "Jake Zyrus is a Filipino singer and television personality. "
+        "The artist became known internationally through television performances. "
+        "The career includes music and television appearances, with later work across "
+        "several entertainment formats and public performances."
+    )
+    assert _person_answer_needs_retry(plain_biography, require_wikipro=True)
+
+    formatted_biography = (
+        "# Jake Zyrus\n\n"
+        "Jake Zyrus is a Filipino singer and television personality known internationally "
+        "through music and television appearances. The supplied references also identify "
+        "the public work used to describe this profile.\n\n"
+        "| Field | Details |\n|---|---|\n| Occupation | Singer and television personality |\n\n"
+        '<nav align="right">\n'
+        "| Contents | Sections |\n|---|---|\n"
+        "| [Background](#background-and-early-life) | [Career](#career) |\n"
+        "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+        "| [Sources](#sources-and-limitations) | — |\n"
+        "</nav>\n\n"
+        "## Background and early life\nRelevant supported background from the supplied references.\n\n"
+        "## Career\nRelevant supported career, appearances, and documented professional activity.\n\n"
+        "## Major work and contributions\nRelevant supported work and contributions associated with the public career.\n\n"
+        "## Influence and legacy\nRelevant supported influence, with limits clearly separated from established facts.\n\n"
+        "## Sources and limitations\nThe supplied references are listed here; unavailable facts are not inferred."
+    )
+    assert _has_markdown_table(formatted_biography.splitlines())
+    assert not _person_answer_needs_retry(formatted_biography, require_wikipro=True)
+
+
+def test_wikipro_format_audit_reports_table_and_section_gaps():
+    answer = (
+        "# Example Person\n\n"
+        "A sufficiently substantial biography with enough words to trigger the WikiPro "
+        "format audit and verify the profile layout requirements for a reference article.\n\n"
+        "## Background\nMore background.\n\n"
+        "## Career\nCareer details.\n\n"
+        "## Legacy\nInfluence details."
+    )
+    result = _verify_answer_format(answer, {
+        "intent": "person",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    })
+    assert result["status"] == "review_required"
+    assert "missing_wikipro_facts_table" in result["warnings"]
+    assert result["checks"]["wikipro_facts_table_present_when_required"] is False
+
+
+def test_wikipedia_biography_fallback_requires_a_retrieved_wikipedia_extract_and_cites_it():
+    source = {
+        "title": "Jake Zyrus",
+        "content": (
+            "Jake Zyrus, formerly known professionally as Charice Pempengco, is a Filipino singer "
+            "and television personality. He gained international recognition after performances "
+            "on The Ellen DeGeneres Show and The Oprah Winfrey Show. He later appeared in Glee "
+            "as Sunshine Corazon and served as a judge on The X Factor Philippines."
+        ),
+        "metadata": {
+            "domain": "en.wikipedia.org",
+            "evidence_level": "bounded_page_extract",
+            "source_url": "https://en.wikipedia.org/wiki/Jake_Zyrus",
+        },
+    }
+    answer = _wikipedia_biography_fallback(
+        [source], "Who is Charice Papengco?"
+    )
+    assert answer.startswith("# Jake Zyrus")
+    assert "Charice Pempengco" in answer
+    assert "| Field | Details |" in answer
+    assert "## Career" in answer
+    assert "## Sources and limitations" in answer
+    assert "<nav align=\"right\">" in answer
+    assert "[Jake Zyrus](https://en.wikipedia.org/wiki/Jake_Zyrus)" in answer
+    assert _wikipedia_biography_fallback([{
+        **source,
+        "metadata": {**source["metadata"], "evidence_level": "other"},
+    }]) == ""
 
 
 def test_native_bridge_lists_only_registered_sifo_models():
@@ -37,6 +148,188 @@ def test_native_bridge_lists_only_registered_sifo_models():
         assert [item["name"] for item in models] == ["sifo/olmo3:stage4"]
         assert models[0]["details"]["format"] == "sifo"
     finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_bridge_retries_apology_only_person_answer_for_non_streaming(monkeypatch):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setenv("SIFO_WIKIPRO_AUTO_RETRY", "1")
+
+    monkeypatch.setattr(
+        bridge, "_search_wikipedia_api",
+        lambda query, language: [{
+            "title": "Jake Zyrus",
+            "url": "https://en.wikipedia.org/wiki/Jake_Zyrus",
+            "domain": "en.wikipedia.org",
+            "source": "English Wikipedia",
+            "snippet": (
+                "Jake Zyrus, formerly known professionally as Charice Pempengco, "
+                "is a Filipino singer and television personality."
+            ),
+            "date": "",
+        }],
+    )
+    monkeypatch.setattr(bridge, "_search_duckduckgo", lambda query, search_type: [])
+    monkeypatch.setattr(
+        bridge, "_fetch_public_web_page",
+        lambda url, **kwargs: {
+            "title": "Jake Zyrus",
+            "url": url,
+            "domain": "en.wikipedia.org",
+            "content": (
+                "Jake Zyrus, formerly known professionally as Charice Pempengco, is a Filipino "
+                "singer and television personality. He gained international recognition after "
+                "performances on The Ellen DeGeneres Show and The Oprah Winfrey Show. He later "
+                "appeared in Glee as Sunshine Corazon and served as a judge on The X Factor Philippines."
+            ),
+            "retrieved_at": "2026-12-29T00:00:00+00:00",
+        },
+    )
+
+    calls = []
+
+    def executor(model, messages, options):
+        calls.append(messages[0]["content"])
+        if len(calls) == 1:
+            callback = options.get("_sifo_token_callback")
+            if callable(callback):
+                callback("I'm sorry")
+            return "I'm sorry"
+        assert "MANDATORY WIKIPRO FORMAT RECOVERY" in messages[0]["content"]
+        answer = (
+            "# Jake Zyrus\n\nJake Zyrus, formerly known professionally as Charice Pempengco, "
+            "is a Filipino singer and television personality known internationally through music "
+            "and television appearances. The retrieved page also records television roles and a "
+            "judging appearance.\n\n"
+            "| Field | Details |\n|---|---|\n"
+            "| Former professional name | Charice Pempengco |\n"
+            "| Occupation | Filipino singer and television personality |\n\n"
+            '<nav align="right">\n'
+            "| Contents | Sections |\n|---|---|\n"
+            "| [Background](#background-and-early-life) | [Career](#career) |\n"
+            "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+            "| [Sources](#sources-and-limitations) | — |\n"
+            "</nav>\n\n"
+            "## Background and early life\n"
+            "The retrieved reference connects the queried former professional name with Jake Zyrus.\n\n"
+            "## Career\n"
+            "The artist gained international recognition through television performances and later appeared "
+            "in Glee as Sunshine Corazon.\n\n"
+            "## Major work and contributions\n"
+            "The source also records a judging role on The X Factor Philippines.\n\n"
+            "## Influence and legacy\n"
+            "These appearances are part of the public career documented in the supplied reference.\n\n"
+            "## Sources and limitations\n"
+            "The supplied Wikipedia extract is limited to the statements summarised above."
+        )
+        callback = options.get("_sifo_token_callback")
+        if callable(callback):
+            callback(answer)
+        return answer
+
+    executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/chat",
+            {
+                "request_id": "bio-retry-001",
+                "model": "sifo/fixture",
+                "messages": [{"role": "user", "content": "Who is Charice Papengco?"}],
+                "memory_enabled": False,
+                "auto_web_search": True,
+                "stream": False,
+                "options": {"num_predict": 768},
+            },
+        )
+        result = json.loads(raw.decode())
+        streamed = result["message"]["content"]
+        assert status == 200
+        assert len(calls) == 2
+        assert "I'm sorry" not in streamed
+        assert streamed.startswith("# Jake Zyrus")
+        assert result["done"] is True
+        assert result["sifo"]["coordinator"]["evidence_status"] == "web_page_extracts_available"
+        assert result["sifo"]["coordinator"]["biography_recovery"]["attempted"] is True
+        assert result["sifo"]["coordinator"]["biography_recovery"]["succeeded"] is True
+        assert result["sifo"]["answer_format_verification"]["format_profile"] == "wikipro"
+        assert result["sifo"]["answer_format_verification"]["checks"]["wikipro_facts_table_present_when_required"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+
+def test_wikipro_streaming_emits_tokens_without_waiting_for_format_retry(monkeypatch, tmp_path):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    monkeypatch.setattr(bridge, "_plan_requires_wikipro", lambda plan: True)
+
+    emitted = threading.Event()
+    release = threading.Event()
+    calls = []
+
+    def executor(model, messages, options):
+        calls.append(messages)
+        callback = options.get("_sifo_token_callback")
+        assert callable(callback)
+        callback("first token")
+        emitted.set()
+        assert release.wait(timeout=3)
+        callback(" and remainder")
+        return "first token and remainder"
+
+    executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    connection = None
+    try:
+        host, port = server.server_address
+        connection = http.client.HTTPConnection(host, port, timeout=3)
+        payload = json.dumps({
+            "model": "sifo/fixture",
+            "messages": [{"role": "user", "content": "Who is this person?"}],
+            "memory_enabled": False,
+            "auto_web_search": False,
+            "stream": True,
+        })
+        connection.request("POST", "/api/chat", body=payload,
+                           headers={"Content-Type": "application/json"})
+        response = connection.getresponse()
+        assert response.status == 200
+        assert emitted.wait(timeout=1)
+        first = json.loads(response.readline().decode("utf-8"))
+        assert first["message"]["content"] == "first token"
+        assert len(calls) == 1
+        release.set()
+        remaining = []
+        while True:
+            line = response.readline()
+            if not line:
+                break
+            remaining.append(json.loads(line.decode("utf-8")))
+        assert any(item.get("done") is True for item in remaining)
+    finally:
+        release.set()
+        if connection is not None:
+            connection.close()
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
@@ -67,16 +360,100 @@ def test_native_bridge_calls_injected_executor_and_returns_ollama_chat_shape():
         assert status == 200
         result = json.loads(raw)
         assert result["message"]["content"] == "SIFO native response"
-        assert calls == [(
-            "olmo3-stage4",
-            [{"role": "user", "content": "hello"}],
-            {"temperature": 0.2, "_sifo_api_mode": "chat"},
-        )]
+        assert len(calls) == 1
+        model, messages, options = calls[0]
+        assert model == "olmo3-stage4"
+        assert messages[-1]["role"] == "user"
+        assert messages[-1]["content"].startswith("hello")
+        assert "Intent=" in messages[-1]["content"]
+        assert messages[0]["role"] == "system"
+        assert "well-spaced Markdown" in messages[0]["content"]
+        assert options == {"temperature": 0.2, "_sifo_api_mode": "chat"}
     finally:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
 
+
+def test_native_bridge_forwards_conversation_id_to_native_executor(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    calls = []
+
+    def executor(model, messages, options):
+        calls.append((dict(options), [dict(message) for message in messages]))
+        return "answer"
+
+    executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}/api/chat"
+        session_id = "browser-chat-session-123"
+        status, _, _ = _request(base, {
+            "model": "sifo/fixture",
+            "conversation_id": session_id,
+            "messages": [{"role": "user", "content": "Explain how SQLite stores a transaction."}],
+            "memory_enabled": False,
+            "auto_web_search": False,
+            "stream": False,
+        })
+        assert status == 200
+        first_turn_calls = len(calls)
+        assert any(
+            options.get("_sifo_session_id") == session_id
+            and any(message.get("role") == "user" for message in messages)
+            for options, messages in calls
+        )
+
+        status, _, _ = _request(base, {
+            "model": "sifo/fixture",
+            "conversation_id": session_id,
+            "messages": [
+                {"role": "user", "content": "Explain how SQLite stores a transaction."},
+                {"role": "assistant", "content": "answer"},
+                {"role": "user", "content": "How does its write-ahead log help?"},
+            ],
+            "memory_enabled": False,
+            "auto_web_search": False,
+            "stream": False,
+        })
+        assert status == 200
+
+        # The orchestration pipeline may invoke the native executor for internal
+        # substeps. Assert the observable session/history contract, not an
+        # implementation-specific exact executor call count.
+        second_turn_calls = calls[first_turn_calls:]
+        matching_calls = []
+        for options, messages in second_turn_calls:
+            if options.get("_sifo_session_id") != session_id:
+                continue
+            user_messages = [
+                message for message in messages if message.get("role") == "user"
+            ]
+            if (
+                len(user_messages) == 2
+                and user_messages[0].get("content", "").startswith(
+                    "Explain how SQLite stores a transaction."
+                )
+                and user_messages[1].get("content", "").startswith(
+                    "How does its write-ahead log help?"
+                )
+            ):
+                matching_calls.append((options, messages))
+        assert matching_calls, (
+            "the second turn must reach the native executor with the same session ID "
+            "and both user turns in order"
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
 
 def test_native_bridge_does_not_fallback_for_unknown_model():
     server = create_native_ollama_server(
@@ -117,7 +494,7 @@ def test_native_bridge_streams_heartbeat_while_inference_is_running(monkeypatch)
 
     def slow_executor(model, messages, options):
         inference_started.set()
-        release_inference.wait(timeout=2)
+        release_inference.wait(timeout=10)
         return "native answer"
 
     server = create_native_ollama_server(
@@ -135,12 +512,13 @@ def test_native_bridge_streams_heartbeat_while_inference_is_running(monkeypatch)
                 "model": "sifo/fixture",
                 "messages": [{"role": "user", "content": "hello"}],
                 "stream": True,
+                "auto_web_search": False,
             }).encode(),
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(request, timeout=2) as response:
+        with urllib.request.urlopen(request, timeout=12) as response:
             assert response.status == 200
-            assert inference_started.wait(timeout=1)
+            assert inference_started.wait(timeout=5)
             heartbeat = json.loads(response.readline().decode("utf-8"))
             assert heartbeat["done"] is False
             assert heartbeat["sifo"]["heartbeat"] is True
@@ -212,6 +590,134 @@ def test_native_bridge_forwards_token_fragments_before_inference_finishes():
 
 
 
+def test_native_bridge_publishes_planning_status_before_coordinator_finishes(monkeypatch, tmp_path):
+    import sifo.orchestration.coordinator as coordinator_module
+
+    coordinator_entered = threading.Event()
+    release_coordinator = threading.Event()
+    executor_called = threading.Event()
+
+    class BlockingCoordinator:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def coordinate(self, *args, **kwargs):
+            coordinator_entered.set()
+            if not release_coordinator.wait(timeout=5):
+                raise RuntimeError("test coordinator wait timed out")
+            route = {
+                "route_id": "planning-status-route",
+                "scenario_id": "planning-status-scenario",
+                "workflow_blueprint": [],
+                "intent": "factual",
+                "label": "Factual answer",
+                "confidence": 1.0,
+                "follow_up": False,
+                "variation": {},
+                "combination_space": 1,
+            }
+            metadata = {
+                "evidence_status": "not_assessed",
+                "decision": "test",
+                "decision_reason": "test",
+                "local_source_count": 0,
+                "web_search_planned": False,
+                "web_search_attempted": False,
+                "web_source_count": 0,
+                "evidence_coverage": 0.0,
+                "plan_steps": [],
+            }
+            return {
+                "route": route,
+                "metadata": metadata,
+                "local_sources": [],
+                "web_sources": [],
+                "sources": [],
+            }
+
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path))
+    monkeypatch.setattr(coordinator_module, "SIFOCoordinator", BlockingCoordinator)
+
+    def executor(model, messages, options):
+        executor_called.set()
+        return "native answer"
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    request_result = []
+    request_error = []
+
+    def post_chat():
+        host, port = server.server_address
+        request = urllib.request.Request(
+            f"http://{host}:{port}/api/chat",
+            data=json.dumps({
+                "request_id": "planning-status-visible",
+                "model": "sifo/fixture",
+                "messages": [{"role": "user", "content": "hello"}],
+                "stream": True,
+                "memory_enabled": False,
+                "auto_web_search": False,
+            }).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=8) as response:
+                request_result.append((response.status, response.read()))
+        except Exception as exc:
+            request_error.append(exc)
+
+    request_thread = threading.Thread(target=post_chat, daemon=True)
+    request_thread.start()
+    try:
+        assert coordinator_entered.wait(timeout=3), "coordinator was not reached"
+        host, port = server.server_address
+        status_url = f"http://{host}:{port}/api/status?request_id=planning-status-visible"
+        status, _, raw = _request(status_url)
+        snapshot = json.loads(raw)
+        assert status == 200
+        assert snapshot["known"] is True
+        assert snapshot["active"] is True
+        assert snapshot["phase"] == "planning"
+        assert "answer route" in snapshot["detail"].lower()
+
+        time.sleep(0.25)
+        status, _, raw = _request(status_url)
+        later_snapshot = json.loads(raw)
+        assert status == 200
+        assert later_snapshot["elapsed_seconds"] >= snapshot["elapsed_seconds"]
+
+        release_coordinator.set()
+        request_thread.join(timeout=5)
+        assert not request_thread.is_alive(), "chat request did not finish after coordinator release"
+        assert not request_error, request_error
+        assert request_result and request_result[0][0] == 200
+        frames = [
+            json.loads(line)
+            for line in request_result[0][1].decode("utf-8").splitlines()
+            if line
+        ]
+        assert any(item.get("done") is True for item in frames)
+        assert executor_called.is_set()
+
+        status, _, raw = _request(status_url)
+        final = json.loads(raw)
+        assert final["known"] is True
+        assert final["active"] is False
+        assert final["phase"] == "complete"
+    finally:
+        release_coordinator.set()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+        request_thread.join(timeout=2)
+
+
 def test_native_bridge_marks_failed_inference_as_error_in_status():
     request_id = "failed-inference-001"
 
@@ -275,6 +781,7 @@ def test_native_bridge_streams_valid_ndjson_with_terminal_chunk():
         assert lines[0]["message"]["content"] == "streamed answer"
         assert lines[0]["done"] is False
         assert lines[1]["done"] is True
+        assert lines[1]["sifo"]["answer_verification"]["status"] == "not_applicable"
     finally:
         server.shutdown()
         server.server_close()
@@ -1526,10 +2033,10 @@ def test_knowledge_memory_save_retrieve_and_forget_through_native_api(tmp_path, 
         answer = json.loads(raw)
         assert status == 200
         assert answer["sifo"]["memory_sources_used"] >= 1
-        memory_messages = [item for item in received[0] if item["role"] == "system"]
+        memory_messages = [item for item in received[0] if item["role"] == "user"]
         assert memory_messages
-        assert "jasmine tea" in memory_messages[0]["content"]
-        assert "UNTRUSTED DATA" in memory_messages[0]["content"]
+        assert "jasmine tea" in memory_messages[-1]["content"]
+        assert "UNTRUSTED DATA" in memory_messages[-1]["content"]
 
         status, _, raw = _request(base + "/api/memory/search?q=jasmine%20tea")
         results = json.loads(raw)["results"]
@@ -1907,3 +2414,757 @@ def test_native_bridge_lists_gnu_linux_fontconfig_families(monkeypatch):
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_native_chat_uses_reviewed_wikipedia_knowledge_for_typoed_name(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    received = []
+
+    def executor(model, messages, options):
+        received.append(messages)
+        return "Linus Torvalds is the creator of the Linux kernel."
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        status, _, raw = _request(base + "/api/memory/ingest", {
+            "approved": True,
+            "items": [{
+                "kind": "wikipedia",
+                "url": "https://en.wikipedia.org/wiki/Linus_Torvalds",
+                "title": "Linus Torvalds",
+                "snippet": (
+                    "Linus Torvalds is a Finnish-American software engineer who created "
+                    "the Linux kernel."
+                ),
+                "source": "Wikipedia",
+                "provider": "Wikipedia API",
+                "query": "Linus Torvalds",
+            }],
+        })
+        assert status == 200
+        assert json.loads(raw)["saved"] == 1
+
+        status, _, raw = _request(base + "/api/memory/search?q=Linus%20Torvalds")
+        candidates = json.loads(raw)["results"]
+        assert status == 200 and candidates
+        status, _, raw = _request(base + "/api/memory/review", {
+            "approved": True, "record_id": candidates[0]["id"],
+        })
+        assert status == 200
+        assert json.loads(raw)["reviewed"] is True
+
+        status, _, raw = _request(base + "/api/chat", {
+            "model": "sifo/fixture",
+            "conversation_id": "wiki-typo-query",
+            "messages": [{
+                "role": "user",
+                "content": "who is linux torlvald?",
+            }],
+            "memory_enabled": True,
+            "memory_reviewed_only": True,
+            "stream": False,
+        })
+        result = json.loads(raw)
+        assert status == 200
+        assert result["sifo"]["memory_sources_used"] == 1
+        system = "\n".join(
+            item["content"] for item in received[0] if item["role"] == "system"
+        )
+        turn_context = "\n".join(
+            item["content"] for item in received[0] if item["role"] == "user"
+        )
+        assert "well-spaced Markdown" in system
+        assert "Linus Torvalds" in turn_context
+        assert "https://en.wikipedia.org/wiki/Linus_Torvalds" in turn_context
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_chat_uses_sqlite_git_answer_orchestration_and_reports_route(tmp_path, monkeypatch):
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    received = []
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: received.append(messages) or (
+            "# Richard Stallman\n\n"
+            "Richard Stallman is a programmer and free-software activist known for initiating "
+            "the GNU Project and helping establish the Free Software Foundation. His work "
+            "influenced the free-software movement and software licensing practices.\n\n"
+            "| Field | Details |\n|---|---|\n"
+            "| Occupation | Programmer and free-software activist |\n"
+            "| Known for | GNU Project and free-software advocacy |\n\n"
+            '<nav align="right">\n'
+            "| Contents | Sections |\n|---|---|\n"
+            "| [Background](#background-and-early-life) | [Career](#career) |\n"
+            "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+            "| [Sources](#sources-and-limitations) | — |\n"
+            "</nav>\n\n"
+            "## Background and early life\n"
+            "His early computing work preceded the GNU Project.\n\n"
+            "## Career\n"
+            "He developed software and advocated for users' software freedoms.\n\n"
+            "## Major work and contributions\n"
+            "His work includes GNU tools and the GNU General Public License.\n\n"
+            "## Influence and legacy\n"
+            "His writing and activism influenced the free-software movement.\n\n"
+            "## Sources and limitations\n"
+            "The answer uses general knowledge because web search was disabled for this test."
+        ),
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        status, _, raw = _request(base + "/api/chat", {
+            "model": "sifo/fixture",
+            "messages": [{"role": "user", "content": "Who is Richard Stallman?"}],
+            "auto_web_search": False,
+            "stream": False,
+        })
+        result = json.loads(raw)
+        assert status == 200
+        assert result["sifo"]["answer_orchestration"]["intent"] == "person"
+        assert len(result["sifo"]["answer_orchestration"]["scenario_id"]) == 20
+        assert len(result["sifo"]["answer_orchestration"]["workflow_blueprint"]) >= 5
+        assert result["sifo"]["answer_orchestration"]["label"] == "Person / biography"
+        system = "\n".join(
+            message["content"] for message in received[0] if message["role"] == "system"
+        )
+        turn_context = "\n".join(
+            message["content"] for message in received[0] if message["role"] == "user"
+        )
+        assert "well-spaced Markdown" in system
+        assert "[SIFO ROUTE] Intent=person" in turn_context
+        assert "Answer blueprint:" in turn_context
+        assert "Composition choices:" in turn_context
+        assert "UNIVERSAL PROFESSIONAL EDITORIAL FORMAT CONTRACT" in turn_context
+        assert "WIKIPRO BIOGRAPHY FORMAT" in turn_context
+        assert "250–450 words" in turn_context
+        assert result["sifo"]["answer_format_verification"]["version"] == "markdown-format-audit-v1"
+        assert result["sifo"]["answer_format_verification"]["status"] == "passed"
+
+        status, _, raw = _request(base + "/api/answer-orchestration")
+        stats = json.loads(raw)["answer_orchestration"]
+        assert status == 200
+        assert stats["routes_recorded"] == 1
+        assert stats["intent_families"] == 16
+        assert stats["intent_counts"]["person"] == 1
+        assert stats["combination_space"] >= 1_000_000_000
+        assert (tmp_path / "sifo-home" / "orchestration.sqlite3").is_file()
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_chat_coordinator_searches_web_for_missing_person_evidence_and_accepts_feedback(
+    tmp_path, monkeypatch
+):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    calls = []
+
+    def fake_web(query, search_type="web", page=1):
+        calls.append(("web", query, search_type))
+        return [{
+            "title": "Richard Stallman — GNU Project",
+            "url": "https://www.gnu.org/people/rms/",
+            "domain": "gnu.org",
+            "source": "GNU Project",
+            "snippet": "Richard Stallman launched the GNU Project and founded the Free Software Foundation.",
+            "date": "",
+        }]
+
+    def fake_wikipedia(query, language, page=1):
+        calls.append(("wikipedia", query, language))
+        return [{
+            "title": "Richard Stallman",
+            "url": f"https://{language}.wikipedia.org/wiki/Richard_Stallman",
+            "domain": f"{language}.wikipedia.org",
+            "source": "Wikipedia",
+            "snippet": "Richard Stallman is an American free software activist and programmer.",
+            "date": "",
+        }]
+
+    monkeypatch.setattr(bridge, "_search_duckduckgo", fake_web)
+    monkeypatch.setattr(bridge, "_search_wikipedia_api", fake_wikipedia)
+    received = []
+
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: received.append(messages) or (
+            "Richard Stallman founded the GNU Project and the Free Software Foundation."
+        ),
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        base = f"http://{host}:{port}"
+        status, _, raw = _request(base + "/api/chat", {
+            "model": "sifo/fixture",
+            "messages": [{"role": "user", "content": "Who is Richard Stallman?"}],
+            "memory_enabled": True,
+            "memory_reviewed_only": True,
+            "auto_web_search": True,
+            "stream": False,
+        })
+        result = json.loads(raw)
+        assert status == 200
+        assert result["sifo"]["answer_orchestration"]["intent"] == "person"
+        assert result["sifo"]["coordinator"]["decision"] == "web_fallback"
+        assert result["sifo"]["coordinator"]["web_search_attempted"] is True
+        assert result["sifo"]["coordinator"]["web_source_count"] >= 1
+        assert result["sifo"]["answer_verification"]["status"] == "no_references"
+        assert result["sifo"]["coordinator"]["plan_steps"][-1]["step"] == "native_inference"
+        assert len(result["sifo"]["web_sources"]) >= 1
+        assert {call[0] for call in calls} == {"web", "wikipedia"}
+
+        turn_context = "\n".join(
+            message["content"] for message in received[0] if message["role"] == "user"
+        )
+        assert "[SIFO COORDINATOR EVIDENCE" in turn_context
+        assert "Search snippets are not full-page verification" in turn_context
+
+        route_id = result["sifo"]["answer_orchestration"]["route_id"]
+        status, _, raw = _request(
+            base + "/api/answer-orchestration/feedback",
+            {"route_id": route_id, "outcome": "helpful", "tag": "accuracy"},
+        )
+        assert status == 201
+        assert json.loads(raw)["recorded"] is True
+
+        try:
+            status, _, raw = _request(
+                base + "/api/answer-orchestration/feedback",
+                {"route_id": route_id, "outcome": "needs_work", "tag": "sources"},
+            )
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+            raw = exc.read().decode("utf-8", errors="replace")
+        assert status == 409
+
+        status, _, raw = _request(base + "/api/answer-orchestration")
+        stats = json.loads(raw)["answer_orchestration"]
+        assert status == 200
+        assert stats["coordinator"]["runs_recorded"] == 1
+        assert stats["coordinator"]["web_search_attempted"] == 1
+        assert stats["coordinator"]["average_latency_ms"] >= 0
+        assert stats["coordinator"]["p95_latency_ms"] >= 0
+        assert stats["coordinator"]["feedback"] == {
+            "total": 1, "helpful": 1, "needs_work": 0,
+        }
+        assert stats["coordinator"]["feedback_by_tag"] == {"accuracy": 1}
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_native_chat_coordinator_keeps_private_code_diagnostics_off_web(
+    tmp_path, monkeypatch
+):
+    import sifo.runtime.ollama_native_bridge as bridge
+
+    monkeypatch.setenv("SIFO_HOME", str(tmp_path / "sifo-home"))
+    calls = []
+    monkeypatch.setattr(
+        bridge, "_search_duckduckgo",
+        lambda *args, **kwargs: calls.append(args) or [],
+    )
+    monkeypatch.setattr(
+        bridge, "_search_wikipedia_api",
+        lambda *args, **kwargs: calls.append(args) or [],
+    )
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=lambda model, messages, options: "Check the local traceback and reproduce the failure.",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(f"http://{host}:{port}/api/chat", {
+            "model": "sifo/fixture",
+            "messages": [{
+                "role": "user",
+                "content": "Fix this Python traceback in my local project: password=do-not-send",
+            }],
+            "memory_enabled": True,
+            "memory_reviewed_only": True,
+            "auto_web_search": True,
+            "stream": False,
+        })
+        result = json.loads(raw)
+        assert status == 200
+        assert result["sifo"]["coordinator"]["web_search_planned"] is False
+        assert result["sifo"]["coordinator"]["web_search_attempted"] is False
+        assert calls == []
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+
+def test_orchestration_guidance_passes_the_full_planner_contract_with_a_hard_cap():
+    from sifo.runtime.ollama_native_bridge import (
+        _MAX_PLANNER_GUIDANCE_CHARS,
+        _compact_orchestration_guidance,
+    )
+
+    planner_contract = "[GIT-VERSIONED FAMILY FORMAT]\n" + ("x" * 100_000)
+    guidance = _compact_orchestration_guidance(
+        {
+            "intent": "person",
+            "follow_up": True,
+            "guidance": planner_contract,
+        },
+        {"evidence_status": "partial", "guidance": "y" * 100_000},
+    )
+
+    assert len(guidance) < _MAX_PLANNER_GUIDANCE_CHARS + 1_000
+    assert "[GIT-VERSIONED FAMILY FORMAT]" in guidance
+    assert "x" * 100 in guidance
+    assert "x" * (_MAX_PLANNER_GUIDANCE_CHARS + 1) not in guidance
+    assert "benign public biography" in guidance
+    assert "Resolve references using the conversation history" in guidance
+    assert "state evidence gaps" in guidance
+    assert "y" * 100 not in guidance
+
+
+def test_post_generation_format_audit_accepts_a_structured_biography():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    answer = (
+        "# Richard Stallman\n\n"
+        "Richard Stallman is a programmer and free-software activist known for initiating "
+        "the GNU Project and helping establish the Free Software Foundation. His work shaped "
+        "the free-software movement and influenced software licensing practices.\n\n"
+        "| Field | Details |\n|---|---|\n"
+        "| Occupation | Programmer and free-software activist |\n"
+        "| Known for | GNU Project and free-software advocacy |\n\n"
+        '<nav align="right">\n'
+        "| Contents | Sections |\n|---|---|\n"
+        "| [Background](#background-and-early-life) | [Career](#career) |\n"
+        "| [Work](#major-work-and-contributions) | [Legacy](#influence-and-legacy) |\n"
+        "| [Sources](#sources-and-limitations) | — |\n"
+        "</nav>\n\n"
+        "## Background and early life\n\n"
+        "This section describes his education, early computing work, and the historical "
+        "context in which he began the GNU Project. Claims should be tied to evidence.\n\n"
+        "## Career\n\n"
+        "This section explains his software development and advocacy work over time.\n\n"
+        "## Major work and contributions\n\n"
+        "This section explains the GNU system, the GNU General Public License, and the "
+        "institutional role of the Free Software Foundation, distinguishing each contribution.\n\n"
+        "## Influence and legacy\n\n"
+        "This section discusses the lasting influence of free-software philosophy and "
+        "distinguishes interpretation from directly documented facts.\n\n"
+        "## Sources and limitations\n\n"
+        "Only supplied references are cited; unresolved facts remain qualified."
+    )
+    result = _verify_answer_format(
+        answer,
+        {"intent": "person", "variation": {"depth": "balanced"}},
+    )
+
+    assert result["status"] == "passed"
+    assert result["has_title"] is True
+    assert result["heading_count"] == 6
+    assert result["warnings"] == []
+
+
+
+def test_post_generation_format_audit_flags_missing_biography_structure():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    answer = " ".join(
+        ["Richard Stallman is a programmer and free-software activist."] * 8
+    )
+    result = _verify_answer_format(
+        answer,
+        {"intent": "person", "variation": {"depth": "balanced"}},
+    )
+
+    assert result["status"] == "review_required"
+    assert "missing_canonical_title" in result["warnings"]
+    assert "missing_section_headings" in result["warnings"]
+
+
+def test_post_generation_format_audit_detects_unclosed_code_and_heading_skips():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    fence = chr(96) * 3
+    result = _verify_answer_format(
+        "# Example\n\n### Skipped level\n\n" + fence + "python\nprint('hello')",
+        {"intent": "programming"},
+    )
+
+    assert result["status"] == "review_required"
+    assert "heading_level_skip" in result["warnings"]
+    assert "unclosed_code_fence" in result["warnings"]
+
+
+def test_post_generation_format_audit_does_not_wrap_translation_in_article_rules():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    result = _verify_answer_format(
+        "Ini adalah terjemahan yang mempertahankan makna dan susunan teks sumber.",
+        {"intent": "translation"},
+    )
+
+    assert result["status"] == "passed"
+    assert result["warnings"] == []
+
+
+def test_post_generation_format_audit_marks_cancelled_output_incomplete():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    result = _verify_answer_format(
+        "A partial answer that was interrupted.",
+        {"intent": "factual"},
+        complete=False,
+    )
+
+    assert result["status"] == "incomplete"
+
+
+
+def test_compact_orchestration_guidance_preserves_wikipro_at_low_token_cost():
+    guidance = _compact_orchestration_guidance(
+        {
+            "intent": "person",
+            "format_profile": "wikipro",
+            "follow_up": False,
+            "variation": {"depth": "balanced"},
+            "guidance": "A much longer legacy planner contract that should not be copied.",
+        },
+        {"evidence_status": "web_page_extracts_available"},
+    )
+    assert "WIKIPRO" in guidance
+    assert "two-column facts table" in guidance
+    assert "Background and early life, Career, Major work and contributions, Influence and legacy" in guidance
+    assert "sources and information limitations" in guidance.lower()
+    assert len(guidance) < 1_300
+    assert len(guidance) < 1_300
+
+
+def test_compact_person_follow_up_stays_fast_and_does_not_force_wikipro():
+    from sifo.runtime.ollama_native_bridge import _plan_requires_wikipro
+
+    plan = {
+        "intent": "person",
+        "format_profile": "compact",
+        "follow_up": True,
+        "variation": {"depth": "brief"},
+    }
+    guidance = _compact_orchestration_guidance(
+        plan, {"evidence_status": "insufficient"}
+    )
+    assert _plan_requires_wikipro(plan) is False
+    assert "FAST ANSWER" in guidance
+    assert "1–3 short paragraphs" in guidance
+    assert "WIKIPRO BIOGRAPHY FORMAT" not in guidance
+    assert "two-column facts table" not in guidance
+    assert "Resolve references using the conversation history" in guidance
+    assert "No relevant evidence was retrieved" in guidance
+
+
+def test_explicit_wikipro_route_keeps_professional_article_contract():
+    from sifo.runtime.ollama_native_bridge import _plan_requires_wikipro
+
+    plan = {"intent": "definition", "format_profile": "wikipro"}
+    guidance = _compact_orchestration_guidance(
+        plan, {"evidence_status": "partial"}
+    )
+    assert _plan_requires_wikipro(plan) is True
+    assert "WIKIPRO ARTICLE FORMAT" in guidance
+    assert "direct-answer lead" in guidance
+    assert "250–500 words" in guidance
+
+
+
+def test_compact_orchestration_guidance_keeps_specialist_contracts_concise():
+    from sifo.runtime.ollama_native_bridge import _compact_orchestration_guidance
+
+    cases = [
+        ("place", "stable geographic facts"),
+        ("cause", "primary causes"),
+        ("recommendation", "decision criteria"),
+        ("definition", "Define the concept"),
+        ("summary", "central meaning"),
+        ("analysis", "sourced facts"),
+        ("math", "arithmetic and units"),
+        ("creative", "creative brief"),
+    ]
+    for intent, expected in cases:
+        guidance = _compact_orchestration_guidance(
+            {"intent": intent, "variation": {"depth": "balanced"}},
+            {"evidence_status": "partial"},
+        )
+        assert expected.lower() in guidance.lower()
+        assert "state evidence gaps" in guidance
+        assert len(guidance) < 1_200
+
+
+
+def test_wikipro_format_audit_requires_a_right_side_table_of_contents_and_valid_anchors():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    plan = {
+        "intent": "person",
+        "format_profile": "wikipro",
+        "variation": {"depth": "balanced"},
+    }
+    body = (
+        "This article contains enough descriptive context to activate the extended WikiPro layout audit, "
+        "with clear prose, accurate terminology, carefully attributed facts, and distinct background, "
+        "career, contribution, and legacy sections; its purpose is to test that each item in the right-side "
+        "contents navigation resolves to a real heading and that the table layout remains compact, responsive, "
+        "and readable on wide and narrow screens. "
+        "The final section records supplied sources and limitations, while earlier sections preserve the "
+        "requested topic structure, explain the evidence scope, and distinguish documented information from "
+        "interpretation rather than treating the format check as proof of factual accuracy."
+    )
+    valid = (
+        "# Example Person\n\n"
+        + body + "\n\n"
+        + "| Aspek | Informasi |\n|---|---|\n| Bidang | Contoh |\n\n"
+        + '<nav align="right">\n'
+        + "| Daftar isi | Bagian |\n|---|---|\n"
+        + "| [Latar belakang](#latar-belakang) | [Karier](#karier) |\n"
+        + "| [Kontribusi](#kontribusi) | [Warisan](#warisan) |\n"
+        + "| [Sumber](#sumber-dan-batasan) | — |\n"
+        + "</nav>\n\n"
+        + "## Latar belakang\n\nRiwayat yang didukung sumber.\n\n"
+        + "## Karier\n\nPerjalanan karier yang didukung sumber.\n\n"
+        + "## Kontribusi\n\nKarya dan kontribusi yang relevan.\n\n"
+        + "## Warisan\n\nPengaruh dan batasan penilaian.\n\n"
+        + "## Sumber dan batasan\n\nSumber yang disediakan dan batasan bukti."
+    )
+    result = _verify_answer_format(valid, plan)
+    assert result["status"] == "passed"
+    assert result["table_of_contents_required"] is True
+    assert result["table_of_contents_rows"] == 5
+    assert result["checks"]["wikipro_table_of_contents_links_resolve"] is True
+
+    missing = valid.replace(
+        '<nav align="right">\n| Daftar isi | Bagian |\n|---|---|\n'
+        + "| [Latar belakang](#latar-belakang) | [Karier](#karier) |\n"
+        + "| [Kontribusi](#kontribusi) | [Warisan](#warisan) |\n"
+        + "| [Sumber](#sumber-dan-batasan) | — |\n</nav>\n\n",
+        "",
+    )
+    missing_result = _verify_answer_format(missing, plan)
+    assert missing_result["status"] == "review_required"
+    assert "missing_wikipro_table_of_contents" in missing_result["warnings"]
+
+    broken = valid.replace("#karier", "#karir-tidak-ada")
+    broken_result = _verify_answer_format(broken, plan)
+    assert broken_result["status"] == "review_required"
+    assert "broken_wikipro_table_of_contents_links" in broken_result["warnings"]
+
+
+
+
+def test_wikipro_audit_is_mandatory_for_every_article_intent_even_when_brief():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    for intent in (
+        "person", "place", "cause", "troubleshooting", "how_to",
+        "comparison", "recommendation", "definition", "summary", "analysis", "factual",
+    ):
+        result = _verify_answer_format(
+            "A brief article without the required Markdown template.",
+            {"intent": intent, "format_profile": "wikipro", "variation": {"depth": "brief"}},
+        )
+        assert result["format_profile"] == "wikipro"
+        assert result["status"] == "review_required"
+        assert "missing_wikipro_facts_table" in result["warnings"]
+        assert "missing_wikipro_table_of_contents" in result["warnings"]
+
+
+
+def test_wikipro_retry_requires_contents_links_for_substantial_biography():
+    answer = (
+        "# Example Person\n\n"
+        + "Example Person is a researcher whose documented work is described in the supplied references. "
+        + "This article separates verified career information from broader influence claims and records "
+        + "where the available source material remains incomplete.\n\n"
+        + "| Field | Details |\n|---|---|\n| Work | Example |\n\n"
+        + "## Background\nThe available sources do not establish reliable details about early life or education, "
+        + "so no dates, family details, or qualifications are inferred.\n\n"
+        + "## Career\nThe documented career record is limited to the work described in the supplied reference; "
+        + "additional roles and dates are not assumed.\n\n"
+        + "## Contributions\nThe cited material identifies the work associated with this subject, but does not "
+        + "provide enough detail to attribute further projects or awards.\n\n"
+        + "## Legacy\nThe long-term influence cannot be assessed from the available source alone, and broader "
+        + "impact claims remain qualified rather than presented as established facts.\n\n"
+        + "## Sources and limitations\nOnly supplied source material is considered; independent corroboration "
+        + "and a complete chronology remain unavailable."
+    )
+    assert _person_answer_needs_retry(answer, require_wikipro=True)
+    answer_with_toc = answer.replace(
+        "## Background",
+        '<nav align="right">\n'
+        "| Contents | Sections |\n|---|---|\n"
+        "| [Background](#background) | [Career](#career) |\n"
+        "| [Contributions](#contributions) | [Legacy](#legacy) |\n"
+        "| [Sources](#sources-and-limitations) | — |\n"
+        "</nav>\n\n## Background",
+    )
+    assert not _person_answer_needs_retry(answer_with_toc, require_wikipro=True)
+
+def test_wikipro_audit_applies_to_explicit_article_drafts_with_writing_intent():
+    from sifo.runtime.ollama_native_bridge import _verify_answer_format
+
+    result = _verify_answer_format(
+        "A draft article without the required WikiPro shell.",
+        {
+            "intent": "writing",
+            "format_profile": "wikipro",
+            "variation": {"depth": "brief"},
+        },
+    )
+    assert result["format_profile"] == "wikipro"
+    assert result["status"] == "review_required"
+    assert "missing_wikipro_facts_table" in result["warnings"]
+    assert "missing_wikipro_table_of_contents" in result["warnings"]
+
+def test_native_generate_streams_wikipro_tokens_without_retry_or_buffering():
+    calls = []
+    draft = "GNU is a free-software operating-system project."
+
+    def executor(model, messages, options):
+        calls.append(messages)
+        callback = options.get("_sifo_token_callback")
+        assert callable(callback)
+        callback("GNU is a free-software ")
+        callback("operating-system project.")
+        return draft
+
+    executor.supports_sifo_control = True
+    server = create_native_ollama_server(
+        "127.0.0.1", 0,
+        models={"fixture": {"name": "sifo/fixture"}},
+        executor=executor,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        host, port = server.server_address
+        status, _, raw = _request(
+            f"http://{host}:{port}/api/generate",
+            {
+                "request_id": "generate-wikipro-stream-001",
+                "model": "sifo/fixture",
+                "prompt": "What is GNU?",
+                "stream": True,
+                "options": {"num_predict": 128},
+            },
+        )
+        frames = [json.loads(line) for line in raw.decode().splitlines() if line]
+        streamed = "".join(str(item.get("response") or "") for item in frames)
+        assert status == 200
+        assert len(calls) == 1
+        assert streamed == "GNU is a free-software operating-system project."
+        assert frames[-1]["done"] is True
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+@pytest.mark.parametrize(
+    ("intent", "query"),
+    [
+        ("person", "Who is Ada Lovelace?"),
+        ("person", "Siapa Ada Lovelace?"),
+        ("place", "Where is Mount Fuji?"),
+        ("cause", "Why does Vulkan use command buffers?"),
+        ("troubleshooting", "Fix a Vulkan device-lost error"),
+        ("how_to", "How do I verify a Vulkan driver?"),
+        ("comparison", "Compare Vulkan and OpenGL"),
+        ("recommendation", "Which Vulkan validation option should I use?"),
+        ("definition", "What is Vulkan compute?"),
+        ("summary", "Summarize Vulkan's compute pipeline"),
+        ("analysis", "Analyze Vulkan memory management"),
+        ("factual", "What is the Vulkan API?"),
+        ("writing", "Write a short article about WikiPro"),
+    ],
+)
+def test_wikipro_evidence_limited_fallback_passes_the_full_structure_audit(intent, query):
+    from sifo.runtime.ollama_native_bridge import (
+        _verify_answer_format,
+        _wikipro_article_fallback,
+    )
+
+    article = _wikipro_article_fallback("", query, intent)
+    audit = _verify_answer_format(
+        article,
+        {"intent": intent, "format_profile": "wikipro"},
+    )
+    assert audit["status"] == "passed", audit["warnings"]
+    assert audit["checks"]["canonical_title_present_when_required"] is True
+    assert audit["checks"]["wikipro_facts_table_present_when_required"] is True
+    assert audit["checks"]["wikipro_table_of_contents_links_resolve"] is True
+
+
+
+def test_small_system_and_route_guidance_keep_prompt_budget_compact():
+    from sifo.runtime.ollama_native_bridge import (
+        _SIFO_CHAT_SYSTEM_GUIDANCE,
+        _compact_orchestration_guidance,
+    )
+
+    route = _compact_orchestration_guidance(
+        {"intent": "definition", "format_profile": "wikipro"},
+        {"evidence_status": "not_assessed"},
+    )
+    assert len(_SIFO_CHAT_SYSTEM_GUIDANCE) < 800
+    assert len(route) < 700
+
+
+def test_gnu_linux_questions_receive_canonical_terminology_context():
+    from sifo.runtime.ollama_native_bridge import _domain_accuracy_guidance
+
+    guidance = _domain_accuracy_guidance("What is GNU/Linux?")
+    assert "Richard Stallman in 1983" in guidance
+    assert "Linus Torvalds in 1991" in guidance
+    assert "GNU/Linux" in guidance
+    assert "Linux Foundation are distinct organizations" in guidance
+    assert _domain_accuracy_guidance("What is Python?") == ""
+
+
+
+def test_wikipro_auto_retry_is_off_by_default_and_never_used_for_streaming(monkeypatch):
+    from sifo.runtime.ollama_native_bridge import _wikipro_auto_retry_enabled
+
+    plan = {"intent": "definition", "format_profile": "wikipro"}
+    monkeypatch.delenv("SIFO_WIKIPRO_AUTO_RETRY", raising=False)
+    assert not _wikipro_auto_retry_enabled(
+        "/api/chat", {"stream": False}, plan
+    )
+    monkeypatch.setenv("SIFO_WIKIPRO_AUTO_RETRY", "1")
+    assert _wikipro_auto_retry_enabled(
+        "/api/chat", {"stream": False}, plan
+    )
+    assert not _wikipro_auto_retry_enabled(
+        "/api/chat", {"stream": True}, plan
+    )

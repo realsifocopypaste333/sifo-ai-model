@@ -1,5 +1,7 @@
 # Mengapa SIFO Berbeda
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 ## Gagasan utama
 
 **SIFO tidak dirancang menjadi antarmuka chat lain yang hanya meneruskan prompt ke server model milik pihak lain. SIFO dirancang menjadi platform yang mengelola siklus hidup model.**
@@ -57,7 +59,7 @@ OLMo 3 merupakan implementasi referensi pertama, bukan satu-satunya model yang b
 4. Menyimpan data dalam format/manifes SIFO dan SQLite.
 5. Memverifikasi hash, inventaris, serta integritas.
 6. Memilih adapter arsitektur dan tugas yang sesuai.
-7. Menguji eksekusi CPU/Vulkan terhadap referensi tepercaya.
+7. Memvalidasi eksekusi Vulkan wajib terhadap referensi kebenaran CPU.
 8. Menyatakan tingkat kompatibilitas berdasarkan bukti.
 
 Keluarga potensial mencakup model bahasa decoder-only, encoder/embedding, reranker, encoder-decoder, vision encoder, vision-language, pengenalan ucapan, audio, multimodal, dan model diffusion. Ini adalah sasaran adapter masa depan, bukan daftar dukungan yang sudah tersedia.
@@ -81,8 +83,8 @@ Prinsip tersebut tidak otomatis membuat SIFO lebih cepat, lebih kecil, atau lebi
 | Area | Posisi saat ini |
 |---|---|
 | SQLite tensor store | Diimplementasikan untuk jalur model terpilih, dengan metadata, chunk, dan pemeriksaan integritas. |
-| Inferensi OLMo 3 native | Jalur generasi CPU tersedia dengan alur penerimaan checkpoint repositori. |
-| Inferensi Vulkan | Akselerasi perkalian matriks padat; seluruh graf belum dieksekusi GPU. |
+| Inferensi OLMo 3 native | Inferensi Vulkan wajib pada GPU kompatibel; graf CPU dipertahankan sebagai referensi dan fallback perangkat keras jika GPU kompatibel tidak ada. |
+| Inferensi Vulkan | Komputasi Vulkan untuk operator graf yang didukung; residensi perangkat penuh dan penghapusan transfer masih menjadi pekerjaan rekayasa. |
 | Orkestrasi SQLite-Git | Tindakan repositori bertipe, catatan run/tugas persisten, dan alur persetujuan tersedia. |
 | Inferensi native tanpa Ollama | Jalur OLMo 3 native saat ini tidak membutuhkan Ollama atau llama.cpp. |
 | API klien kompatibel Ollama | Subset eksperimental yang disajikan SIFO; bukan daemon Ollama standar. |

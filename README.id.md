@@ -1,4 +1,17 @@
+> **KEBIJAKAN INFERENSI ABSOLUT — VULKAN WAJIB (NORMATIF, SEMUA FASE P0–P6)**  
+> 1. Semua perintah inferensi model SIFO, installer, dan native server WAJIB menggunakan backend Vulkan secara default. `SIFO_BACKEND` default-nya `vulkan`; mode inferensi `auto` dan `cpu` tidak didukung.  
+> 2. Utamakan GPU fisik kompatibel Vulkan. Jika tidak tersedia, gunakan Mesa Lavapipe/llvmpipe (software Vulkan). Keduanya tetap menggunakan API komputasi Vulkan.  
+> 3. Jika GPU fisik maupun Mesa software Vulkan tidak dapat diinisialisasi, atau operasi/alokasi/dispatch Vulkan wajib gagal, hentikan proses dengan error yang jelas. Jangan lanjutkan instalasi atau inferensi dengan CPU.  
+> 4. Komputasi aritmetika model dan inferensi CPU DILARANG. CPU hanya boleh menangani I/O SQLite/file/bobot model, staging RAM host terbatas, tokenisasi, penjadwalan/alur kontrol, HTTP/API, dan decoding teks.  
+> 5. Jangan pernah beralih diam-diam ke inferensi NumPy CPU, OpenGL, SwiftShader, atau backend komputasi non-Vulkan lainnya.  
+> 6. Kebijakan ini berlaku untuk development, tes, CI, packaging, installer, launcher, dan runtime produksi pada semua fase P0–P6. Runner CI software-only bukan bukti akselerasi GPU fisik.  
+> 7. **Isolasi New Chat wajib:** tombol New Chat HARUS selalu membuat percakapan terpisah, termasuk ketika respons lain sedang streaming. Respons yang lama tetap terikat pada percakapan asal; pesan baru masuk ke antrean percakapan yang dipilih. ID percakapan, prompt, lampiran, riwayat, output streaming, indikator status, dan tombol Stop DILARANG bocor atau tercampur antarpercakapan. Ini adalah invariant wajib sebelum rilis dan memiliki tes regresi browser nyata.  
+>
+> Blok ini berwenang dan menggantikan semua pernyataan lama yang bertentangan. Vulkan wajib; Mesa software Vulkan adalah satu-satunya fallback komputasi, bukan inferensi CPU.
+
 # SIFO — Platform AI Native Berbasis SQLite
+
+> **Kebijakan backend inferensi wajib:** Utamakan GPU fisik kompatibel Vulkan. Hanya jika GPU fisik kompatibel Vulkan tidak tersedia, gunakan Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan tetap menjadi API komputasi pada kedua kondisi. Jangan pindahkan komputasi model ke CPU biasa, OpenGL, SwiftShader, atau backend lain. Jika Mesa Vulkan tidak tersedia atau operasi Vulkan wajib gagal, hentikan dengan diagnostik jelas. CPU boleh menangani I/O SQLite/file, staging RAM host terbatas, tokenisasi/alur kontrol, dan pengujian referensi independen.
 
 <p align="center"><strong>Satu platform. Penyimpanan model berbasis SQLite. Runtime inferensi milik SIFO sendiri.</strong></p>
 <p align="center"><em>Kelola, periksa, dan jalankan model AI di komputer sendiri—tanpa menjadikan Ollama atau llama.cpp sebagai mesin inferensi di baliknya.</em></p>
@@ -7,7 +20,7 @@
 
 SIFO menggabungkan penyimpanan model berbasis SQLite, orkestrasi SQLite-Git yang persisten, jalur inferensi native SIFO, serta antarmuka web lokal dengan pencarian web dan media langsung. Arah jangka panjangnya adalah menyediakan fondasi bersama untuk mengimpor, memvalidasi, mengelola, dan menjalankan berbagai keluarga model AI melalui satu platform yang konsisten.
 
-> **Status saat ini:** pratinjau rekayasa eksperimental. Target port model aktif pada `sifo-native-ai-003` adalah Molmo3-4B (decoder bahasa turunan Qwen3 + encoder visi SigLIP 2 + head grounding). Kode OLMo 3 1B yang sudah ada tetap dipertahankan sebagai implementasi referensi terpisah; kode tersebut bukan runtime Molmo3 yang bisa langsung dipakai. Inferensi native Molmo3, visi, dan grounding belum diimplementasikan atau dikualifikasi. Vulkan saat ini hanya mempercepat perkalian matriks padat. Lihat [rencana port native Molmo3-4B](docs/MOLMO3-4B-PORTING.md) dan [manifest model](models/molmo3-4b.json).
+> **Status saat ini (branch `sifo-ai-native-004`):** runtime referensi OLMo 3 1B Stage 4 Instruct menggunakan graf DeviceTensor-chained Vulkan yang mempertahankan aktivasi tersembunyi, Q/K/V, intermediate attention dan residual/MLP, KV ring cache, hidden state akhir, logits, serta sampling di perangkat di antara operator dependen. Bobot model menggunakan cache Vulkan terbatas jika aman, atau streaming tile terbatas dari SQLite. Implementasi P4/P5/P6-SOFTWARE dan parity checkpoint penuh Mesa Vulkan tercatat sebagai terverifikasi pada spesifikasi shader. Kualifikasi GPU fisik dan penerimaan performa Vulkan-max tetap terpisah dan berstatus NOT_RUN. Inferensi model wajib Vulkan pada semua mesin: utamakan GPU fisik kompatibel, lalu Mesa Lavapipe/llvmpipe jika GPU fisik tidak tersedia. Jika kedua jalur tidak dapat digunakan, hentikan dengan error; inferensi model CPU dilarang. Lihat [spesifikasi shader Vulkan](docs/VULKAN-SHADER-SPEC.md) untuk detail implementasi dan gerbang penerimaan tersisa.
 
 <p align="center">
   <a href="wiki/id/Home.md"><strong>Wiki Bahasa Indonesia</strong></a> ·
@@ -37,7 +50,7 @@ Runtime native dapat membaca potongan tensor dan ubin matriks tertentu dari SQLi
 
 ### 2. Inferensi native—bukan pembungkus Ollama atau llama.cpp
 
-Jalur OLMo 3 saat ini dijalankan oleh runtime native milik SIFO. Runtime membaca checkpoint dari SQLite dan mengeksekusi model melalui graf CPU SIFO, dengan akselerasi Vulkan terbatas untuk perkalian matriks padat.
+Backend inferensi produksi SIFO WAJIB menggunakan Vulkan pada setiap mesin. Utamakan GPU fisik yang kompatibel; gunakan Mesa software Vulkan hanya jika GPU fisik tidak tersedia. Operator model yang sudah didukung graf Vulkan harus berjalan di GPU; operator yang belum tersedia atau alokasi perangkat yang gagal harus menghasilkan error eksplisit, bukan dijalankan di CPU. Inferensi model CPU-only dilarang pada semua mesin; jika GPU fisik kompatibel tidak tersedia, gunakan Mesa software Vulkan. Jika kedua adapter Vulkan tidak dapat digunakan, inferensi harus gagal. CPU tetap menangani I/O SQLite/file, staging RAM host terbatas, tokenisasi/alur kontrol, dan tes referensi.
 
 **Jalur inferensi native ini tidak membutuhkan daemon Ollama standar, perintah ollama serve, llama.cpp, atau llama-server.** SIFO juga menyediakan antarmuka HTTP yang kompatibel dengan sebagian protokol Ollama agar aplikasi klien yang sesuai dapat terhubung. Adapter protokol itu hanyalah pintu komunikasi ke SIFO, bukan mesin yang menjalankan model.
 
@@ -69,14 +82,16 @@ Pemisahan ini disengaja: bobot model tidak disimpan di Git, dan runtime native t
 
 - **Chat AI lokal** melalui antarmuka browser SIFO.
 - **Kontrol generasi yang dapat diatur**, termasuk temperature, top-p, dan panjang jawaban hingga 1.024 token baru per respons.
-- **Inferensi OLMo 3 berbasis SQLite** melalui jalur eksekusi CPU native SIFO.
-- **Akselerasi Vulkan terbatas** untuk perkalian matriks padat pada sistem yang didukung.
+- **Inferensi OLMo 3 berbasis SQLite** melalui runtime native SIFO.
+- **Inferensi model wajib Vulkan** pada semua mesin: jalur referensi OLMo 3 saat ini menggunakan graf DeviceTensor-chained Vulkan dengan aktivasi, KV cache, logits, dan sampling resident di perangkat. Bobot SQLite menggunakan cache resident terbatas atau streaming tile. Kualifikasi software Vulkan berbeda dari kualifikasi GPU fisik; inferensi model CPU dilarang.
 - **Pencarian langsung** untuk web, berita, dan Wikipedia dari antarmuka chat.
 - **Penelusuran gambar, video, musik, dan audio** dengan tampilan hasil serta paginasi terpisah.
 - **Layanan HTTP milik SIFO** dengan subset kompatibilitas Ollama eksperimental untuk aplikasi klien.
 - **Impor/ekspor paket model .sifomodel** yang dikelola SIFO.
 
 Inferensi lokal SIFO dirancang berjalan di komputer pengguna. Pencarian web/media, pratinjau sumber, unduhan installer, dan pengambilan model membutuhkan koneksi internet.
+
+**Invariant isolasi New Chat:** membuat percakapan baru tidak boleh terhalang oleh respons yang sedang berjalan. Respons lama berlanjut di chat asal, sedangkan pesan pada chat baru masuk antrean terpisah dengan riwayat dan lampirannya sendiri. Indikator streaming dan tombol Stop hanya berlaku pada percakapan yang memiliki request aktif.
 
 ## Unggah file dan chat multimodal
 
@@ -93,13 +108,13 @@ Implementasi saat ini menerima PDF umum, DOCX/ODT/RTF, TXT/Markdown, CSV/TSV, XL
 Installer saat ini menargetkan Linux berbasis Debian 64-bit dan membutuhkan Python 3.11 atau lebih baru. Installer memeriksa ruang disk yang diperlukan sebelum memasang dependensi atau mengunduh basis data model.
 
 ~~~bash
-git clone --branch sifo-native-ai-004 --single-branch \
+git clone --branch sifo-ai-native-004 --single-branch \
   https://github.com/realsifocopypaste333/sifo-ai-model.git
 cd sifo-ai-model
 ./install.sh
 ~~~
 
-Setelah verifikasi model berhasil, installer menjalankan SIFO dan meminta browser bawaan desktop untuk membuka:
+Installer default menggunakan `SIFO_BACKEND=vulkan`, menguji compute Vulkan, dan berhenti jika GPU fisik maupun Mesa software Vulkan tidak dapat diinisialisasi. Inferensi CPU tidak pernah diaktifkan. Setelah verifikasi model berhasil, installer menjalankan SIFO dan meminta browser bawaan desktop untuk membuka:
 
 **http://127.0.0.1:11435/**
 
@@ -118,9 +133,9 @@ Mulailah dari [Panduan Memulai](wiki/id/02-Mulai-Menggunakan-SIFO.md), lalu baca
 
 ## Kemampuan saat ini dan batas yang perlu diketahui
 
-Target referensi native SIFO saat ini adalah **OLMo 3 1B Stage 4 Instruct**. Jalur generasi CPU native membaca checkpoint yang disimpan di SQLite. Alur penerimaan full-checkpoint menguji jalur impor, integritas, dan generasi yang dikonfigurasi.
+Target referensi native SIFO saat ini adalah **OLMo 3 1B Stage 4 Instruct**. Graf CPU dipertahankan hanya sebagai oracle referensi/kebenaran. Runtime mengutamakan GPU fisik kompatibel Vulkan dan menggunakan Mesa Lavapipe/llvmpipe hanya jika GPU fisik tidak tersedia; jika Vulkan tidak tersedia atau gagal, inferensi berhenti.
 
-Vulkan saat ini hanya mempercepat perkalian matriks padat. Attention, positional encoding, normalisasi, operasi KV-cache, dan pekerjaan graf model lainnya belum seluruhnya dijalankan di GPU. Proyek belum menerbitkan persyaratan minimum RAM/VRAM universal yang telah diverifikasi atau jaminan performa umum.
+Graf CPU dipertahankan sebagai oracle referensi kebenaran, bukan fallback inferensi. Runtime mengutamakan GPU fisik kompatibel Vulkan; hanya jika tidak tersedia, runtime menggunakan Mesa Vulkan software (Lavapipe/llvmpipe). Jika keduanya tidak tersedia atau operasi Vulkan wajib gagal, inferensi berhenti dengan diagnostik yang jelas. CPU tetap menangani I/O SQLite/file, staging RAM host terbatas, pengambilan embedding, tokenisasi, dan alur kontrol. Aktivasi OLMo 3, intermediate attention/MLP, KV-cache, logits, dan sampling tersambung di Vulkan; bobot model di-cache jika memenuhi anggaran memori aman, atau dialirkan dari SQLite dalam tile terbatas. P5 dan P6-SOFTWARE telah diverifikasi; kualifikasi GPU fisik tetap merupakan pengujian terpisah dan berstatus NOT_RUN. Lihat [gerbang penerimaan Vulkan GPU-resident end-to-end](docs/VULKAN-SHADER-SPEC.md#end-to-end-olmo-3-gpu-resident-execution-gate).
 
 Mesin orkestrasi SQLite-Git menyimpan dan memvalidasi tindakan alur kerja. Jalur perencanaan deterministik tidak membutuhkan model eksternal; adapter perencanaan model opsional yang terpisah dapat menggunakan endpoint kompatibel Ollama jika dipilih secara eksplisit. Integrasi opsional itu berbeda dari dan tidak diperlukan oleh inferensi OLMo native SIFO.
 

@@ -1,4 +1,6 @@
-# Desain Runtime Hybrid Vulkan–SQLite
+# Desain Runtime Vulkan–SQLite (Vulkan wajib pada GPU kompatibel)
+
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
 
 Dokumen ini menjelaskan kontrak desain untuk pendekatan paging Vulkan pada runtime OLMo berbasis SQLite. Dokumen sumber adalah spesifikasi rekayasa; status runtime yang benar-benar tersedia harus dibaca bersama Wiki dan kode branch aktif.
 
@@ -93,13 +95,13 @@ Prototipe compiler.py, vulkan_engine.py, runtime.py, dan main.py berguna sebagai
 - Hindari query SQL LIKE lebar untuk setiap layer dan jangan menebak prefix tensor.
 - Mengunggah bobot bukan berarti layer sudah dihitung; jalankan seluruh graf checkpoint, prefill, decode, KV, logits, sampling, EOS, stop, dan tokenizer.
 - Batasi queue staging, buffer dekompresi/aktivasi, KV cache, logits, dan prefetch dengan backpressure.
-- Binding Vulkan tetap extra opsional; tes penyimpanan dan CPU harus berjalan tanpa Vulkan.
+- Tes referensi/kebenaran CPU tetap harus berjalan tanpa Vulkan; inferensi produksi pada mesin dengan GPU fisik kompatibel Vulkan wajib menggunakan Vulkan. Inferensi CPU hanya fallback jika GPU kompatibel tidak tersedia.
 - Kompilasi GLSL secara reproduksibel; headless compute tidak membutuhkan swapchain.
 - Jangan memasang ulang atau mengubah instalasi Ollama/Vulkan pengguna.
 
 ## Status
 
-Dokumen ini adalah desain teknis. Backend Vulkan saat ini di branch aktif hanya mempercepat perkalian matriks padat. Jangan menyatakan keseluruhan graf OLMo berjalan di Vulkan sebelum semua operator, parity, sinkronisasi, memori, dan penerimaan perangkat nyata berhasil.
+Dokumen ini adalah desain teknis. Backend Vulkan adalah backend inferensi wajib pada mesin dengan GPU fisik kompatibel Vulkan. Operator yang belum tersedia harus dilaporkan sebagai penghambat dan tidak boleh dialihkan ke CPU. Jangan menyatakan keseluruhan graf OLMo berjalan di Vulkan sebelum semua operator, parity, sinkronisasi, memori, dan penerimaan perangkat nyata berhasil.
 
 
 ## Jalur eksekusi Vulkan saat ini dan efisiensi GPU
@@ -114,16 +116,19 @@ Jalur proyeksi dense kini memiliki:
 - **Shader matrix-vector khusus batch-1.** Inferensi autoregresif memproses satu token per langkah, sehingga setiap invocation menghitung satu neuron output, bukan membuang sebagian besar lane pada kernel matriks 16×16.
 - **Shader matrix/matrix bertile** untuk M yang lebih besar, dengan ukuran binding dan dimensi dispatch dibatasi oleh limit wgpu aktual.
 - **Proyeksi vocabulary BF16.** Bila checkpoint menyediakan bobot output BF16, tile vocabulary dapat menggunakan jalur Vulkan BF16 terkemas yang sama dan kunci admission cache seluruh vocabulary yang terpisah.
-- **Telemetri dispatch.** Statistik backend menyediakan hit/miss/eviction cache, admission/bypass cache model, upload bobot, pembuatan scratch buffer, hit/miss bind-group, dispatch, byte readback dan byte resident. Batas cache bobot default tetap konservatif: 384 MiB untuk adapter diskret, 128 MiB untuk adapter terintegrasi/tidak terklasifikasi, dan nol untuk adapter software/CPU. Atur dengan `SIFO_VULKAN_WEIGHT_CACHE_MIB`; `SIFO_VULKAN_MAX_BINDING_MIB` membatasi setiap storage binding.
+- **Telemetri dispatch.** Statistik backend menyediakan hit/miss/eviction cache, admission/bypass cache model, upload bobot, pembuatan scratch buffer, hit/miss bind-group, dispatch, byte readback dan byte resident. Batas cache bobot default adalah 1.280 MiB untuk adapter diskret, 384 MiB untuk adapter hardware terintegrasi/tidak terklasifikasi, dan nol untuk adapter software/CPU. Atur dengan `SIFO_VULKAN_WEIGHT_CACHE_MIB`; `SIFO_VULKAN_MAX_BINDING_MIB` membatasi setiap storage binding.
 
 Graf CPU OLMo juga mengurangi overhead host: prefill prompt hanya menghitung logits vocabulary untuk token prompt terakhir; KV sliding-window menyediakan span ring kronologis tanpa menggabungkan seluruh array K/V; attention menggunakan online softmax bertile 256 token dengan akumulasi FP32; sampling Top-K memadatkan kandidat terpilih; decoding stop-string dilewati ketika tidak ada stop-string; dan repetition penalty hanya menyalin ekor riwayat yang diminta.
 
-**Batas eksekusi penting:** embedding, RMSNorm, RoPE, attention, operasi KV cache, SiLU/gating, residual connection, sampling, dan tokenisasi masih berjalan di CPU. Proyeksi matriks dense dan tile vocabulary yang didukung memakai Vulkan, dan setiap hasil proyeksi Vulkan tetap dibaca kembali ke CPU untuk operator CPU berikutnya. Prefill juga masih memproses token secara berurutan. Implementasi ini tetap hybrid Vulkan + CPU, bukan transformer full-GPU. Menghapus readback per proyeksi serta memindahkan operator yang tersisa ke GPU memerlukan graf GPU-resident tervalidasi, termasuk attention dan KV cache.
+**Batas implementasi penting:** Semua operator aritmetika model yang didukung graf Vulkan wajib berjalan di Vulkan ketika GPU fisik kompatibel tersedia. Operator model yang belum diimplementasikan di Vulkan merupakan error penghambat dan tidak boleh dijalankan di CPU. CPU tetap menangani I/O SQLite/file, staging RAM host terbatas, tokenisasi, HTTP/alur kontrol, dan graf referensi kebenaran. Readback rutin antaroperator masih berarti graf belum sepenuhnya GPU-resident; menjaga aktivasi dan KV cache di perangkat merupakan gerbang optimasi terpisah.
 
+### Kebijakan default GPU-first, installer, dan driver
 
-### Pemeriksaan installer dan driver
+Saat ini `packaging/install.sh` dan `packaging/start.sh` menetapkan `SIFO_BACKEND=vulkan` sebagai default. Mode eksplisit `--backend vulkan` gagal secara tegas: server tidak berjalan dan tidak boleh diam-diam beralih ke CPU ketika adapter hardware tidak tersedia/tidak aman, seluruh working set proyeksi transformer plus vocabulary tidak dapat dipertahankan di VRAM, dispatch wajib gagal, atau smoke test startup tidak menghasilkan dispatch GPU maupun bobot model yang resident. `SIFO_BACKEND=auto` wajib memilih Vulkan setiap kali GPU fisik kompatibel tersedia. CPU hanya boleh dipilih jika GPU tersebut tidak ada. Kegagalan inisialisasi, alokasi, atau operator pada GPU yang terdeteksi harus menghentikan proses dengan error jelas, bukan fallback. `SIFO_REQUIRE_VULKAN=1` juga membuat mode auto gagal secara tegas ketika Vulkan tidak memenuhi syarat.
 
-`./install.sh` memasang paket Python wgpu, lalu menguji apakah adapter Vulkan perangkat keras benar-benar dapat diinisialisasi. Runtime meminta adapter berkinerja tinggi dan secara default menolak adapter Vulkan software/CPU; atur `SIFO_VULKAN_ALLOW_SOFTWARE=1` hanya untuk debugging. Installer melaporkan informasi adapter dan limit perangkat. Installer tidak memasang paket dengan sudo, mengganti driver NVIDIA/AMD/Intel, mengubah file Vulkan ICD, atau memodifikasi modul kernel. Pada Debian/Ubuntu, installer menampilkan petunjuk paket loader Vulkan/Mesa yang relevan jika pemeriksaan gagal. Atur `SIFO_REQUIRE_VULKAN=1` agar adapter perangkat keras yang tidak tersedia menjadi kegagalan instalasi; secara default fallback CPU tetap tersedia.
+Installer memasang paket Python wgpu, lalu menguji apakah adapter Vulkan perangkat keras benar-benar dapat diinisialisasi. Adapter Vulkan software/CPU ditolak secara default; atur `SIFO_VULKAN_ALLOW_SOFTWARE=1` hanya untuk debugging. Probe melaporkan informasi adapter dan limit perangkat. Installer tidak memasang paket dengan sudo, mengganti driver NVIDIA/AMD/Intel, mengubah file Vulkan ICD, atau memodifikasi modul kernel. Pada Debian/Ubuntu, installer menampilkan petunjuk paket loader Vulkan/Mesa yang relevan jika pemeriksaan gagal. Atur `SIFO_REQUIRE_VULKAN=1` agar adapter perangkat keras yang tidak tersedia menjadi kegagalan instalasi.
+
+**Cakupan GPU tetap hybrid:** kebijakan ini memprioritaskan Vulkan untuk operasi proyeksi dense yang sudah diimplementasikan. Embedding, normalisasi, RoPE, attention, KV cache, aktivasi/gating, residual, dan sampling merupakan kesenjangan implementasi sampai kernel Vulkan masing-masing tersedia dan tervalidasi; operator tersebut tidak boleh diam-diam dijalankan sebagai komputasi model CPU pada mesin dengan GPU Vulkan. Tokenisasi dan alur kontrol boleh tetap di CPU. Pemilihan GPU-first tidak berarti seluruh transformer berjalan di GPU atau utilisasi maksimum terjamin.
 
 ### Penerimaan
 

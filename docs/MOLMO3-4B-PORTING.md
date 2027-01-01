@@ -1,8 +1,10 @@
 # Molmo3-4B Native Port — SIFO
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## Objective
 
-Port `allenai/Molmo3-4B` into SIFO's SQLite-first model lifecycle and SIFO-owned CPU/Vulkan runtime. This is a new multimodal architecture adapter, not a rename of the current OLMo 3 decoder.
+Port `allenai/Molmo3-4B` into SIFO's SQLite-first model lifecycle and SIFO-owned Vulkan-required runtime (CPU hardware fallback only without a compatible Vulkan GPU). This is a new multimodal architecture adapter, not a rename of the current OLMo 3 decoder.
 
 ## Pinned upstream checkpoint
 
@@ -36,7 +38,7 @@ SIFO treats 4 GiB host RAM / 2 GiB VRAM as an experimental stretch target, not a
 
 1. Preserve the source checkpoint and import in bounded chunks into SQLite; never load the complete checkpoint into RAM.
 2. Create a separate, reproducible weight-only groupwise INT4 derivative. Keep source tensors immutable and record quantization parameters, source tensor hashes, calibration metadata and conversion version.
-3. Execute CPU-first with a bounded Vulkan working set. Vulkan uploads must be tiled and respect adapter/device buffer limits; never assume the whole model fits in VRAM.
+3. Execute through Vulkan whenever a compatible physical Vulkan GPU exists. Stream tensors from SQLite through bounded RAM staging and tiled Vulkan buffers; never switch model arithmetic to CPU because the full model does not fit in VRAM. Use CPU model inference only when no compatible Vulkan GPU exists.
 4. Bound SQLite page cache, tensor LRU, activation buffers, image crop count, context length and KV cache.
 5. Begin with text-only generation, then single-image low-resolution QA, then multi-crop images and video.
 6. Measure peak RSS, peak VRAM, throughput, first-token latency and numerical/output parity on the actual 4 GiB / 2 GiB machine.
@@ -54,7 +56,7 @@ The current SIFO Vulkan backend accelerates dense matrix multiplication; it does
 - Multimodal pooling and connector operations.
 - Pointing and segmentation heads plus their postprocessing.
 
-Every operator needs CPU reference tests and Vulkan parity tests. Vulkan is an optional accelerator; CPU fallback must remain correct.
+Every operator needs CPU reference tests and Vulkan parity tests. Vulkan is mandatory for production inference whenever compatible physical Vulkan hardware exists. CPU is a correctness reference and a no-compatible-GPU fallback only.
 
 ## Phased implementation and acceptance gates
 
@@ -84,7 +86,7 @@ Every operator needs CPU reference tests and Vulkan parity tests. Vulkan is an o
 ### Phase 4 — Vulkan acceleration
 - Add tiled INT4 GEMM/dequantization and required attention/norm kernels.
 - Validate CPU/Vulkan logits and generation parity.
-- Select CPU or Vulkan based on measured device memory and device limits.
+- Select Vulkan whenever a compatible physical Vulkan GPU exists; use CPU only when no such GPU exists. Memory pressure must reduce tile/cache budgets or fail explicitly, never trigger CPU fallback.
 
 ### Phase 5 — Vision and grounding
 - Implement SigLIP 2 preprocessing and encoder, connector, multi-image/video frame handling, pointing, segmentation, depth and 3D outputs.

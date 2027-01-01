@@ -3,129 +3,34 @@
   "description": "Pasangan terjemahan dan Git blob SHA dari dokumen sumber Inggris pada saat terjemahan terakhir ditinjau. Perubahan pada sumber akan membuat pemeriksaan CI gagal sampai terjemahan ditinjau dan fingerprint diperbarui.",
   "pairs": [
     {
-      "source": "README.md",
-      "translation": "README.id.md",
-      "source_blob_sha": "f62f064de5c40ee3ed24dc4e1f33414a8f21acfc"
-    },
-    {
-      "source": "ROADMAP.md",
-      "translation": "ROADMAP.id.md",
-      "source_blob_sha": "8b699b3c45ef091433b221dbf1579f8070ccbc08"
-    },
-    {
       "source": "AUDIT-FIXES.md",
       "translation": "AUDIT-FIXES.id.md",
       "source_blob_sha": "a3e25c87055cd0661fc05e00f1cfd267fa14c1eb"
     },
     {
-      "source": "SECURITY.md",
-      "translation": "SECURITY.id.md",
-      "source_blob_sha": "5d6872a833a2820eed41f3a1013e585d2cdbe1d6"
-    },
-    {
-      "source": "wiki/Home.md",
-      "translation": "wiki/id/Home.md",
-      "source_blob_sha": "3b2f3faa8b5d8a4468b299f3a94b43e57e2a220b"
-    },
-    {
-      "source": "wiki/_Sidebar.md",
-      "translation": "wiki/id/_Sidebar.md",
-      "source_blob_sha": "df0269bf06e73c3be7160212f2710846a09cfd60"
-    },
-    {
-      "source": "wiki/01-Project-Overview.md",
-      "translation": "wiki/id/01-Gambaran-Umum-Proyek.md",
-      "source_blob_sha": "70c7ccac4d0629c6fa2e613ace1d87b4e483dca2"
-    },
-    {
-      "source": "wiki/02-Getting-Started.md",
-      "translation": "wiki/id/02-Mulai-Menggunakan-SIFO.md",
-      "source_blob_sha": "8413bbf8ce913c0684b04fb4d0d375bbd672295b"
-    },
-    {
-      "source": "wiki/03-Installation-and-Operations.md",
-      "translation": "wiki/id/03-Instalasi-dan-Operasional.md",
-      "source_blob_sha": "1c3fba44ce71056a130ebc72674223f798e904a6"
-    },
-    {
-      "source": "wiki/04-Model-Storage-and-Packages.md",
-      "translation": "wiki/id/04-Penyimpanan-Model-dan-Paket.md",
-      "source_blob_sha": "3bdbcf17a6d01c2c5ba6750134e1833a9478cee0"
-    },
-    {
-      "source": "wiki/05-Inference-and-Architecture.md",
-      "translation": "wiki/id/05-Inferensi-dan-Arsitektur.md",
-      "source_blob_sha": "28e686ddd1ec92b4c3687f500483d33552377b23"
-    },
-    {
-      "source": "wiki/06-Web-and-Media-Search.md",
-      "translation": "wiki/id/06-Pencarian-Web-dan-Media.md",
-      "source_blob_sha": "3e09b1b29bc41a24c1fc50e0d9a4562f2414e5b3"
-    },
-    {
-      "source": "wiki/07-HTTP-API-and-Client-Compatibility.md",
-      "translation": "wiki/id/07-API-HTTP-dan-Kompatibilitas-Klien.md",
-      "source_blob_sha": "6ef85b886fb484521606e35c394f8836e44b6330"
-    },
-    {
-      "source": "wiki/08-Security-and-Privacy.md",
-      "translation": "wiki/id/08-Keamanan-dan-Privasi.md",
-      "source_blob_sha": "f91a33216ebac6587040905cf48c1728d0728221"
-    },
-    {
-      "source": "wiki/09-Developer-Guide.md",
-      "translation": "wiki/id/09-Panduan-Pengembang.md",
-      "source_blob_sha": "ba605b5c41da32ab7de9dfe02e8aad22481e414b"
-    },
-    {
-      "source": "wiki/10-Future-Designs-and-Roadmap.md",
-      "translation": "wiki/id/10-Rancangan-Masa-Depan-dan-Peta-Jalan.md",
-      "source_blob_sha": "21c35a6f0c9b52eb2699edd8e819526abf533ac8"
-    },
-    {
-      "source": "wiki/11-Troubleshooting.md",
-      "translation": "wiki/id/11-Pemecahan-Masalah.md",
-      "source_blob_sha": "81e4827c17cbc034cfca198ae4e9a89a48b6cfac"
-    },
-    {
-      "source": "wiki/12-Glossary.md",
-      "translation": "wiki/id/12-Glosarium.md",
-      "source_blob_sha": "e760848b86e87a852fba50fd26672783f054d511"
-    },
-    {
-      "source": "wiki/13-Engineering-Reference-Index.md",
-      "translation": "wiki/id/13-Indeks-Referensi-Rekayasa.md",
-      "source_blob_sha": "d091228a9eb0fc4022ac26a7a40f2d5a1597403b"
-    },
-    {
-      "source": "wiki/14-Why-SIFO-Is-Different.md",
-      "translation": "wiki/id/14-Mengapa-SIFO-Berbeda.md",
-      "source_blob_sha": "83bbb4348f67518ebf4bafdac47a0ad1fe308526"
-    },
-    {
-      "source": "wiki/15-SQLite-Git-Orchestration.md",
-      "translation": "wiki/id/15-Orkestrasi-SQLite-Git.md",
-      "source_blob_sha": "a95b3a02c8357f947959cdfac4363ac4677d3172"
-    },
-    {
-      "source": "wiki/16-Chat-Attachments-and-Multimodal-Input.md",
-      "translation": "wiki/id/16-Lampiran-Chat-dan-Input-Multimodal.md",
-      "source_blob_sha": "35aaa6084eb638e6efd609bfe521538b3e17db00"
-    },
-    {
-      "source": "wiki/17-Building-SIFO-from-Scratch.md",
-      "translation": "wiki/id/17-Membangun-SIFO-dari-Nol.md",
-      "source_blob_sha": "d975bef4f01898884ca8f7903a88acfc28f37b1a"
-    },
-    {
       "source": "docs/ADAPTIVE-RUNTIME.md",
       "translation": "docs/id/ADAPTIVE-RUNTIME.md",
-      "source_blob_sha": "22e61ae0b5d7c83bc44ca24a7d8fc5f3048f29d4"
+      "source_blob_sha": "4550aa05cff32d0cc80c0eaf2be039d07c644aff"
+    },
+    {
+      "source": "docs/ANSWER-ORCHESTRATION.md",
+      "translation": "docs/id/ANSWER-ORCHESTRATION.md",
+      "source_blob_sha": "560b5176f8783ba86cfdbe62585f28b0cd48df0e"
     },
     {
       "source": "docs/ARCHITECTURE.md",
       "translation": "docs/id/ARCHITECTURE.md",
-      "source_blob_sha": "e8e067a07918b2568af522a166056a3fe9b4456b"
+      "source_blob_sha": "e170e1e2dd2acf44c36a69bdcf1edc1ddaa3e68b"
+    },
+    {
+      "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
+      "translation": "docs/id/BRANCHING-AND-CLEAN-SYNC.md",
+      "source_blob_sha": "54b4ccd9a36982cfb2e2bcfad4217edb06957f1b"
+    },
+    {
+      "source": "docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
+      "translation": "docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
+      "source_blob_sha": "e96db43d463a16c6931dd173337751e0e7e8f43d"
     },
     {
       "source": "docs/DATA-MODEL.md",
@@ -150,7 +55,17 @@
     {
       "source": "docs/INFERENCE-PIPELINE.md",
       "translation": "docs/id/INFERENCE-PIPELINE.md",
-      "source_blob_sha": "526ca6a9f99b48bdbf4e3c063b127a1153fb4b77"
+      "source_blob_sha": "24d7489bd1b81f187a91653069d13fe3cb49b8fa"
+    },
+    {
+      "source": "docs/LEARNING-PIPELINE.md",
+      "translation": "docs/id/LEARNING-PIPELINE.md",
+      "source_blob_sha": "ded873b2f7250574967c09993ea68fedd14488bf"
+    },
+    {
+      "source": "docs/LICENSES-AND-THIRD-PARTY-NOTICES.md",
+      "translation": "docs/id/LICENSES-AND-THIRD-PARTY-NOTICES.md",
+      "source_blob_sha": "64948019e120850e53c13a71eb1baf3994d4a89f"
     },
     {
       "source": "docs/LITESQL-AI-INTEGRATION.md",
@@ -160,27 +75,37 @@
     {
       "source": "docs/MEMORY-BUDGET.md",
       "translation": "docs/id/MEMORY-BUDGET.md",
-      "source_blob_sha": "50f6242e0fdfd419ef97a8c6b3537b19c56ddfaf"
+      "source_blob_sha": "e624b033656c55e33b33952b9f1906a7dfc5471d"
+    },
+    {
+      "source": "docs/models/OLMO3-1B-OLLAMA.md",
+      "translation": "docs/id/models/OLMO3-1B-OLLAMA.md",
+      "source_blob_sha": "b1aacae32cc475f88027067fae7e8d8de64db872"
+    },
+    {
+      "source": "docs/MOLMO3-4B-PORTING.md",
+      "translation": "docs/id/MOLMO3-4B-PORTING.md",
+      "source_blob_sha": "fc223ede565aababa92f4c8f7bcd2663b6cad677"
     },
     {
       "source": "docs/OLLAMA-COMPATIBILITY.md",
       "translation": "docs/id/OLLAMA-COMPATIBILITY.md",
-      "source_blob_sha": "fac92a94f79025e140d4920b6e9c1f58438dd15f"
+      "source_blob_sha": "b5d00893fd1e8a9ed71833edd422aa881409535b"
     },
     {
       "source": "docs/OLLAMA-INTEGRATION.md",
       "translation": "docs/id/OLLAMA-INTEGRATION.md",
-      "source_blob_sha": "251911d3ac3f1f8edae7d6889b74b6c429070770"
+      "source_blob_sha": "974d9de1a3652779e2c08e68b3e0a2c92510ec71"
     },
     {
       "source": "docs/OLMO-1B-SQLITE-PIPELINE.md",
       "translation": "docs/id/OLMO-1B-SQLITE-PIPELINE.md",
-      "source_blob_sha": "20986eee1e81526553f20f55a72955854e3b9019"
+      "source_blob_sha": "bcfb59c7cf4db2ab2a574c5f65451be17e0aae6d"
     },
     {
       "source": "docs/OLMO-INFERENCE.md",
       "translation": "docs/id/OLMO-INFERENCE.md",
-      "source_blob_sha": "ce52eafb1dc592a035adfa9b0aed19cc39714758"
+      "source_blob_sha": "2482bb5d991291eb95e0178c70578a79b78d6aec"
     },
     {
       "source": "docs/OPERATIONS.md",
@@ -188,9 +113,14 @@
       "source_blob_sha": "c5794baffbb4e73a7bc5b49d9b26ff6d1c280e82"
     },
     {
+      "source": "docs/SHA256-OPTIMIZATION.md",
+      "translation": "docs/id/SHA256-OPTIMIZATION.md",
+      "source_blob_sha": "a0716902d41a5c5ac0cfd1da82309ab3f5575a19"
+    },
+    {
       "source": "docs/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md",
       "translation": "docs/id/SIFO-MODEL-FORMAT-AND-OLLAMA-BRIDGE.md",
-      "source_blob_sha": "ab805145cb67a36343be7e4f1e4bac198d559b6e"
+      "source_blob_sha": "8d89b4cea802a977fb209a745b88d4531e678c1d"
     },
     {
       "source": "docs/SKILL-PLUGIN-SYSTEM.md",
@@ -200,7 +130,7 @@
     {
       "source": "docs/SQLITE-GIT-ORCHESTRATION.md",
       "translation": "docs/id/SQLITE-GIT-ORCHESTRATION.md",
-      "source_blob_sha": "cf1e624cb06e42ccc870a44326c166ffc43ee75c"
+      "source_blob_sha": "186a66998a881d1b78e0cc0feabefe8aa186774f"
     },
     {
       "source": "docs/SQLITE-OLMO-CHECKPOINT.md",
@@ -215,27 +145,47 @@
     {
       "source": "docs/TIERED-STORAGE-AND-MEMORY.md",
       "translation": "docs/id/TIERED-STORAGE-AND-MEMORY.md",
-      "source_blob_sha": "622bdde7601229642cbf3d841b7be11f8fc9c142"
+      "source_blob_sha": "3e02a78ba5d336e7626c34f3e32dbdffb2fde8f6"
+    },
+    {
+      "source": "docs/UNIVERSAL-MODEL-FACTORY.md",
+      "translation": "docs/id/UNIVERSAL-MODEL-FACTORY.md",
+      "source_blob_sha": "0a22f70dc0deaed66114ce99020c50c332e5b40a"
     },
     {
       "source": "docs/VULKAN-SHADER-SPEC.md",
       "translation": "docs/id/VULKAN-SHADER-SPEC.md",
-      "source_blob_sha": "ace1e56ceb1439ad7ff1ce6ab2b94da3abdf35bf"
+      "source_blob_sha": "9ee1565d49337d0e7b4fc2c321b2453cccb0412c"
     },
     {
       "source": "docs/VULKAN-SQLITE-RUNTIME.md",
       "translation": "docs/id/VULKAN-SQLITE-RUNTIME.md",
-      "source_blob_sha": "f2a8e7cb748cb55fcd46a55c367da5716b994d42"
+      "source_blob_sha": "54d73d3d6b9e5f9aedbbfed5ac82f2c5c7332287"
     },
     {
-      "source": "docs/models/OLMO3-1B-OLLAMA.md",
-      "translation": "docs/id/models/OLMO3-1B-OLLAMA.md",
-      "source_blob_sha": "b1aacae32cc475f88027067fae7e8d8de64db872"
+      "source": "docs/WEBCHAT-SETTINGS.md",
+      "translation": "docs/id/WEBCHAT-SETTINGS.md",
+      "source_blob_sha": "b52201621d8d972ad27e493b64546d0399532806"
     },
     {
       "source": "policies/README.md",
       "translation": "policies/README.id.md",
       "source_blob_sha": "4ecb654a5c7c5a6a36d1df25c0dd02a3e21d2566"
+    },
+    {
+      "source": "README.md",
+      "translation": "README.id.md",
+      "source_blob_sha": "9b88eb0c99d037efbb7c7238d7c95e8b08891304"
+    },
+    {
+      "source": "ROADMAP.md",
+      "translation": "ROADMAP.id.md",
+      "source_blob_sha": "2cec948a047d45dbcca315dc848db1141078bc3d"
+    },
+    {
+      "source": "SECURITY.md",
+      "translation": "SECURITY.id.md",
+      "source_blob_sha": "5d6872a833a2820eed41f3a1013e585d2cdbe1d6"
     },
     {
       "source": "skills/README.md",
@@ -248,29 +198,94 @@
       "source_blob_sha": "36a239c3c8b0c714135caee2b39c637ed87e999b"
     },
     {
-      "source": "workflows/README.md",
-      "translation": "workflows/README.id.md",
-      "source_blob_sha": "f5d2aac72c7d6d97f7d9d04db96e9e186ffd94e6"
+      "source": "wiki/_Sidebar.md",
+      "translation": "wiki/id/_Sidebar.md",
+      "source_blob_sha": "0eb804d8bde15bcd14f8dac94b4161e14cef642b"
     },
     {
-      "source": "docs/MOLMO3-4B-PORTING.md",
-      "translation": "docs/id/MOLMO3-4B-PORTING.md",
-      "source_blob_sha": "6bfea32c02e0c29ef7fb8e7d03b05dce60596abb"
+      "source": "wiki/01-Project-Overview.md",
+      "translation": "wiki/id/01-Gambaran-Umum-Proyek.md",
+      "source_blob_sha": "b80c43cff3ded84ad20be9c3d4533c301e09adf0"
     },
     {
-      "source": "docs/UNIVERSAL-MODEL-FACTORY.md",
-      "translation": "docs/id/UNIVERSAL-MODEL-FACTORY.md",
-      "source_blob_sha": "42d8f199d413dcd6ae6aa7f31c524c05fab9ad50"
+      "source": "wiki/02-Getting-Started.md",
+      "translation": "wiki/id/02-Mulai-Menggunakan-SIFO.md",
+      "source_blob_sha": "8413bbf8ce913c0684b04fb4d0d375bbd672295b"
     },
     {
-      "source": "docs/SHA256-OPTIMIZATION.md",
-      "translation": "docs/id/SHA256-OPTIMIZATION.md",
-      "source_blob_sha": "a0716902d41a5c5ac0cfd1da82309ab3f5575a19"
+      "source": "wiki/03-Installation-and-Operations.md",
+      "translation": "wiki/id/03-Instalasi-dan-Operasional.md",
+      "source_blob_sha": "ca4f66eb1f38336af0d24b9d0f06ff99dd35ede8"
     },
     {
-      "source": "docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
-      "translation": "docs/id/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
-      "source_blob_sha": "13e80ce31acc59a838376bba1d0133412fdf62ac"
+      "source": "wiki/04-Model-Storage-and-Packages.md",
+      "translation": "wiki/id/04-Penyimpanan-Model-dan-Paket.md",
+      "source_blob_sha": "3bdbcf17a6d01c2c5ba6750134e1833a9478cee0"
+    },
+    {
+      "source": "wiki/05-Inference-and-Architecture.md",
+      "translation": "wiki/id/05-Inferensi-dan-Arsitektur.md",
+      "source_blob_sha": "378f6d89e52b0b0d526fec20a3f17113193be4fd"
+    },
+    {
+      "source": "wiki/06-Web-and-Media-Search.md",
+      "translation": "wiki/id/06-Pencarian-Web-dan-Media.md",
+      "source_blob_sha": "3e09b1b29bc41a24c1fc50e0d9a4562f2414e5b3"
+    },
+    {
+      "source": "wiki/07-HTTP-API-and-Client-Compatibility.md",
+      "translation": "wiki/id/07-API-HTTP-dan-Kompatibilitas-Klien.md",
+      "source_blob_sha": "6ef85b886fb484521606e35c394f8836e44b6330"
+    },
+    {
+      "source": "wiki/08-Security-and-Privacy.md",
+      "translation": "wiki/id/08-Keamanan-dan-Privasi.md",
+      "source_blob_sha": "f91a33216ebac6587040905cf48c1728d0728221"
+    },
+    {
+      "source": "wiki/09-Developer-Guide.md",
+      "translation": "wiki/id/09-Panduan-Pengembang.md",
+      "source_blob_sha": "ba605b5c41da32ab7de9dfe02e8aad22481e414b"
+    },
+    {
+      "source": "wiki/10-Future-Designs-and-Roadmap.md",
+      "translation": "wiki/id/10-Rancangan-Masa-Depan-dan-Peta-Jalan.md",
+      "source_blob_sha": "f3579b951e65b0cf4b932768a317e0b46b0e4ad9"
+    },
+    {
+      "source": "wiki/11-Troubleshooting.md",
+      "translation": "wiki/id/11-Pemecahan-Masalah.md",
+      "source_blob_sha": "5eea7c878c4f711febdfc32736e4c3dd75eadf74"
+    },
+    {
+      "source": "wiki/12-Glossary.md",
+      "translation": "wiki/id/12-Glosarium.md",
+      "source_blob_sha": "e760848b86e87a852fba50fd26672783f054d511"
+    },
+    {
+      "source": "wiki/13-Engineering-Reference-Index.md",
+      "translation": "wiki/id/13-Indeks-Referensi-Rekayasa.md",
+      "source_blob_sha": "16b942adadf753ab02455bd2d712bfe50e3951d3"
+    },
+    {
+      "source": "wiki/14-Why-SIFO-Is-Different.md",
+      "translation": "wiki/id/14-Mengapa-SIFO-Berbeda.md",
+      "source_blob_sha": "863f7580abbe74b40063eafdc436ed7f7163999b"
+    },
+    {
+      "source": "wiki/15-SQLite-Git-Orchestration.md",
+      "translation": "wiki/id/15-Orkestrasi-SQLite-Git.md",
+      "source_blob_sha": "faa4317d712af8fede2cc741bf248b53ba9b98c4"
+    },
+    {
+      "source": "wiki/16-Chat-Attachments-and-Multimodal-Input.md",
+      "translation": "wiki/id/16-Lampiran-Chat-dan-Input-Multimodal.md",
+      "source_blob_sha": "35aaa6084eb638e6efd609bfe521538b3e17db00"
+    },
+    {
+      "source": "wiki/17-Building-SIFO-from-Scratch.md",
+      "translation": "wiki/id/17-Membangun-SIFO-dari-Nol.md",
+      "source_blob_sha": "fde85e165e57f76005bd76b0ed6523cce60fae22"
     },
     {
       "source": "wiki/18-Continuous-Learning-and-Knowledge-Memory.md",
@@ -278,24 +293,14 @@
       "source_blob_sha": "bf37065cb33085b23ef5cc14f0b37b93d06c6a59"
     },
     {
-      "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
-      "translation": "docs/id/BRANCHING-AND-CLEAN-SYNC.md",
-      "source_blob_sha": "aa1aa7c688ab5ffac1fc67eeed2c0db2e6ce7258"
-    },
-    {
       "source": "wiki/19-Branching-and-Clean-Synchronization.md",
       "translation": "wiki/id/19-Branch-dan-Sinkronisasi-Bersih.md",
-      "source_blob_sha": "ce2f90d6329cf6b68f5067c7ad93845361833be0"
+      "source_blob_sha": "a63d84ab66f156ea871eceb50710e107b67d6dc8"
     },
     {
       "source": "wiki/20-Settings-and-Configuration.md",
       "translation": "wiki/id/20-Pengaturan-dan-Konfigurasi.md",
-      "source_blob_sha": "16464e16851954265daf1d464753ad788039358e"
-    },
-    {
-      "source": "docs/WEBCHAT-SETTINGS.md",
-      "translation": "docs/id/WEBCHAT-SETTINGS.md",
-      "source_blob_sha": "aeb3e55fdf1e215343e6a8075a26a95bd992d0ff"
+      "source_blob_sha": "cf4e03a7cec0b5bb5256586f4be77429522d39a1"
     },
     {
       "source": "wiki/21-Licenses-and-Third-Party-Notices.md",
@@ -303,9 +308,19 @@
       "source_blob_sha": "bb0aa4269ede429d9f285ea3fc027559dbfd7500"
     },
     {
-      "source": "docs/LICENSES-AND-THIRD-PARTY-NOTICES.md",
-      "translation": "docs/id/LICENSES-AND-THIRD-PARTY-NOTICES.md",
-      "source_blob_sha": "64948019e120850e53c13a71eb1baf3994d4a89f"
+      "source": "wiki/22-Answer-Orchestration.md",
+      "translation": "wiki/id/22-Orkestrasi-Jawaban.md",
+      "source_blob_sha": "fe8e1cf84be748e1c701348390d023bc7e1e798d"
+    },
+    {
+      "source": "wiki/Home.md",
+      "translation": "wiki/id/Home.md",
+      "source_blob_sha": "f4483d0ae3ab2a4be11ec78b6e7c45b2f72e0990"
+    },
+    {
+      "source": "workflows/README.md",
+      "translation": "workflows/README.id.md",
+      "source_blob_sha": "6362afa213b1a0df25141b08c5494e3dcc689659"
     }
   ]
 }

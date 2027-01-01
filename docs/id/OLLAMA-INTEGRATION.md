@@ -1,5 +1,7 @@
 # Integrasi Ollama dan Kompatibilitas OpenAI — Catatan Desain Legacy
 
+> **Kebijakan backend inferensi wajib:** Jika tersedia GPU fisik dengan adapter komputasi Vulkan yang berfungsi, inferensi SIFO WAJIB menggunakan Vulkan. CPU hanya boleh menjalankan inferensi model jika tidak ada GPU fisik kompatibel Vulkan. VRAM rendah, kegagalan admission cache/alokasi, operator yang belum didukung, hasil benchmark, atau error runtime bukan alasan untuk diam-diam memindahkan komputasi model ke CPU: hentikan dengan diagnostik yang jelas. CPU tetap boleh menangani I/O SQLite/file, staging RAM host yang dibatasi, tokenisasi/alur kontrol, dan pengujian referensi CPU. Jalur CPU-only adalah fallback kompatibilitas perangkat keras, bukan backend setara atau default.
+
 > Dokumen sumber ini merupakan proposal integrasi dari tahap pengembangan sebelumnya dan memuat beberapa asumsi yang sudah berubah. Untuk perilaku aktual branch saat ini, utamakan [Arsitektur](ARCHITECTURE.md), [Kompatibilitas Ollama](OLLAMA-COMPATIBILITY.md), dan Wiki [API HTTP](../../wiki/id/07-API-HTTP-dan-Kompatibilitas-Klien.md).
 
 ## 1. Perbedaan penting
@@ -31,4 +33,4 @@ Jangan mengubah layanan, port, environment, konfigurasi Vulkan, direktori model,
 
 ## 5. Status saat ini
 
-SIFO memiliki layanan HTTP kompatibel Ollama eksperimental yang mengeksekusi model melalui runtime native SIFO. Ini adalah kompatibilitas API klien, bukan custom backend yang dimuat oleh daemon Ollama. Dukungan setiap endpoint masih subset dan harus dinilai satu per satu. Parity checkpoint nyata, streaming token inkremental, pembatalan, endpoint embedding/manajemen model tambahan, serta tes CLI resmi end-to-end masih merupakan batas yang perlu diperiksa pada dokumen kompatibilitas terbaru.
+SIFO memiliki layanan HTTP kompatibel Ollama eksperimental yang mengeksekusi model melalui runtime Vulkan wajib jika GPU fisik kompatibel tersedia; CPU hanya fallback perangkat keras ketika GPU tersebut tidak ada. Ini adalah kompatibilitas API klien, bukan custom backend yang dimuat oleh daemon Ollama. Dukungan setiap endpoint masih subset dan harus dinilai satu per satu. Parity checkpoint nyata, streaming token inkremental, pembatalan, endpoint embedding/manajemen model tambahan, serta tes CLI resmi end-to-end masih merupakan batas yang perlu diperiksa pada dokumen kompatibilitas terbaru.

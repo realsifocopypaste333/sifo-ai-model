@@ -1,5 +1,7 @@
 # OLMo-1B — SIFO SQLite out-of-core implementation plan
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 ## 1. Selected pretrained model
 
 Use the already-trained AllenAI **OLMo-1B** checkpoint, including its matching tokenizer and configuration. The selected model is a real pretrained model; SIFO must preserve its learned weights and provenance.
@@ -34,7 +36,7 @@ Pinned OLMo-1B checkpoint + source + tokenizer + config
                        |
       bounded RAM cache + bounded VRAM staging
                        |
-     adaptive layer/batch loading + compute backend
+     adaptive SQLite/RAM staging + mandatory Vulkan compute backend (CPU only when no compatible Vulkan GPU exists)
                        |
              token generation + KV cache
 ```
@@ -59,7 +61,7 @@ These are idealized parameter-only estimates. Real storage adds quantization sca
 
 The proposed estimate of 125 MB per INT4 layer / 50 MB active chunk is not a safe estimate. Parameter distribution is not uniform: embeddings/output matrices and MLP projections can be much larger than normalization tensors. Calculate actual tensor bytes from the selected checkpoint manifest and measure peak staging memory.
 
-The 2 GB RAM + 2 GB VRAM/UMA requirement is a minimum benchmark target, not a guarantee that the full 1B model will run smoothly. Use blockwise quantization, batch size 1, a conservative context window, bounded KV cache, and explicit CPU/GPU staging caps. Shared UMA must not be counted as separate RAM and VRAM.
+The 2 GB RAM + 2 GB VRAM/UMA combination is one historical low-resource benchmark configuration, not a minimum VRAM requirement or a guarantee that the full 1B model will run smoothly. Use blockwise quantization, batch size 1, a conservative context window, bounded KV cache, and explicit CPU/GPU staging caps. Shared UMA must not be counted as separate RAM and VRAM.
 
 ## 4. SQLite data layout
 
@@ -127,7 +129,7 @@ SQLite is storage, not a compute engine. The inference implementation must use a
 - final normalization and tied/untied output projection as specified by the pinned config
 - sampling and KV-cache updates
 
-Load parameters for one layer, execute it, and release its weight staging before moving on. Retain only activations required by the forward pass and KV cache. The first reference backend can be CPU PyTorch; a Vulkan path is separate work and must prove operator support and memory behavior.
+Load parameters for one layer, execute it, and release its weight staging before moving on. Retain only activations required by the forward pass and KV cache. The CPU graph is a correctness reference only; a Vulkan path is separate work and must prove operator support and memory behavior.
 
 Do not claim that the pseudocode tensor names in a generic example are the official checkpoint names. The pinned source/config and checkpoint index are authoritative.
 
@@ -153,7 +155,7 @@ Not yet implemented:
 - tokenizer storage/loading
 - byte-bounded LRU and adaptive prefetch
 - OLMo forward/generation engine consuming SQLite-loaded weights
-- measured 2 GB RAM + 2 GB VRAM/UMA benchmark
+- measured low-resource RAM/VRAM benchmark configurations (including 2 GB-class devices; not a minimum requirement)
 
 Do not claim these pending parts are complete until code and tests exist.
 

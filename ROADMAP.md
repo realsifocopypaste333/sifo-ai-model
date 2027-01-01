@@ -1,5 +1,7 @@
 # SIFO Native SQLite-Git — Fast-Track Product & Engineering Roadmap
 
+> **Mandatory inference backend policy:** If a physical GPU with a working Vulkan compute adapter is present, SIFO inference MUST use Vulkan. CPU is permitted for model inference only when no compatible physical Vulkan GPU is available. Low VRAM, cache admission failure, allocation failure, unsupported operators, benchmark results, or runtime errors are not reasons to silently switch model arithmetic to CPU: fail with a clear diagnostic instead. CPU may still perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow, and CPU-reference tests. A CPU-only execution path is a hardware-compatibility fallback, not a peer/default backend.
+
 > **Status:** authoritative target architecture. This roadmap describes planned capabilities, not a claim that they are already implemented.
 > **Non-negotiable:** SQLite-Git is an active orchestration and execution-control system, not a passive model-file format. SIFO owns native inference. Stock Ollama and llama.cpp are not inference backends.
 
@@ -7,7 +9,7 @@
 
 Build SIFO as a continuously extensible local AI platform:
 
-- **Universal native AI engine:** import compatible pretrained models from multiple architecture families into SIFO Model IR and execute supported models directly from SQLite-backed tensors through SIFO CPU/Vulkan runtimes. OLMo 3 Stage 4 is the first reference adapter, not the platform's only model.
+- **Universal native AI engine:** import compatible pretrained models from multiple architecture families into SIFO Model IR and execute supported models directly from SQLite-backed tensors through the mandatory SIFO Vulkan runtime whenever a compatible physical Vulkan GPU exists; CPU inference is a hardware-compatibility fallback only when no such GPU exists. OLMo 3 Stage 4 is the first reference adapter, not the platform's only model.
 - **No mandatory standard/default model:** users choose among installed SIFO-managed models. Every model must have explicit provenance, license, adapter and compatibility status. SIFO never silently falls back to an external inference runtime or API.
 - **Active SQLite-Git Orchestrator:** plan, schedule, dispatch, observe, checkpoint, evaluate and recover work.
 - **Composable skill/plugin ecosystem:** add Python, C, C++, Rust, shell, Git, testing, debugging, data, documentation and future skills without rewriting the core.
@@ -22,7 +24,7 @@ The system must become more capable by composing tools and skills around a real 
 
 1. First reference checkpoint: `ArchSpace-Collection/OLMo3-1B-stage4-instruct`, exact `Olmo3ForCausalLM` architecture, pinned immutable source revision. The platform itself is architecture-extensible and must not be hard-coded to OLMo3.
 2. Preserve source checkpoint tensors losslessly in SQLite. Quantized representations are separately identified, checksummed derivatives.
-3. Native SIFO CPU reference and SIFO Vulkan execution are the only inference implementations for SIFO models.
+3. SIFO Vulkan is the required production inference backend on Vulkan-capable hardware. The CPU graph is retained for reference/parity tests and as a fallback only on machines without a compatible physical Vulkan GPU.
 4. **SIFO model package and Ollama bridge are first-class requirements.** SIFO defines its own portable `.sifomodel` package and imports/exports it through SIFO Model IR. A SIFO-owned bridge presents imported models through Ollama-compatible HTTP APIs; the standard Ollama CLI sees them as ordinary model names when pointed at the SIFO endpoint. Stock Ollama's own daemon/model runner does not natively read `.sifomodel` and is never the inference backend.
 5. Ollama clients—including the standard Ollama CLI and compatible desktop applications—should be able to use SIFO by changing only the server endpoint (for example, `OLLAMA_HOST`). From the client's perspective it behaves like an Ollama server; internally it is SIFO, not an Ollama backend or proxy.
 6. Never install, stop, restart, modify or reconfigure the user's existing Ollama service, Vulkan stack or models. Run SIFO on a separately configurable port by default so it can coexist with Ollama; users may deliberately select another port after resolving any conflict.
@@ -166,13 +168,13 @@ Orchestration must not distract from the model becoming genuinely runnable.
 - Publish machine-readable layer/tensor inventory.
 - Implement bounded slice reads and deterministic byte-LRU cache.
 
-### Gate B — complete CPU reference graph
+### Gate B — complete CPU correctness/reference graph (not the production backend)
 - Implement exact OLMo 3 embedding, RMSNorm, Q/K normalization, projections, attention, gated MLP, residuals, final norm and output head.
 - Implement prefill/decode, causal and sliding-window masks, layer-specific RoPE/YaRN, KV cache, sampling and stop rules.
 - Compare intermediate activations and logits with pinned Transformers/PyTorch oracle.
 - Fail closed on unknown config, missing tensors or unsupported semantics.
 
-### Gate C — full Vulkan backend
+### Gate C — mandatory full Vulkan production backend
 - Implement and validate all critical operators: conversions, normalization, RoPE, Q/K norm, matrix multiplication, attention/softmax, KV operations, gated MLP and residuals.
 - Keep intermediate tensors resident on device where possible.
 - Verify operator, layer and full-model parity against CPU reference.

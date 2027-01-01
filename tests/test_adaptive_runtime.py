@@ -13,9 +13,10 @@ def test_vulkan_admission():
     p=AdaptiveRuntimeController(HardwareSnapshot(4*1024**3,3*1024**3,device_local_budget_bytes=2*1024**3),runtime_device_bytes=64*MiB)
     assert p.plan_execution(cfg(),prompt_tokens=128,max_new_tokens=128,activation_bytes=64*MiB).mode is ExecutionMode.VULKAN
 
-def test_cpu_fallback():
+def test_no_cpu_fallback_when_vulkan_budget_is_insufficient():
     p=AdaptiveRuntimeController(HardwareSnapshot(4*1024**3,3*1024**3,device_local_budget_bytes=256*MiB),runtime_host_bytes=64*MiB)
-    assert p.plan_execution(cfg(),prompt_tokens=128,max_new_tokens=128,activation_bytes=64*MiB).mode is ExecutionMode.CPU
+    with pytest.raises(MemoryAdmissionError, match="Mesa Lavapipe/llvmpipe"):
+        p.plan_execution(cfg(),prompt_tokens=128,max_new_tokens=128,activation_bytes=64*MiB)
 
 def test_reject_when_no_budget():
     p=AdaptiveRuntimeController(HardwareSnapshot(2*1024**3,256*MiB,device_local_budget_bytes=256*MiB),runtime_host_bytes=128*MiB,runtime_device_bytes=128*MiB)

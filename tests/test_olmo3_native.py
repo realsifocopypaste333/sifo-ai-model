@@ -279,7 +279,7 @@ def test_native_projection_uses_full_eight_mib_tile_budget():
 
 
 
-def test_projection_tiles_are_reused_across_decode_steps_and_reported():
+def test_projection_tiles_are_read_from_sqlite_each_time_without_host_weight_cache():
     matrix = np.arange(24, dtype=np.float32).reshape(6, 4)
 
     class Store:
@@ -314,9 +314,9 @@ def test_projection_tiles_are_reused_across_decode_steps_and_reported():
 
     np.testing.assert_allclose(first, second)
     assert first_read_count == 3
-    assert len(model.checkpoint.calls) == first_read_count
-    assert model.cache_stats()["projection_cache_hits"] == 3
-    assert model.cache_stats()["projection_cache_bytes"] == matrix.nbytes
+    assert len(model.checkpoint.calls) == first_read_count * 2
+    assert model.cache_stats()["projection_cache_hits"] == 0
+    assert model.cache_stats()["projection_cache_bytes"] == 0
 
 
 def test_projection_cache_has_a_hard_byte_limit_and_evicts_lru_tiles():
@@ -350,8 +350,9 @@ def test_projection_cache_has_a_hard_byte_limit_and_evicts_lru_tiles():
 
     model.linear("layer.weight", inputs)
     stats = model.cache_stats()
-    assert stats["projection_cache_bytes"] <= stats["projection_cache_limit_bytes"]
-    assert stats["projection_cache_evictions"] == 2
+    assert stats["projection_cache_bytes"] == 0
+    assert stats["projection_cache_limit_bytes"] == 0
+    assert stats["projection_cache_evictions"] == 0
 
 
 def test_native_projection_uses_weight_aware_backend_cache_key():
@@ -563,33 +564,34 @@ def test_native_linear_keeps_bf16_tiles_packed_for_capable_backend():
 
 
 
-def test_recommended_bf16_projection_cache_budget_adapts_to_available_ram(monkeypatch):
+def test_host_projection_weight_cache_is_disabled_for_all_ram_sizes(monkeypatch):
     from sifo.runtime import adaptive
     from sifo.runtime.olmo3_native import _recommended_cache_budgets
 
     mib = 1024 * 1024
     monkeypatch.setattr(adaptive, "read_linux_ram", lambda: (4 * 1024 * mib, 3 * 1024 * mib))
     tensor_cache, projection_cache = _recommended_cache_budgets()
-    reserve = max(768 * mib, min(1280 * mib, (3 * 1024 * mib) // 5 + 256 * mib))
     assert tensor_cache == 32 * mib
-    assert projection_cache == min(16 * 1024 * mib, 3 * 1024 * mib - reserve - tensor_cache)
+    assert projection_cache == 0
 
-    # Larger hosts are allowed to cache the full BF16 projection working set;
-    # the former 2 GiB cap needlessly forced repeat SQLite reads on workstations.
     monkeypatch.setattr(
         adaptive, "read_linux_ram",
         lambda: (64 * 1024 * mib, 32 * 1024 * mib),
     )
     _, large_host_cache = _recommended_cache_budgets()
-    assert large_host_cache == 16 * 1024 * mib
+    assert large_host_cache == 0
+
+    monkeypatch.setenv("SIFO_HOST_PROJECTION_CACHE_MIB", "512")
+    _, configured_cache = _recommended_cache_budgets()
+    assert configured_cache == 0
+    monkeypatch.setenv("SIFO_HOST_PROJECTION_CACHE_MIB", "0")
+    _, no_host_cache = _recommended_cache_budgets()
+    assert no_host_cache == 0
 
     monkeypatch.setattr(adaptive, "read_linux_ram", lambda: (2 * 1024 * mib, 512 * mib))
     tensor_cache, projection_cache = _recommended_cache_budgets()
     assert tensor_cache == max(1 * mib, (512 * mib) // 96)
-    assert projection_cache == max(
-        0, 512 * mib - max(768 * mib, min(1280 * mib, (512 * mib) // 5 + 256 * mib))
-        - tensor_cache,
-    )
+    assert projection_cache == 0
 
 
 
@@ -627,6 +629,7 @@ def test_native_linear_many_fuses_unequal_bf16_projection_shapes_in_one_dispatch
     model.projection_tile_dtype="bfloat16"
     model.projection_source_itemsize=2
     model.device_projection_bytes_bf16=123456
+    model.device_projection_cache_bytes_bf16=123456
     model.device_projection_bytes=246912
     model._projection_cache=__import__("collections").OrderedDict()
     model._projection_cache_bytes=0
@@ -774,3 +777,150 @@ def test_native_embedding_rows_uses_checkpoint_batch_gather():
     rows=model.embedding_rows([1,5,1])
     assert rows.shape==(3,4)
     assert model.checkpoint.calls[0][1]==(1,5,1)
+
+
+def test_native_linear_uses_resident_int8_projection_without_host_tile_read():
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model._tensor_shapes = {"model.layers.0.test.weight": (2, 3)}
+    model.projection_tile_bytes = 1024
+    model.projection_source_itemsize = 2
+    model.projection_weight_format = "int8"
+    model.device_projection_bytes_int8 = 123
+    model.checkpoint = type("Checkpoint", (), {"model_id": "fixture"})()
+
+    def fail_if_host_tile_read(*_args, **_kwargs):
+        raise AssertionError("resident INT8 projection should bypass host tile reads")
+
+    model._projection_tile = fail_if_host_tile_read
+
+    class Backend:
+        def has_cached_int8_weight(self, cache_key, weight_shape, *, left_rows=1):
+            assert cache_key == (
+                "fixture", "model.layers.0.test.weight", 0, 2
+            )
+            assert weight_shape == (3, 2)
+            assert left_rows == 1
+            return True
+
+        def matmul_int8_cached(self, inputs, weight_shape, *, cache_key):
+            assert weight_shape == (3, 2)
+            assert cache_key[0] == "fixture"
+            return np.array([[3.0, 4.0]], dtype=np.float32)
+
+    result = model.linear(
+        "model.layers.0.test.weight",
+        np.array([[1.0, 2.0, 3.0]], dtype=np.float32),
+        backend=Backend(),
+    )
+    np.testing.assert_array_equal(result, np.array([[3.0, 4.0]], dtype=np.float32))
+
+
+def test_native_linear_many_reuses_cached_fused_int8_tiles_during_decode():
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model._tensor_shapes = {
+        "layer.q.weight": (2, 2),
+        "layer.k.weight": (2, 2),
+    }
+    model.projection_tile_dtype = "bfloat16"
+    model.projection_weight_format = "int8"
+    model.projection_source_itemsize = 2
+    model.projection_tile_bytes = 8
+    model.checkpoint = type("Checkpoint", (), {"model_id": "fixture"})()
+
+    def fail_if_host_projection_read(*_args, **_kwargs):
+        raise AssertionError("warm fused INT8 decode must not read projection tiles")
+
+    model._projection_tile = fail_if_host_projection_read
+
+    class Backend:
+        def __init__(self):
+            self.keys = []
+
+        def has_cached_int8_weight(self, cache_key, weight_shape, *, left_rows=1):
+            self.keys.append((cache_key, weight_shape, left_rows))
+            return True
+
+        def matmul_int8_cached(self, inputs, weight_shape, *, cache_key):
+            assert weight_shape == (2, 4)
+            return np.array([[10.0, 20.0, 30.0, 40.0]], dtype=np.float32)
+
+    backend = Backend()
+    q, k = model.linear_many(
+        ("layer.q.weight", "layer.k.weight"),
+        np.array([[1.0, 2.0]], dtype=np.float32),
+        backend=backend,
+    )
+
+    np.testing.assert_array_equal(q, np.array([[10.0, 20.0]], dtype=np.float32))
+    np.testing.assert_array_equal(k, np.array([[30.0, 40.0]], dtype=np.float32))
+    assert len(backend.keys) == 1
+    assert all(item[2] == 1 for item in backend.keys)
+
+
+def test_device_generation_reuses_graph_and_reads_only_sampled_token_ids():
+    from types import SimpleNamespace
+
+    class _Tensor:
+        def __init__(self, values):
+            self.values = np.asarray(values, dtype=np.float32)
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class _Backend:
+        def __init__(self):
+            self.uploads = []
+
+        def upload_tensor(self, values, *, label=""):
+            tensor = _Tensor(values)
+            self.uploads.append((label, tensor))
+            return tensor
+
+    class _Graph:
+        def __init__(self):
+            self.calls = []
+            self.tokens = iter((2, 3, 1))
+            self.closed = False
+
+        def forward(self, tensor, *, cancel_event=None):
+            assert not tensor.closed
+            return _Tensor(tensor.values)
+
+        def sample_next_token(self, hidden, **kwargs):
+            assert not hidden.closed
+            self.calls.append(kwargs)
+            return next(self.tokens)
+
+        def close(self):
+            self.closed = True
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.profile = SimpleNamespace(max_context=16, hidden_size=2)
+    model.checkpoint = SimpleNamespace(
+        config={"vocab_size": 4},
+        tensor_info=lambda _name: {"shape": (4, 2)},
+        decode=lambda ids, skip_special_tokens=True: "".join(str(value) for value in ids),
+    )
+    model.output_vocab_tensor_name = "lm_head.weight"
+    model.embedding_rows = lambda ids: np.ones((len(tuple(ids)), 2), dtype=np.float32)
+    model.embedding_row = lambda token: np.array([token, token + 1], dtype=np.float32)
+    graph = _Graph()
+    model.create_device_graph = lambda _backend, *, context_tokens: graph
+    backend = _Backend()
+
+    generated = model.generate_device(
+        [0, 1], backend=backend, max_new_tokens=3,
+        temperature=0.0, top_k=0, top_p=1.0,
+        repeat_penalty=1.2, repeat_last_n=2,
+        rng=np.random.default_rng(7),
+    )
+
+    assert generated == [2, 3, 1]
+    assert graph.closed
+    assert len(graph.calls) == 3
+    assert [call["repeat_token_ids"] for call in graph.calls] == [
+        [0, 1], [1, 2], [2, 3],
+    ]
+    assert all(call["output_head_name"] == "lm_head.weight" for call in graph.calls)
+    assert all(tensor.closed for _label, tensor in backend.uploads)
