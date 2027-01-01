@@ -321,6 +321,11 @@
       "source": "workflows/README.md",
       "translation": "workflows/README.id.md",
       "source_blob_sha": "6362afa213b1a0df25141b08c5494e3dcc689659"
+    },
+    {
+      "source": "docs/P8-ADAPTIVE-HIERARCHICAL-MEMORY.md",
+      "translation": "docs/id/P8-ADAPTIVE-HIERARCHICAL-MEMORY.md",
+      "source_blob_sha": "e711ba15edf56f205a88c90864d67f652aa7d32d"
     }
   ]
 }
