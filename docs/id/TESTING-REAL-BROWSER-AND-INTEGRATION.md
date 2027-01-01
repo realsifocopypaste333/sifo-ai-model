@@ -109,8 +109,9 @@ Pertahankan branch dasar tanpa perubahan langsung. Kerjakan dan validasi pada br
 ## 8. Referensi pengujian Web Chat saat ini
 
 Pekerjaan Web Chat saat ini menggunakan:
-- tests/test_webchat_browser.py — Playwright Chromium delayed-executor streaming test dan browser test native inference nyata.
-- tests/test_webchat_ui.py — pengujian regresi UI pendukung.
+- `tests/webchat_browser_e2e.py` — cakupan Playwright Chromium deterministik untuk streaming, isolasi percakapan, status direct search, penyelesaian stream cepat, dan timeout startup tanpa acknowledgement.
+- `tests/real_native_webchat_acceptance.py` — inferensi native Vulkan nyata melalui Chromium, termasuk lifecycle/restart/reload layanan.
+- `tests/test_webchat_ui.py` — kontrak UI dan pengujian regresi pendukung.
 - .github/workflows/ci.yml — setup CI standar dan browser test.
 - .github/workflows/real-vulkan-chat.yml — acceptance nyata OLMo 3/Vulkan sampai Chromium.
 
