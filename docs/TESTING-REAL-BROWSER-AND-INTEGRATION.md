@@ -109,8 +109,9 @@ Keep the base branch unchanged. Develop and validate on the feature branch. Do n
 ## 8. Current Web Chat reference tests
 
 The current Web Chat work uses:
-- tests/test_webchat_browser.py — Playwright Chromium delayed-executor streaming test and real native-inference browser test.
-- tests/test_webchat_ui.py — supporting UI regression coverage.
+- `tests/webchat_browser_e2e.py` — deterministic Playwright Chromium coverage for streaming, conversation isolation, direct-search status, fast-stream completion, and unacknowledged-startup timeout.
+- `tests/real_native_webchat_acceptance.py` — real native Vulkan inference through Chromium, including service lifecycle/restart/reload coverage.
+- `tests/test_webchat_ui.py` — supporting UI contract and regression coverage.
 - .github/workflows/ci.yml — standard CI and browser test setup.
 - .github/workflows/real-vulkan-chat.yml — real native OLMo 3/Vulkan-to-Chromium acceptance.
 
