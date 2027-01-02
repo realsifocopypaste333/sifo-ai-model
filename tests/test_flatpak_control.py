@@ -131,7 +131,7 @@ class FlatpakCrossInstanceTests(unittest.TestCase):
         socket_path = runtime_dir / "app" / app_id / "flatpak-control-integration.sock"
         setup = subprocess.run(
             ["flatpak", "run", "--command=python3", app_id, "-c",
-             "import os,pathlib; p=pathlib.Path(os.environ['XDG_DATA_HOME'])/'sifo-flatpak-control-test/sifo'; p.mkdir(parents=True,exist_ok=True); (p/'__init__.py').write_text(''); (p/'cli.py').write_text('import time\\nwhile True: time.sleep(1)\\n')"],
+             "import os,pathlib; p=pathlib.Path(os.environ['XDG_DATA_HOME'])/'sifo-flatpak-control-test/sifo'; p.mkdir(parents=True,exist_ok=True); (p/'__init__.py').write_text(''); (p/'cli.py').write_text('import time\nwhile True: time.sleep(1)\n')"],
             capture_output=True, text=True, timeout=20,
         )
         self.assertEqual(setup.returncode, 0, setup.stderr)
