@@ -170,8 +170,6 @@ def test_kv_append_rejects_non_contiguous_position_without_submitting_copy():
     keys.close()
     values.close()
 
-
-
 def test_kv_cache_close_retires_both_tensors_and_can_retry_failure():
     backend = _Backend()
     cache = DeviceKVCache(
