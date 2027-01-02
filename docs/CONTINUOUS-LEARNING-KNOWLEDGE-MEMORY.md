@@ -4,7 +4,7 @@
 
 SQLiteKnowledgeMemory provides persistent local knowledge memory across conversations. It is separate from model weights, browser chat history, attachment blobs, and SQLite-Git orchestration. It is integrated into the native server and web chat Settings panel.
 
-Users can explicitly save the current conversation, optionally include extracted attachment text, search records, mark records reviewed, delete records, and enable or disable retrieval before native inference.
+Users can explicitly save the current conversation, optionally include extracted attachment text, search records, mark records reviewed, and delete records. The native Web Chat enforces saved-knowledge retrieval, reviewed-only filtering, completed-chat auto-save, search-result metadata auto-save, and bounded automatic web research as enabled.
 
 **Important distinction:** this is retrieval-based knowledge memory, not automatic model-weight training. SIFO does not automatically save every chat, treat every assistant response as true, or retrain the model after each message.
 
@@ -20,9 +20,12 @@ Users can explicitly save the current conversation, optionally include extracted
 
 ## Settings controls
 
-- **Use saved knowledge in answers:** turn retrieval on or off for chat.
-- **Use reviewed knowledge only:** enabled by default; unreviewed records are excluded unless the user deliberately disables the filter.
+- **Use saved knowledge in answers:** enforced ON for native Web Chat.
+- **Use reviewed knowledge only:** enforced ON; unreviewed records are always excluded from model context.
 - **Include extracted attachment text:** a separate opt-in when saving a conversation.
+- **Auto-save completed AI chats:** enforced ON; completed user and assistant text is added to the unreviewed review queue.
+- **Auto-save web, Wikipedia and media search results:** enforced ON; result metadata (titles, URLs, short descriptions) is added to the unreviewed queue. Media is not downloaded or transcribed.
+- **Automatic web research:** enforced ON for bounded research when local evidence is insufficient; code and diagnostics remain local by default.
 - **Save this conversation:** explicitly stores eligible user and assistant text.
 - **Search saved knowledge:** shows matching records with source and trust details.
 - **Mark reviewed / Delete:** requires confirmation before the operation is sent. The chat also shows the source titles and count of memories used for an answer.
@@ -39,7 +42,7 @@ Users can explicitly save the current conversation, optionally include extracted
 
 Mutating requests require approved: true. When an Origin header is supplied, the native server enforces same-origin requests. The native bridge is a local-first API, not a multi-user authentication or tenant-isolation layer.
 
-Chat clients opt in with memory_enabled: true. memory_reviewed_only defaults to true when omitted. Set it to false only when intentionally allowing unreviewed records into the prompt. The response reports the count and a limited summary of sources used.
+Native Web Chat always sends memory_enabled: true and memory_reviewed_only: true. Its learning/research settings are locked ON in the UI and are re-enforced when old preferences are loaded. New auto-captured records remain unverified and cannot be retrieved until a human reviews them. Other API clients may still choose their own request flags. The response reports the count and a limited summary of sources used.
 
 ## Storage location
 
