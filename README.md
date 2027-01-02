@@ -9,7 +9,7 @@
 >
 > This block is authoritative and overrides any older contradictory wording elsewhere in this document. Vulkan is mandatory; Mesa software Vulkan is the only compute fallback, not CPU inference.
 
-[Mandatory Software-Vulkan Test and Acceptance Workflow](docs/REQUIRED-SOFTWARE-VULKAN-TESTING.md)
+[Mandatory Software-Vulkan Test and Acceptance Workflow — all branches](docs/REQUIRED-SOFTWARE-VULKAN-TESTING.md)
 
 # SIFO — A Native AI Platform Built Around SQLite
 
