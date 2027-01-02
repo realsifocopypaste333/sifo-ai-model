@@ -102,6 +102,9 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
 def test_streamed_chat_uses_incremental_dom_updates_and_throttled_metrics():
     assert 'let pendingLiveText="",livePaint=0,lastPaintedText="",lastMetricPaint=0' in WEB_CHAT_HTML
     assert "target.firstChild.appendData(delta)" in WEB_CHAT_HTML
+    assert 'const currentDomText=target.textContent||""' in WEB_CHAT_HTML
+    assert "if(currentDomText!==lastPaintedText)" in WEB_CHAT_HTML
+    assert "if(currentDomText!==pendingLiveText)" in WEB_CHAT_HTML
     assert "now-lastMetricPaint>=250" in WEB_CHAT_HTML
     assert "paintLiveText(true)" in WEB_CHAT_HTML
     assert "panel.scrollTop=panel.scrollHeight" in WEB_CHAT_HTML
