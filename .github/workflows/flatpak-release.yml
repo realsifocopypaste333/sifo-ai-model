@@ -23,7 +23,7 @@ permissions:
 
 # Give every source commit its own build slot so rapid master pushes each get a release.
 concurrency:
-  group: sifo-flatpak-\${{ github.event_name }}-\${{ github.ref }}-\${{ github.sha }}
+  group: sifo-flatpak-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -90,7 +90,7 @@ jobs:
       - name: Upload GitHub Actions build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: sifo-ai-flatpak-\${{ github.sha }}
+          name: sifo-ai-flatpak-${{ github.sha }}
           path: |
             artifacts/sifo-ai.flatpak
             artifacts/SHA256SUMS
@@ -100,7 +100,7 @@ jobs:
       - name: Publish a release for every new master commit
         if: github.event_name == 'push' && github.ref == 'refs/heads/master'
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           SHORT_SHA="\${GITHUB_SHA::12}"
           RELEASE_TAG="sifo-flatpak-master-\${SHORT_SHA}"
@@ -125,7 +125,7 @@ jobs:
       - name: Publish a manually versioned Flatpak tag
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/flatpak-v')
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           {
             echo "Repository: $GITHUB_REPOSITORY"
