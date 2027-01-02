@@ -176,6 +176,7 @@ def serve(path: Path, pid: int | None = None) -> int:
         if pid is None:
             # Reserve the endpoint and lock before the launcher creates a child.
             # A bounded attach window prevents an orphaned reservation if startup aborts.
+            server.timeout = 0.5
             deadline = time.monotonic() + 30.0
             while server.server_pid is None and time.monotonic() < deadline:
                 server.handle_request()
