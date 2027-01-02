@@ -44,17 +44,53 @@ esac
 if [ "$SIFO_CONTEXT_TOKENS" -lt 1 ] || [ "$SIFO_CONTEXT_TOKENS" -gt 65536 ]; then
   echo "SIFO_CONTEXT_TOKENS must be between 1 and 65536." >&2; exit 2
 fi
-# Each Flatpak launch has a separate PID namespace. Never inspect or signal
-# a saved PID from this instance; ask the daemon inside the owning instance.
+# Each Flatpak launch has a separate PID namespace. Reserve the shared
+# endpoint before spawning the server so concurrent launchers cannot race.
 if /app/bin/sifo-flatpak-control status --socket "$CONTROL_SOCKET" >/dev/null 2>&1; then
-  echo "A SIFO server instance is already starting but its HTTP endpoint is not ready."
+  echo "A SIFO server instance is already running or starting."
   echo "Inspect its log with: flatpak run --command=sifo-flatpak-logs $APP_ID"
-  exit 1
+  exit 0
 fi
 if ! command -v python3 >/dev/null 2>&1; then
   echo "Python 3 is unavailable in the selected Flatpak runtime." >&2
   exit 1
 fi
+CONTROL_PID=""
+SERVER_PID=""
+cleanup() {
+  if [ -n "$CONTROL_PID" ] && kill -0 "$CONTROL_PID" 2>/dev/null; then
+    kill -TERM "$CONTROL_PID" 2>/dev/null || true
+    wait "$CONTROL_PID" 2>/dev/null || true
+  fi
+  if [ -n "$SERVER_PID" ] && kill -0 "$SERVER_PID" 2>/dev/null; then
+    kill -TERM "$SERVER_PID" 2>/dev/null || true
+    wait "$SERVER_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT HUP INT TERM
+
+# The daemon obtains the persistent flock and binds the socket first.
+# Other Flatpak instances will see STARTING and will not spawn duplicates.
+echo "Reserving SIFO control endpoint..."
+/app/bin/sifo-flatpak-control serve --socket "$CONTROL_SOCKET" \
+  >>"$LOG_FILE" 2>&1 &
+CONTROL_PID=$!
+attempt=0
+while [ "$attempt" -lt 50 ]; do
+  if ! kill -0 "$CONTROL_PID" 2>/dev/null; then
+    echo "SIFO control endpoint failed to start. Recent log output:"
+    tail -n 60 "$LOG_FILE" 2>/dev/null || true
+    exit 1
+  fi
+  if /app/bin/sifo-flatpak-control status --socket "$CONTROL_SOCKET" >/dev/null 2>&1; then break; fi
+  attempt=$((attempt + 1))
+  sleep 0.1
+done
+if ! /app/bin/sifo-flatpak-control status --socket "$CONTROL_SOCKET" >/dev/null 2>&1; then
+  echo "SIFO control endpoint did not become ready."
+  exit 1
+fi
+
 echo "Starting SIFO native OLMo 3 server with Vulkan..."
 echo "Logs: $LOG_FILE"
 python3 -u -m sifo.cli ollama-native-serve \
@@ -62,40 +98,8 @@ python3 -u -m sifo.cli ollama-native-serve \
   --backend vulkan --context-tokens "$SIFO_CONTEXT_TOKENS" \
   --tensor-cache-mib "$SIFO_TENSOR_CACHE_MIB" >>"$LOG_FILE" 2>&1 &
 SERVER_PID=$!
-CONTROL_PID=""
-cleanup() {
-  if [ -n "$CONTROL_PID" ] && kill -0 "$CONTROL_PID" 2>/dev/null; then
-    kill -TERM "$CONTROL_PID" 2>/dev/null || true
-    wait "$CONTROL_PID" 2>/dev/null || true
-  fi
-  if kill -0 "$SERVER_PID" 2>/dev/null; then
-    kill -TERM "$SERVER_PID" 2>/dev/null || true
-    wait "$SERVER_PID" 2>/dev/null || true
-  fi
-}
-trap cleanup EXIT HUP INT TERM
-# This daemon shares the server's PID namespace and alone may signal it.
- /app/bin/sifo-flatpak-control serve --socket "$CONTROL_SOCKET" --pid "$SERVER_PID" \
-  >>"$LOG_FILE" 2>&1 &
-CONTROL_PID=$!
-attempt=0
-while [ "$attempt" -lt 10 ]; do
-  if ! kill -0 "$CONTROL_PID" 2>/dev/null; then
-    echo "SIFO control socket failed to start. Recent log output:"
-    tail -n 60 "$LOG_FILE" 2>/dev/null || true
-    exit 1
-  fi
-  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-    echo "SIFO failed during startup. Recent log output:"
-    tail -n 60 "$LOG_FILE" 2>/dev/null || true
-    exit 1
-  fi
-  if /app/bin/sifo-flatpak-control status --socket "$CONTROL_SOCKET" >/dev/null 2>&1; then break; fi
-  attempt=$((attempt + 1))
-  sleep 0.2
-done
-if ! /app/bin/sifo-flatpak-control status --socket "$CONTROL_SOCKET" >/dev/null 2>&1; then
-  echo "SIFO control socket did not become ready."
+if ! /app/bin/sifo-flatpak-control attach --socket "$CONTROL_SOCKET" --pid "$SERVER_PID"; then
+  echo "Could not attach the SIFO server to its reserved control endpoint." >&2
   exit 1
 fi
 attempt=0
