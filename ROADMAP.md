@@ -412,3 +412,56 @@ Do not place user uploads into model tensor tables. Uploaded content is untruste
 - Automated tests cover quotas, parsing failures, origin checks, cleanup and prompt-injection boundaries.
 
 The implementation status and examples are maintained in the [Chat Attachments and Multimodal Input Wiki](wiki/16-Chat-Attachments-and-Multimodal-Input.md).
+
+## 16. Mandatory development process contract (no unilateral changes or skipped steps)
+
+This section is a mandatory operational rule for every SIFO AI development task on the designated working branch.
+
+### 16.1 Work identity and change boundaries
+1. Before starting, verify the repository, active branch, HEAD commit, working-tree status, and requested scope.
+2. The correct repository for this work is `realsifocopypaste333/sifo-ai-model`, and the working branch is `sifo-ai-native-004`. The `master` branch must remain unchanged.
+3. Do not switch to another repository or branch. Do not merge, rebase, reset, force-push, or modify master as a shortcut.
+4. Do not modify source code, JavaScript, workflows, tests, configuration, architecture, or dependencies outside the explicitly authorized scope.
+5. Do not create commits or push unless explicitly requested or authorized. A requested documentation change must remain limited to the relevant document.
+
+### 16.2 Mandatory execution order
+The following steps must be performed in order. Do not skip, reorder, replace, or mark a step complete without evidence.
+
+1. **Verify context:** confirm repository, branch, HEAD, Git status, and task instructions.
+2. **Read the source of truth:** read the roadmap, relevant architecture/contracts, existing implementation, and relevant change history.
+3. **Establish a baseline:** run relevant checks/tests before changing anything; record baseline results and pre-existing failures.
+4. **Define scope:** identify files, components, dependencies, expected behavior, risks, and acceptance criteria. Do not expand scope without authorization.
+5. **Analyze before editing:** trace data flow, callers, API contracts, compatibility, state, and cross-component impact. Base the diagnosis on evidence.
+6. **Implement narrowly:** make the smallest change that actually satisfies the requirement while preserving approved contracts and architecture.
+7. **Audit the change:** inspect the diff, changed files, potential regressions, security, compatibility, and documentation consistency.
+8. **Verify in layers:** run the most targeted tests first, followed by integration tests, quality checks, and the available relevant full suite.
+9. **Fix and re-test:** on any failure, return to root-cause diagnosis and repeat the fix cycle until acceptance criteria are met.
+10. **Final inspection:** confirm there are no out-of-scope changes, hidden errors, or unsupported claims, and that evidence is available.
+11. **Report:** state the changes, affected files, tests run, actual results, remaining limitations, and Git status honestly.
+
+### 16.3 Error-resolution protocol: continue until genuinely fixed
+Every error blocks completion of the affected stage.
+
+1. Capture the complete error message, stack trace, logs, command, environment, dependency versions, and reproduction steps.
+2. Reproduce the error in a controlled manner. Distinguish newly introduced failures from baseline failures.
+3. Trace the root cause at its source: callers and callees, data flow, state, contracts, dependencies, configuration, resources, concurrency, and component interactions as relevant.
+4. Form testable hypotheses and use checks/tests to confirm or reject them.
+5. Fix the underlying cause, not merely the symptom. Do not hide errors by swallowing exceptions, disabling tests, lowering acceptance criteria, suppressing logs, or adding a fallback that violates the contract.
+6. Add or update regression tests only when test changes are in scope and authorized.
+7. Re-run the reproducer, relevant tests, integration tests, and regression checks.
+8. If the failure remains, repeat diagnosis and repair. Do not proceed to dependent stages.
+9. If resolution requires an unapproved architecture, workflow, test, dependency, user-data, or destructive change, stop at the safe boundary, explain the evidence and required approval, and do not make unilateral changes.
+10. An error is resolved only when the reproducer no longer produces it and relevant verification passes. If the environment prevents verification, mark it unverified—never claim success.
+
+### 16.4 Prohibitions and quality gates
+- Never skip a step because a change appears small or straightforward.
+- Never change roadmap order, contracts, or acceptance criteria without explicit approval.
+- Never make unrelated changes, broad refactors, or destructive cleanup as a side effect.
+- Never change workflows or tests before authorization.
+- Never remove, disable, or weaken checks to make CI appear green.
+- Never claim a test passed unless it was actually run.
+- Never proceed to a dependent stage while the previous stage is failing.
+- Every stage must have evidence: changes made, verification commands, actual results, and a proceed/hold decision.
+
+### 16.5 Changes to this contract
+This contract is mandatory and must not be edited, deleted, bypassed, or weakened unilaterally during development. It may only be changed after the user explicitly approves the proposed change. If a new instruction conflicts with this contract or the roadmap's fixed boundaries, stop the conflicting action and request clarification before changing direction.

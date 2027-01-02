@@ -139,3 +139,56 @@ Uji multi-file upload, cancellation/retry/delete, persistence, file rusak/tidak 
 ---
 
 **Catatan sinkronisasi:** dokumen ini adalah pasangan Bahasa Indonesia dari ROADMAP.md. Setiap perubahan visi, batas tetap, urutan pengiriman, status implementasi, atau gerbang penerimaan pada sumber Inggris harus dipantulkan di file ini pada commit yang sama.
+
+## 16. Kontrak wajib proses pengembangan (tidak boleh dilewati atau diubah sepihak)
+
+Bagian ini adalah aturan operasional yang wajib diikuti pada setiap pekerjaan pengembangan SIFO AI di branch kerja yang telah ditetapkan.
+
+### 16.1 Identitas pekerjaan dan batas perubahan
+1. Sebelum mulai, verifikasi repository, branch aktif, commit HEAD, status working tree, dan ruang lingkup permintaan.
+2. Untuk pekerjaan ini, repository yang benar adalah `realsifocopypaste333/sifo-ai-model` dan branch kerja adalah `sifo-ai-native-004`. Branch `master` harus tetap tidak berubah.
+3. Jangan berpindah ke repository atau branch lain. Jangan merge, rebase, reset, force-push, atau mengubah branch master sebagai jalan pintas.
+4. Jangan mengubah source code, JavaScript, workflow, test, konfigurasi, arsitektur, atau dependensi di luar ruang lingkup yang secara eksplisit diizinkan.
+5. Jangan membuat commit atau push kecuali tindakan tersebut diminta atau diizinkan secara eksplisit. Perubahan dokumentasi yang diminta harus tetap dibatasi pada dokumen terkait.
+
+### 16.2 Urutan kerja wajib
+Langkah berikut harus dijalankan berurutan. Dilarang melewati, menukar urutan, mengganti, atau menyatakan selesai tanpa bukti.
+
+1. **Verifikasi konteks:** pastikan repository, branch, HEAD, status Git, dan instruksi kerja.
+2. **Baca acuan:** baca roadmap, dokumen arsitektur/kontrak terkait, implementasi yang ada, serta riwayat perubahan yang relevan.
+3. **Tetapkan baseline:** jalankan pemeriksaan atau tes yang relevan sebelum perubahan; catat hasil awal dan error yang sudah ada.
+4. **Tentukan ruang lingkup:** identifikasi file, komponen, dependensi, perilaku yang diharapkan, risiko, dan kriteria penerimaan. Jangan memperluas ruang lingkup tanpa izin.
+5. **Analisis sebelum mengubah:** telusuri alur data, pemanggil, kontrak API, kompatibilitas, state, dan dampak lintas komponen. Buat diagnosis berbasis bukti.
+6. **Implementasi terarah:** lakukan perubahan sekecil mungkin yang benar-benar menyelesaikan kebutuhan, dengan mempertahankan kontrak dan arsitektur yang disetujui.
+7. **Audit perubahan:** periksa diff, file yang berubah, regresi potensial, keamanan, kompatibilitas, dan konsistensi dokumentasi.
+8. **Verifikasi bertingkat:** jalankan tes paling spesifik terlebih dahulu, kemudian tes integrasi, pemeriksaan kualitas, dan suite penuh yang tersedia serta relevan.
+9. **Perbaikan dan pengujian ulang:** jika ada kegagalan, kembali ke diagnosis akar masalah dan ulangi siklus perbaikan sampai kriteria penerimaan terpenuhi.
+10. **Pemeriksaan akhir:** pastikan tidak ada perubahan di luar ruang lingkup, tidak ada error yang disembunyikan, dan semua hasil memiliki bukti.
+11. **Laporan:** sampaikan perubahan, file terdampak, tes yang dijalankan, hasil aktual, keterbatasan yang masih terbuka, serta status Git secara jujur.
+
+### 16.3 Protokol penanganan error sampai tuntas
+Setiap error adalah penghalang untuk menyatakan tahap selesai.
+
+1. Tangkap pesan error lengkap, stack trace, log, command, environment, versi dependensi, dan langkah reproduksi.
+2. Reproduksi error secara terkontrol. Bedakan error baru dari kegagalan baseline yang sudah ada.
+3. Telusuri akar masalah pada sumbernya: pemanggil dan callee, aliran data, state, kontrak, dependensi, konfigurasi, resource, concurrency, serta interaksi antar-komponen sesuai konteks.
+4. Susun hipotesis yang dapat diuji dan gunakan pemeriksaan/tes untuk mengonfirmasi atau menolaknya.
+5. Perbaiki penyebab utama, bukan hanya gejala. Jangan menutup error dengan mengabaikan exception, menonaktifkan tes, menurunkan kriteria penerimaan, menyembunyikan log, atau menambahkan fallback yang melanggar kontrak.
+6. Tambahkan atau perbarui regression test hanya jika perubahan test berada dalam ruang lingkup dan telah diizinkan.
+7. Jalankan ulang reproduksi, tes terkait, tes integrasi, dan pemeriksaan regresi.
+8. Jika masih gagal, ulangi diagnosis dan perbaikan. Jangan lanjut ke tahap yang bergantung pada hasil tersebut.
+9. Jika penyelesaian membutuhkan perubahan arsitektur, workflow, test, dependensi, data pengguna, atau tindakan destruktif yang belum diizinkan, hentikan pada batas aman, jelaskan bukti dan kebutuhan persetujuan. Jangan membuat perubahan sepihak.
+10. Error hanya boleh dinyatakan selesai jika reproduksi gagal menghasilkan error setelah perbaikan dan verifikasi yang relevan lulus. Jika lingkungan tidak memungkinkan verifikasi, tandai belum terverifikasi—jangan klaim berhasil.
+
+### 16.4 Larangan dan gerbang kualitas
+- Dilarang melewati langkah hanya karena perubahan terlihat kecil atau sederhana.
+- Dilarang mengganti urutan roadmap, kontrak, atau kriteria penerimaan tanpa persetujuan eksplisit.
+- Dilarang membuat perubahan tidak terkait, refactor massal, atau cleanup destruktif sebagai efek samping.
+- Dilarang mengubah workflow atau test sebelum ada izin.
+- Dilarang menghapus, menonaktifkan, atau melemahkan pemeriksaan untuk membuat CI terlihat hijau.
+- Dilarang mengklaim tes lulus jika tidak benar-benar dijalankan.
+- Dilarang melanjutkan tahap dependen ketika tahap sebelumnya masih gagal.
+- Setiap tahap harus memiliki bukti: perubahan yang dibuat, perintah pemeriksaan, hasil aktual, dan keputusan lanjut/tahan.
+
+### 16.5 Aturan perubahan terhadap kontrak ini
+Kontrak ini bersifat wajib dan tidak boleh diedit, dihapus, dilewati, atau dilonggarkan secara sepihak selama pengembangan. Perubahan hanya dapat dilakukan setelah pengguna memberikan persetujuan eksplisit terhadap perubahan yang dimaksud. Jika instruksi baru bertentangan dengan kontrak atau batas tetap roadmap, hentikan tindakan yang bertentangan dan minta klarifikasi sebelum mengubah arah pekerjaan.
