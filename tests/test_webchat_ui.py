@@ -98,6 +98,23 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
 
 
 
+
+def test_streamed_chat_uses_incremental_dom_updates_and_throttled_metrics():
+    assert 'let pendingLiveText="",livePaint=0,lastPaintedText="",lastMetricPaint=0' in WEB_CHAT_HTML
+    assert "target.firstChild.appendData(delta)" in WEB_CHAT_HTML
+    assert 'const currentDomText=target.textContent||""' in WEB_CHAT_HTML
+    assert "if(currentDomText!==lastPaintedText)" in WEB_CHAT_HTML
+    assert "if(currentDomText!==pendingLiveText)" in WEB_CHAT_HTML
+    assert "now-lastMetricPaint>=250" in WEB_CHAT_HTML
+    assert "paintLiveText(true)" in WEB_CHAT_HTML
+    assert "panel.scrollTop=panel.scrollHeight" in WEB_CHAT_HTML
+    start = WEB_CHAT_HTML.index("function updateMessageCharacterCount(")
+    end = WEB_CHAT_HTML.index("function updateActivity(", start)
+    counter = WEB_CHAT_HTML[start:end]
+    assert ".innerText" not in counter
+    assert "textElement.textContent" in counter
+
+
 def test_chat_ui_is_english():
     assert '<html lang="en">' in WEB_CHAT_HTML
     assert "New chat" in WEB_CHAT_HTML
@@ -552,6 +569,16 @@ def test_settings_show_answer_orchestration_catalogue_stats():
     assert "Variation combinations to evaluate" in WEB_CHAT_HTML
 
 
+
+def test_fast_chat_defaults_skip_optional_memory_and_web_retrieval():
+    assert "generationProfileVersion:3" in WEB_CHAT_HTML
+    assert "memoryEnabled:false" in WEB_CHAT_HTML
+    assert "autoWebSearch:false" in WEB_CHAT_HTML
+    assert "prefs.memoryEnabled=false;prefs.autoWebSearch=false" in WEB_CHAT_HTML
+    assert "memory_enabled:prefs.memoryEnabled===true" in WEB_CHAT_HTML
+    assert "auto_web_search:prefs.autoWebSearch!==false" in WEB_CHAT_HTML
+
+
 def test_answer_coordinator_web_search_toggle_is_sent_to_native_chat():
     assert 'id="autoWebSearch" type="checkbox" checked' in WEB_CHAT_HTML
     assert "auto_web_search:prefs.autoWebSearch!==false" in WEB_CHAT_HTML
@@ -671,4 +698,4 @@ def test_chat_ui_uses_explicit_sampler_defaults_and_request_context():
     assert 'temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0))' in WEB_CHAT_HTML
     assert 'Number($("temp").value)||.7' not in WEB_CHAT_HTML
     assert 'Number($("repeatPenalty").value)||' not in WEB_CHAT_HTML
-    assert 'generationProfileVersion!==2' in WEB_CHAT_HTML
+    assert 'generationProfileVersion!==3' in WEB_CHAT_HTML
