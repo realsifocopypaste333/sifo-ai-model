@@ -9,8 +9,13 @@ from sifo.runtime.device_tensor import DeviceTensor
 
 
 class _Buffer:
+    def __init__(self):
+        self.failures_remaining = 0
+
     def destroy(self):
-        pass
+        if self.failures_remaining:
+            self.failures_remaining -= 1
+            raise RuntimeError("injected buffer destruction failure")
 
 
 class _Factory:
@@ -164,3 +169,30 @@ def test_kv_append_rejects_non_contiguous_position_without_submitting_copy():
     cache.close()
     keys.close()
     values.close()
+
+
+
+def test_kv_cache_close_retires_both_tensors_and_can_retry_failure():
+    backend = _Backend()
+    cache = DeviceKVCache(
+        backend, capacity=4, kv_heads=1, head_dim=2,
+    )
+    cache.keys.buffer.failures_remaining = 1
+
+    try:
+        cache.close()
+    except RuntimeError as exc:
+        assert "injected buffer destruction failure" in str(exc)
+    else:
+        raise AssertionError("first KV tensor close must surface the injected failure")
+
+    # A failure in the key allocation must not prevent value retirement.
+    assert not cache.keys.closed
+    assert cache.values.closed
+    assert not cache.closed
+
+    # The cache remains retryable and completes the failed key retirement.
+    cache.close()
+    assert cache.keys.closed
+    assert cache.values.closed
+    assert cache.closed
