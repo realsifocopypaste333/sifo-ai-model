@@ -924,3 +924,85 @@ def test_device_generation_reuses_graph_and_reads_only_sampled_token_ids():
     ]
     assert all(call["output_head_name"] == "lm_head.weight" for call in graph.calls)
     assert all(tensor.closed for _label, tensor in backend.uploads)
+
+
+def test_native_fused_device_projections_match_individual_bf16_projections():
+    from sifo.runtime.device_tensor import DeviceTensor
+
+    device = object()
+    matrices = {
+        "q.weight": np.arange(20, dtype=np.float32).reshape(5, 4) / 10,
+        "k.weight": np.arange(12, dtype=np.float32).reshape(3, 4) / 7,
+    }
+    calls = []
+
+    def to_bf16(values):
+        bits = np.asarray(values, dtype=np.float32).view(np.uint32)
+        rounded = bits + np.uint32(0x7FFF) + ((bits >> 16) & np.uint32(1))
+        return (rounded >> 16).astype(np.uint16)
+
+    class Buffer:
+        def __init__(self, array):
+            self.array = array
+            self.destroyed = False
+        def destroy(self):
+            self.destroyed = True
+
+    def make_tensor(array):
+        array = np.ascontiguousarray(array)
+        return DeviceTensor(
+            buffer=Buffer(array), shape=tuple(array.shape), dtype=array.dtype,
+            nbytes=array.nbytes, device_identity=id(device),
+        )
+
+    class Factory:
+        def empty(self, shape, dtype, label=""):
+            return make_tensor(np.zeros(shape, dtype=dtype))
+
+    class Checkpoint:
+        model_id = "fixture"
+        def tensor_array_range(self, name, start, stop, *, output_dtype, max_bytes):
+            return to_bf16(matrices[name][start:stop])
+
+    class Backend:
+        device = device
+        weight_cache_limit_bytes = 4096
+        _tensor_factory = Factory()
+        def has_cached_bf16_weight_tile(self, key, shape):
+            return False
+        def matmul_device(self, left, right, *, weight_format, cache_key):
+            calls.append((tuple(right.shape), weight_format, cache_key))
+            values = (right.astype(np.uint32) << 16).view(np.float32)
+            return make_tensor(left.buffer.array @ values)
+        def copy_device_tensor_range(self, source, destination, *, source_offset_bytes, destination_offset_bytes, size_bytes):
+            src = source.buffer.array.view(np.uint8).reshape(-1)
+            dst = destination.buffer.array.view(np.uint8).reshape(-1)
+            dst[destination_offset_bytes:destination_offset_bytes + size_bytes] = (
+                src[source_offset_bytes:source_offset_bytes + size_bytes]
+            )
+
+    model = object.__new__(SQLiteNativeOLMo3Model)
+    model.checkpoint = Checkpoint()
+    model._tensor_shapes = {name: matrix.shape for name, matrix in matrices.items()}
+    model.projection_tile_dtype = "bfloat16"
+    model.projection_source_itemsize = 2
+    model.projection_tile_bytes = 16
+    model.device_projection_cache_bytes_bf16 = 1024
+    model.projection_cache_misses = 0
+    model.projection_cache_bypasses = 0
+    inputs_array = np.array([[1.0, -2.0, 0.5, 3.0]], dtype=np.float32)
+    inputs = make_tensor(inputs_array)
+
+    outputs = model.linear_many_device(tuple(matrices), inputs, backend=Backend())
+    assert len(outputs) == 2
+    for name, output in zip(matrices, outputs):
+        expected_weight = (to_bf16(matrices[name]).astype(np.uint32) << 16).view(np.float32)
+        np.testing.assert_allclose(
+            output.buffer.array, inputs_array @ expected_weight.T,
+            rtol=1e-6, atol=1e-6,
+        )
+    assert len(calls) == 3
+    assert all(call[1] == "bfloat16" for call in calls)
+    for output in outputs:
+        output.close()
+    inputs.close()
