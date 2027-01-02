@@ -110,6 +110,28 @@ class FlatpakControlTests(unittest.TestCase):
         self.daemon.wait(timeout=5)
         self.assertFalse(self.socket_path.exists())
 
+    def test_daemon_sigterm_cleans_socket_and_releases_lock(self):
+        self.start_child(expected_server=True)
+        self.start_daemon()
+        first_daemon = self.daemon
+        first_daemon.terminate()
+        first_daemon.wait(timeout=5)
+        self.assertFalse(self.socket_path.exists())
+
+        self.daemon = None
+        self.start_daemon()
+        self.assertEqual(subprocess.call(
+            [sys.executable, str(CONTROL), "status", "--socket", str(self.socket_path)]
+        ), 0)
+        stopped = subprocess.run(
+            [sys.executable, str(CONTROL), "stop", "--socket", str(self.socket_path)],
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertEqual(stopped.returncode, 0, stopped.stdout + stopped.stderr)
+        self.child.wait(timeout=5)
+        self.daemon.wait(timeout=5)
+        self.assertFalse(self.socket_path.exists())
+
     def test_refuses_to_replace_a_regular_file_at_socket_path(self):
         self.socket_path.write_text("preserve me", encoding="utf-8")
         self.start_child(expected_server=True)
