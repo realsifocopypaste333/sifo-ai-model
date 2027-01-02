@@ -431,3 +431,24 @@ def test_resident_matmul_rejects_dispatch_after_backend_shutdown():
 
     with pytest.raises(VulkanBackendError, match="backend is closed"):
         VulkanComputeBackend.matmul_device(backend, left, right)
+
+
+
+def test_cached_bf16_tile_lookup_avoids_false_hits_and_matches_exact_shape():
+    cache_key = ("model", "model.layers.0.mlp.gate_proj.weight", 0, 4)
+    shape = (8, 4)
+    stored_key = (*cache_key, shape, "bfloat16")
+    backend = SimpleNamespace(
+        _lock=RLock(),
+        _weight_cache={stored_key: (object(), 64)},
+    )
+
+    assert VulkanComputeBackend.has_cached_bf16_weight_tile(
+        backend, cache_key, shape,
+    )
+    assert not VulkanComputeBackend.has_cached_bf16_weight_tile(
+        backend, cache_key, (8, 3),
+    )
+    assert not VulkanComputeBackend.has_cached_bf16_weight_tile(
+        backend, ("other-model", *cache_key[1:]), shape,
+    )
