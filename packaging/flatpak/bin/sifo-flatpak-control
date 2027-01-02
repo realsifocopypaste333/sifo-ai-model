@@ -19,48 +19,59 @@ import sys
 import time
 
 
-def _server_is_alive(pid: int) -> bool:
+def _server_state(pid: int) -> str:
     if pid <= 1:
-        return False
+        return "stopped"
     try:
         raw = Path(f"/proc/{pid}/cmdline").read_bytes()
-        args = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
-    except (OSError, ValueError):
-        return False
+    except (FileNotFoundError, ProcessLookupError):
+        return "stopped"
+    except OSError:
+        return "mismatch"
+    args = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
     expected = any(
         args[index:index + 3] == ["-m", "sifo.cli", "ollama-native-serve"]
         for index in range(max(0, len(args) - 2))
     )
     if not expected:
-        return False
+        return "mismatch"
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
-        return False
+        return "stopped"
     except PermissionError:
-        return False
-    return True
+        return "mismatch"
+    return "running"
 
 
 class _ControlHandler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
         request = self.rfile.readline(64).strip()
         pid = self.server.server_pid
-        alive = _server_is_alive(pid)
+        state = _server_state(pid)
         if request == b"STATUS":
-            self.wfile.write(b"RUNNING\n" if alive else b"STOPPED\n")
+            response = {
+                "running": b"RUNNING\n",
+                "stopped": b"STOPPED\n",
+                "mismatch": b"ERROR process identity mismatch\n",
+            }[state]
+            self.wfile.write(response)
             self.wfile.flush()
-            if not alive:
+            if state == "stopped":
                 self.server.shutdown()
             return
         if request != b"STOP":
             self.wfile.write(b"ERROR invalid request\n")
             self.wfile.flush()
             return
-        if not alive:
+        if state == "stopped":
             self.wfile.write(b"STOPPED\n")
             self.wfile.flush()
             self.server.shutdown()
+            return
+        if state == "mismatch":
+            self.wfile.write(b"ERROR process identity mismatch\n")
+            self.wfile.flush()
             return
         try:
             os.kill(pid, signal.SIGTERM)
