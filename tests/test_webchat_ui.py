@@ -582,11 +582,11 @@ def test_learning_memory_and_research_preferences_are_forced_on():
     assert "prefs.autoSaveSearchSources!==true" in WEB_CHAT_HTML
 
 
-def test_answer_coordinator_web_search_toggle_is_sent_to_native_chat():
-    assert 'id="autoWebSearch" type="checkbox" checked' in WEB_CHAT_HTML
-    assert "auto_web_search:prefs.autoWebSearch!==false" in WEB_CHAT_HTML
-    assert 'prefs.autoWebSearch=$("autoWebSearch").checked' in WEB_CHAT_HTML
-    assert "SIFO may search public sources when evidence is insufficient." in WEB_CHAT_HTML
+def test_answer_coordinator_web_research_is_forced_on_for_native_chat():
+    assert 'id="autoWebSearch" type="checkbox" checked disabled' in WEB_CHAT_HTML
+    assert "auto_web_search:true" in WEB_CHAT_HTML
+    assert 'control.checked=true;control.disabled=true' in WEB_CHAT_HTML
+    assert "bounded public web research when evidence is insufficient" in WEB_CHAT_HTML
 
 
 def test_settings_show_question_families_flagged_for_human_review():
