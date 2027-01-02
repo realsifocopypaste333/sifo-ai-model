@@ -138,6 +138,9 @@ class _ControlHandler(socketserver.StreamRequestHandler):
             signal.pidfd_send_signal(self.server.server_pidfd, signal.SIGTERM)
         except ProcessLookupError:
             self.wfile.write(b"STOPPED\n")
+            self.wfile.flush()
+            self.server.shutdown()
+            return
         except (AttributeError, OSError) as exc:
             self.wfile.write(f"ERROR {exc}\n".encode("utf-8", "replace"))
         else:
