@@ -128,8 +128,16 @@ while [ "$attempt" -lt "$SIFO_START_TIMEOUT" ]; do
     echo "Opening Web Chat: $WEB_URL"
     open_chat
     echo "Keep this terminal open while using SIFO. Press Ctrl+C to stop the server."
+    set +e
     wait "$SERVER_PID"
-    exit $?
+    SERVER_STATUS=$?
+    set -e
+    SERVER_PID=""
+    if [ "$SERVER_STATUS" -eq 143 ]; then
+      echo "SIFO AI stopped successfully."
+      exit 0
+    fi
+    exit "$SERVER_STATUS"
   fi
   attempt=$((attempt + 1))
   sleep 1
