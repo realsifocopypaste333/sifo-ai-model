@@ -66,6 +66,17 @@ jobs:
         run: |
           flatpak-builder --user --force-clean --repo=flatpak-repo flatpak-build "$MANIFEST"
 
+      - name: Install the freshly built app into an isolated test remote
+        run: |
+          flatpak remote-add --user --no-gpg-verify --if-not-exists sifo-test flatpak-repo
+          flatpak install --user --noninteractive -y sifo-test "$APP_ID//stable"
+
+      - name: Verify Stop works from a separate Flatpak PID namespace
+        env:
+          APP_ID: io.github.realsifocopypaste333.SifoAI
+          SIFO_FLATPAK_CROSS_INSTANCE: '1'
+        run: python3 tests/test_flatpak_control.py
+
       - name: Smoke-test SIFO CLI and Python dependencies inside the Flatpak sandbox
         run: |
           flatpak-builder --run flatpak-build "$MANIFEST" sifo-flatpak-cli --help
