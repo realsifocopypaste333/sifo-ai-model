@@ -222,6 +222,9 @@ def serve(path: Path, pid: int | None = None) -> int:
             if server.server_pid is None:
                 print("No SIFO server attached within 30 seconds.", file=sys.stderr)
                 return 1
+            if _server_state(server.server_pid, server.server_start_time) != "running":
+                print("SIFO server exited before the control endpoint became active.", file=sys.stderr)
+                return 1
         server.serve_forever(poll_interval=0.2)
     finally:
         if server is not None:
