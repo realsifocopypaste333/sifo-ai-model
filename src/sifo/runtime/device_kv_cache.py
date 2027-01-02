@@ -89,20 +89,33 @@ class DeviceKVCache:
         copy_tokens = min(token_count, self.capacity)
         destination_slot = self.write_slot
         first_tokens = min(copy_tokens, self.capacity - destination_slot)
+        copies = []
         for source, destination in ((keys, self.keys), (values, self.values)):
-            self.backend.copy_device_tensor_range(
+            copies.append((
                 source, destination,
-                source_offset_bytes=source_token * bytes_per_token,
-                destination_offset_bytes=destination_slot * bytes_per_token,
-                size_bytes=first_tokens * bytes_per_token,
-            )
+                source_token * bytes_per_token,
+                destination_slot * bytes_per_token,
+                first_tokens * bytes_per_token,
+            ))
             remaining = copy_tokens - first_tokens
             if remaining:
+                copies.append((
+                    source, destination,
+                    (source_token + first_tokens) * bytes_per_token,
+                    0,
+                    remaining * bytes_per_token,
+                ))
+        batch_copy = getattr(self.backend, "copy_device_tensor_ranges", None)
+        if callable(batch_copy):
+            batch_copy(copies)
+        else:
+            # Compatibility for small test doubles and older backend adapters.
+            for source, destination, src_offset, dst_offset, size in copies:
                 self.backend.copy_device_tensor_range(
                     source, destination,
-                    source_offset_bytes=(source_token + first_tokens) * bytes_per_token,
-                    destination_offset_bytes=0,
-                    size_bytes=remaining * bytes_per_token,
+                    source_offset_bytes=src_offset,
+                    destination_offset_bytes=dst_offset,
+                    size_bytes=size,
                 )
 
         old_length = self.length
