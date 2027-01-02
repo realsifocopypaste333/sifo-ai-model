@@ -222,6 +222,7 @@ def serve(path: Path, pid: int | None = None) -> int:
         # the socket promptly when the server exits or its identity no longer matches.
         server.timeout = 0.5
         attach_deadline = time.monotonic() + 30.0 if pid is None else None
+        stopped_deadline = None
         while not server.stop_requested:
             if server.server_pid is None and attach_deadline is not None:
                 if time.monotonic() >= attach_deadline:
@@ -231,8 +232,14 @@ def serve(path: Path, pid: int | None = None) -> int:
             if server.server_pid is not None:
                 state = _server_state(server.server_pid, server.server_start_time)
                 if state == "stopped":
-                    break
-                if state == "mismatch":
+                    # Keep the socket briefly so a Stop client can receive an
+                    # explicit STOPPED acknowledgement instead of guessing from
+                    # a vanished endpoint.
+                    if stopped_deadline is None:
+                        stopped_deadline = time.monotonic() + 5.0
+                    elif time.monotonic() >= stopped_deadline:
+                        break
+                elif state == "mismatch":
                     print("SIFO server process identity changed; refusing further control.", file=sys.stderr)
                     break
     finally:
@@ -274,6 +281,15 @@ def attach(path: Path, pid: int) -> int:
     return 1
 
 
+def _wait_for_socket_removal(path: Path, timeout: float = 3.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not path.exists() and not path.is_symlink():
+            return True
+        time.sleep(0.05)
+    return not path.exists() and not path.is_symlink()
+
+
 def stop(path: Path) -> int:
     try:
         response = _connect(path, b"STOP")
@@ -288,6 +304,9 @@ def stop(path: Path) -> int:
         )
         return 1
     if response == b"STOPPED":
+        if not _wait_for_socket_removal(path):
+            print("SIFO is stopped, but its control endpoint did not close cleanly.", file=sys.stderr)
+            return 1
         print("SIFO AI is already stopped.")
         return 0
     if response.startswith(b"ERROR"):
@@ -300,9 +319,17 @@ def stop(path: Path) -> int:
     while time.monotonic() < deadline:
         try:
             response = _connect(path, b"STATUS", timeout=1.0)
-        except OSError:
-            response = b"STOPPED"
+        except OSError as exc:
+            print(
+                "The control endpoint disappeared before SIFO shutdown was confirmed. "
+                f"Inspect the SIFO log. Details: {exc}",
+                file=sys.stderr,
+            )
+            return 1
         if response == b"STOPPED":
+            if not _wait_for_socket_removal(path):
+                print("SIFO stopped, but its control endpoint did not close cleanly.", file=sys.stderr)
+                return 1
             print("SIFO AI berhasil dihentikan.")
             return 0
         time.sleep(0.2)
