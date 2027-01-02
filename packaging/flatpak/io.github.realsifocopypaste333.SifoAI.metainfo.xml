@@ -36,5 +36,6 @@
     <binary>sifo-flatpak-setup</binary>
     <binary>sifo-flatpak-cli</binary>
     <binary>sifo-flatpak-logs</binary>
+    <binary>sifo-flatpak-stop</binary>
   </provides>
 </component>
