@@ -19,7 +19,7 @@ from contextlib import ExitStack, contextmanager
 from statistics import median
 from threading import RLock
 from time import perf_counter
-from typing import Any
+from typing import Any, Iterable
 
 import numpy as np
 
@@ -1659,33 +1659,67 @@ class VulkanComputeBackend:
             )
         return output
 
+    def copy_device_tensor_ranges(
+        self,
+        copies: Iterable[tuple[DeviceTensor, DeviceTensor, int, int, int]],
+    ) -> None:
+        """Submit several GPU-to-GPU byte copies in one command buffer.
+
+        Each tuple is (source, destination, source_offset, destination_offset,
+        size). All ranges are validated before encoding so a bad later range
+        cannot leave a partially submitted batch.
+        """
+        normalized = tuple(
+            (source, destination, int(source_offset), int(destination_offset), int(size))
+            for source, destination, source_offset, destination_offset, size in copies
+        )
+        if not normalized:
+            return
+        tensors = tuple(
+            tensor
+            for source, destination, *_ in normalized
+            for tensor in (source, destination)
+        )
+        for source, destination, src_offset, dst_offset, size in normalized:
+            source.require_device(self.device)
+            destination.require_device(self.device)
+            if src_offset < 0 or dst_offset < 0 or size <= 0 or any(
+                value % 4 for value in (src_offset, dst_offset, size)
+            ):
+                raise ValueError("Vulkan device copy ranges must be positive and 4-byte aligned")
+            if src_offset + size > source.nbytes or dst_offset + size > destination.nbytes:
+                raise ValueError("Vulkan device copy range exceeds a tensor allocation")
+        with self._lock, self._hold_device_tensor_lifetimes(tensors):
+            if self._closed:
+                raise VulkanBackendError("Vulkan backend is closed")
+            encoder = self.device.create_command_encoder(label="sifo-kv-cache-gpu-copy-batch")
+            total_bytes = 0
+            for source, destination, src_offset, dst_offset, size in normalized:
+                encoder.copy_buffer_to_buffer(
+                    source.buffer, src_offset, destination.buffer, dst_offset, size
+                )
+                total_bytes += size
+            self.queue.submit([encoder.finish()])
+            # One queue submission/dispatch now carries multiple copy commands.
+            self._stats["dispatches"] += 1
+            self._stats["kv_cache_gpu_copy_calls"] = (
+                self._stats.get("kv_cache_gpu_copy_calls", 0) + len(normalized)
+            )
+            self._stats["kv_cache_gpu_copy_submissions"] = (
+                self._stats.get("kv_cache_gpu_copy_submissions", 0) + 1
+            )
+            self._stats["kv_cache_gpu_copy_bytes"] = (
+                self._stats.get("kv_cache_gpu_copy_bytes", 0) + total_bytes
+            )
+
     def copy_device_tensor_range(
         self, source: DeviceTensor, destination: DeviceTensor, *,
         source_offset_bytes: int, destination_offset_bytes: int, size_bytes: int,
     ) -> None:
-        """Copy a bounded tensor byte range GPU-to-GPU without host staging."""
-        source.require_device(self.device)
-        destination.require_device(self.device)
-        src_offset, dst_offset, size = (
-            int(source_offset_bytes), int(destination_offset_bytes), int(size_bytes)
-        )
-        if src_offset < 0 or dst_offset < 0 or size <= 0 or any(
-            value % 4 for value in (src_offset, dst_offset, size)
-        ):
-            raise ValueError("Vulkan device copy ranges must be positive and 4-byte aligned")
-        if src_offset + size > source.nbytes or dst_offset + size > destination.nbytes:
-            raise ValueError("Vulkan device copy range exceeds a tensor allocation")
-        with self._lock, self._hold_device_tensor_lifetimes((source, destination)):
-            if self._closed:
-                raise VulkanBackendError("Vulkan backend is closed")
-            encoder = self.device.create_command_encoder(label="sifo-kv-cache-gpu-copy")
-            encoder.copy_buffer_to_buffer(
-                source.buffer, src_offset, destination.buffer, dst_offset, size
-            )
-            self.queue.submit([encoder.finish()])
-            self._stats["dispatches"] += 1
-            self._stats["kv_cache_gpu_copy_calls"] = self._stats.get("kv_cache_gpu_copy_calls", 0) + 1
-            self._stats["kv_cache_gpu_copy_bytes"] = self._stats.get("kv_cache_gpu_copy_bytes", 0) + size
+        """Copy one bounded tensor byte range GPU-to-GPU without host staging."""
+        self.copy_device_tensor_ranges((
+            (source, destination, source_offset_bytes, destination_offset_bytes, size_bytes),
+        ))
 
     def attention_device(
         self, query: DeviceTensor, keys: DeviceTensor, values: DeviceTensor, *,
@@ -2317,6 +2351,24 @@ class VulkanComputeBackend:
                 return ()
             cursor = stop
         return tuple(found) if cursor == n else ()
+
+    def has_cached_bf16_weight_tile(
+        self,
+        cache_key: tuple[Any, ...],
+        weight_shape: tuple[int, int],
+    ) -> bool:
+        """Check one exact BF16 tile without reading or materializing its SQLite source."""
+        if not isinstance(cache_key, tuple) or not cache_key:
+            return False
+        try:
+            shape = tuple(int(value) for value in weight_shape)
+        except (TypeError, ValueError):
+            return False
+        if len(shape) != 2 or any(value < 1 for value in shape):
+            return False
+        stored_key = (*cache_key, shape, "bfloat16")
+        with self._lock:
+            return stored_key in self._weight_cache
 
     def has_cached_bf16_weight(
         self,

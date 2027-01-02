@@ -109,14 +109,40 @@ Keep the base branch unchanged. Develop and validate on the feature branch. Do n
 ## 8. Current Web Chat reference tests
 
 The current Web Chat work uses:
-- `tests/webchat_browser_e2e.py` — deterministic Playwright Chromium coverage for streaming, conversation isolation, direct-search status, fast-stream completion, and unacknowledged-startup timeout.
-- `tests/real_native_webchat_acceptance.py` — real native Vulkan inference through Chromium, including service lifecycle/restart/reload coverage.
-- `tests/test_webchat_ui.py` — supporting UI contract and regression coverage.
-- .github/workflows/ci.yml — standard CI and browser test setup.
-- .github/workflows/real-vulkan-chat.yml — real native OLMo 3/Vulkan-to-Chromium acceptance.
+- `tests/webchat_browser_e2e.py` — deterministic Playwright Chromium coverage for streaming, conversation isolation, direct-search status, fast-stream completion, unacknowledged-startup timeout, and WikiPro TOC rendering/repair.
+- `tests/real_native_webchat_acceptance.py` — separate real native Vulkan inference through Chromium, including service lifecycle/restart/reload coverage.
+- `tests/test_webchat_ui.py` — supporting UI contract tests for the right-aligned responsive TOC wrapper and Unicode/duplicate heading IDs.
+- `.github/workflows/ci.yml` — installs Playwright Chromium, lints the browser test, and runs `python -m pytest -q tests/webchat_browser_e2e.py`.
+- `.github/workflows/real-vulkan-chat.yml` — real native OLMo 3/Vulkan-to-Chromium acceptance.
+
+### WikiPro browser regression scope
+
+The fixture regression `test_chromium_builds_unicode_wikipro_toc_without_mutating_conversation_context` launches Playwright Chromium against a deterministic HTTP fixture serving the production `WEB_CHAT_HTML`. It checks every H2 TOC link, Unicode NFKC/lowercase anchors, duplicate-heading suffixes, Japanese and mixed-script headings, punctuation removal, full-width Latin normalization, fenced-code exclusion, desktop right-float, mobile full-width layout at 390 px, link-to-heading resolution, unchanged raw Markdown in localStorage, and absence of page errors.
+
+The companion `test_chromium_preserves_valid_wikipro_nav_repairs_broken_nav_and_skips_generic_answers` checks that valid navigation is preserved, malformed/incomplete WikiPro navigation is repaired for display, and generic/non-article responses are not forced into WikiPro layout. Deterministic fixtures make renderer behavior reproducible.
+
+**Scope limitation:** these WikiPro browser tests launch Chromium and exercise the production Web Chat HTML/JavaScript, but use a fixture HTTP server and canned Markdown responses. They are browser-rendering regressions, not a launch of the full production SIFO server, not a real OLMo 3 inference test, and not Vulkan hardware qualification. Use the separate native acceptance suite for those claims. A passing fixture regression must be reported with that limited scope.
 
 These are reference tests for the current change, not permission to omit equivalent real-browser coverage from future browser-facing features.
 
+### Verified master CI run — #2693
+
+The following record is tied to the exact master commit and must not be generalized to other commits or workflows:
+
+- **Repository:** `realsifocopypaste333/sifo-ai-model`
+- **Branch / commit:** `master` / `34a3b59820ab2789fb587f1ce599e5e108064054`
+- **Workflow run:** [SIFO checks #2693](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/53303296063)
+- **Result:** 4 jobs completed successfully: Python, OLMo 3 reference parity, Vulkan runtime smoke, and Chromium Web Chat frontend E2E.
+
+**What this run proves—and does not prove:**
+
+- The Python job completed the repository test suite and its listed validation/lint steps.
+- OLMo 3 reference parity compares the native CPU graph with the Transformers reference; it is not a real-model Web Chat acceptance run.
+- The Vulkan smoke job installs Mesa Vulkan software drivers and explicitly permits software execution. It proves the tested Vulkan shader/dispatch path ran on that CI backend; it does **not** qualify a physical AMD GPU or establish hardware acceleration.
+- `tests/webchat_browser_e2e.py` launches Chromium and exercises the production `WEB_CHAT_HTML` against a deterministic fixture HTTP server with canned responses. It is a real browser-rendering regression, but it does **not** launch the full SIFO server or perform real OLMo inference.
+- The separate `.github/workflows/real-vulkan-chat.yml` performs real OLMo 3 Vulkan inference and a Chromium Web Chat acceptance. Its automatic push and pull-request triggers are scoped to `sifo-ai-native-004`; it can also be started with `workflow_dispatch`. It is **not** part of master CI run #2693 and is not automatically triggered by a push or pull request targeting `master`.
+
+Therefore, report #2693 as **4/4 CI jobs passed**, with the scopes above. Do not describe it as proof of full production Web Chat + real-model acceptance or physical-GPU qualification. Check the dedicated workflow's own run and artifacts before making those claims.
 
 ## 9. Mandatory local Chromium verification before every handoff
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import re
+import unicodedata
 from typing import Iterable, Mapping, Sequence
 from urllib.parse import quote
 
@@ -58,9 +59,23 @@ def _clean(value: object, limit: int = 200_000) -> str:
     return str(value).strip()[:limit]
 
 
+def heading_slug(value: object) -> str:
+    """Return the exact normalized heading ID used by the browser renderer.
+
+    NFKC normalization and lowercase (rather than Unicode case-folding) are
+    intentional: the browser uses JavaScript toLowerCase() for these IDs.
+    """
+    normalized = unicodedata.normalize("NFKC", str(value or "")).lower()
+    slug = "".join(
+        char for char in normalized
+        if unicodedata.category(char)[0] in {"L", "N"} or char in "_ -"
+    )
+    return re.sub(r"\s+", "-", slug.strip()) or "section"
+
+
 def _slug(value: str) -> str:
-    slug = re.sub(r"[^\w -]", "", value.casefold(), flags=re.UNICODE)
-    return re.sub(r"\s+", "-", slug.strip())
+    """Backward-compatible internal alias for :func:`heading_slug`."""
+    return heading_slug(value)
 
 
 def _sentences(text: str) -> list[str]:

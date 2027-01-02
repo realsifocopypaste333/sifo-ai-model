@@ -45,9 +45,7 @@ Backend Vulkan wajib digunakan pada semua mesin. Utamakan GPU fisik kompatibel V
 
 Permintaan Vulkan eksplisit harus gagal jelas jika tidak tersedia; jangan diam-diam mengganti target Vulkan ke CPU.
 
-## Status implementasi saat ini
-
- jalur referensi OLMo 3 menggunakan graf DeviceTensor-chained Vulkan. Aktivasi, Q/K/V, intermediate attention dan MLP, KV ring cache, hidden state akhir, logits, dan sampling berada di perangkat di antara operator dependen; bobot model di-cache di Vulkan sesuai anggaran memori atau di-stream dari SQLite dalam tile terbatas. Implementasi dan parity checkpoint melalui Mesa software Vulkan telah diverifikasi untuk cakupan P4/P5/P6-SOFTWARE. Kualifikasi GPU fisik dan penerimaan performa Vulkan-max masih NOT_RUN. GPU fisik tetap diprioritaskan, Mesa software Vulkan menjadi fallback wajib jika GPU fisik kompatibel tidak ada. Jika Vulkan tidak dapat digunakan dengan aman, fail closed; inferensi CPU dilarang.
+**Status implementasi saat ini:** jalur referensi OLMo 3 menggunakan graf DeviceTensor-chained Vulkan. Aktivasi, Q/K/V, intermediate attention dan MLP, KV ring cache, hidden state akhir, logits, dan sampling berada di perangkat di antara operator dependen; bobot model di-cache di Vulkan sesuai anggaran memori atau di-stream dari SQLite dalam tile terbatas. Implementasi dan parity checkpoint melalui Mesa software Vulkan telah diverifikasi untuk cakupan P4/P5/P6-SOFTWARE. Kualifikasi GPU fisik dan penerimaan performa Vulkan-max masih NOT_RUN. GPU fisik tetap diprioritaskan, Mesa software Vulkan menjadi fallback wajib jika GPU fisik kompatibel tidak ada. Jika Vulkan tidak dapat digunakan dengan aman, fail closed; inferensi CPU dilarang.
 
 ## Kebijakan sumber daya
 
