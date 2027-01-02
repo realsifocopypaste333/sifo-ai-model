@@ -2318,6 +2318,24 @@ class VulkanComputeBackend:
             cursor = stop
         return tuple(found) if cursor == n else ()
 
+    def has_cached_bf16_weight_tile(
+        self,
+        cache_key: tuple[Any, ...],
+        weight_shape: tuple[int, int],
+    ) -> bool:
+        """Check one exact BF16 tile without reading or materializing its SQLite source."""
+        if not isinstance(cache_key, tuple) or not cache_key:
+            return False
+        try:
+            shape = tuple(int(value) for value in weight_shape)
+        except (TypeError, ValueError):
+            return False
+        if len(shape) != 2 or any(value < 1 for value in shape):
+            return False
+        stored_key = (*cache_key, shape, "bfloat16")
+        with self._lock:
+            return stored_key in self._weight_cache
+
     def has_cached_bf16_weight(
         self,
         cache_key: tuple[Any, ...],
