@@ -116,8 +116,8 @@ class _ControlHandler(socketserver.StreamRequestHandler):
             }[state]
             self.wfile.write(response)
             self.wfile.flush()
-            if state == "stopped":
-                self.server.shutdown()
+            if state in {"stopped", "mismatch"}:
+                self.server.stop_requested = True
             return
         if request != b"STOP":
             self.wfile.write(b"ERROR invalid request\n")
@@ -126,11 +126,12 @@ class _ControlHandler(socketserver.StreamRequestHandler):
         if state == "stopped":
             self.wfile.write(b"STOPPED\n")
             self.wfile.flush()
-            self.server.shutdown()
+            self.server.stop_requested = True
             return
         if state == "mismatch":
             self.wfile.write(b"ERROR process identity mismatch\n")
             self.wfile.flush()
+            self.server.stop_requested = True
             return
         try:
             if self.server.server_pidfd is None:
@@ -139,7 +140,7 @@ class _ControlHandler(socketserver.StreamRequestHandler):
         except ProcessLookupError:
             self.wfile.write(b"STOPPED\n")
             self.wfile.flush()
-            self.server.shutdown()
+            self.server.stop_requested = True
             return
         except (AttributeError, OSError) as exc:
             self.wfile.write(f"ERROR {exc}\n".encode("utf-8", "replace"))
@@ -154,6 +155,7 @@ class _ControlServer(socketserver.ThreadingUnixStreamServer):
     server_pid = None
     server_start_time = None
     server_pidfd = None
+    stop_requested = False
 
 
 def _connect(path: Path, command: bytes, timeout: float = 2.0) -> bytes:
@@ -215,20 +217,24 @@ def serve(path: Path, pid: int | None = None) -> int:
         server.server_start_time = start_time
         server.server_pidfd = pidfd
         os.chmod(path, 0o600)
-        if pid is None:
-            # Reserve the endpoint and lock before the launcher creates a child.
-            # A bounded attach window prevents an orphaned reservation if startup aborts.
-            server.timeout = 0.5
-            deadline = time.monotonic() + 30.0
-            while server.server_pid is None and time.monotonic() < deadline:
-                server.handle_request()
-            if server.server_pid is None:
-                print("No SIFO server attached within 30 seconds.", file=sys.stderr)
-                return 1
-            if _server_state(server.server_pid, server.server_start_time) != "running":
-                print("SIFO server exited before the control endpoint became active.", file=sys.stderr)
-                return 1
-        server.serve_forever(poll_interval=0.2)
+        # A single bounded request loop also monitors the child when no client
+        # is connected. It avoids shutdown-before-serve_forever races and removes
+        # the socket promptly when the server exits or its identity no longer matches.
+        server.timeout = 0.5
+        attach_deadline = time.monotonic() + 30.0 if pid is None else None
+        while not server.stop_requested:
+            if server.server_pid is None and attach_deadline is not None:
+                if time.monotonic() >= attach_deadline:
+                    print("No SIFO server attached within 30 seconds.", file=sys.stderr)
+                    return 1
+            server.handle_request()
+            if server.server_pid is not None:
+                state = _server_state(server.server_pid, server.server_start_time)
+                if state == "stopped":
+                    break
+                if state == "mismatch":
+                    print("SIFO server process identity changed; refusing further control.", file=sys.stderr)
+                    break
     finally:
         if server is not None:
             server.server_close()
