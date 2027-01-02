@@ -107,3 +107,61 @@ def test_kv_append_batches_both_segments_when_ring_wraps():
     cache.close()
     for tensor in (first_keys, first_values, keys, values):
         tensor.close()
+
+
+
+def test_kv_append_larger_than_ring_retains_newest_capacity_in_logical_order():
+    backend = _Backend()
+    cache = DeviceKVCache(
+        backend, capacity=3, kv_heads=1, head_dim=2,
+    )
+    keys = _input(backend, [
+        [[1, 2]], [[3, 4]], [[5, 6]], [[7, 8]], [[9, 10]],
+    ])
+    values = _input(backend, [
+        [[11, 12]], [[13, 14]], [[15, 16]], [[17, 18]], [[19, 20]],
+    ])
+
+    cache.append(keys, values, start_position=0)
+
+    assert len(backend.batches) == 1
+    batch = backend.batches[0]
+    assert len(batch) == 4
+    # Only the newest three source tokens are copied. The ring begins at
+    # the previous write slot (zero), so the retained logical window is 2..4.
+    assert batch[0] == (keys, cache.keys, 16, 0, 24)
+    assert batch[1] == (values, cache.values, 16, 0, 24)
+    assert cache.length == 3
+    assert cache.start_position == 2
+    assert cache.start_slot == 0
+    assert cache.write_slot == 0
+    assert cache.next_position == 5
+
+    cache.close()
+    keys.close()
+    values.close()
+
+
+def test_kv_append_rejects_non_contiguous_position_without_submitting_copy():
+    backend = _Backend()
+    cache = DeviceKVCache(
+        backend, capacity=4, kv_heads=1, head_dim=2,
+    )
+    keys = _input(backend, [[[1, 2]]])
+    values = _input(backend, [[[3, 4]]])
+
+    try:
+        cache.append(keys, values, start_position=1)
+    except ValueError as exc:
+        assert "not contiguous" in str(exc)
+    else:
+        raise AssertionError("non-contiguous KV append must be rejected")
+
+    assert backend.batches == []
+    assert backend.single_copies == []
+    assert cache.length == 0
+    assert cache.next_position == 0
+
+    cache.close()
+    keys.close()
+    values.close()
