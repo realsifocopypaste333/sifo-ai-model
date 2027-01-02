@@ -53,12 +53,14 @@ jobs:
         run: |
           desktop-file-validate packaging/flatpak/io.github.realsifocopypaste333.SifoAI.desktop
           desktop-file-validate packaging/flatpak/io.github.realsifocopypaste333.SifoAI-Setup.desktop
+          desktop-file-validate packaging/flatpak/io.github.realsifocopypaste333.SifoAI-Stop.desktop
           appstreamcli validate --no-net packaging/flatpak/io.github.realsifocopypaste333.SifoAI.metainfo.xml
           bash -n packaging/flatpak/bin/sifo-flatpak-common.sh
           bash -n packaging/flatpak/bin/sifo-flatpak-launch
           bash -n packaging/flatpak/bin/sifo-flatpak-setup
           bash -n packaging/flatpak/bin/sifo-flatpak-cli
           bash -n packaging/flatpak/bin/sifo-flatpak-logs
+          bash -n packaging/flatpak/bin/sifo-flatpak-stop
 
       - name: Build the GitHub-sourced SIFO Flatpak
         run: |
