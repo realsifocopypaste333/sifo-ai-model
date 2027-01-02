@@ -701,7 +701,7 @@ def test_chat_ui_uses_explicit_sampler_defaults_and_request_context():
     assert 'temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0))' in WEB_CHAT_HTML
     assert 'Number($("temp").value)||.7' not in WEB_CHAT_HTML
     assert 'Number($("repeatPenalty").value)||' not in WEB_CHAT_HTML
-    assert 'generationProfileVersion!==3' in WEB_CHAT_HTML
+    assert 'generationProfileVersion!==4' in WEB_CHAT_HTML
 
 
 
