@@ -8,7 +8,6 @@ STOP/STATUS requests over the app-private runtime directory socket.
 from __future__ import annotations
 
 import argparse
-import errno
 import os
 from pathlib import Path
 import signal
