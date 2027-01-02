@@ -15,17 +15,17 @@
     {
       "source": "docs/ANSWER-ORCHESTRATION.md",
       "translation": "docs/id/ANSWER-ORCHESTRATION.md",
-      "source_blob_sha": "560b5176f8783ba86cfdbe62585f28b0cd48df0e"
+      "source_blob_sha": "6dbf448683ba5651e37c77ceb431fe262db22c8f"
     },
     {
       "source": "docs/ARCHITECTURE.md",
       "translation": "docs/id/ARCHITECTURE.md",
-      "source_blob_sha": "e170e1e2dd2acf44c36a69bdcf1edc1ddaa3e68b"
+      "source_blob_sha": "a0e5a2e316c97519bd915fd3b267ed22c218c368"
     },
     {
       "source": "docs/BRANCHING-AND-CLEAN-SYNC.md",
       "translation": "docs/id/BRANCHING-AND-CLEAN-SYNC.md",
-      "source_blob_sha": "54b4ccd9a36982cfb2e2bcfad4217edb06957f1b"
+      "source_blob_sha": "fbd1676bb225c3f83fdabe5d8c278b9009657aaa"
     },
     {
       "source": "docs/CONTINUOUS-LEARNING-KNOWLEDGE-MEMORY.md",
@@ -165,7 +165,7 @@
     {
       "source": "docs/WEBCHAT-SETTINGS.md",
       "translation": "docs/id/WEBCHAT-SETTINGS.md",
-      "source_blob_sha": "b52201621d8d972ad27e493b64546d0399532806"
+      "source_blob_sha": "0e176ed1168100f496e7a5aa5f57a0c9681244ad"
     },
     {
       "source": "policies/README.md",
@@ -175,7 +175,7 @@
     {
       "source": "README.md",
       "translation": "README.id.md",
-      "source_blob_sha": "9b88eb0c99d037efbb7c7238d7c95e8b08891304"
+      "source_blob_sha": "23886d7a3241259772a17e6ce652b2803c37df60"
     },
     {
       "source": "ROADMAP.md",
@@ -300,7 +300,7 @@
     {
       "source": "wiki/20-Settings-and-Configuration.md",
       "translation": "wiki/id/20-Pengaturan-dan-Konfigurasi.md",
-      "source_blob_sha": "cf4e03a7cec0b5bb5256586f4be77429522d39a1"
+      "source_blob_sha": "2a4dac1bc8a654e3a0b4f27c834894d63e82f710"
     },
     {
       "source": "wiki/21-Licenses-and-Third-Party-Notices.md",
@@ -310,17 +310,22 @@
     {
       "source": "wiki/22-Answer-Orchestration.md",
       "translation": "wiki/id/22-Orkestrasi-Jawaban.md",
-      "source_blob_sha": "fe8e1cf84be748e1c701348390d023bc7e1e798d"
+      "source_blob_sha": "1b99b304add9341ff6c5ffcb3be38edd8068e848"
     },
     {
       "source": "wiki/Home.md",
       "translation": "wiki/id/Home.md",
-      "source_blob_sha": "f4483d0ae3ab2a4be11ec78b6e7c45b2f72e0990"
+      "source_blob_sha": "40ac03d1dc973e5b4a98e9c57df5d9b1fcd12471"
     },
     {
       "source": "workflows/README.md",
       "translation": "workflows/README.id.md",
       "source_blob_sha": "6362afa213b1a0df25141b08c5494e3dcc689659"
+    },
+    {
+      "source": "docs/WIKIPRO-TEMPLATES-AND-BULK-COMPOSITION.md",
+      "translation": "docs/id/WIKIPRO-TEMPLATES-AND-BULK-COMPOSITION.md",
+      "source_blob_sha": "ec35a0a468a05d14a27fdf90b3073e3a6d99a4db"
     }
   ]
 }

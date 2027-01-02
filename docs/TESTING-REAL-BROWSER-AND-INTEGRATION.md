@@ -109,14 +109,21 @@ Keep the base branch unchanged. Develop and validate on the feature branch. Do n
 ## 8. Current Web Chat reference tests
 
 The current Web Chat work uses:
-- `tests/webchat_browser_e2e.py` — deterministic Playwright Chromium coverage for streaming, conversation isolation, direct-search status, fast-stream completion, and unacknowledged-startup timeout.
-- `tests/real_native_webchat_acceptance.py` — real native Vulkan inference through Chromium, including service lifecycle/restart/reload coverage.
-- `tests/test_webchat_ui.py` — supporting UI contract and regression coverage.
-- .github/workflows/ci.yml — standard CI and browser test setup.
-- .github/workflows/real-vulkan-chat.yml — real native OLMo 3/Vulkan-to-Chromium acceptance.
+- `tests/webchat_browser_e2e.py` — deterministic Playwright Chromium coverage for streaming, conversation isolation, direct-search status, fast-stream completion, unacknowledged-startup timeout, and WikiPro TOC rendering/repair.
+- `tests/real_native_webchat_acceptance.py` — separate real native Vulkan inference through Chromium, including service lifecycle/restart/reload coverage.
+- `tests/test_webchat_ui.py` — supporting UI contract tests for the right-aligned responsive TOC wrapper and Unicode/duplicate heading IDs.
+- `.github/workflows/ci.yml` — installs Playwright Chromium, lints the browser test, and runs `python -m pytest -q tests/webchat_browser_e2e.py`.
+- `.github/workflows/real-vulkan-chat.yml` — real native OLMo 3/Vulkan-to-Chromium acceptance.
+
+### WikiPro browser regression scope
+
+The fixture regression `test_chromium_builds_unicode_wikipro_toc_without_mutating_conversation_context` launches Playwright Chromium against a deterministic HTTP fixture serving the production `WEB_CHAT_HTML`. It checks every H2 TOC link, Unicode NFKC/lowercase anchors, duplicate-heading suffixes, Japanese and mixed-script headings, punctuation removal, full-width Latin normalization, fenced-code exclusion, desktop right-float, mobile full-width layout at 390 px, link-to-heading resolution, unchanged raw Markdown in localStorage, and absence of page errors.
+
+The companion `test_chromium_preserves_valid_wikipro_nav_repairs_broken_nav_and_skips_generic_answers` checks that valid navigation is preserved, malformed/incomplete WikiPro navigation is repaired for display, and generic/non-article responses are not forced into WikiPro layout. Deterministic fixtures make renderer behavior reproducible.
+
+**Scope limitation:** these WikiPro browser tests launch Chromium and exercise the production Web Chat HTML/JavaScript, but use a fixture HTTP server and canned Markdown responses. They are browser-rendering regressions, not a launch of the full production SIFO server, not a real OLMo 3 inference test, and not Vulkan hardware qualification. Use the separate native acceptance suite for those claims. A passing fixture regression must be reported with that limited scope.
 
 These are reference tests for the current change, not permission to omit equivalent real-browser coverage from future browser-facing features.
-
 
 ## 9. Mandatory local Chromium verification before every handoff
 
