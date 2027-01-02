@@ -73,7 +73,6 @@ cleanup() {
     kill -TERM "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  rm -f "$PID_FILE"
 }
 trap cleanup EXIT HUP INT TERM
 # This daemon shares the server's PID namespace and alone may signal it.
