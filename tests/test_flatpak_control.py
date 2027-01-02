@@ -80,6 +80,17 @@ class FlatpakControlTests(unittest.TestCase):
         self.daemon.wait(timeout=5)
         self.assertFalse(self.socket_path.exists())
 
+    def test_refuses_to_replace_a_regular_file_at_socket_path(self):
+        self.socket_path.write_text("preserve me", encoding="utf-8")
+        self.start_child(expected_server=True)
+        result = subprocess.run(
+            [sys.executable, str(CONTROL), "serve", "--socket", str(self.socket_path),
+             "--pid", str(self.child.pid)],
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.socket_path.read_text(encoding="utf-8"), "preserve me")
+
     def test_second_daemon_cannot_replace_the_active_socket(self):
         self.start_child(expected_server=True)
         self.start_daemon()
