@@ -35,14 +35,28 @@ fi
 case "$SIFO_PORT" in
   ''|*[!0-9]*) echo "SIFO_PORT must be a numeric TCP port." >&2; exit 2 ;;
 esac
-if [ "$SIFO_PORT" -lt 1 ] || [ "$SIFO_PORT" -gt 65535 ]; then
-  echo "SIFO_PORT must be between 1 and 65535." >&2; exit 2
+if [ "$SIFO_PORT" -lt 1024 ] || [ "$SIFO_PORT" -gt 65535 ]; then
+  echo "SIFO_PORT must be between 1024 and 65535 (unprivileged ports only)." >&2; exit 2
 fi
 case "$SIFO_CONTEXT_TOKENS" in
   ''|*[!0-9]*) echo "SIFO_CONTEXT_TOKENS must be numeric." >&2; exit 2 ;;
 esac
 if [ "$SIFO_CONTEXT_TOKENS" -lt 1 ] || [ "$SIFO_CONTEXT_TOKENS" -gt 65536 ]; then
   echo "SIFO_CONTEXT_TOKENS must be between 1 and 65536." >&2; exit 2
+fi
+case "$SIFO_TENSOR_CACHE_MIB" in
+  ''|*[!0-9]*) echo "SIFO_TENSOR_CACHE_MIB must be a positive integer." >&2; exit 2 ;;
+esac
+if [ "$SIFO_TENSOR_CACHE_MIB" -lt 1 ] || [ "$SIFO_TENSOR_CACHE_MIB" -gt 65536 ]; then
+  echo "SIFO_TENSOR_CACHE_MIB must be between 1 and 65536 MiB." >&2
+  exit 2
+fi
+case "$SIFO_START_TIMEOUT" in
+  ''|*[!0-9]*) echo "SIFO_START_TIMEOUT must be a positive integer." >&2; exit 2 ;;
+esac
+if [ "$SIFO_START_TIMEOUT" -lt 1 ] || [ "$SIFO_START_TIMEOUT" -gt 3600 ]; then
+  echo "SIFO_START_TIMEOUT must be between 1 and 3600 seconds." >&2
+  exit 2
 fi
 # Each Flatpak launch has a separate PID namespace. Reserve the shared
 # endpoint before spawning the server so concurrent launchers cannot race.
