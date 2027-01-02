@@ -989,6 +989,9 @@ def test_native_fused_device_projections_match_individual_bf16_projections_and_r
                 src[source_offset_bytes:source_offset_bytes + size_bytes]
             )
 
+    backend = Backend()
+    backend.device = device
+
     model = object.__new__(SQLiteNativeOLMo3Model)
     model.checkpoint = Checkpoint()
     model._tensor_shapes = {name: matrix.shape for name, matrix in matrices.items()}
