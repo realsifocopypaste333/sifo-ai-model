@@ -58,7 +58,34 @@ def _server_state(pid: int) -> str:
 class _ControlHandler(socketserver.StreamRequestHandler):
     def handle(self) -> None:
         request = self.rfile.readline(64).strip()
+        if request.startswith(b"ATTACH "):
+            if self.server.server_pid is not None:
+                self.wfile.write(b"ERROR server already attached\n")
+            else:
+                try:
+                    pid = int(request.split(maxsplit=1)[1])
+                except (ValueError, IndexError):
+                    self.wfile.write(b"ERROR invalid PID\n")
+                else:
+                    if _server_state(pid) != "running":
+                        self.wfile.write(b"ERROR target is not a SIFO server\n")
+                    else:
+                        self.server.server_pid = pid
+                        self.wfile.write(b"ATTACHED\n")
+            self.wfile.flush()
+            return
+
         pid = self.server.server_pid
+        if pid is None:
+            if request == b"STATUS":
+                self.wfile.write(b"STARTING\n")
+            elif request == b"STOP":
+                self.wfile.write(b"ERROR server startup is not attached yet\n")
+            else:
+                self.wfile.write(b"ERROR invalid request\n")
+            self.wfile.flush()
+            return
+
         state = _server_state(pid)
         if request == b"STATUS":
             response = {
@@ -109,15 +136,15 @@ def _connect(path: Path, command: bytes, timeout: float = 2.0) -> bytes:
     return response.strip()
 
 
-def serve(path: Path, pid: int) -> int:
+def serve(path: Path, pid: int | None = None) -> int:
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
         os.chmod(path.parent, 0o700)
     except OSError:
         pass
 
-    # A persistent lock inode makes startup atomic across separate PID namespaces.
-    # Keep the lock file; flock is released automatically if this daemon crashes.
+    # Acquire the cross-instance lock BEFORE the launcher starts the server.
+    # This closes the window in which two app instances could both spawn SIFO.
     lock_path = Path(str(path) + ".lock")
     lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
     os.fchmod(lock_fd, 0o600)
@@ -126,6 +153,11 @@ def serve(path: Path, pid: int) -> int:
     except BlockingIOError:
         os.close(lock_fd)
         print("A SIFO Flatpak control instance is already active.", file=sys.stderr)
+        return 1
+
+    if pid is not None and _server_state(pid) != "running":
+        os.close(lock_fd)
+        print("Refusing to attach a PID that is not a running SIFO server.", file=sys.stderr)
         return 1
 
     server = None
@@ -141,6 +173,15 @@ def serve(path: Path, pid: int) -> int:
         bound = True
         server.server_pid = pid
         os.chmod(path, 0o600)
+        if pid is None:
+            # Reserve the endpoint and lock before the launcher creates a child.
+            # A bounded attach window prevents an orphaned reservation if startup aborts.
+            deadline = time.monotonic() + 30.0
+            while server.server_pid is None and time.monotonic() < deadline:
+                server.handle_request()
+            if server.server_pid is None:
+                print("No SIFO server attached within 30 seconds.", file=sys.stderr)
+                return 1
         server.serve_forever(poll_interval=0.2)
     finally:
         if server is not None:
@@ -160,9 +201,21 @@ def status(path: Path) -> int:
     except OSError:
         print("SIFO control endpoint is not running.", file=sys.stderr)
         return 1
-    if response == b"RUNNING":
+    if response in {b"RUNNING", b"STARTING"}:
         return 0
     print("SIFO server is no longer running.", file=sys.stderr)
+    return 1
+
+
+def attach(path: Path, pid: int) -> int:
+    try:
+        response = _connect(path, f"ATTACH {pid}".encode("ascii"))
+    except OSError as exc:
+        print(f"Cannot attach SIFO server to its control endpoint: {exc}", file=sys.stderr)
+        return 1
+    if response == b"ATTACHED":
+        return 0
+    print(response.decode("utf-8", "replace"), file=sys.stderr)
     return 1
 
 
@@ -207,13 +260,18 @@ def main() -> int:
     sub = parser.add_subparsers(dest="action", required=True)
     serve_parser = sub.add_parser("serve")
     serve_parser.add_argument("--socket", required=True, type=Path)
-    serve_parser.add_argument("--pid", required=True, type=int)
+    serve_parser.add_argument("--pid", type=int)
+    attach_parser = sub.add_parser("attach")
+    attach_parser.add_argument("--socket", required=True, type=Path)
+    attach_parser.add_argument("--pid", required=True, type=int)
     for name in ("status", "stop"):
         command = sub.add_parser(name)
         command.add_argument("--socket", required=True, type=Path)
     args = parser.parse_args()
     if args.action == "serve":
         return serve(args.socket, args.pid)
+    if args.action == "attach":
+        return attach(args.socket, args.pid)
     if args.action == "status":
         return status(args.socket)
     return stop(args.socket)
