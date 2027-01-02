@@ -171,6 +171,22 @@ class DeviceKVCache:
     def close(self) -> None:
         if self._closed:
             return
-        self._closed = True
-        self.keys.close()
-        self.values.close()
+
+        # Retire both allocations even if one buffer or accounting callback
+        # fails. Keep the cache retryable until every tensor has completed its
+        # close callback; otherwise a failure on keys could permanently leak
+        # the values allocation behind an already-closed cache.
+        errors = []
+        for tensor in (self.keys, self.values):
+            try:
+                tensor.close()
+            except Exception as exc:
+                errors.append(exc)
+
+        pending = any(
+            not tensor.closed or callable(getattr(tensor, "_on_close", None))
+            for tensor in (self.keys, self.values)
+        )
+        self._closed = not pending
+        if errors:
+            raise errors[0]
