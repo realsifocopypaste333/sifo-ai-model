@@ -19,7 +19,7 @@ from contextlib import ExitStack, contextmanager
 from statistics import median
 from threading import RLock
 from time import perf_counter
-from typing import Any
+from typing import Any, Iterable
 
 import numpy as np
 
