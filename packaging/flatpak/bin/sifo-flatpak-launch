@@ -51,7 +51,6 @@ if /app/bin/sifo-flatpak-control status --socket "$CONTROL_SOCKET" >/dev/null 2>
   echo "Inspect its log with: flatpak run --command=sifo-flatpak-logs $APP_ID"
   exit 1
 fi
-rm -f "$PID_FILE"
 if ! command -v python3 >/dev/null 2>&1; then
   echo "Python 3 is unavailable in the selected Flatpak runtime." >&2
   exit 1
@@ -74,7 +73,7 @@ cleanup() {
     kill -TERM "$SERVER_PID" 2>/dev/null || true
     wait "$SERVER_PID" 2>/dev/null || true
   fi
-  rm -f "$PID_FILE" "$CONTROL_SOCKET"
+  rm -f "$PID_FILE"
 }
 trap cleanup EXIT HUP INT TERM
 # This daemon shares the server's PID namespace and alone may signal it.
@@ -83,17 +82,17 @@ trap cleanup EXIT HUP INT TERM
 CONTROL_PID=$!
 attempt=0
 while [ "$attempt" -lt 10 ]; do
+  if ! kill -0 "$CONTROL_PID" 2>/dev/null; then
+    echo "SIFO control socket failed to start. Recent log output:"
+    tail -n 60 "$LOG_FILE" 2>/dev/null || true
+    exit 1
+  fi
   if ! kill -0 "$SERVER_PID" 2>/dev/null; then
     echo "SIFO failed during startup. Recent log output:"
     tail -n 60 "$LOG_FILE" 2>/dev/null || true
     exit 1
   fi
   if /app/bin/sifo-flatpak-control status --socket "$CONTROL_SOCKET" >/dev/null 2>&1; then break; fi
-  if ! kill -0 "$CONTROL_PID" 2>/dev/null; then
-    echo "SIFO control socket failed to start. Recent log output:"
-    tail -n 60 "$LOG_FILE" 2>/dev/null || true
-    exit 1
-  fi
   attempt=$((attempt + 1))
   sleep 0.2
 done
