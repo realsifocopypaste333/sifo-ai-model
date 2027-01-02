@@ -9,6 +9,8 @@
 >
 > This block is authoritative and overrides any older contradictory wording elsewhere in this document. Vulkan is mandatory; Mesa software Vulkan is the only compute fallback, not CPU inference.
 
+[Mandatory Software-Vulkan Test and Acceptance Workflow](docs/REQUIRED-SOFTWARE-VULKAN-TESTING.md)
+
 # SIFO — A Native AI Platform Built Around SQLite
 
 > **Mandatory inference backend policy:** Prefer a compatible physical Vulkan compute GPU. Only when no compatible physical Vulkan GPU exists, use Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan remains the compute API in both cases. Never switch model arithmetic to ordinary CPU, OpenGL, SwiftShader or another backend. If Mesa Vulkan is unavailable or a mandatory Vulkan operation fails, stop with a clear diagnostic. CPU may perform SQLite/file I/O, bounded host-RAM staging, tokenization/control flow and independent reference tests.
