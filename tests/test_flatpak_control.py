@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import runpy
 import signal
+import socketserver
 from pathlib import Path
 import subprocess
 import sys
@@ -72,8 +73,8 @@ class FlatpakControlTests(unittest.TestCase):
     def test_control_server_waits_for_stop_handler_before_socket_cleanup(self):
         control = runpy.run_path(str(CONTROL))
         server_type = control["_ControlServer"]
-        self.assertFalse(server_type.daemon_threads)
-        self.assertTrue(server_type.block_on_close)
+        self.assertTrue(issubclass(server_type, socketserver.UnixStreamServer))
+        self.assertFalse(issubclass(server_type, socketserver.ThreadingMixIn))
 
     def test_linux_pidfd_api_is_available_for_safe_process_signalling(self):
         self.assertTrue(callable(getattr(os, "pidfd_open", None)))
