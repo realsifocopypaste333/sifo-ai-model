@@ -1003,7 +1003,6 @@ def test_native_fused_device_projections_match_individual_bf16_projections_and_r
     model.projection_cache_bypasses = 0
     inputs_array = np.array([[1.0, -2.0, 0.5, 3.0]], dtype=np.float32)
     inputs = make_tensor(inputs_array)
-    backend = Backend()
 
     for _ in range(2):
         outputs = model.linear_many_device(tuple(matrices), inputs, backend=backend)
