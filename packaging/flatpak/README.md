@@ -34,15 +34,165 @@ flatpak build-bundle flatpak-repo sifo-ai.flatpak \
 
 The manifest enables network only for its Python dependency build step, because pip resolves the extras declared in the repository's `pyproject.toml`. Release CI validates the desktop metadata, builds the package, imports the SIFO modules, and probes the Vulkan adapter in the sandbox.
 
-## Install a GitHub-built bundle
+## Install SIFO AI on Linux (KDE Plasma)
 
-Download `sifo-ai.flatpak` from the corresponding GitHub Release, then:
+The package is distributed as a standalone Flatpak bundle attached to a GitHub Release. You do not need to clone the source repository or build SIFO yourself.
+
+### 1. Check that Flatpak is installed
+
+Open Konsole and run:
+
+```bash
+flatpak --version
+```
+
+If the command is missing, install Flatpak using your distribution's package manager, then log out and back in:
+
+- **Kubuntu / KDE neon / Ubuntu-based:** `sudo apt install flatpak`
+- **Fedora KDE:** `sudo dnf install flatpak`
+- **Arch Linux / EndeavourOS:** `sudo pacman -S flatpak`
+- **openSUSE KDE:** `sudo zypper install flatpak`
+
+On Kubuntu or Ubuntu-based systems, KDE Discover may also need its Flatpak backend:
+
+```bash
+sudo apt install plasma-discover-backend-flatpak
+```
+
+### 2. Get the SIFO release bundle
+
+Open the repository's [GitHub Releases](https://github.com/realsifocopypaste333/sifo-ai-model/releases). Download these two assets from the same release:
+
+- `sifo-ai.flatpak` — the SIFO application bundle.
+- `SHA256SUMS` — checksum for verifying the downloaded bundle.
+
+**Important release status:** the Flatpak release is published only after PR #43 is merged into `master` and its GitHub Actions build succeeds. Until that happens, the release page may not yet contain a production-ready bundle. Do not use an old preview artifact as though it were the latest release.
+
+### 3. Verify the downloaded file
+
+Open Konsole in the folder containing both downloaded files (usually `~/Downloads`):
+
+```bash
+cd ~/Downloads
+sha256sum -c SHA256SUMS
+```
+
+Expected result:
+
+```text
+sifo-ai.flatpak: OK
+```
+
+If the result says `FAILED`, stop here: download the bundle and checksum again from the same GitHub Release. Do not install a file whose checksum does not match.
+
+### 4. Install the GNOME 50 runtime dependency
+
+SIFO itself is distributed from this GitHub repository, not Flathub. The Flatpak manifest uses the upstream GNOME Platform 50 as its desktop runtime dependency. Add the runtime remote and install that dependency:
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.gnome.Platform//50
+```
+
+This does **not** publish SIFO to Flathub or install SIFO from Flathub. It only makes the GNOME runtime available to run the GitHub-built bundle.
+
+### 5. Install the SIFO bundle
+
+From the folder where `sifo-ai.flatpak` was downloaded:
 
 ```bash
 flatpak install --user ./sifo-ai.flatpak
 ```
 
-Flatpak must also have access to the matching `org.gnome.Platform//50` runtime. The install command can obtain that runtime from a configured remote.
+Confirm the installation:
+
+```bash
+flatpak info io.github.realsifocopypaste333.SifoAI
+flatpak list --user --app
+```
+
+The `--user` option installs SIFO for your Linux account only; it does not require a system-wide installation. If you intentionally want a system-wide installation for all users, omit `--user` and use the appropriate administrative permissions.
+
+### 6. Find SIFO in KDE Plasma
+
+Open the KDE Application Launcher and search for **SIFO**. You should see:
+
+- **SIFO AI** — start the service and open Web Chat.
+- **SIFO AI Model Setup** — download and verify the OLMo 3 model on first use.
+- **SIFO AI Stop** — stop the SIFO service.
+
+If the entries do not appear immediately, refresh KDE's application service cache and search again:
+
+```bash
+kbuildsycoca6 --noincremental
+```
+
+You can also open the downloaded `.flatpak` file with KDE Discover if its Flatpak backend is installed. The terminal installation above is the recommended method because it shows dependency and installation errors clearly.
+
+### Install again or update to a newer GitHub release
+
+Download the new `sifo-ai.flatpak` and matching `SHA256SUMS` from the newer GitHub Release, verify the checksum as described above, then run:
+
+```bash
+cd ~/Downloads
+sha256sum -c SHA256SUMS
+flatpak install --user --or-update ./sifo-ai.flatpak
+```
+
+This installs the bundle if it is not present, or updates it when the bundle contains a newer commit. Your app data and downloaded model are kept. The GitHub release workflow creates a new release only after the build and validation steps succeed.
+
+## Uninstall SIFO AI
+
+There are two uninstall choices. Choose carefully because the OLMo 3 model database can be several gigabytes.
+
+### Option A — Remove the application but keep your model and data (recommended)
+
+Stop SIFO first. Use **SIFO AI Stop** in KDE's Application Launcher, or run:
+
+```bash
+flatpak run --command=sifo-flatpak-stop io.github.realsifocopypaste333.SifoAI
+```
+
+Then uninstall the application:
+
+```bash
+flatpak uninstall --user io.github.realsifocopypaste333.SifoAI
+```
+
+Do **not** add `--delete-data` if you want to keep your downloaded OLMo 3 model, SQLite database, logs, and app data. They remain in the Flatpak user data directory and can be reused if you reinstall SIFO later.
+
+### Option B — Completely remove SIFO and its private data
+
+First stop SIFO, then run:
+
+```bash
+flatpak uninstall --user --delete-data io.github.realsifocopypaste333.SifoAI
+```
+
+This removes the SIFO app and its private data, including the downloaded model, SQLite model database, download cache, logs, and runtime state. This deletion is not reversible unless you made a backup.
+
+### Optional — Remove the GNOME 50 runtime if nothing else uses it
+
+The GNOME runtime may be shared by other Flatpak applications. Only remove it if you are sure no other installed app needs it:
+
+```bash
+flatpak uninstall --user org.gnome.Platform//50
+```
+
+Do not remove the `flathub` remote just to uninstall SIFO. Other Flatpak applications may use that remote.
+
+### Check that SIFO is uninstalled
+
+```bash
+flatpak list --user --app
+flatpak info io.github.realsifocopypaste333.SifoAI
+```
+
+If the app was removed, the second command should report that the application is not installed. If you chose Option A, its private data directory remains under:
+
+```text
+~/.var/app/io.github.realsifocopypaste333.SifoAI/
+```
 
 ## First run
 
