@@ -667,31 +667,51 @@ class SQLiteNativeOLMo3Model:
         try:
             for start in range(0, output_rows, tile_rows):
                 stop = min(output_rows, start + tile_rows)
-                tile = self._projection_tile(
-                    tensor_name, start, stop,
-                    max_read_bytes=(stop - start) * bytes_per_row,
-                )
-                if tile.shape != (stop - start, input_columns):
-                    raise NativeRuntimeError(
-                        f"SQLite returned invalid resident projection tile for {tensor_name}: {tile.shape}"
-                    )
-                if tile.dtype == np.uint16:
-                    # Keep source BF16 compressed on Vulkan whenever the
-                    # packed storage words are aligned.
-                    if (input_columns * (stop - start)) % 2 == 0:
-                        weight_values = np.ascontiguousarray(tile.T)
-                        weight_format = "bfloat16"
-                    else:
-                        tile32 = (tile.astype(np.uint32) << 16).view(np.float32)
-                        weight_values = np.ascontiguousarray(tile32.T)
-                        weight_format = "float32"
-                else:
-                    weight_values = np.ascontiguousarray(tile.T, dtype=np.float32)
-                    weight_format = "float32"
                 cache_key = (
                     (self.checkpoint.model_id, tensor_name, start, stop)
                     if cache_entire_projection_set else None
                 )
+                weight_shape = (input_columns, stop - start)
+                has_cached_tile = getattr(
+                    backend, "has_cached_bf16_weight_tile", None,
+                )
+                cached_bf16 = bool(
+                    cache_key is not None
+                    and getattr(self, "projection_tile_dtype", "float32") == "bfloat16"
+                    and callable(has_cached_tile)
+                    and has_cached_tile(cache_key, weight_shape)
+                )
+                if cached_bf16:
+                    # The exact BF16 tile is already resident on Vulkan. Pass a
+                    # shape-only view so matmul_device binds the cached buffer;
+                    # do not reread gigabytes of unchanged weights from SQLite
+                    # on every autoregressive token.
+                    weight_values = np.broadcast_to(
+                        np.zeros(1, dtype=np.uint16), weight_shape,
+                    )
+                    weight_format = "bfloat16"
+                else:
+                    tile = self._projection_tile(
+                        tensor_name, start, stop,
+                        max_read_bytes=(stop - start) * bytes_per_row,
+                    )
+                    if tile.shape != (stop - start, input_columns):
+                        raise NativeRuntimeError(
+                            f"SQLite returned invalid resident projection tile for {tensor_name}: {tile.shape}"
+                        )
+                    if tile.dtype == np.uint16:
+                        # Keep source BF16 compressed on Vulkan whenever the
+                        # packed storage words are aligned.
+                        if (input_columns * (stop - start)) % 2 == 0:
+                            weight_values = np.ascontiguousarray(tile.T)
+                            weight_format = "bfloat16"
+                        else:
+                            tile32 = (tile.astype(np.uint32) << 16).view(np.float32)
+                            weight_values = np.ascontiguousarray(tile32.T)
+                            weight_format = "float32"
+                    else:
+                        weight_values = np.ascontiguousarray(tile.T, dtype=np.float32)
+                        weight_format = "float32"
                 shard = None
                 try:
                     shard = backend.matmul_device(
