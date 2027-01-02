@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=SIFO AI Stop
+GenericName=Stop SIFO AI Service
+Comment=Safely stop the running SIFO native Vulkan service
+Exec=sifo-flatpak-stop
+Icon=io.github.realsifocopypaste333.SifoAI
+Terminal=true
+Type=Application
+Categories=Utility;Development;
+Keywords=SIFO;AI;Stop;Quit;Shutdown;
+StartupNotify=false

@@ -1,6 +1,6 @@
 # Licenses and Third-Party Notices
 
-**Audit date:** 29 December 2026  
+**Audit date:** 2 January 2027  
 **Scope:** the current \`master\` tree, the package metadata in \`pyproject.toml\`, the model manifests in \`models/\`, and the upstream license/model-card records linked below.
 
 This is a repository inventory and engineering guide, not legal advice. A license summary is not a substitute for reading the complete license and the notices shipped with the exact version being used.
@@ -21,13 +21,13 @@ The SIFO license does not re-license a third-party model, dataset, media file, f
 | Item | What is present in this repository | Status |
 |---|---|---|
 | Project license declaration | \`pyproject.toml\` declares \`AGPL-3.0-or-later\`; README repeats the declaration. | Declared |
-| Root license text | No root \`LICENSE\`, \`LICENCE\`, or \`COPYING\` file is present in the current \`master\` tree. | Missing |
-| Third-party notices | No root \`NOTICE\`, \`THIRD-PARTY-LICENSES\`, or equivalent notice bundle is present. | Missing |
+| Root license text | The root LICENSE file contains the GNU AGPL version 3 text; pyproject.toml declares AGPL-3.0-or-later. | Present; confirm project ownership and contributor rights |
+| Third-party notices | No root \`NOTICE\`, \`THIRD-PARTY-LICENSES\`, or equivalent consolidated notice bundle is present. | Missing; release work remains |
 | Dependency lock | No Python lockfile or pinned requirements file is present; \`pyproject.toml\` mostly declares lower version bounds. | Not pinned |
 | Model license records | The two model manifests have different verification states. | Mixed |
 | Training corpus license | \`training/sqlite_git_orchestration.jsonl\` has no explicit license/provenance declaration in the corpus file or its README. | Unverified |
 
-**Important release issue:** the repository declares AGPL-3.0-or-later but does not currently ship the corresponding root license text. The declaration should not be mistaken for a complete distribution notice. Before distributing source archives or binaries, maintainers should verify contributor rights and add the unmodified official AGPL-3.0-or-later text as the root \`LICENSE\` file, plus the notices required by included dependencies. This documentation page does not itself grant or change any license.
+**Important release issue:** the repository does ship the root LICENSE containing GNU AGPL version 3 text, matching the AGPL-3.0-or-later project declaration. The remaining distribution gap is the absence of a consolidated third-party notices bundle. Before publishing binaries, generate that bundle from the exact resolved dependencies and preserve required upstream notices. Contributor rights and file provenance must also be verified; this documentation page does not itself grant or change any license.
 
 ## 3. SIFO project license: AGPL-3.0-or-later
 
@@ -196,7 +196,7 @@ The tool reports installed Python distributions, not every system library, model
 
 Before publishing a SIFO source archive, binary, container, model package, or commercial product:
 
-- [ ] Add the official AGPL-3.0-or-later text to a root \`LICENSE\` file after confirming the project's contributor/ownership basis.
+- [ ] Verify project ownership, contributor rights, and provenance for the existing root \`LICENSE\` and AGPL-covered source.
 - [ ] Create a third-party notices bundle containing exact package versions, license texts, copyright notices, and applicable NOTICE files.
 - [ ] Generate the report from the exact resolved dependency environment, including optional extras actually shipped.
 - [ ] Record operating-system, GPU driver, CUDA, codec, and font dependencies where bundled or redistributed.

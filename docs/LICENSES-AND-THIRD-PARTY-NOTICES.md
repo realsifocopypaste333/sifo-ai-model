@@ -1,6 +1,6 @@
 # License Register and Third-Party Notices
 
-**Reviewed:** 29 December 2026  
+**Reviewed:** 2 January 2027  
 **Repository ref:** \`master\`  
 **Primary source of package declarations:** \`pyproject.toml\`  
 **Purpose:** maintain a traceable record of declared project licensing, direct Python dependencies, model provenance, system components, and unresolved licensing work.
@@ -11,7 +11,7 @@ This is technical compliance documentation, not legal advice. It is not a replac
 
 | Area | Current record | Release status |
 |---|---|---|
-| SIFO project license | Project metadata declares AGPL-3.0-or-later. | License text file missing |
+| SIFO project license | Project metadata declares AGPL-3.0-or-later; the root `LICENSE` contains the complete AGPL-3.0 text. | License text present; contributor-rights/provenance review remains a separate responsibility |
 | Third-party notices | No root NOTICE or consolidated third-party license bundle found. | Not release-complete |
 | Python dependencies | 27 direct package/build requirements are declared across build-system and optional extras. | Direct-dependency inventory only |
 | Version pinning | Most requirements are ranges/lower bounds; no lockfile or complete pinned requirements file exists. | Not reproducible from source manifest alone |
@@ -22,7 +22,7 @@ This is technical compliance documentation, not legal advice. It is not a replac
 
 ### Repository file audit
 
-As of this review, the root of the current \`master\` branch has no \`LICENSE\`, \`LICENCE\`, \`COPYING\`, \`NOTICE\`, or \`THIRD-PARTY-LICENSES\` file. The README and \`pyproject.toml\` still declare AGPL-3.0-or-later. This means the project's intended license is declared in metadata, but the repository is missing the standard top-level license text and a packaged third-party notice set.
+As of this review, the root of the current \`master\` branch contains \`LICENSE\` with the GNU AGPL version 3 text. The repository does not yet contain a root \`NOTICE\` or consolidated \`THIRD-PARTY-LICENSES\` bundle. The README and \`pyproject.toml\` declare AGPL-3.0-or-later. The project license text is present; release-specific third-party notices and verification of contributor rights remain outstanding.
 
 Do not describe the absence of a license file as public domain or as “no copyright”. Absence means the relevant rights have not been documented in the expected repository location.
 
@@ -53,12 +53,12 @@ Canonical text: [GNU AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html) · [S
 
 This page summarizes the main operational consequences only. It does not decide whether a particular combination of SIFO, an external library, a model, or a service forms a derivative/combined work under the applicable law.
 
-### Missing project license and notice files
+### Remaining project ownership and third-party notice work
 
 Before release, the project owner should:
 
 1. Confirm that all project-owned source and contributed material can be distributed under AGPL-3.0-or-later.
-2. Add the unmodified official AGPL license text at repository root as \`LICENSE\`.
+2. Keep the existing unmodified official AGPL license text at repository root as \`LICENSE\`; verify its provenance and project ownership.
 3. Add copyright/author attribution and a \`NOTICE\` or third-party bundle for included components where their licenses or upstream packages require notices.
 4. Decide how code, docs, schemas, policies, sample data, and training corpus are licensed; do not silently assume an independently sourced dataset inherits the software license.
 5. Keep model licenses in model manifests and model-package metadata, separate from the SIFO code license.

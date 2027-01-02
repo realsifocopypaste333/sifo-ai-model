@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=SIFO AI Model Setup
+GenericName=SIFO First Run Setup
+Comment=Download and verify the pinned OLMo 3 model for SIFO
+Exec=sifo-flatpak-setup
+Icon=io.github.realsifocopypaste333.SifoAI
+Terminal=true
+Type=Application
+Categories=Utility;Development;
+Keywords=AI;Model;OLMo;SQLite;Setup;
+StartupNotify=false

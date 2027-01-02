@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+. /app/libexec/sifo-flatpak-common.sh
+if [ ! -f "$LOG_FILE" ]; then
+  echo "No SIFO Flatpak log exists yet: $LOG_FILE"
+  exit 0
+fi
+exec tail -n "${SIFO_LOG_LINES:-100}" -f "$LOG_FILE"

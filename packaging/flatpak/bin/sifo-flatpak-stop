@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+. /app/libexec/sifo-flatpak-common.sh
+exec /app/bin/sifo-flatpak-control stop --socket "$CONTROL_SOCKET"

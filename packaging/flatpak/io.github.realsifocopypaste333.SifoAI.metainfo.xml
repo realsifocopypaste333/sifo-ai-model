@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.realsifocopypaste333.SifoAI</id>
+  <name>SIFO AI</name>
+  <summary>Local-first AI platform with SIFO-native Vulkan inference</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <description>
+    <p>
+      SIFO is a local-first AI platform built around SQLite model storage,
+      durable SQLite-Git orchestration, and a SIFO-owned native inference runtime.
+    </p>
+    <p>
+      This Flatpak packages the existing browser-based SIFO Web Chat and native
+      service. Model inference requires Vulkan: a compatible physical GPU is
+      preferred, with Mesa software Vulkan as the supported fallback.
+    </p>
+    <p>
+      The OLMo 3 model is not bundled. The separate first-run setup command
+      downloads the pinned checkpoint and verifies it in the user's private
+      Flatpak data directory.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.realsifocopypaste333.SifoAI.desktop</launchable>
+  <url type="homepage">https://github.com/realsifocopypaste333/sifo-ai-model</url>
+  <url type="bugtracker">https://github.com/realsifocopypaste333/sifo-ai-model/issues</url>
+  <url type="vcs-browser">https://github.com/realsifocopypaste333/sifo-ai-model</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Utility</category>
+    <category>Development</category>
+    <category>Education</category>
+  </categories>
+  <provides>
+    <binary>sifo-flatpak-launch</binary>
+    <binary>sifo-flatpak-setup</binary>
+    <binary>sifo-flatpak-cli</binary>
+    <binary>sifo-flatpak-logs</binary>
+    <binary>sifo-flatpak-stop</binary>
+  </provides>
+</component>

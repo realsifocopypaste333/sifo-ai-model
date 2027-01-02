@@ -1,0 +1,406 @@
+#!/usr/bin/env python3
+"""Private Unix-socket control channel for SIFO's Flatpak server instance.
+
+Each Flatpak launch has its own PID namespace. The control daemon therefore
+runs beside the server and performs signals locally; other instances only send
+STOP/STATUS requests over the app-private runtime directory socket.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import os
+from pathlib import Path
+import signal
+import select
+import socket
+import socketserver
+import stat
+import sys
+import time
+
+
+def _server_state(pid: int, expected_start_time: str | None = None) -> str:
+    if pid <= 1:
+        return "stopped"
+    # A signalled child remains visible in /proc as a zombie until its parent
+    # reaps it. Treat Z/X as stopped, otherwise STOP waits on its own parent.
+    try:
+        raw_stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+        stat_fields = raw_stat[raw_stat.rfind(")") + 1 :].strip().split()
+        if stat_fields and stat_fields[0] in {"Z", "X"}:
+            return "stopped"
+        if expected_start_time is not None:
+            if len(stat_fields) <= 19 or stat_fields[19] != expected_start_time:
+                return "mismatch"
+    except (FileNotFoundError, ProcessLookupError):
+        return "stopped"
+    except OSError:
+        return "mismatch"
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except (FileNotFoundError, ProcessLookupError):
+        return "stopped"
+    except OSError:
+        return "mismatch"
+    args = [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+    expected = any(
+        args[index:index + 3] == ["-m", "sifo.cli", "ollama-native-serve"]
+        for index in range(max(0, len(args) - 2))
+    )
+    if not expected:
+        return "mismatch"
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return "stopped"
+    except PermissionError:
+        return "mismatch"
+    return "running"
+
+
+def _pidfd_state(pidfd: int | None) -> str:
+    """Return liveness for the exact pinned process, independent of /proc/cmdline."""
+    if pidfd is None:
+        return "mismatch"
+    try:
+        poller = select.poll()
+        poller.register(pidfd, select.POLLIN)
+        events = poller.poll(0)
+    except (OSError, ValueError):
+        return "mismatch"
+    return "stopped" if events else "running"
+
+
+def _exit_on_signal(signum: int, _frame: object) -> None:
+    raise SystemExit(128 + signum)
+
+
+def _process_start_time(pid: int) -> str | None:
+    try:
+        raw_stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+        fields = raw_stat[raw_stat.rfind(")") + 1 :].strip().split()
+        return fields[19] if len(fields) > 19 else None
+    except OSError:
+        return None
+
+
+class _ControlHandler(socketserver.StreamRequestHandler):
+    def handle(self) -> None:
+        request = self.rfile.readline(64).strip()
+        if request.startswith(b"ATTACH "):
+            if self.server.server_pid is not None:
+                self.wfile.write(b"ERROR server already attached\n")
+            else:
+                try:
+                    pid = int(request.split(maxsplit=1)[1])
+                except (ValueError, IndexError):
+                    self.wfile.write(b"ERROR invalid PID\n")
+                else:
+                    try:
+                        pidfd = os.pidfd_open(pid, 0)
+                    except (AttributeError, OSError) as exc:
+                        self.wfile.write(f"ERROR cannot pin server process identity: {exc}\n".encode("utf-8", "replace"))
+                    else:
+                        start_time = _process_start_time(pid)
+                        if start_time is None or _server_state(pid, start_time) != "running":
+                            os.close(pidfd)
+                            self.wfile.write(b"ERROR target is not a running SIFO server\n")
+                        else:
+                            self.server.server_pid = pid
+                            self.server.server_start_time = start_time
+                            self.server.server_pidfd = pidfd
+                            self.wfile.write(b"ATTACHED\n")
+            self.wfile.flush()
+            return
+
+        pid = self.server.server_pid
+        if pid is None:
+            if request == b"STATUS":
+                self.wfile.write(b"STARTING\n")
+            elif request == b"STOP":
+                self.wfile.write(b"ERROR server startup is not attached yet\n")
+            else:
+                self.wfile.write(b"ERROR invalid request\n")
+            self.wfile.flush()
+            return
+
+        state = _pidfd_state(self.server.server_pidfd)
+        if request == b"STATUS":
+            response = {
+                "running": b"RUNNING\n",
+                "stopped": b"STOPPED\n",
+                "mismatch": b"ERROR process identity mismatch\n",
+            }[state]
+            self.wfile.write(response)
+            self.wfile.flush()
+            if state in {"stopped", "mismatch"}:
+                self.server.stop_requested = True
+            return
+        if request != b"STOP":
+            self.wfile.write(b"ERROR invalid request\n")
+            self.wfile.flush()
+            return
+        if state == "stopped":
+            self.wfile.write(b"STOPPED\n")
+            self.wfile.flush()
+            self.server.stop_requested = True
+            return
+        if state == "mismatch":
+            self.wfile.write(b"ERROR process identity mismatch\n")
+            self.wfile.flush()
+            self.server.stop_requested = True
+            return
+        try:
+            if self.server.server_pidfd is None:
+                raise OSError("server process identity is not pinned")
+            signal.pidfd_send_signal(self.server.server_pidfd, signal.SIGTERM)
+        except ProcessLookupError:
+            self.wfile.write(b"STOPPED\n")
+            self.wfile.flush()
+            self.server.stop_requested = True
+            return
+        except (AttributeError, OSError) as exc:
+            self.wfile.write(f"ERROR {exc}\n".encode("utf-8", "replace"))
+            self.wfile.flush()
+            return
+
+        # Keep this request open until the exact pidfd-pinned child is known to
+        # have exited. A separate STATUS connection can race with monitor cleanup
+        # and lose the socket before the client receives shutdown confirmation.
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline:
+            state = _pidfd_state(self.server.server_pidfd)
+            if state == "stopped":
+                self.wfile.write(b"STOPPED\n")
+                self.wfile.flush()
+                self.server.stop_requested = True
+                return
+            if state == "mismatch":
+                self.wfile.write(b"ERROR process identity mismatch\n")
+                self.wfile.flush()
+                self.server.stop_requested = True
+                return
+            time.sleep(0.05)
+
+        self.wfile.write(b"ERROR server has not exited after 20 seconds\n")
+        self.wfile.flush()
+
+
+class _ControlServer(socketserver.UnixStreamServer):
+    # Requests are short local control messages. A synchronous server keeps
+    # STOP/STATUS replies ordered before the monitor loop can close the socket.
+    allow_reuse_address = False
+    server_pid = None
+    server_start_time = None
+    server_pidfd = None
+    stop_requested = False
+
+
+def _connect(path: Path, command: bytes, timeout: float = 2.0) -> bytes:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(timeout)
+        client.connect(str(path))
+        client.sendall(command + b"\n")
+        response = client.makefile("rb").readline(256)
+    return response.strip()
+
+
+def serve(path: Path, pid: int | None = None) -> int:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+
+    # Acquire the cross-instance lock BEFORE the launcher starts the server.
+    # This closes the window in which two app instances could both spawn SIFO.
+    lock_path = Path(str(path) + ".lock")
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    os.fchmod(lock_fd, 0o600)
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(lock_fd)
+        print("A SIFO Flatpak control instance is already active.", file=sys.stderr)
+        return 1
+
+    pidfd = None
+    start_time = None
+    if pid is not None:
+        try:
+            pidfd = os.pidfd_open(pid, 0)
+        except (AttributeError, OSError) as exc:
+            os.close(lock_fd)
+            print(f"Cannot pin SIFO server process identity: {exc}", file=sys.stderr)
+            return 1
+        start_time = _process_start_time(pid)
+        if start_time is None or _server_state(pid, start_time) != "running":
+            os.close(pidfd)
+            os.close(lock_fd)
+            print("Refusing to attach a PID that is not a running SIFO server.", file=sys.stderr)
+            return 1
+
+    previous_sigterm = signal.signal(signal.SIGTERM, _exit_on_signal)
+    previous_sigint = signal.signal(signal.SIGINT, _exit_on_signal)
+    server = None
+    bound = False
+    try:
+        if path.exists() or path.is_symlink():
+            info = path.lstat()
+            if not stat.S_ISSOCK(info.st_mode) or info.st_uid != os.getuid():
+                print(f"Refusing to replace non-owned control socket path: {path}", file=sys.stderr)
+                return 1
+            path.unlink()
+        server = _ControlServer(str(path), _ControlHandler)
+        bound = True
+        server.server_pid = pid
+        server.server_start_time = start_time
+        server.server_pidfd = pidfd
+        os.chmod(path, 0o600)
+        # A single bounded request loop also monitors the child when no client
+        # is connected. It avoids shutdown-before-serve_forever races and removes
+        # the socket promptly when the server exits or its identity no longer matches.
+        server.timeout = 0.5
+        attach_deadline = time.monotonic() + 30.0 if pid is None else None
+        stopped_deadline = None
+        while not server.stop_requested:
+            if server.server_pid is None and attach_deadline is not None:
+                if time.monotonic() >= attach_deadline:
+                    print("No SIFO server attached within 30 seconds.", file=sys.stderr)
+                    return 1
+            server.handle_request()
+            if server.server_pid is not None:
+                state = _pidfd_state(server.server_pidfd)
+                if state == "stopped":
+                    # Keep the socket briefly so a Stop client can receive an
+                    # explicit STOPPED acknowledgement instead of guessing from
+                    # a vanished endpoint.
+                    if stopped_deadline is None:
+                        stopped_deadline = time.monotonic() + 5.0
+                    elif time.monotonic() >= stopped_deadline:
+                        break
+                elif state == "mismatch":
+                    print("SIFO server process identity changed; refusing further control.", file=sys.stderr)
+                    break
+    finally:
+        if server is not None:
+            server.server_close()
+        pidfd_to_close = server.server_pidfd if server is not None else pidfd
+        if pidfd_to_close is not None:
+            os.close(pidfd_to_close)
+        if bound:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+        os.close(lock_fd)
+        signal.signal(signal.SIGTERM, previous_sigterm)
+        signal.signal(signal.SIGINT, previous_sigint)
+    return 0
+
+
+def status(path: Path) -> int:
+    try:
+        response = _connect(path, b"STATUS")
+    except OSError:
+        print("SIFO control endpoint is not running.", file=sys.stderr)
+        return 1
+    if response in {b"RUNNING", b"STARTING"}:
+        return 0
+    print("SIFO server is no longer running.", file=sys.stderr)
+    return 1
+
+
+def attach(path: Path, pid: int) -> int:
+    try:
+        response = _connect(path, f"ATTACH {pid}".encode("ascii"))
+    except OSError as exc:
+        print(f"Cannot attach SIFO server to its control endpoint: {exc}", file=sys.stderr)
+        return 1
+    if response == b"ATTACHED":
+        return 0
+    print(response.decode("utf-8", "replace"), file=sys.stderr)
+    return 1
+
+
+def _wait_for_socket_removal(path: Path, timeout: float = 3.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not path.exists() and not path.is_symlink():
+            return True
+        time.sleep(0.05)
+    return not path.exists() and not path.is_symlink()
+
+
+def stop(path: Path) -> int:
+    try:
+        response = _connect(path, b"STOP", timeout=25.0)
+    except OSError as exc:
+        # An absent endpoint is not proof that the server is stopped: the
+        # control daemon may have failed while its server child is still alive.
+        print(
+            "Cannot confirm that SIFO AI is stopped: the control socket is unavailable. "
+            "Inspect the SIFO log and restart the launcher if necessary. "
+            f"Details: {exc}",
+            file=sys.stderr,
+        )
+        return 1
+    if response == b"STOPPED":
+        if not _wait_for_socket_removal(path):
+            print("SIFO is stopped, but its control endpoint did not close cleanly.", file=sys.stderr)
+            return 1
+        print("SIFO AI is already stopped.")
+        return 0
+    if response.startswith(b"ERROR"):
+        print(response.decode("utf-8", "replace"), file=sys.stderr)
+        return 1
+    if response != b"STOPPING":
+        print(f"Unexpected SIFO control response: {response!r}", file=sys.stderr)
+        return 1
+    deadline = time.monotonic() + 20.0
+    while time.monotonic() < deadline:
+        try:
+            response = _connect(path, b"STATUS", timeout=1.0)
+        except OSError as exc:
+            print(
+                "The control endpoint disappeared before SIFO shutdown was confirmed. "
+                f"Inspect the SIFO log. Details: {exc}",
+                file=sys.stderr,
+            )
+            return 1
+        if response == b"STOPPED":
+            if not _wait_for_socket_removal(path):
+                print("SIFO stopped, but its control endpoint did not close cleanly.", file=sys.stderr)
+                return 1
+            print("SIFO AI berhasil dihentikan.")
+            return 0
+        time.sleep(0.2)
+    print("SIFO server has not exited after 20 seconds; inspect the SIFO log.", file=sys.stderr)
+    return 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="SIFO Flatpak per-instance control channel")
+    sub = parser.add_subparsers(dest="action", required=True)
+    serve_parser = sub.add_parser("serve")
+    serve_parser.add_argument("--socket", required=True, type=Path)
+    serve_parser.add_argument("--pid", type=int)
+    attach_parser = sub.add_parser("attach")
+    attach_parser.add_argument("--socket", required=True, type=Path)
+    attach_parser.add_argument("--pid", required=True, type=int)
+    for name in ("status", "stop"):
+        command = sub.add_parser(name)
+        command.add_argument("--socket", required=True, type=Path)
+    args = parser.parse_args()
+    if args.action == "serve":
+        return serve(args.socket, args.pid)
+    if args.action == "attach":
+        return attach(args.socket, args.pid)
+    if args.action == "status":
+        return status(args.socket)
+    return stop(args.socket)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
