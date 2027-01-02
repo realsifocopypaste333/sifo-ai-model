@@ -215,6 +215,12 @@ class FlatpakCrossInstanceTests(unittest.TestCase):
         launch_script = (
             'export PYTHONPATH="$XDG_DATA_HOME/sifo-flatpak-control-test"; '
             'sock="$XDG_RUNTIME_DIR/app/$FLATPAK_ID/flatpak-control-integration.sock"; '
+            'ctl=""; child=""; '
+            'cleanup(){ [ -n "$child" ] && kill -TERM "$child" 2>/dev/null || true; '
+            '[ -n "$ctl" ] && kill -TERM "$ctl" 2>/dev/null || true; '
+            '[ -n "$child" ] && wait "$child" 2>/dev/null || true; '
+            '[ -n "$ctl" ] && wait "$ctl" 2>/dev/null || true; }; '
+            'trap "cleanup; exit 0" HUP INT TERM; trap cleanup EXIT; '
             'sifo-flatpak-control serve --socket "$sock" & ctl=$!; '
             'for i in $(seq 1 100); do [ -S "$sock" ] && break; sleep 0.05; done; '
             'python3 -u -m sifo.cli ollama-native-serve & child=$!; '
