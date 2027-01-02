@@ -138,6 +138,11 @@ jobs:
         env:
           SIFO_WEBCHAT_E2E_URL: http://127.0.0.1:11435
         run: python -m pytest -q tests/real_native_webchat_acceptance.py::test_chromium_displays_real_native_inference_answer
+      - name: Measure Wikipedia article capture, reviewed-memory retrieval and native answer in Chromium
+        env:
+          SIFO_WEBCHAT_E2E_URL: http://127.0.0.1:11435
+          SIFO_E2E_KEY_DELAY_MS: "40"
+        run: python -m pytest -q -s tests/real_wikipedia_memory_webchat_acceptance.py
       - name: Stop real SIFO Web Chat server
         if: always()
         run: |
@@ -154,5 +159,6 @@ jobs:
             ${{ runner.temp }}/sifo-vulkan-chat-profile.json
             ${{ runner.temp }}/sifo-native-webchat.log
             ${{ runner.temp }}/sifo-webchat-status.json
+            ${{ runner.temp }}/sifo-ayumi-wikipedia-memory-timing.json
           if-no-files-found: warn
           retention-days: 7

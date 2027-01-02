@@ -4,7 +4,7 @@
 
 `SQLiteKnowledgeMemory` menambahkan memori pengetahuan lokal yang persisten dan dapat dicari lintas percakapan. Database ini terpisah dari bobot model, riwayat chat browser, lampiran, serta orkestrasi Git. Penyimpanan dan penghapusan membutuhkan persetujuan eksplisit.
 
-**Status integrasi:** memori ini sudah terhubung ke Native Chat melalui API server dan panel Settings. Pengguna dapat menyimpan percakapan secara manual, memilih teks lampiran secara terpisah, mencari record, meninjau record, menghapus record, dan mengaktifkan retrieval sebelum inferensi. Namun, sistem tidak otomatis mengimpor seluruh riwayat browser atau melatih bobot model.
+**Status integrasi:** memori ini terhubung ke Native Chat melalui API server dan panel Settings. Native Web Chat memaksa retrieval pengetahuan tersimpan, filter reviewed-only, auto-save chat yang selesai, auto-save metadata hasil pencarian, serta riset web otomatis berbatas sebagai ON. Record baru tetap berstatus `unverified` sampai ditinjau manusia. Fitur ini tidak melatih ulang bobot model.
 
 ## Cara kerja
 
@@ -62,9 +62,9 @@ Native Bridge menyediakan endpoint lokal:
 - `POST /api/memory/review` — menandai record sebagai reviewed setelah persetujuan eksplisit.
 - `POST /api/memory/forget` — menghapus record setelah `approved: true`.
 
-Pada panel Settings, pengguna dapat mengaktifkan/menonaktifkan retrieval, mengatur filter reviewed-only, menyimpan percakapan aktif secara eksplisit, memilih apakah teks lampiran ikut disimpan, mencari record, menandai record sebagai reviewed setelah memeriksanya, dan menghapus record satu per satu. Jawaban yang menggunakan memori menampilkan jumlah serta judul sumber yang dipakai.
+Pada panel Settings Native Web Chat, lima kontrol berikut dikunci ON: penggunaan pengetahuan tersimpan, reviewed-only, auto-save percakapan AI yang selesai, auto-save metadata hasil web/Wikipedia/media, dan riset web otomatis saat bukti lokal tidak cukup. Preferensi browser lama dimigrasikan ke generation profile v4 dan nilai OFF lama dipaksa ON saat aplikasi dimuat. Pengguna tetap dapat mencari record, memeriksa isi, menandai record sebagai reviewed, serta menghapus record satu per satu. Jawaban yang menggunakan memori menampilkan sumber yang dipakai.
 
-Retrieval hanya berjalan ketika klien mengirim `memory_enabled: true`. Maksimal empat record dan sekitar 7.000 karakter dimasukkan ke konteks sebelum inferensi, dengan provenance dan penanda data tidak tepercaya. Rute pencarian web/media langsung tidak menggunakan memori chat.
+Native Web Chat selalu mengirim `memory_enabled: true` dan `memory_reviewed_only: true`. Maksimal empat record dan sekitar 7.000 karakter dimasukkan ke konteks sebelum inferensi, dengan provenance dan penanda data tidak tepercaya. Record yang baru di-auto-save tetap tidak dapat digunakan sebelum review manusia. Klien API lain masih dapat memilih flag permintaannya sendiri. Rute pencarian web/media langsung tidak menggunakan memori chat.
 
 Lampiran hanya diindeks jika pengguna memilih opsi sertakan lampiran, ID lampiran valid dan berasal dari percakapan yang sama, serta ekstraksi lokal menghasilkan teks. File gambar/audio/video yang belum memiliki hasil ekstraksi tidak diklaim sudah dipahami.
 

@@ -543,13 +543,13 @@ def test_webchat_exposes_explicit_knowledge_memory_controls_and_api_calls():
     assert 'include_attachments:$("includeMemoryAttachments").checked' in WEB_CHAT_HTML
     assert 'fetch("/api/memory/search?"' in WEB_CHAT_HTML
     assert 'fetch("/api/memory/forget"' in WEB_CHAT_HTML
-    assert "memory_enabled:prefs.memoryEnabled===true" in WEB_CHAT_HTML
+    assert "memory_enabled:true" in WEB_CHAT_HTML
 
 
 
 def test_webchat_supports_reviewed_only_memory_and_promoting_records():
     assert 'id="memoryReviewedOnly" type="checkbox" checked' in WEB_CHAT_HTML
-    assert "memory_reviewed_only:prefs.memoryReviewedOnly!==false" in WEB_CHAT_HTML
+    assert "memory_reviewed_only:true" in WEB_CHAT_HTML
     assert 'fetch("/api/memory/review"' in WEB_CHAT_HTML
     assert 'review.textContent="Mark reviewed"' in WEB_CHAT_HTML
 
@@ -570,20 +570,23 @@ def test_settings_show_answer_orchestration_catalogue_stats():
 
 
 
-def test_fast_chat_defaults_skip_optional_memory_and_web_retrieval():
-    assert "generationProfileVersion:3" in WEB_CHAT_HTML
-    assert "memoryEnabled:false" in WEB_CHAT_HTML
-    assert "autoWebSearch:false" in WEB_CHAT_HTML
-    assert "prefs.memoryEnabled=false;prefs.autoWebSearch=false" in WEB_CHAT_HTML
-    assert "memory_enabled:prefs.memoryEnabled===true" in WEB_CHAT_HTML
-    assert "auto_web_search:prefs.autoWebSearch!==false" in WEB_CHAT_HTML
+def test_learning_memory_and_research_preferences_are_forced_on():
+    assert "generationProfileVersion:4" in WEB_CHAT_HTML
+    for setting in ("memoryEnabled:true", "memoryReviewedOnly:true", "autoSaveChats:true", "autoSaveSearchSources:true", "autoWebSearch:true"):
+        assert setting in WEB_CHAT_HTML
+    assert "const FORCED_LEARNING_PREFS={memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:true,autoSaveSearchSources:true,autoWebSearch:true,generationProfileVersion:4}" in WEB_CHAT_HTML
+    assert "function enforceLearningPrefs(){Object.assign(prefs,FORCED_LEARNING_PREFS)}" in WEB_CHAT_HTML
+    assert '["memoryEnabled","memoryReviewedOnly","autoSaveChats","autoSaveSearchSources","autoWebSearch"].forEach(key=>{const control=$(key);control.checked=true;control.disabled=true})' in WEB_CHAT_HTML
+    assert "memory_enabled:true,memory_reviewed_only:true,auto_web_search:true,auto_save_search_sources:true" in WEB_CHAT_HTML
+    assert "prefs.autoSaveChats===true" in WEB_CHAT_HTML
+    assert "prefs.autoSaveSearchSources!==true" in WEB_CHAT_HTML
 
 
-def test_answer_coordinator_web_search_toggle_is_sent_to_native_chat():
-    assert 'id="autoWebSearch" type="checkbox" checked' in WEB_CHAT_HTML
-    assert "auto_web_search:prefs.autoWebSearch!==false" in WEB_CHAT_HTML
-    assert 'prefs.autoWebSearch=$("autoWebSearch").checked' in WEB_CHAT_HTML
-    assert "SIFO may search public sources when evidence is insufficient." in WEB_CHAT_HTML
+def test_answer_coordinator_web_research_is_forced_on_for_native_chat():
+    assert 'id="autoWebSearch" type="checkbox" checked disabled' in WEB_CHAT_HTML
+    assert "auto_web_search:true" in WEB_CHAT_HTML
+    assert 'control.checked=true;control.disabled=true' in WEB_CHAT_HTML
+    assert "bounded public web research when evidence is insufficient" in WEB_CHAT_HTML
 
 
 def test_settings_show_question_families_flagged_for_human_review():
@@ -698,4 +701,12 @@ def test_chat_ui_uses_explicit_sampler_defaults_and_request_context():
     assert 'temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0))' in WEB_CHAT_HTML
     assert 'Number($("temp").value)||.7' not in WEB_CHAT_HTML
     assert 'Number($("repeatPenalty").value)||' not in WEB_CHAT_HTML
-    assert 'generationProfileVersion!==3' in WEB_CHAT_HTML
+    assert 'generationProfileVersion!==4' in WEB_CHAT_HTML
+
+
+
+def test_forced_learning_controls_are_locked_and_privacy_copy_is_explicit():
+    for setting in ("memoryEnabled", "memoryReviewedOnly", "autoSaveChats", "autoSaveSearchSources", "autoWebSearch"):
+        assert f'id="{setting}" type="checkbox" checked disabled' in WEB_CHAT_HTML
+    assert "Automatic chat and search metadata capture is enforced ON" in WEB_CHAT_HTML
+    assert "New records are unverified and cannot enter model context" in WEB_CHAT_HTML
