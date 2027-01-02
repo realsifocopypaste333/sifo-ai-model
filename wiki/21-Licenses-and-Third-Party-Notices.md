@@ -196,7 +196,7 @@ The tool reports installed Python distributions, not every system library, model
 
 Before publishing a SIFO source archive, binary, container, model package, or commercial product:
 
-- [ ] Add the official AGPL-3.0-or-later text to a root \`LICENSE\` file after confirming the project's contributor/ownership basis.
+- [ ] Verify project ownership, contributor rights, and provenance for the existing root \`LICENSE\` and AGPL-covered source.
 - [ ] Create a third-party notices bundle containing exact package versions, license texts, copyright notices, and applicable NOTICE files.
 - [ ] Generate the report from the exact resolved dependency environment, including optional extras actually shipped.
 - [ ] Record operating-system, GPU driver, CUDA, codec, and font dependencies where bundled or redistributed.
