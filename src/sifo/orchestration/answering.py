@@ -908,7 +908,7 @@ class AnswerOrchestrator:
                     "section instead of inventing details.\n"
                     "6. End with a fifth H2 section titled Sources and limitations (or Sumber dan batasan), "
                     "listing only source URLs/IDs supplied in context and clearly stating evidence gaps.\n"
-                    "7. Aim for 250–450 words when evidence supports it. Use precise attribution, distinguish "
+                    "7. Aim for 450–700 words when evidence supports it. Use precise attribution, distinguish "
                     "related people and organisations, and never invent dates, affiliations, awards, works, "
                     "citations, or source access. Resolve spelling variants only when evidence establishes "
                     "the identity. A benign public biography must be answered directly, not replaced by a refusal.\n"

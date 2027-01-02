@@ -312,7 +312,7 @@ def create_olmo3_native_executor(model: Any, graph: Any, model_id: str):
         temperature = float(options.get("temperature", 0.0))
         top_k = int(options.get("top_k", 50))
         top_p = float(options.get("top_p", 0.95))
-        max_new_tokens = int(options.get("num_predict", 128))
+        max_new_tokens = int(options.get("num_predict", 1024))
         server_context_limit = int(graph.context_tokens)
         requested_context = options.get("num_ctx")
         context_limit = server_context_limit if requested_context is None else int(requested_context)
