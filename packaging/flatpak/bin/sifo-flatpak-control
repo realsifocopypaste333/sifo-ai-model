@@ -153,10 +153,9 @@ class _ControlHandler(socketserver.StreamRequestHandler):
         self.wfile.flush()
 
 
-class _ControlServer(socketserver.ThreadingUnixStreamServer):
-    # Do not let the main loop unlink the socket while a request thread is
-    # still flushing STOPPED. server_close() joins non-daemon request threads.
-    daemon_threads = False
+class _ControlServer(socketserver.UnixStreamServer):
+    # Requests are short local control messages. A synchronous server keeps
+    # STOP/STATUS replies ordered before the monitor loop can close the socket.
     allow_reuse_address = False
     server_pid = None
     server_start_time = None
