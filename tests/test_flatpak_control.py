@@ -80,6 +80,18 @@ class FlatpakControlTests(unittest.TestCase):
         self.assertTrue(callable(getattr(os, "pidfd_open", None)))
         self.assertTrue(callable(getattr(signal, "pidfd_send_signal", None)))
 
+    def test_pidfd_liveness_remains_valid_when_process_exits(self):
+        control = runpy.run_path(str(CONTROL))
+        child = self.start_child(expected_server=True)
+        pidfd = os.pidfd_open(child.pid, 0)
+        try:
+            self.assertEqual(control["_pidfd_state"](pidfd), "running")
+            child.terminate()
+            child.wait(timeout=5)
+            self.assertEqual(control["_pidfd_state"](pidfd), "stopped")
+        finally:
+            os.close(pidfd)
+
     def test_stop_signals_only_the_registered_sifo_server(self):
         self.start_child(expected_server=True)
         self.start_daemon()
