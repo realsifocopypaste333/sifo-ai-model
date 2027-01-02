@@ -123,7 +123,11 @@ class FlatpakCrossInstanceTests(unittest.TestCase):
     )
     def test_stop_from_a_second_flatpak_pid_namespace(self):
         app_id = os.environ.get("APP_ID", "io.github.realsifocopypaste333.SifoAI")
-        runtime_dir = Path(os.environ["XDG_RUNTIME_DIR"])
+        runtime_value = subprocess.check_output(
+            ["flatpak", "run", "--command=sh", app_id, "-c", 'printf "%s" "$XDG_RUNTIME_DIR"'],
+            text=True, timeout=20,
+        ).strip()
+        runtime_dir = Path(runtime_value)
         socket_path = runtime_dir / "app" / app_id / "flatpak-control-integration.sock"
         setup = subprocess.run(
             ["flatpak", "run", "--command=python3", app_id, "-c",
