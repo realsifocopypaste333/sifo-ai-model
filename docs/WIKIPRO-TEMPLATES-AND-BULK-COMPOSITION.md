@@ -47,7 +47,7 @@ On wide screens the recognized TOC floats right. At viewport widths of 640 px or
 
 ## Native format audit and retry
 
-The bridge's `_verify_answer_format` returns structural status and warning codes. For WikiPro it checks title, lead, facts-table shape/position, required sections, final Sources and limitations heading, fenced-code balance, heading hierarchy, right-aligned TOC wrapper, two-column TOC table, and exact anchor order. A structural pass does not prove factual accuracy or source support.
+The bridge's `_verify_answer_format` returns structural status and warning codes. For WikiPro it checks title, lead, facts-table shape/position, required sections, final source-and-limitations heading (with a language-specific label), fenced-code balance, heading hierarchy, right-aligned TOC wrapper, two-column TOC table, and exact anchor order. A structural pass does not prove factual accuracy or source support.
 
 - **Streaming (default):** tokens are forwarded immediately. The completed response is audited and `sifo.answer_format_verification` is returned in the final stream frame. The normal stream is not buffered for retry, and an audit failure does not retract text already shown.
 - **Non-streaming:** the response includes the format audit. One full rewrite can be enabled only for `/api/chat` or `/api/generate`, with `stream: false`, a WikiPro route, and `SIFO_WIKIPRO_AUTO_RETRY` set to `1`, `true`, `yes`, or `on`. Default is `0` (disabled). If the initial answer fails, one rewrite is attempted. If the rewrite also fails, the request returns an error; this retry path does not automatically publish a synthetic or extractive fallback.
