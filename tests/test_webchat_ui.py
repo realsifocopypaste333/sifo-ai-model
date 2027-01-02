@@ -543,7 +543,7 @@ def test_webchat_exposes_explicit_knowledge_memory_controls_and_api_calls():
     assert 'include_attachments:$("includeMemoryAttachments").checked' in WEB_CHAT_HTML
     assert 'fetch("/api/memory/search?"' in WEB_CHAT_HTML
     assert 'fetch("/api/memory/forget"' in WEB_CHAT_HTML
-    assert "memory_enabled:prefs.memoryEnabled===true" in WEB_CHAT_HTML
+    assert "memory_enabled:true" in WEB_CHAT_HTML
 
 
 
