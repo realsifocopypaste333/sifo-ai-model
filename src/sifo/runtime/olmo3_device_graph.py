@@ -38,6 +38,7 @@ class OLMo3DeviceGraph:
         profile: OLMo3Profile,
         *,
         projector: Projection,
+        projector_many: Callable[[tuple[str, ...], DeviceTensor], tuple[DeviceTensor, ...]] | None = None,
         layer_weights: Mapping[int, Mapping[str, DeviceTensor]],
         final_norm_weight: DeviceTensor,
         rope_frequencies: Mapping[str, DeviceTensor],
@@ -69,6 +70,7 @@ class OLMo3DeviceGraph:
         self.backend = backend
         self.profile = profile
         self.project = projector
+        self.project_many = projector_many
         if not isinstance(final_norm_weight, DeviceTensor):
             raise TypeError("final_norm_weight must be a resident DeviceTensor")
         final_norm_weight.require_device(backend.device)
@@ -167,6 +169,49 @@ class OLMo3DeviceGraph:
                 result.close()
             raise
 
+
+    def _project_many(
+        self, layer: int, names: tuple[str, ...], hidden: DeviceTensor,
+    ) -> tuple[DeviceTensor, ...]:
+        """Fuse resident projections when no per-projection bias is required."""
+        projector_many = getattr(self, "project_many", None)
+        has_bias = any(
+            f"model.layers.{layer}.{name}.bias" in self.layer_weights[layer]
+            for name in names
+        )
+        if callable(projector_many) and not has_bias:
+            full_names = tuple(
+                f"model.layers.{layer}.{name}.weight" for name in names
+            )
+            outputs = tuple(projector_many(full_names, hidden))
+            if len(outputs) != len(names):
+                for output in outputs:
+                    if isinstance(output, DeviceTensor) and not output.closed:
+                        output.close()
+                raise OLMo3DeviceGraphError("fused projector returned the wrong output count")
+            try:
+                for name, output in zip(names, outputs):
+                    if not isinstance(output, DeviceTensor):
+                        raise OLMo3DeviceGraphError(
+                            f"fused projector returned a non-device result for {name}"
+                        )
+                    output.require_device(self.backend.device)
+                    if (
+                        output.dtype != np.dtype(np.float32)
+                        or output.ndim != 2
+                        or output.shape[0] != hidden.shape[0]
+                    ):
+                        raise OLMo3DeviceGraphError(
+                            f"fused projector returned an invalid shape for {name}"
+                        )
+                return outputs
+            except Exception:
+                for output in outputs:
+                    if isinstance(output, DeviceTensor) and not output.closed:
+                        output.close()
+                raise
+        return tuple(self._project(layer, name, hidden) for name in names)
+
     def _run_layer(self, index: int, hidden: DeviceTensor, position: int) -> DeviceTensor:
         p = self.profile
         owned: list[DeviceTensor] = []
@@ -178,9 +223,11 @@ class OLMo3DeviceGraph:
 
         try:
             prefix = "self_attn."
-            q0 = own(self._project(index, prefix + "q_proj", hidden))
-            k0 = own(self._project(index, prefix + "k_proj", hidden))
-            v0 = own(self._project(index, prefix + "v_proj", hidden))
+            q0, k0, v0 = (
+                own(tensor) for tensor in self._project_many(
+                    index, (prefix + "q_proj", prefix + "k_proj", prefix + "v_proj"), hidden,
+                )
+            )
             qn = own(self.backend.rms_norm_device(
                 q0, self._weight(index, prefix + "q_norm.weight"), p.rms_norm_eps
             ))
@@ -214,8 +261,11 @@ class OLMo3DeviceGraph:
                 p.rms_norm_eps,
             ))
             residual_out = own(self.backend.add_device(hidden, attention_norm))
-            gate = own(self._project(index, "mlp.gate_proj", residual_out))
-            up = own(self._project(index, "mlp.up_proj", residual_out))
+            gate, up = (
+                own(tensor) for tensor in self._project_many(
+                    index, ("mlp.gate_proj", "mlp.up_proj"), residual_out,
+                )
+            )
             activated = own(self.backend.silu_device(gate))
             gated = own(self.backend.multiply_device(activated, up))
             mlp = own(self._project(index, "mlp.down_proj", gated))
