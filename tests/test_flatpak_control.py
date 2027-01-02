@@ -80,6 +80,31 @@ class FlatpakControlTests(unittest.TestCase):
         self.daemon.wait(timeout=5)
         self.assertFalse(self.socket_path.exists())
 
+    def test_stop_treats_a_zombie_server_as_stopped(self):
+        self.start_child(expected_server=True)
+        self.start_daemon()
+        self.child.terminate()
+        deadline = time.monotonic() + 5
+        zombie_seen = False
+        while time.monotonic() < deadline:
+            try:
+                raw_stat = Path(f"/proc/{self.child.pid}/stat").read_text(encoding="ascii")
+                fields = raw_stat[raw_stat.rfind(")") + 1 :].strip().split()
+                zombie_seen = bool(fields and fields[0] == "Z")
+            except FileNotFoundError:
+                break
+            if zombie_seen:
+                break
+            time.sleep(0.02)
+        self.assertTrue(zombie_seen, "terminated child did not enter the expected zombie state")
+        result = subprocess.run(
+            [sys.executable, str(CONTROL), "stop", "--socket", str(self.socket_path)],
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.daemon.wait(timeout=5)
+        self.assertFalse(self.socket_path.exists())
+
     def test_refuses_to_replace_a_regular_file_at_socket_path(self):
         self.socket_path.write_text("preserve me", encoding="utf-8")
         self.start_child(expected_server=True)
@@ -131,7 +156,7 @@ class FlatpakCrossInstanceTests(unittest.TestCase):
         socket_path = runtime_dir / "app" / app_id / "flatpak-control-integration.sock"
         setup = subprocess.run(
             ["flatpak", "run", "--command=python3", app_id, "-c",
-             "import os,pathlib; p=pathlib.Path(os.environ['XDG_DATA_HOME'])/'sifo-flatpak-control-test/sifo'; p.mkdir(parents=True,exist_ok=True); (p/'__init__.py').write_text(''); (p/'cli.py').write_text('import time\nwhile True: time.sleep(1)\n')"],
+             "import os,pathlib; p=pathlib.Path(os.environ['XDG_DATA_HOME'])/'sifo-flatpak-control-test/sifo'; p.mkdir(parents=True,exist_ok=True); (p/'__init__.py').write_text(''); (p/'cli.py').write_text('import time\\nwhile True: time.sleep(1)\\n')"],
             capture_output=True, text=True, timeout=20,
         )
         self.assertEqual(setup.returncode, 0, setup.stderr)
