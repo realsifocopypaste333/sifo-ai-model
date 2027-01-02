@@ -1917,7 +1917,10 @@ function safeExternalUrl(value){
     let pendingLiveText="",livePaint=0,lastPaintedText="",lastMetricPaint=0;
     const paintLiveText=(forceMetrics=false)=>{livePaint=0;if(active!==c.id)return;let row=$("messages").querySelector('[data-message-id="'+liveDraft.streamId+'"]');let target=row&&row.querySelector(".text");if(!target){render();row=$("messages").querySelector('[data-message-id="'+liveDraft.streamId+'"]');target=row&&row.querySelector(".text")}if(target){
      target.classList.add("stream-live");
-     if(pendingLiveText.startsWith(lastPaintedText)){
+     const currentDomText=target.textContent||"";
+     if(currentDomText!==lastPaintedText){
+      if(currentDomText!==pendingLiveText)target.replaceChildren(document.createTextNode(pendingLiveText));
+     }else if(pendingLiveText.startsWith(lastPaintedText)){
       const delta=pendingLiveText.slice(lastPaintedText.length);
       if(delta){
        if(target.firstChild&&target.firstChild.nodeType===Node.TEXT_NODE)target.firstChild.appendData(delta);
