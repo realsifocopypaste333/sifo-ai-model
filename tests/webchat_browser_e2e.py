@@ -21,6 +21,7 @@ class _WebChatE2EServer(ThreadingHTTPServer):
         super().__init__(server_address, handler_class)
         self.requests = []
         self.search_requests = []
+        self.memory_writes = []
         self.unacknowledged_request_ids = set()
         self.continue_stream = threading.Event()
         self.continue_generating = threading.Event()
@@ -99,11 +100,20 @@ class _WebChatE2EHandler(BaseHTTPRequestHandler):
         self._json(200, {"known": False, "ready": True})
 
     def do_POST(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        request = json.loads(self.rfile.read(size) or b"{}")
+        if self.path in {"/api/memory/remember", "/api/memory/ingest"}:
+            self.server.memory_writes.append({"path": self.path, "payload": request})
+            self._json(200, {
+                "saved": 1,
+                "duplicates": 0,
+                "records": len(request.get("messages", request.get("items", []))),
+                "memory": {"total_records": len(self.server.memory_writes)},
+            })
+            return
         if self.path != "/api/chat":
             self._json(404, {"error": "not found"})
             return
-        size = int(self.headers.get("Content-Length", "0"))
-        request = json.loads(self.rfile.read(size) or b"{}")
         self.server.requests.append(request)
         messages = request.get("messages", [])
         if messages and messages[-1].get("content") == "fast stream before status poll":
