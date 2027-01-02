@@ -148,8 +148,28 @@ class _ControlHandler(socketserver.StreamRequestHandler):
             return
         except (AttributeError, OSError) as exc:
             self.wfile.write(f"ERROR {exc}\n".encode("utf-8", "replace"))
-        else:
-            self.wfile.write(b"STOPPING\n")
+            self.wfile.flush()
+            return
+
+        # Keep this request open until the exact pidfd-pinned child is known to
+        # have exited. A separate STATUS connection can race with monitor cleanup
+        # and lose the socket before the client receives shutdown confirmation.
+        deadline = time.monotonic() + 20.0
+        while time.monotonic() < deadline:
+            state = _server_state(pid, self.server.server_start_time)
+            if state == "stopped":
+                self.wfile.write(b"STOPPED\n")
+                self.wfile.flush()
+                self.server.stop_requested = True
+                return
+            if state == "mismatch":
+                self.wfile.write(b"ERROR process identity mismatch\n")
+                self.wfile.flush()
+                self.server.stop_requested = True
+                return
+            time.sleep(0.05)
+
+        self.wfile.write(b"ERROR server has not exited after 20 seconds\n")
         self.wfile.flush()
 
 
@@ -301,7 +321,7 @@ def _wait_for_socket_removal(path: Path, timeout: float = 3.0) -> bool:
 
 def stop(path: Path) -> int:
     try:
-        response = _connect(path, b"STOP")
+        response = _connect(path, b"STOP", timeout=25.0)
     except OSError as exc:
         # An absent endpoint is not proof that the server is stopped: the
         # control daemon may have failed while its server child is still alive.
