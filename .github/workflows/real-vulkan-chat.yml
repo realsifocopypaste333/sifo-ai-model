@@ -21,6 +21,11 @@ jobs:
       WGPU_BACKEND_TYPE: Vulkan
       SIFO_VULKAN_ALLOW_SOFTWARE: "1"
       SIFO_REQUIRE_VULKAN: "1"
+      # llvmpipe keeps Vulkan allocations in host RAM. Reserve the default
+      # conservative 512 MiB for normal use, but give this controlled CI
+      # acceptance enough bounded headroom to retain the complete BF16 model.
+      # The backend clamps this request to 75% of currently available RAM.
+      SIFO_VULKAN_SOFTWARE_RAM_BUDGET_MIB: "4096"
       PYTHONUNBUFFERED: "1"
     steps:
       - name: Check out commit under test
