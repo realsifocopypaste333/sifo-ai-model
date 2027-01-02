@@ -192,3 +192,34 @@ Setiap error adalah penghalang untuk menyatakan tahap selesai.
 
 ### 16.5 Aturan perubahan terhadap kontrak ini
 Kontrak ini bersifat wajib dan tidak boleh diedit, dihapus, dilewati, atau dilonggarkan secara sepihak selama pengembangan. Perubahan hanya dapat dilakukan setelah pengguna memberikan persetujuan eksplisit terhadap perubahan yang dimaksud. Jika instruksi baru bertentangan dengan kontrak atau batas tetap roadmap, hentikan tindakan yang bertentangan dan minta klarifikasi sebelum mengubah arah pekerjaan.
+
+## 17. Tujuan akhir produk dan target penerimaan end-to-end
+
+Tujuan akhir produk adalah menghadirkan sistem chat pengetahuan SIFO AI yang benar-benar dapat digunakan melalui browser. Pengguna harus dapat mengajukan pertanyaan di SIFO Web Chat dan menerima jawaban substantif, terstruktur dengan baik, bergaya ensiklopedia—sebanding dari sisi keluasan dan susunan dengan artikel Wikipedia yang lengkap—berdasarkan inferensi model yang nyata dan sumber pengetahuan yang dapat ditelusuri.
+
+Target penerimaan untuk satu tugas pengetahuan lengkap adalah **kurang dari 15 menit**, dihitung sejak pengguna mengirim permintaan sampai jawaban akhir tersedia di browser. Ini adalah target end-to-end untuk tugas akuisisi pengetahuan dan penyusunan jawaban yang telah didefinisikan; bukan kewajiban bahwa setiap giliran chat biasa harus memakan waktu 15 menit dan bukan jaminan bahwa semua topik dapat dibahas secara menyeluruh dalam waktu tersebut. Sebelum pengukuran, benchmark harus menetapkan topik, cakupan sumber, cakupan jawaban yang diharapkan, rubrik kualitas, perangkat keras, kondisi cache, dan kondisi jaringan.
+
+Alur end-to-end harus bekerja sebagai satu sistem terintegrasi:
+
+1. Pengguna membuka SIFO melalui browser yang didukung dan mengirim pertanyaan.
+2. Aplikasi web SIFO meneruskan permintaan ke backend milik SIFO dan runtime model native.
+3. Model melakukan inferensi nyata; teks demo/statis dan jawaban rekaan tidak dihitung.
+4. Pipeline pengetahuan mencari atau memperoleh materi relevan dari sumber yang dikonfigurasi dan diizinkan, serta mempertahankan URL/identitas sumber, waktu pengambilan, hash konten, dan provenance.
+5. Pipeline ingest mem-parsing, membagi menjadi chunk, mengindeks, dan menyimpan materi yang diizinkan ke penyimpanan pengetahuan persisten SIFO.
+6. Retrieval mengembalikan bagian tersimpan yang relevan beserta atribusi sumber; orkestrator jawaban menggabungkan bukti yang ditemukan dengan inferensi model.
+7. Browser menampilkan jawaban lengkap sesuai cakupan uji, mudah dibaca, terstruktur, dan disertai referensi. Sistem harus menjelaskan secara terbuka jika cakupan parsial atau bukti tidak tersedia.
+8. Pertanyaan lanjutan dapat mengambil kembali pengetahuan yang sudah disimpan, sehingga membuktikan persistensi dan bukan hanya mengandalkan konteks prompt sementara.
+
+Satu pengujian penerimaan dinyatakan berhasil hanya jika membuktikan seluruh hal berikut:
+- Chat berbasis browser berjalan pada Chromium nyata atau browser nyata lain yang secara eksplisit didukung.
+- Model yang dikelola SIFO dan backend inferensi yang dituju benar-benar aktif; jawaban kalengan, model mock, API AI eksternal, atau fallback diam-diam tidak boleh menggantikan inferensi SIFO.
+- Akuisisi pengetahuan menggunakan sumber yang dikonfigurasi dan diizinkan serta mencatat provenance; proses wajib menghormati robots, lisensi, kontrol akses, batas laju, dan ketentuan sumber yang berlaku.
+- Pengetahuan tersimpan secara persisten, terindeks, dapat diambil kembali, dan dapat digunakan pada giliran atau sesi berikutnya.
+- Jawaban lengkap secara material untuk cakupan uji yang ditetapkan, akurat terhadap sumber, tersusun dengan judul dan penjelasan yang berguna, serta menyertakan sitasi/referensi. “Lengkap” berarti memenuhi rubrik uji terdokumentasi, bukan menyalin Wikipedia atau mengklaim mencakup seluruh pengetahuan manusia.
+- Seluruh alur tugas pengetahuan yang diukur selesai dalam waktu kurang dari 15 menit pada kondisi pengujian yang dipublikasikan.
+- Log, pengukuran waktu, profil model/runtime, manifest sumber, bukti retrieval, transkrip browser, dan laporan pengujian disimpan sebagai artefak yang dapat diverifikasi.
+- Kegagalan, timeout, sumber tidak tersedia, retrieval tidak lengkap, dan kondisi model/runtime yang tidak didukung harus dilaporkan secara jujur; semuanya tidak boleh disamarkan sebagai keberhasilan.
+
+Gerbang rilis adalah **penerimaan end-to-end**, bukan sekadar lulus unit test, build berhasil, server menyala, tes software Vulkan, atau antarmuka chat berhasil dirender. Semua komponen kritis—UI browser, API/backend, inferensi native, akuisisi pengetahuan, parsing/indeksasi, penyimpanan persisten, retrieval, orkestrasi jawaban, dan penyajian sumber—harus bekerja bersama dalam skenario penerimaan yang sama. Klaim akselerasi perangkat keras harus didukung bukti dari perangkat target yang sebenarnya; kualifikasi software Vulkan saja tidak membuktikan akselerasi GPU AMD fisik.
+
+Tujuan ini menetapkan arah produk dan hasil penerimaan yang dituju. Bagian ini tidak menyatakan bahwa seluruh kemampuan tersebut sudah diimplementasikan. Batas arsitektur yang sudah ada, persyaratan model/backend, kontrak wajib proses pengembangan, dan gerbang rekayasa yang berurutan tetap berlaku.
