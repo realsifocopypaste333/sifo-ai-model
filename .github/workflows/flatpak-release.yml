@@ -18,7 +18,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # Give every source commit its own build slot so rapid master pushes each get a release.
 concurrency:
@@ -108,22 +108,39 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish a release for every new master commit
-        if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+
+  publish-release:
+    needs: build-flatpak
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/flatpak-v'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download the validated Flatpak artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: sifo-ai-flatpak-${{ github.sha }}
+          path: artifacts
+
+      - name: Publish the exact validated build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          SHORT_SHA="${GITHUB_SHA::12}"
-          RELEASE_TAG="sifo-flatpak-master-${SHORT_SHA}"
-          RELEASE_TITLE="SIFO AI Flatpak — master ${GITHUB_SHA::7}"
-
           {
             echo "Repository: $GITHUB_REPOSITORY"
-            echo "Branch: master"
             echo "Commit: $GITHUB_SHA"
             echo "Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-            echo "Built from the exact master commit above."
           } > artifacts/BUILD-INFO.txt
+
+          if [ "$GITHUB_REF" = "refs/heads/master" ]; then
+            SHORT_SHA="${GITHUB_SHA::12}"
+            RELEASE_TAG="sifo-flatpak-master-${SHORT_SHA}"
+            RELEASE_TITLE="SIFO AI Flatpak — master ${GITHUB_SHA::7}"
+          else
+            RELEASE_TAG="$GITHUB_REF_NAME"
+            RELEASE_TITLE="SIFO AI Flatpak $GITHUB_REF_NAME"
+          fi
 
           gh release create "$RELEASE_TAG" \
             artifacts/sifo-ai.flatpak \
@@ -131,23 +148,4 @@ jobs:
             artifacts/BUILD-INFO.txt \
             --target "$GITHUB_SHA" \
             --title "$RELEASE_TITLE" \
-            --generate-notes
-
-      - name: Publish a manually versioned Flatpak tag
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/flatpak-v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          {
-            echo "Repository: $GITHUB_REPOSITORY"
-            echo "Ref: $GITHUB_REF"
-            echo "Commit: $GITHUB_SHA"
-          } > artifacts/BUILD-INFO.txt
-
-          gh release create "$GITHUB_REF_NAME" \
-            artifacts/sifo-ai.flatpak \
-            artifacts/SHA256SUMS \
-            artifacts/BUILD-INFO.txt \
-            --target "$GITHUB_SHA" \
-            --title "SIFO AI Flatpak $GITHUB_REF_NAME" \
             --generate-notes
