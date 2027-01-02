@@ -6,9 +6,10 @@
 
 1. All model-inference tests MUST execute through the Vulkan compute API. CI software qualification MUST use Mesa Vulkan (llvmpipe/Lavapipe); it is not CPU inference.
 2. CPU-only model arithmetic, silent fallback to CPU/NumPy, OpenGL, SwiftShader, or another non-Vulkan compute backend is forbidden. If Vulkan initialization or a required Vulkan operation fails, the test MUST fail clearly.
-3. The canonical software-Vulkan acceptance workflow is [`.github/workflows/real-vulkan-chat.yml`](../.github/workflows/real-vulkan-chat.yml), on **`master`**. Pushes and pull requests targeting `master` run it; manual `workflow_dispatch` remains available.
-4. The canonical acceptance is additive to unit, static, shader, parity, and frontend tests. Those tests MUST NOT be described as a replacement for the real software-Vulkan chat acceptance.
-5. A software-Vulkan pass qualifies the software Vulkan path only. It MUST NOT be reported as physical AMD/NVIDIA/Intel GPU qualification or hardware performance qualification.
+3. The canonical software-Vulkan acceptance workflow is [`.github/workflows/real-vulkan-chat.yml`](../.github/workflows/real-vulkan-chat.yml) and MUST run for pushes to **every branch** and pull requests targeting **every branch**. Do not add a branch allowlist or restrict this gate to `master`. Manual `workflow_dispatch` remains available.
+4. This policy applies to all active and future development branches. A branch must contain this workflow definition (for example, by merging or rebasing the updated `master`) for GitHub Actions to discover and run it there. The tested code is the exact commit from that branch's push or pull request.
+5. The canonical acceptance is additive to unit, static, shader, parity, and frontend tests. Those tests MUST NOT be described as a replacement for the real software-Vulkan chat acceptance.
+6. A software-Vulkan pass qualifies the software Vulkan path only. It MUST NOT be reported as physical AMD/NVIDIA/Intel GPU qualification or hardware performance qualification.
 
 ## 2. Canonical CI environment
 
