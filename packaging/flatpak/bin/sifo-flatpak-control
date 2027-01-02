@@ -226,8 +226,8 @@ def serve(path: Path, pid: int | None = None) -> int:
     finally:
         if server is not None:
             server.server_close()
-        if pidfd is not None:
-            os.close(pidfd)
+        if server is not None and server.server_pidfd is not None:
+            os.close(server.server_pidfd)
         if bound:
             try:
                 path.unlink()
