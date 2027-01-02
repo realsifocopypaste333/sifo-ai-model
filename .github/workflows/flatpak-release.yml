@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - master
-      - packaging/flatpak
     tags:
       - 'flatpak-v*'
   pull_request:
@@ -23,8 +22,9 @@ permissions:
 
 # Give every source commit its own build slot so rapid master pushes each get a release.
 concurrency:
-  group: sifo-flatpak-${{ github.event_name }}-${{ github.ref }}-${{ github.sha }}
-  cancel-in-progress: false
+  # Keep one current validation build per PR; preserve independent master releases.
+  group: ${{ github.event_name == 'pull_request' && format('sifo-flatpak-pr-{0}', github.event.pull_request.number) || format('sifo-flatpak-{0}-{1}', github.event_name, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-flatpak:
