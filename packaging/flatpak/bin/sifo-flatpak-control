@@ -58,6 +58,10 @@ def _server_state(pid: int, expected_start_time: str | None = None) -> str:
     return "running"
 
 
+def _exit_on_signal(signum: int, _frame: object) -> None:
+    raise SystemExit(128 + signum)
+
+
 def _process_start_time(pid: int) -> str | None:
     try:
         raw_stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
@@ -202,6 +206,8 @@ def serve(path: Path, pid: int | None = None) -> int:
             print("Refusing to attach a PID that is not a running SIFO server.", file=sys.stderr)
             return 1
 
+    previous_sigterm = signal.signal(signal.SIGTERM, _exit_on_signal)
+    previous_sigint = signal.signal(signal.SIGINT, _exit_on_signal)
     server = None
     bound = False
     try:
@@ -254,6 +260,8 @@ def serve(path: Path, pid: int | None = None) -> int:
             except FileNotFoundError:
                 pass
         os.close(lock_fd)
+        signal.signal(signal.SIGTERM, previous_sigterm)
+        signal.signal(signal.SIGINT, previous_sigint)
     return 0
 
 
