@@ -154,7 +154,9 @@ class _ControlHandler(socketserver.StreamRequestHandler):
 
 
 class _ControlServer(socketserver.ThreadingUnixStreamServer):
-    daemon_threads = True
+    # Do not let the main loop unlink the socket while a request thread is
+    # still flushing STOPPED. server_close() joins non-daemon request threads.
+    daemon_threads = False
     allow_reuse_address = False
     server_pid = None
     server_start_time = None
