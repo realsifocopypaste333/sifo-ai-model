@@ -667,31 +667,51 @@ class SQLiteNativeOLMo3Model:
         try:
             for start in range(0, output_rows, tile_rows):
                 stop = min(output_rows, start + tile_rows)
-                tile = self._projection_tile(
-                    tensor_name, start, stop,
-                    max_read_bytes=(stop - start) * bytes_per_row,
-                )
-                if tile.shape != (stop - start, input_columns):
-                    raise NativeRuntimeError(
-                        f"SQLite returned invalid resident projection tile for {tensor_name}: {tile.shape}"
-                    )
-                if tile.dtype == np.uint16:
-                    # Keep source BF16 compressed on Vulkan whenever the
-                    # packed storage words are aligned.
-                    if (input_columns * (stop - start)) % 2 == 0:
-                        weight_values = np.ascontiguousarray(tile.T)
-                        weight_format = "bfloat16"
-                    else:
-                        tile32 = (tile.astype(np.uint32) << 16).view(np.float32)
-                        weight_values = np.ascontiguousarray(tile32.T)
-                        weight_format = "float32"
-                else:
-                    weight_values = np.ascontiguousarray(tile.T, dtype=np.float32)
-                    weight_format = "float32"
                 cache_key = (
                     (self.checkpoint.model_id, tensor_name, start, stop)
                     if cache_entire_projection_set else None
                 )
+                weight_shape = (input_columns, stop - start)
+                has_cached_tile = getattr(
+                    backend, "has_cached_bf16_weight_tile", None,
+                )
+                cached_bf16 = bool(
+                    cache_key is not None
+                    and getattr(self, "projection_tile_dtype", "float32") == "bfloat16"
+                    and callable(has_cached_tile)
+                    and has_cached_tile(cache_key, weight_shape)
+                )
+                if cached_bf16:
+                    # The exact BF16 tile is already resident on Vulkan. Pass a
+                    # shape-only view so matmul_device binds the cached buffer;
+                    # do not reread gigabytes of unchanged weights from SQLite
+                    # on every autoregressive token.
+                    weight_values = np.broadcast_to(
+                        np.zeros(1, dtype=np.uint16), weight_shape,
+                    )
+                    weight_format = "bfloat16"
+                else:
+                    tile = self._projection_tile(
+                        tensor_name, start, stop,
+                        max_read_bytes=(stop - start) * bytes_per_row,
+                    )
+                    if tile.shape != (stop - start, input_columns):
+                        raise NativeRuntimeError(
+                            f"SQLite returned invalid resident projection tile for {tensor_name}: {tile.shape}"
+                        )
+                    if tile.dtype == np.uint16:
+                        # Keep source BF16 compressed on Vulkan whenever the
+                        # packed storage words are aligned.
+                        if (input_columns * (stop - start)) % 2 == 0:
+                            weight_values = np.ascontiguousarray(tile.T)
+                            weight_format = "bfloat16"
+                        else:
+                            tile32 = (tile.astype(np.uint32) << 16).view(np.float32)
+                            weight_values = np.ascontiguousarray(tile32.T)
+                            weight_format = "float32"
+                    else:
+                        weight_values = np.ascontiguousarray(tile.T, dtype=np.float32)
+                        weight_format = "float32"
                 shard = None
                 try:
                     shard = backend.matmul_device(
@@ -714,6 +734,177 @@ class SQLiteNativeOLMo3Model:
             return output
         except Exception:
             output.close()
+            raise
+
+
+    def linear_many_device(
+        self,
+        tensor_names: Iterable[str],
+        inputs: Any,
+        *,
+        backend: Any,
+    ) -> tuple[Any, ...]:
+        """Fuse projections sharing one resident activation into bounded Vulkan matmuls.
+
+        Weights remain SQLite-backed BF16 tiles. Exact resident tile lookup
+        avoids rereading SQLite once the complete guarded working set is cached.
+        Fused outputs are split by GPU-to-GPU copies; no result is read back.
+        """
+        from .device_tensor import DeviceTensor
+
+        names = tuple(tensor_names)
+        if not names or any(not isinstance(name, str) or not name for name in names):
+            raise ValueError("linear_many_device requires non-empty tensor names")
+        if len(set(names)) != len(names):
+            raise ValueError("linear_many_device tensor names must be unique")
+        if not isinstance(inputs, DeviceTensor):
+            raise TypeError("linear_many_device inputs must be a DeviceTensor")
+        inputs.require_device(backend.device)
+        if inputs.dtype != np.dtype(np.float32) or inputs.ndim != 2:
+            raise NativeRuntimeError("fused resident projection input must be FP32 [tokens,hidden]")
+
+        shapes: list[tuple[int, int]] = []
+        for name in names:
+            shape = getattr(self, "_tensor_shapes", {}).get(name)
+            if shape is None:
+                info = self.checkpoint.tensor_info(name)
+                shape = tuple(int(value) for value in info["shape"])
+            if len(shape) != 2:
+                raise NativeRuntimeError(f"projection weight must be a matrix: {name}")
+            shapes.append((int(shape[0]), int(shape[1])))
+        input_columns = shapes[0][1]
+        if inputs.shape[1] != input_columns or any(columns != input_columns for _, columns in shapes):
+            raise NativeRuntimeError("fused resident projections must share the input width")
+
+        source_dtype = getattr(self, "projection_tile_dtype", "float32")
+        if source_dtype not in {"bfloat16", "float32"}:
+            raise NativeRuntimeError(f"unsupported fused projection source dtype: {source_dtype}")
+        source_itemsize = int(getattr(
+            self, "projection_source_itemsize",
+            2 if source_dtype == "bfloat16" else 4,
+        ))
+        source_numpy_dtype = np.uint16 if source_dtype == "bfloat16" else np.float32
+        if source_itemsize != np.dtype(source_numpy_dtype).itemsize:
+            raise NativeRuntimeError("fused projection source item size does not match its dtype")
+        row_bytes = input_columns * source_itemsize
+        tile_rows = int(self.projection_tile_bytes) // max(1, row_bytes)
+        if tile_rows < 1:
+            raise NativeRuntimeError("one fused projection row exceeds the SQLite tile budget")
+        # A fused tile must fit one storage binding, output binding, and
+        # dispatch dimension. Respect the selected adapter's actual limits;
+        # if even one fused row cannot fit, retain the original per-projection
+        # Vulkan path rather than failing a model that can run unfused.
+        safe_binding = int(getattr(backend, "safe_binding_bytes", 1 << 60))
+        max_workgroups = int(getattr(backend, "_max_workgroups", 1 << 30))
+        fused_group = len(names)
+        tile_rows = min(
+            tile_rows,
+            safe_binding // max(1, fused_group * row_bytes),
+            safe_binding // max(1, inputs.shape[0] * fused_group * 4),
+            (max_workgroups * 16) // fused_group,
+        )
+        if tile_rows < 1:
+            return tuple(
+                self.linear_device(name, inputs, backend=backend)
+                for name in names
+            )
+
+        cache_bytes = int(getattr(
+            self,
+            "device_projection_cache_bytes_bf16" if source_dtype == "bfloat16"
+            else "device_projection_bytes",
+            0,
+        ))
+        cache_enabled = (
+            cache_bytes > 0
+            and int(getattr(backend, "weight_cache_limit_bytes", 0)) >= cache_bytes
+        )
+        model_id = str(getattr(self.checkpoint, "model_id", "native-model"))
+        max_output_rows = max(rows for rows, _ in shapes)
+        outputs = [
+            backend._tensor_factory.empty(
+                (inputs.shape[0], rows), np.float32,
+                label=f"sifo-fused-projection-{name.rsplit('.', 1)[0]}",
+            )
+            for name, (rows, _) in zip(names, shapes)
+        ]
+        try:
+            for start in range(0, max_output_rows, tile_rows):
+                parts: list[tuple[int, int]] = []
+                total_rows = 0
+                for index, (rows, _) in enumerate(shapes):
+                    if start < rows:
+                        stop = min(rows, start + tile_rows)
+                        parts.append((index, stop))
+                        total_rows += stop - start
+                stops = tuple(stop for _, stop in parts)
+                cache_key = (
+                    (model_id, "fused-device-projections", *names, start, stops)
+                    if cache_enabled else None
+                )
+                weight_shape = (input_columns, total_rows)
+                has_cached = getattr(backend, "has_cached_bf16_weight_tile", None)
+                cached = bool(
+                    cache_key is not None and source_dtype == "bfloat16"
+                    and callable(has_cached) and has_cached(cache_key, weight_shape)
+                )
+                if cached:
+                    weight_values = np.broadcast_to(
+                        np.zeros(1, dtype=np.uint16), weight_shape,
+                    )
+                    weight_format = "bfloat16"
+                else:
+                    combined = np.empty(
+                        (total_rows, input_columns), dtype=source_numpy_dtype,
+                    )
+                    cursor = 0
+                    for index, stop in parts:
+                        name = names[index]
+                        tile = self._projection_tile(
+                            name, start, stop,
+                            max_read_bytes=(stop - start) * row_bytes,
+                        )
+                        if tile.shape != (stop - start, input_columns) or tile.dtype != source_numpy_dtype:
+                            raise NativeRuntimeError(
+                                f"SQLite returned an invalid fused projection tile for {name}: "
+                                f"{tile.shape}/{tile.dtype}"
+                            )
+                        count = stop - start
+                        combined[cursor:cursor + count] = tile
+                        cursor += count
+                    weight_values = np.ascontiguousarray(combined.T)
+                    weight_format = source_dtype
+                shard = None
+                try:
+                    shard = backend.matmul_device(
+                        inputs, weight_values, weight_format=weight_format,
+                        cache_key=cache_key,
+                    )
+                    if not isinstance(shard, DeviceTensor):
+                        raise NativeRuntimeError("fused Vulkan matmul returned a non-device tensor")
+                    shard.require_device(backend.device)
+                    if shard.dtype != np.dtype(np.float32) or shard.shape != (inputs.shape[0], total_rows):
+                        raise NativeRuntimeError("fused Vulkan matmul returned an invalid output shape")
+                    cursor = 0
+                    for index, stop in parts:
+                        count = stop - start
+                        row_bytes_out = count * np.dtype(np.float32).itemsize
+                        for row in range(inputs.shape[0]):
+                            backend.copy_device_tensor_range(
+                                shard, outputs[index],
+                                source_offset_bytes=(row * total_rows + cursor) * 4,
+                                destination_offset_bytes=(row * shapes[index][0] + start) * 4,
+                                size_bytes=row_bytes_out,
+                            )
+                        cursor += count
+                finally:
+                    if shard is not None and not shard.closed:
+                        shard.close()
+            return tuple(outputs)
+        except Exception:
+            for output in outputs:
+                if not output.closed:
+                    output.close()
             raise
 
     def linear_many(
@@ -1045,6 +1236,9 @@ class SQLiteNativeOLMo3Model:
                 backend, self.profile,
                 projector=lambda name, hidden: self.linear_device(
                     name, hidden, backend=backend,
+                ),
+                projector_many=lambda names, hidden: self.linear_many_device(
+                    names, hidden, backend=backend,
                 ),
                 layer_weights=layer_weights,
                 final_norm_weight=final_norm,

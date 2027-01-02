@@ -98,3 +98,29 @@ def test_collection_rejects_single_article_over_limit_without_truncation():
         assert "article exceeds" in str(exc)
     else:
         raise AssertionError("oversized article must be rejected")
+
+
+def test_heading_slug_matches_browser_nfkc_lowercase_and_empty_fallback():
+    from sifo.formatting.wikipro import heading_slug
+
+    assert heading_slug("Straße") == "straße"
+    assert heading_slug("ＡＢＣ") == "abc"
+    assert heading_slug("Café 日本語") == "café-日本語"
+    assert heading_slug("Heading & details") == "heading-details"
+    assert heading_slug("!!!") == "section"
+
+
+def test_rendered_article_uses_normalized_unicode_toc_anchors():
+    article = render_article(
+        title="東京とCafé",
+        lead="Ini kalimat pertama. Ini kalimat kedua.",
+        facts={"Jenis": "Pengujian", "Status": "Sumber disediakan"},
+        sections={
+            "overview": "Gambaran topik yang didukung sumber.",
+            "background": "Konteks yang tersedia dan batasannya.",
+            "details": "Rincian yang dapat diperiksa.",
+        },
+        language="id",
+    )
+    assert "[Gambaran umum](#gambaran-umum)" in article
+    assert "[Sumber dan batasan informasi](#sumber-dan-batasan-informasi)" in article
