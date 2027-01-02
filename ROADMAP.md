@@ -465,3 +465,34 @@ Every error blocks completion of the affected stage.
 
 ### 16.5 Changes to this contract
 This contract is mandatory and must not be edited, deleted, bypassed, or weakened unilaterally during development. It may only be changed after the user explicitly approves the proposed change. If a new instruction conflicts with this contract or the roadmap's fixed boundaries, stop the conflicting action and request clarification before changing direction.
+
+## 17. Final product objective and end-to-end acceptance target
+
+The final product objective is to deliver a usable SIFO AI knowledge-chat system through a real web browser. A user must be able to ask a question in SIFO Web Chat and receive a substantive, well-structured, encyclopedia-style answer—comparable in breadth and organization to a complete Wikipedia article—based on the model's actual inference and traceable knowledge sources.
+
+The complete knowledge-task acceptance target is **under 15 minutes**, measured from the user's submitted request until the final answer is available in the browser. This is an end-to-end target for a defined knowledge-acquisition-and-answer task, not a requirement that every ordinary chat turn take 15 minutes or a guarantee that every possible topic can be exhaustively covered in that time. The benchmark must define the topic, source scope, expected coverage, answer-quality rubric, hardware, cache state and network conditions before timing begins.
+
+The end-to-end flow must work as one integrated system:
+
+1. The user opens SIFO in a supported browser and submits a question.
+2. The SIFO web application sends the request to the SIFO-owned backend and native model runtime.
+3. The model performs real inference; static/demo text and fabricated responses do not qualify.
+4. The knowledge pipeline searches or acquires relevant material from configured, permitted sources, preserving source URLs/identifiers, retrieval timestamps, content hashes and provenance.
+5. The ingestion pipeline parses, chunks, indexes and stores the permitted material in SIFO's persistent knowledge store.
+6. Retrieval returns relevant stored passages with source attribution; the answer orchestrator combines retrieved evidence with model inference.
+7. The browser displays a complete, readable, structured answer with references and clear disclosure when coverage is partial or evidence is unavailable.
+8. A follow-up question can retrieve the stored knowledge again, demonstrating persistence rather than relying only on transient prompt context.
+
+A successful acceptance run must demonstrate all of the following:
+- Browser-based chat works in real Chromium or another explicitly supported real browser.
+- A real SIFO-managed model and the intended inference backend are active; no canned answer, mock model, external AI API or silent fallback may stand in for SIFO inference.
+- Knowledge acquisition uses configured and permitted sources, and records provenance; it must respect robots, licenses, access controls, rate limits and applicable source terms.
+- Knowledge is durably stored, indexed, retrieved and reusable in a later turn or session.
+- The answer is materially complete for the declared test scope, accurate against its sources, organized with useful headings and explanations, and includes citations/references. “Complete” means meeting the documented test rubric, not copying Wikipedia or claiming exhaustive coverage of all human knowledge.
+- The entire measured knowledge-task flow finishes in less than 15 minutes under the published test conditions.
+- Logs, timing measurements, model/runtime profile, source manifest, retrieval evidence, browser transcript and test report are retained as verifiable artifacts.
+- Failure, timeout, unavailable sources, incomplete retrieval and unsupported model/runtime conditions are reported honestly; they must never be disguised as success.
+
+The release gate is **end-to-end acceptance**, not merely a passing unit suite, a successful build, a running server, a software-Vulkan test, or a rendered chat interface. All critical components—browser UI, API/backend, native inference, knowledge acquisition, parsing/indexing, persistent storage, retrieval, answer orchestration and source presentation—must work together in the same acceptance scenario. Hardware acceleration claims must be supported by evidence from the actual target device; software Vulkan qualification alone does not prove physical AMD GPU acceleration.
+
+This objective defines the product destination and acceptance outcome. It does not claim that these capabilities are already implemented. Existing architecture constraints, model/backend requirements, the mandatory development-process contract and ordered engineering gates remain in force.
