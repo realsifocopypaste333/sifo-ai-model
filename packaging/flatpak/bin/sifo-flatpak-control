@@ -118,6 +118,7 @@ def serve(path: Path, pid: int) -> int:
         return 1
 
     server = None
+    bound = False
     try:
         if path.exists() or path.is_symlink():
             info = path.lstat()
@@ -126,16 +127,18 @@ def serve(path: Path, pid: int) -> int:
                 return 1
             path.unlink()
         server = _ControlServer(str(path), _ControlHandler)
+        bound = True
         server.server_pid = pid
         os.chmod(path, 0o600)
         server.serve_forever(poll_interval=0.2)
     finally:
         if server is not None:
             server.server_close()
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            pass
+        if bound:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
         os.close(lock_fd)
     return 0
 
