@@ -80,6 +80,20 @@ class FlatpakControlTests(unittest.TestCase):
         self.daemon.wait(timeout=5)
         self.assertFalse(self.socket_path.exists())
 
+    def test_second_daemon_cannot_replace_the_active_socket(self):
+        self.start_child(expected_server=True)
+        self.start_daemon()
+        second = subprocess.run(
+            [sys.executable, str(CONTROL), "serve", "--socket", str(self.socket_path),
+             "--pid", str(self.child.pid)],
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertNotEqual(second.returncode, 0)
+        self.assertTrue(self.socket_path.exists())
+        self.assertEqual(subprocess.call(
+            [sys.executable, str(CONTROL), "status", "--socket", str(self.socket_path)]
+        ), 0)
+
     def test_stop_refuses_to_signal_an_unrelated_process(self):
         self.start_child(expected_server=False)
         self.start_daemon()
