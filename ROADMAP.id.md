@@ -223,3 +223,39 @@ Satu pengujian penerimaan dinyatakan berhasil hanya jika membuktikan seluruh hal
 Gerbang rilis adalah **penerimaan end-to-end**, bukan sekadar lulus unit test, build berhasil, server menyala, tes software Vulkan, atau antarmuka chat berhasil dirender. Semua komponen kritis—UI browser, API/backend, inferensi native, akuisisi pengetahuan, parsing/indeksasi, penyimpanan persisten, retrieval, orkestrasi jawaban, dan penyajian sumber—harus bekerja bersama dalam skenario penerimaan yang sama. Klaim akselerasi perangkat keras harus didukung bukti dari perangkat target yang sebenarnya; kualifikasi software Vulkan saja tidak membuktikan akselerasi GPU AMD fisik.
 
 Tujuan ini menetapkan arah produk dan hasil penerimaan yang dituju. Bagian ini tidak menyatakan bahwa seluruh kemampuan tersebut sudah diimplementasikan. Batas arsitektur yang sudah ada, persyaratan model/backend, kontrak wajib proses pengembangan, dan gerbang rekayasa yang berurutan tetap berlaku.
+
+## 18. Integritas konten penuh dan larangan pemotongan
+
+SIFO wajib mempertahankan dan menyajikan seluruh konten yang diminta pengguna. Dilarang keras menyingkat secara diam-diam, meringkas sebagai pengganti konten lengkap yang diminta, menghilangkan bagian, mengganti materi dengan tanda elipsis atau placeholder, atau memotong konten yang dibuat maupun diperoleh sambil menyatakannya lengkap.
+
+Persyaratan ini berlaku pada akuisisi pengetahuan, ekstraksi sumber, parsing, chunking, indexing, retrieval, penyusunan jawaban, penyimpanan persisten, tampilan browser, ekspor, dan unduhan. Setiap tahap wajib mempertahankan batas konten, urutan, provenance, dan metadata integritas. Chunking adalah strategi penyimpanan dan pengiriman; chunking tidak boleh menjadi alasan untuk membuang atau menulis ulang konten.
+
+### 18.1 Skala konten besar
+
+Arsitektur wajib mendukung koleksi konten dan artefak pengetahuan gabungan mulai dari ribuan hingga jutaan dan, selama kapasitas penyimpanan serta anggaran sumber daya memungkinkan, miliaran karakter. Skala miliaran karakter berarti koleksi atau dokumen lengkap yang disimpan secara persisten dan disajikan melalui rangkaian bagian yang terkelola; ini bukan janji bahwa satu konteks model, satu respons HTTP, satu tampilan DOM browser, atau satu pesan chat sinkron dapat menampung atau mengirim satu miliar karakter sekaligus.
+
+Sistem wajib menggunakan streaming dengan penggunaan memori terbatas, chunk yang dapat diakses secara independen, manifest persisten, pemrosesan inkremental, navigasi/paginasi per bagian, dan pengiriman yang dapat dilanjutkan. Sistem tidak boleh memuat seluruh artefak yang sangat besar ke RAM hanya untuk menampilkan atau mengekspornya.
+
+### 18.2 Kontrol kelengkapan dan integritas
+
+Untuk setiap artefak besar, SIFO wajib:
+1. Mencatat cakupan permintaan dan kriteria kelengkapan yang diharapkan sebelum pemrosesan.
+2. Memelihara manifest berisi identitas artefak yang stabil, ID chunk berurutan, jumlah karakter/byte, provenance sumber, dan hash integritas.
+3. Mempertahankan konten sumber yang diperoleh secara persis jika diizinkan, terpisah dari representasi hasil normalisasi, parsing, indexing, atau generasi.
+4. Melacak setiap tahap pemrosesan agar chunk yang hilang, duplikat, salah urut, gagal, atau belum diproses dapat dideteksi.
+5. Memverifikasi jumlah chunk, urutan, total byte/karakter, dan hash sebelum artefak dinyatakan lengkap.
+6. Menampilkan progres secara eksplisit, bagian yang selesai/tersisa, dan titik pemulihan yang andal di browser.
+7. Mengizinkan pengguna menavigasi, mencari, mengambil, mengekspor, dan mengunduh hasil persisten secara lengkap tanpa mengharuskannya muat dalam satu respons chat.
+8. Mempertahankan sitasi dan atribusi sumber pada bagian konten yang relevan.
+9. Melaporkan setiap sumber yang tidak dapat diakses, tidak tersedia, dibatasi, atau gagal, serta setiap bagian yang belum lengkap; cakupan parsial tidak boleh dinyatakan lengkap.
+10. Mempertahankan hasil asli yang utuh ketika membuat ringkasan atau kutipan yang lebih pendek; ringkasan harus diberi label sebagai tampilan turunan yang terpisah dan tidak boleh menggantikan artefak lengkap.
+
+### 18.3 Tidak boleh memendekkan diam-diam atau menyatakan selesai secara palsu
+
+Perilaku default untuk permintaan konten lengkap atau panjang penuh adalah mode konten penuh. SIFO tidak boleh diam-diam beralih ke mode ringkasan karena batas token, konteks, respons, browser, timeout, tekanan memori, atau tekanan penyimpanan. Jika batas tercapai, SIFO wajib membuat checkpoint, menjelaskan kendalanya, mempertahankan bagian yang sudah selesai, dan menawarkan/melanjutkan bagian yang tersisa tanpa kehilangan keluaran sebelumnya. Hasil hanya boleh diberi status **lengkap** setelah seluruh bagian wajib dan pemeriksaan integritas berhasil.
+
+### 18.4 Kualifikasi waktu dan kapasitas
+
+Target end-to-end kurang dari 15 menit pada Bagian 17 berlaku untuk beban penerimaan terbatas yang didefinisikan dengan jelas, dengan cakupan, kumpulan sumber, rubrik kelengkapan, perangkat keras, jaringan, dan kondisi cache yang dipublikasikan. Kapasitas skala besar harus diukur terpisah menggunakan ukuran beban kerja terdokumentasi (termasuk pengujian persistensi/streaming jutaan dan miliaran karakter jika praktis), throughput, puncak penggunaan RAM/VRAM, penggunaan disk, perilaku resume, dan verifikasi integritas. SIFO tidak boleh mengklaim bahwa artefak satu miliar karakter dapat diteliti, dibuat, dan disajikan dalam waktu kurang dari 15 menit kecuali benchmark yang dapat direproduksi membuktikan beban kerja dan target kualitas yang persis sama pada perangkat keras yang dinyatakan.
+
+Persyaratan ini tidak mengizinkan pelanggaran lisensi sumber, kontrol akses, kebijakan robots, pembatasan hak cipta, persyaratan privasi, atau batas sumber daya yang dikonfigurasi. Persyaratan ini mengatur integritas dan cara penyajian konten, bukan memberi izin untuk mengumpulkan atau mereproduksi semua sumber.
