@@ -62,7 +62,6 @@ python3 -u -m sifo.cli ollama-native-serve \
   --backend vulkan --context-tokens "$SIFO_CONTEXT_TOKENS" \
   --tensor-cache-mib "$SIFO_TENSOR_CACHE_MIB" >>"$LOG_FILE" 2>&1 &
 SERVER_PID=$!
-printf '%s\n' "$SERVER_PID" > "$PID_FILE"
 CONTROL_PID=""
 cleanup() {
   if [ -n "$CONTROL_PID" ] && kill -0 "$CONTROL_PID" 2>/dev/null; then
