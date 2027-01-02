@@ -138,6 +138,50 @@ class FlatpakControlTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("Cannot confirm that SIFO AI is stopped", result.stderr)
 
+    def test_startup_reservation_prevents_duplicate_server_spawns(self):
+        self.daemon = subprocess.Popen(
+            [sys.executable, str(CONTROL), "serve", "--socket", str(self.socket_path)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not self.socket_path.exists():
+            if self.daemon.poll() is not None:
+                self.fail("reservation daemon exited before creating its socket")
+            time.sleep(0.05)
+        self.assertTrue(self.socket_path.exists())
+        self.assertEqual(subprocess.call(
+            [sys.executable, str(CONTROL), "status", "--socket", str(self.socket_path)]
+        ), 0, "STARTING endpoint must count as an active reservation")
+
+        second = subprocess.run(
+            [sys.executable, str(CONTROL), "serve", "--socket", str(self.socket_path)],
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertNotEqual(second.returncode, 0, "second launcher must not acquire the reservation")
+
+        self.start_child(expected_server=True)
+        attached = subprocess.run(
+            [sys.executable, str(CONTROL), "attach", "--socket", str(self.socket_path),
+             "--pid", str(self.child.pid)],
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertEqual(attached.returncode, 0, attached.stdout + attached.stderr)
+        duplicate_attach = subprocess.run(
+            [sys.executable, str(CONTROL), "attach", "--socket", str(self.socket_path),
+             "--pid", str(self.child.pid)],
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertNotEqual(duplicate_attach.returncode, 0)
+
+        stopped = subprocess.run(
+            [sys.executable, str(CONTROL), "stop", "--socket", str(self.socket_path)],
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertEqual(stopped.returncode, 0, stopped.stdout + stopped.stderr)
+        self.child.wait(timeout=5)
+        self.daemon.wait(timeout=5)
+        self.assertFalse(self.socket_path.exists())
+
     def test_stop_refuses_to_signal_an_unrelated_process(self):
         self.start_child(expected_server=False)
         self.start_daemon()
@@ -170,8 +214,11 @@ class FlatpakCrossInstanceTests(unittest.TestCase):
         self.assertEqual(setup.returncode, 0, setup.stderr)
         launch_script = (
             'export PYTHONPATH="$XDG_DATA_HOME/sifo-flatpak-control-test"; '
+            'sock="$XDG_RUNTIME_DIR/app/$FLATPAK_ID/flatpak-control-integration.sock"; '
+            'sifo-flatpak-control serve --socket "$sock" & ctl=$!; '
+            'for i in $(seq 1 100); do [ -S "$sock" ] && break; sleep 0.05; done; '
             'python3 -u -m sifo.cli ollama-native-serve & child=$!; '
-            'sifo-flatpak-control serve --socket "$XDG_RUNTIME_DIR/app/$FLATPAK_ID/flatpak-control-integration.sock" --pid "$child" & ctl=$!; '
+            'sifo-flatpak-control attach --socket "$sock" --pid "$child" || exit 1; '
             'wait "$child"; wait "$ctl"'
         )
         first_instance = subprocess.Popen(
