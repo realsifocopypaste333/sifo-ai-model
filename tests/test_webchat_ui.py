@@ -566,6 +566,16 @@ def test_settings_show_answer_orchestration_catalogue_stats():
     assert "Variation combinations to evaluate" in WEB_CHAT_HTML
 
 
+
+def test_fast_chat_defaults_skip_optional_memory_and_web_retrieval():
+    assert "generationProfileVersion:3" in WEB_CHAT_HTML
+    assert "memoryEnabled:false" in WEB_CHAT_HTML
+    assert "autoWebSearch:false" in WEB_CHAT_HTML
+    assert "prefs.memoryEnabled=false;prefs.autoWebSearch=false" in WEB_CHAT_HTML
+    assert "memory_enabled:prefs.memoryEnabled===true" in WEB_CHAT_HTML
+    assert "auto_web_search:prefs.autoWebSearch!==false" in WEB_CHAT_HTML
+
+
 def test_answer_coordinator_web_search_toggle_is_sent_to_native_chat():
     assert 'id="autoWebSearch" type="checkbox" checked' in WEB_CHAT_HTML
     assert "auto_web_search:prefs.autoWebSearch!==false" in WEB_CHAT_HTML
