@@ -790,6 +790,24 @@ class SQLiteNativeOLMo3Model:
         tile_rows = int(self.projection_tile_bytes) // max(1, row_bytes)
         if tile_rows < 1:
             raise NativeRuntimeError("one fused projection row exceeds the SQLite tile budget")
+        # A fused tile must fit one storage binding, output binding, and
+        # dispatch dimension. Respect the selected adapter's actual limits;
+        # if even one fused row cannot fit, retain the original per-projection
+        # Vulkan path rather than failing a model that can run unfused.
+        safe_binding = int(getattr(backend, "safe_binding_bytes", 1 << 60))
+        max_workgroups = int(getattr(backend, "_max_workgroups", 1 << 30))
+        fused_group = len(names)
+        tile_rows = min(
+            tile_rows,
+            safe_binding // max(1, fused_group * row_bytes),
+            safe_binding // max(1, inputs.shape[0] * fused_group * 4),
+            (max_workgroups * 16) // fused_group,
+        )
+        if tile_rows < 1:
+            return tuple(
+                self.linear_device(name, inputs, backend=backend)
+                for name in names
+            )
 
         cache_bytes = int(getattr(
             self,
