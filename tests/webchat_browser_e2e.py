@@ -672,11 +672,20 @@ class _WikiProFixtureHandler(_WebChatE2EHandler):
     response_markdowns: list[str] = []
 
     def do_POST(self):
+        size = int(self.headers.get("Content-Length", "0"))
+        request = json.loads(self.rfile.read(size) or b"{}")
+        if self.path in {"/api/memory/remember", "/api/memory/ingest"}:
+            self.server.memory_writes.append({"path": self.path, "payload": request})
+            self._json(200, {
+                "saved": 1,
+                "duplicates": 0,
+                "records": len(request.get("messages", request.get("items", []))),
+                "memory": {"total_records": len(self.server.memory_writes)},
+            })
+            return
         if self.path != "/api/chat":
             self._json(404, {"error": "not found"})
             return
-        size = int(self.headers.get("Content-Length", "0"))
-        request = json.loads(self.rfile.read(size) or b"{}")
         messages = request.get("messages", [])
         if not messages or messages[-1].get("role") != "user":
             self._json(400, {"error": "expected a user message"})
