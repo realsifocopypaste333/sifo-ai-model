@@ -216,13 +216,15 @@ The desktop menu includes three entries: **SIFO AI**, **SIFO AI Model Setup**, a
 
 The default `SIFO_HOME` is `$XDG_DATA_HOME/sifo`, which Flatpak maps to the app's private data directory under `~/.var/app/io.github.realsifocopypaste333.SifoAI/data/sifo`. The package does not request broad host-home access.
 
+The Start launcher also runs a small control daemon inside the same Flatpak instance and PID namespace as the native server. It exposes only `STATUS` and `STOP` over a Unix-domain socket in the app-private runtime directory (`$XDG_RUNTIME_DIR/app/io.github.realsifocopypaste333.SifoAI`), with a private-data fallback if that runtime path is unavailable. This is necessary because separate Flatpak launches have isolated PID namespaces: the Stop launcher cannot safely inspect or signal the server's PID directly. No host command execution permission or broad host filesystem access is granted.
+
 ## KDE Plasma and Linux application menu
 
 After installing the Flatpak, KDE Plasma discovers the exported desktop entries automatically. Open the Application Launcher and search for **SIFO**. The menu provides three separate actions:
 
 - **SIFO AI** — starts the native Vulkan service and opens the local Web Chat in the default browser. Keep its terminal window open while chatting.
 - **SIFO AI Model Setup** — downloads and verifies the pinned OLMo 3 model on first use. This is a one-time setup unless the model database is removed.
-- **SIFO AI Stop** — sends SIGTERM only to the SIFO server process recorded by this installation, then waits for it to exit. It does not stop unrelated Python or AI processes.
+- **SIFO AI Stop** — sends a private `STOP` request to the control daemon running beside SIFO, then waits for that daemon to confirm the server has exited. The daemon validates the server command line and signals only its own SIFO child process; it never signals a PID observed from a different Flatpak instance.
 
 These are standard desktop application entries, so they are available from KDE Plasma's launcher and other freedesktop-compatible Linux menus. They are menu launchers, not preconfigured global keyboard shortcuts.
 
