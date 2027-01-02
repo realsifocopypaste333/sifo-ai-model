@@ -59,7 +59,10 @@ Flatpak must also have access to the matching `org.gnome.Platform//50` runtime. 
    flatpak run io.github.realsifocopypaste333.SifoAI
    ```
 
-4. The launcher starts the native Vulkan service bound only to `127.0.0.1` and opens `http://127.0.0.1:11435/` in the default browser. Keep the terminal window open while using SIFO; press Ctrl+C there to stop the service.
+4. The launcher starts the native Vulkan service bound only to `127.0.0.1` and opens `http://127.0.0.1:11435/` in the default browser. Keep the terminal window open while using SIFO.
+5. To stop SIFO, open **SIFO AI Stop** from the desktop application menu. You can also press Ctrl+C in the original SIFO AI terminal, or run `flatpak run --command=sifo-flatpak-stop io.github.realsifocopypaste333.SifoAI`.
+
+The desktop menu includes three entries: **SIFO AI**, **SIFO AI Model Setup**, and **SIFO AI Stop**. KDE Plasma and other freedesktop-compatible Linux desktop environments read these installed Flatpak application entries and expose them in their application launcher.
 
 The default `SIFO_HOME` is `$XDG_DATA_HOME/sifo`, which Flatpak maps to the app's private data directory under `~/.var/app/io.github.realsifocopypaste333.SifoAI/data/sifo`. The package does not request broad host-home access.
 
