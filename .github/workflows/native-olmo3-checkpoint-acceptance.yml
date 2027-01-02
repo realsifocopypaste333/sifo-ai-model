@@ -1,15 +1,9 @@
 name: Native OLMo 3 full-checkpoint acceptance
 
 on:
+  # Full checkpoint import and Vulkan inference acceptance on every branch.
   push:
-    branches:
-      - olmo3-1b-stage4-sft
-    paths:
-      - .github/workflows/native-olmo3-checkpoint-acceptance.yml
-      - pyproject.toml
-      - src/sifo/**
-      - scripts/acceptance/**
-      - tests/**
+  pull_request:
   workflow_dispatch: {}
 
 permissions:
@@ -28,6 +22,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Install Mesa software Vulkan
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libvulkan1 mesa-vulkan-drivers vulkan-tools
+          vulkaninfo --summary || true
 
       - name: Install SIFO native import, inference and reference dependencies
         run: |
@@ -93,8 +93,12 @@ jobs:
             --atol 5e-5 \
             | tee "$SIFO_HOME/logs/full-checkpoint-parity.json"
 
-      - name: Generate real text through the SIFO CPU graph
+      - name: Generate real text through the required SIFO Vulkan graph
         env:
+          WGPU_BACKEND_TYPE: Vulkan
+          SIFO_VULKAN_ALLOW_SOFTWARE: "1"
+          SIFO_REQUIRE_VULKAN: "1"
+          SIFO_VULKAN_SOFTWARE_RAM_BUDGET_MIB: "4096"
           SIFO_HOME: ${{ runner.temp }}/sifo-native-acceptance
           MODEL_DB: ${{ runner.temp }}/sifo-native-acceptance/models/olmo3.sqlite3
         run: |
@@ -109,10 +113,10 @@ jobs:
             --seed 7 \
             --context-tokens 32 \
             --tensor-cache-mib 48 \
-            --backend cpu \
+            --backend vulkan \
             | tee "$SIFO_HOME/logs/generation.txt"
           test -s "$SIFO_HOME/logs/generation.txt"
-          echo "Full-checkpoint SIFO-native CPU generation produced non-empty output." >> "$GITHUB_STEP_SUMMARY"
+          echo "Full-checkpoint SIFO-native Vulkan generation produced non-empty output." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload verification report, parity metrics and generation transcript (never upload model weights or database)
         if: always()
