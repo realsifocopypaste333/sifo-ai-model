@@ -169,9 +169,16 @@ def status(path: Path) -> int:
 def stop(path: Path) -> int:
     try:
         response = _connect(path, b"STOP")
-    except OSError:
-        print("SIFO AI is not running (control socket unavailable).")
-        return 0
+    except OSError as exc:
+        # An absent endpoint is not proof that the server is stopped: the
+        # control daemon may have failed while its server child is still alive.
+        print(
+            "Cannot confirm that SIFO AI is stopped: the control socket is unavailable. "
+            "Inspect the SIFO log and restart the launcher if necessary. "
+            f"Details: {exc}",
+            file=sys.stderr,
+        )
+        return 1
     if response == b"STOPPED":
         print("SIFO AI is already stopped.")
         return 0
