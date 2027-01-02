@@ -500,7 +500,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  let activeRequestId=null,requestController=null,statusPoller=null,statusHideTimer=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO",liveGeneratedText="",activeRequestConversationId=null,activityConversationId=null,queuedSends=0,sendQueue=Promise.resolve();
  let runtimeDispatchStartedAt=0,runtimeStatusAcknowledged=false,runtimeStartupTimedOut=false,statusPollInFlight=false;
  const RUNTIME_STATUS_ACK_TIMEOUT_MS=15000;
- const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:0,repeatPenalty:1.15,contextTokens:4096,generationProfileVersion:2,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false,autoWebSearch:true};
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:0,repeatPenalty:1.15,contextTokens:4096,generationProfileVersion:3,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:false,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false,autoWebSearch:false};
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
@@ -1992,7 +1992,7 @@ function safeExternalUrl(value){
  window.addEventListener("resize",scrollToLatest,{passive:true});if(window.visualViewport)window.visualViewport.addEventListener("resize",scrollToLatest,{passive:true});
  try{const parsed=JSON.parse(localStorage.getItem(CHAT_KEY)||"[]");if(Array.isArray(parsed))chats=parsed.map(c=>({...c,hidden:Boolean(c.hidden),messages:Array.isArray(c.messages)?c.messages:[]}))}catch{chats=[]}
  try{const savedActive=localStorage.getItem(ACTIVE_CHAT_KEY);const selected=chats.find(c=>c.id===savedActive&&!c.hidden);active=selected?selected.id:(savedActive===null?(chats.find(c=>!c.hidden)||{}).id||null:null)}catch{active=null}
- try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})};if(!stored||stored.generationProfileVersion!==2){if(stored?.temperature===undefined||stored.temperature===.7)prefs.temperature=0;if(stored?.repeatPenalty===undefined)prefs.repeatPenalty=1.15;if(stored?.contextTokens===undefined)prefs.contextTokens=4096;prefs.generationProfileVersion=2;savePrefs()}}catch{prefs={...defaults}}
+ try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})};if(!stored||stored.generationProfileVersion!==3){if(stored?.temperature===undefined||stored.temperature===.7)prefs.temperature=0;if(stored?.repeatPenalty===undefined)prefs.repeatPenalty=1.15;if(stored?.contextTokens===undefined)prefs.contextTokens=4096;if(!stored||stored.generationProfileVersion!==3){prefs.memoryEnabled=false;prefs.autoWebSearch=false}prefs.generationProfileVersion=3;savePrefs()}}catch{prefs={...defaults}}
  applyPrefs();render();refreshMemoryStats();refreshAnswerOrchestrationStats();loadSystemFonts()
 })();
 </script>
