@@ -496,3 +496,39 @@ A successful acceptance run must demonstrate all of the following:
 The release gate is **end-to-end acceptance**, not merely a passing unit suite, a successful build, a running server, a software-Vulkan test, or a rendered chat interface. All critical components—browser UI, API/backend, native inference, knowledge acquisition, parsing/indexing, persistent storage, retrieval, answer orchestration and source presentation—must work together in the same acceptance scenario. Hardware acceleration claims must be supported by evidence from the actual target device; software Vulkan qualification alone does not prove physical AMD GPU acceleration.
 
 This objective defines the product destination and acceptance outcome. It does not claim that these capabilities are already implemented. Existing architecture constraints, model/backend requirements, the mandatory development-process contract and ordered engineering gates remain in force.
+
+## 18. Full-length content integrity and no-truncation requirement
+
+SIFO must preserve and deliver the complete content requested by the user. It is strictly prohibited to silently abbreviate, summarize in place of the requested full content, omit sections, replace material with ellipses or placeholders, or truncate generated or acquired content while presenting it as complete.
+
+This requirement applies to knowledge acquisition, source extraction, parsing, chunking, indexing, retrieval, answer composition, persistent storage, browser rendering, export and download. Every stage must preserve content boundaries, ordering, provenance and integrity metadata. Chunking is a transport and storage strategy; it must never be used as a reason to discard or rewrite content.
+
+### 18.1 Large-content scale
+
+The architecture must support content collections and composed knowledge artifacts ranging from thousands to millions and, where storage and resource budgets permit, billions of characters. Billion-character scale refers to complete persisted collections or documents delivered through a managed sequence of parts; it is not a promise that one model context, one HTTP response, one browser DOM view or one synchronous chat message can hold or transmit a billion characters at once.
+
+The system must use bounded-memory streaming, independently addressable chunks, durable manifests, incremental processing, pagination/part navigation and resumable delivery. It must not load an entire very large artifact into RAM merely to display or export it.
+
+### 18.2 Completeness and integrity controls
+
+For every large artifact, SIFO must:
+1. Record the requested scope and expected completeness criteria before processing.
+2. Maintain a manifest with stable artifact identity, ordered chunk identifiers, character/byte counts, source provenance and integrity hashes.
+3. Preserve the exact acquired source content where permitted, separately from normalized, parsed, indexed or generated representations.
+4. Track each processing stage so missing, duplicate, reordered, failed or unprocessed chunks are detectable.
+5. Verify chunk counts, ordering, byte/character totals and hashes before marking an artifact complete.
+6. Display explicit progress, completed/remaining parts and a reliable resume point in the browser.
+7. Allow users to navigate, search, retrieve, export and download the complete persisted result without requiring it to fit in one chat response.
+8. Keep citations and source attribution attached to the relevant parts of the content.
+9. Report any inaccessible, unavailable, restricted or failed source and any incomplete section; never label partial coverage as complete.
+10. Preserve the original full result when creating shorter summaries or extracts; summaries must be separately labeled derivative views and must never replace the full artifact.
+
+### 18.3 No silent shortening or false completion
+
+The default behavior for a request for complete or full-length content is full-content mode. SIFO must not silently switch to summary mode because of token limits, context limits, response limits, browser limits, timeouts, memory pressure or storage pressure. If a limit is reached, SIFO must checkpoint the work, explain the constraint, preserve completed parts, and offer/resume the remaining parts without losing prior output. A result may be marked **complete** only after all required parts and integrity checks pass.
+
+### 18.4 Timing and capacity qualification
+
+The under-15-minute end-to-end target in Section 17 applies to a clearly defined, bounded acceptance workload whose scope, source set, completeness rubric, hardware, network and cache conditions are published. Large-scale capacity must be measured separately using documented workload sizes (including multi-million and billion-character persistence/streaming tests where practical), throughput, peak RAM/VRAM, disk use, resume behavior and integrity verification. SIFO must not claim that a billion-character artifact can be researched, generated and delivered in under 15 minutes unless a reproducible benchmark proves that exact workload and quality target on the declared hardware.
+
+These requirements do not authorize bypassing source licenses, access controls, robots policies, copyright restrictions, privacy requirements or configured resource limits. They define content integrity and delivery behavior, not permission to collect or reproduce every source.
