@@ -216,7 +216,9 @@ The desktop menu includes three entries: **SIFO AI**, **SIFO AI Model Setup**, a
 
 The default `SIFO_HOME` is `$XDG_DATA_HOME/sifo`, which Flatpak maps to the app's private data directory under `~/.var/app/io.github.realsifocopypaste333.SifoAI/data/sifo`. The package does not request broad host-home access.
 
-The Start launcher also runs a small control daemon inside the same Flatpak instance and PID namespace as the native server. It exposes only `STATUS` and `STOP` over a Unix-domain socket in the app-private runtime directory (`$XDG_RUNTIME_DIR/app/io.github.realsifocopypaste333.SifoAI`), with a private-data fallback if that runtime path is unavailable. This is necessary because separate Flatpak launches have isolated PID namespaces: the Stop launcher cannot safely inspect or signal the server's PID directly. No host command execution permission or broad host filesystem access is granted.
+The Start launcher first acquires a persistent `flock` reservation and binds a private control socket before it starts the native server. This prevents two simultaneous Flatpak launches from racing to spawn duplicate servers. The server is then attached to the control daemon running in the same Flatpak instance and PID namespace. The daemon exposes only `STATUS` and `STOP` over a Unix-domain socket in the app-private runtime directory (`$XDG_RUNTIME_DIR/app/io.github.realsifocopypaste333.SifoAI`), with a private-data fallback if that runtime path is unavailable.
+
+Separate Flatpak launches have isolated PID namespaces, so the Stop launcher cannot safely inspect or signal the server's PID directly. The owning daemon validates the SIFO command line, records the process start time, pins the exact process with Linux `pidfd_open`, and sends SIGTERM through `pidfd_send_signal`; this avoids signalling an unrelated process if a numeric PID is reused. If the control endpoint is unavailable, Stop fails closed and reports that it cannot confirm shutdown rather than claiming success. No host command execution permission or broad host filesystem access is granted.
 
 ## KDE Plasma and Linux application menu
 
