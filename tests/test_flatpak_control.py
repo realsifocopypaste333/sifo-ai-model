@@ -130,6 +130,14 @@ class FlatpakControlTests(unittest.TestCase):
             [sys.executable, str(CONTROL), "status", "--socket", str(self.socket_path)]
         ), 0)
 
+    def test_stop_fails_closed_when_control_socket_is_unavailable(self):
+        result = subprocess.run(
+            [sys.executable, str(CONTROL), "stop", "--socket", str(self.socket_path)],
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Cannot confirm that SIFO AI is stopped", result.stderr)
+
     def test_stop_refuses_to_signal_an_unrelated_process(self):
         self.start_child(expected_server=False)
         self.start_daemon()
