@@ -965,7 +965,6 @@ def test_native_fused_device_projections_match_individual_bf16_projections():
             return to_bf16(matrices[name][start:stop])
 
     class Backend:
-        device = device
         weight_cache_limit_bytes = 4096
         _tensor_factory = Factory()
         def has_cached_bf16_weight_tile(self, key, shape):
@@ -980,6 +979,8 @@ def test_native_fused_device_projections_match_individual_bf16_projections():
             dst[destination_offset_bytes:destination_offset_bytes + size_bytes] = (
                 src[source_offset_bytes:source_offset_bytes + size_bytes]
             )
+    backend = Backend()
+    backend.device = device
 
     model = object.__new__(SQLiteNativeOLMo3Model)
     model.checkpoint = Checkpoint()
