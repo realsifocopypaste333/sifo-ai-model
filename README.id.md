@@ -9,7 +9,7 @@
 >
 > Blok ini berwenang dan menggantikan semua pernyataan lama yang bertentangan. Vulkan wajib; Mesa software Vulkan adalah satu-satunya fallback komputasi, bukan inferensi CPU.
 
-[Alur Pengujian Wajib Software Vulkan](docs/REQUIRED-SOFTWARE-VULKAN-TESTING.md)
+[Alur Pengujian Wajib Software Vulkan — semua branch](docs/REQUIRED-SOFTWARE-VULKAN-TESTING.md)
 
 # SIFO — Platform AI Native Berbasis SQLite
 
