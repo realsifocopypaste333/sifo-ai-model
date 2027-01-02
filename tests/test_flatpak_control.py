@@ -247,13 +247,13 @@ class FlatpakCrossInstanceTests(unittest.TestCase):
             'cleanup(){ [ -n "$child" ] && kill -TERM "$child" 2>/dev/null || true; '
             '[ -n "$ctl" ] && kill -TERM "$ctl" 2>/dev/null || true; '
             '[ -n "$child" ] && wait "$child" 2>/dev/null || true; '
-            '[ -n "$ctl" ] && wait "$ctl" 2>/dev/null || true; }; '
+            '[ -n "$ctl" ] && wait "$ctl" 2>/dev/null || true; child=""; ctl=""; }; '
             'trap "cleanup; exit 0" HUP INT TERM; trap cleanup EXIT; '
             'sifo-flatpak-control serve --socket "$sock" & ctl=$!; '
             'for i in $(seq 1 100); do [ -S "$sock" ] && break; sleep 0.05; done; '
             'python3 -u -m sifo.cli ollama-native-serve & child=$!; '
             'sifo-flatpak-control attach --socket "$sock" --pid "$child" || exit 1; '
-            'wait "$child"; wait "$ctl"'
+            'wait "$child"; child=""; wait "$ctl"; ctl=""'
         )
         first_instance = subprocess.Popen(
             ["flatpak", "run", "--command=sh", app_id, "-c", launch_script],
