@@ -1,24 +1,9 @@
 name: SIFO checks
 
 on:
+  # Source checks run for every branch and every pull request.
   push:
-    branches:
-      - master
-      - olmo3-1b-stage4-sft
-      - sifo-native-ai-002
-      - sifo-native-ai-003
-      - sifo-native-ai-004
-      - sifo-ai-native-004
-      - sifo-wikipro-vulkan-max
   pull_request:
-    branches:
-      - master
-      - olmo3-1b-stage4-sft
-      - sifo-native-ai-002
-      - sifo-native-ai-003
-      - sifo-native-ai-004
-      - sifo-ai-native-004
-      - sifo-wikipro-vulkan-max
 
 # Keep in-progress checks running when newer commits arrive on the same ref.
 # GitHub queues the newer run instead of cancelling the active run.
