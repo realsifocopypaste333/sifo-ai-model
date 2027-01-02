@@ -12,6 +12,7 @@ import fcntl
 import os
 from pathlib import Path
 import signal
+import select
 import socket
 import socketserver
 import stat
@@ -56,6 +57,19 @@ def _server_state(pid: int, expected_start_time: str | None = None) -> str:
     except PermissionError:
         return "mismatch"
     return "running"
+
+
+def _pidfd_state(pidfd: int | None) -> str:
+    """Return liveness for the exact pinned process, independent of /proc/cmdline."""
+    if pidfd is None:
+        return "mismatch"
+    try:
+        poller = select.poll()
+        poller.register(pidfd, select.POLLIN)
+        events = poller.poll(0)
+    except (OSError, ValueError):
+        return "mismatch"
+    return "stopped" if events else "running"
 
 
 def _exit_on_signal(signum: int, _frame: object) -> None:
@@ -111,7 +125,7 @@ class _ControlHandler(socketserver.StreamRequestHandler):
             self.wfile.flush()
             return
 
-        state = _server_state(pid, self.server.server_start_time)
+        state = _pidfd_state(self.server.server_pidfd)
         if request == b"STATUS":
             response = {
                 "running": b"RUNNING\n",
@@ -156,7 +170,7 @@ class _ControlHandler(socketserver.StreamRequestHandler):
         # and lose the socket before the client receives shutdown confirmation.
         deadline = time.monotonic() + 20.0
         while time.monotonic() < deadline:
-            state = _server_state(pid, self.server.server_start_time)
+            state = _pidfd_state(self.server.server_pidfd)
             if state == "stopped":
                 self.wfile.write(b"STOPPED\n")
                 self.wfile.flush()
@@ -257,7 +271,7 @@ def serve(path: Path, pid: int | None = None) -> int:
                     return 1
             server.handle_request()
             if server.server_pid is not None:
-                state = _server_state(server.server_pid, server.server_start_time)
+                state = _pidfd_state(server.server_pidfd)
                 if state == "stopped":
                     # Keep the socket briefly so a Stop client can receive an
                     # explicit STOPPED acknowledgement instead of guessing from
