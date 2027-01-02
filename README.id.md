@@ -9,6 +9,8 @@
 >
 > Blok ini berwenang dan menggantikan semua pernyataan lama yang bertentangan. Vulkan wajib; Mesa software Vulkan adalah satu-satunya fallback komputasi, bukan inferensi CPU.
 
+[Alur Pengujian Wajib Software Vulkan](docs/REQUIRED-SOFTWARE-VULKAN-TESTING.md)
+
 # SIFO — Platform AI Native Berbasis SQLite
 
 > **Kebijakan backend inferensi wajib:** Utamakan GPU fisik kompatibel Vulkan. Hanya jika GPU fisik kompatibel Vulkan tidak tersedia, gunakan Mesa Vulkan software (Lavapipe/llvmpipe). Vulkan tetap menjadi API komputasi pada kedua kondisi. Jangan pindahkan komputasi model ke CPU biasa, OpenGL, SwiftShader, atau backend lain. Jika Mesa Vulkan tidak tersedia atau operasi Vulkan wajib gagal, hentikan dengan diagnostik jelas. CPU boleh menangani I/O SQLite/file, staging RAM host terbatas, tokenisasi/alur kontrol, dan pengujian referensi independen.
