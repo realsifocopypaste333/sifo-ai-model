@@ -22,7 +22,7 @@ This is technical compliance documentation, not legal advice. It is not a replac
 
 ### Repository file audit
 
-As of this review, the root of the current \`master\` branch has no \`LICENSE\`, \`LICENCE\`, \`COPYING\`, \`NOTICE\`, or \`THIRD-PARTY-LICENSES\` file. The README and \`pyproject.toml\` still declare AGPL-3.0-or-later. This means the project's intended license is declared in metadata, but the repository is missing the standard top-level license text and a packaged third-party notice set.
+As of this review, the root of the current \`master\` branch contains \`LICENSE\` with the GNU AGPL version 3 text. The repository does not yet contain a root \`NOTICE\` or consolidated \`THIRD-PARTY-LICENSES\` bundle. The README and \`pyproject.toml\` declare AGPL-3.0-or-later. The project license text is present; release-specific third-party notices and verification of contributor rights remain outstanding.
 
 Do not describe the absence of a license file as public domain or as “no copyright”. Absence means the relevant rights have not been documented in the expected repository location.
 
@@ -58,7 +58,7 @@ This page summarizes the main operational consequences only. It does not decide 
 Before release, the project owner should:
 
 1. Confirm that all project-owned source and contributed material can be distributed under AGPL-3.0-or-later.
-2. Add the unmodified official AGPL license text at repository root as \`LICENSE\`.
+2. Keep the existing unmodified official AGPL license text at repository root as \`LICENSE\`; verify its provenance and project ownership.
 3. Add copyright/author attribution and a \`NOTICE\` or third-party bundle for included components where their licenses or upstream packages require notices.
 4. Decide how code, docs, schemas, policies, sample data, and training corpus are licensed; do not silently assume an independently sourced dataset inherits the software license.
 5. Keep model licenses in model manifests and model-package metadata, separate from the SIFO code license.
