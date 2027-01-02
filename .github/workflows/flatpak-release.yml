@@ -113,9 +113,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          SHORT_SHA="\${GITHUB_SHA::12}"
-          RELEASE_TAG="sifo-flatpak-master-\${SHORT_SHA}"
-          RELEASE_TITLE="SIFO AI Flatpak — master \${GITHUB_SHA::7}"
+          SHORT_SHA="${GITHUB_SHA::12}"
+          RELEASE_TAG="sifo-flatpak-master-${SHORT_SHA}"
+          RELEASE_TITLE="SIFO AI Flatpak — master ${GITHUB_SHA::7}"
 
           {
             echo "Repository: $GITHUB_REPOSITORY"
