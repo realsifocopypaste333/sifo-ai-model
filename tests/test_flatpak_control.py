@@ -116,5 +116,55 @@ class FlatpakControlTests(unittest.TestCase):
         self.assertIsNone(self.child.poll())
 
 
+class FlatpakCrossInstanceTests(unittest.TestCase):
+    @unittest.skipUnless(
+        os.environ.get("SIFO_FLATPAK_CROSS_INSTANCE") == "1",
+        "requires the workflow-installed SIFO Flatpak",
+    )
+    def test_stop_from_a_second_flatpak_pid_namespace(self):
+        app_id = os.environ.get("APP_ID", "io.github.realsifocopypaste333.SifoAI")
+        runtime_dir = Path(os.environ["XDG_RUNTIME_DIR"])
+        socket_path = runtime_dir / "app" / app_id / "flatpak-control-integration.sock"
+        setup = subprocess.run(
+            ["flatpak", "run", "--command=python3", app_id, "-c",
+             "import os,pathlib; p=pathlib.Path(os.environ['XDG_DATA_HOME'])/'sifo-flatpak-control-test/sifo'; p.mkdir(parents=True,exist_ok=True); (p/'__init__.py').write_text(''); (p/'cli.py').write_text('import time\\nwhile True: time.sleep(1)\\n')"],
+            capture_output=True, text=True, timeout=20,
+        )
+        self.assertEqual(setup.returncode, 0, setup.stderr)
+        launch_script = (
+            'export PYTHONPATH="$XDG_DATA_HOME/sifo-flatpak-control-test"; '
+            'python3 -u -m sifo.cli ollama-native-serve & child=$!; '
+            'sifo-flatpak-control serve --socket "$XDG_RUNTIME_DIR/app/$FLATPAK_ID/flatpak-control-integration.sock" --pid "$child" & ctl=$!; '
+            'wait "$child"; wait "$ctl"'
+        )
+        first_instance = subprocess.Popen(
+            ["flatpak", "run", "--command=sh", app_id, "-c", launch_script],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline and not socket_path.exists():
+                if first_instance.poll() is not None:
+                    self.fail("first Flatpak instance exited before exposing its control socket")
+                time.sleep(0.1)
+            self.assertTrue(socket_path.exists(), "first Flatpak instance did not create its control socket")
+            stopped = subprocess.run(
+                ["flatpak", "run", "--command=sifo-flatpak-control", app_id,
+                 "stop", "--socket", str(socket_path)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(stopped.returncode, 0, stopped.stdout + stopped.stderr)
+            first_instance.wait(timeout=15)
+            self.assertFalse(socket_path.exists(), "control socket remained after server shutdown")
+        finally:
+            if first_instance.poll() is None:
+                first_instance.terminate()
+                try:
+                    first_instance.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    first_instance.kill()
+                    first_instance.wait(timeout=5)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
