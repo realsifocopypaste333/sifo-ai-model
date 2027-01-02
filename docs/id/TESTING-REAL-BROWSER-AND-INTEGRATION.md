@@ -117,6 +117,25 @@ Pekerjaan Web Chat saat ini menggunakan:
 
 Ini adalah cakupan referensi untuk perubahan saat ini, bukan alasan untuk menghilangkan cakupan browser nyata yang setara pada fitur browser di masa depan.
 
+### Catatan CI master terverifikasi — #2693
+
+Catatan berikut terikat pada commit master yang persis sama dan tidak boleh digeneralisasi ke commit atau workflow lain:
+
+- **Repository:** `realsifocopypaste333/sifo-ai-model`
+- **Branch / commit:** `master` / `34a3b59820ab2789fb587f1ce599e5e108064054`
+- **Workflow run:** [SIFO checks #2693](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/53303296063)
+- **Hasil:** 4 job selesai dengan sukses: Python, OLMo 3 reference parity, Vulkan runtime smoke, dan Chromium Web Chat frontend E2E.
+
+**Yang dibuktikan dan tidak dibuktikan oleh run ini:**
+
+- Job Python menyelesaikan test suite repository beserta langkah validasi/lint yang tercantum.
+- OLMo 3 reference parity membandingkan native CPU graph dengan referensi Transformers; ini bukan acceptance Web Chat dengan model nyata.
+- Job Vulkan smoke memasang driver Vulkan software Mesa dan secara eksplisit mengizinkan eksekusi software. Ini membuktikan jalur shader/dispatch Vulkan yang diuji berjalan pada backend CI tersebut; ini **bukan** kualifikasi GPU AMD fisik atau bukti akselerasi hardware.
+- `tests/webchat_browser_e2e.py` menjalankan Chromium dan menguji `WEB_CHAT_HTML` produksi terhadap fixture HTTP deterministik dengan respons canned. Ini merupakan regresi rendering browser nyata, tetapi **tidak** menjalankan server SIFO penuh atau inferensi OLMo nyata.
+- Workflow terpisah `.github/workflows/real-vulkan-chat.yml` menjalankan inferensi OLMo 3 Vulkan nyata dan acceptance Web Chat melalui Chromium. Trigger push dan pull request otomatisnya dibatasi ke branch `sifo-ai-native-004`; workflow juga dapat dijalankan melalui `workflow_dispatch`. Workflow ini **bukan** bagian dari CI master #2693 dan tidak otomatis dipicu oleh push atau pull request yang menargetkan `master`.
+
+Karena itu, laporkan #2693 sebagai **4/4 job CI lulus**, dengan cakupan di atas. Jangan menyebutnya bukti acceptance Web Chat produksi + model nyata secara penuh atau kualifikasi GPU fisik. Periksa run dan artefak workflow khusus sebelum membuat klaim tersebut.
+
 ## 9. PR #39 — catatan regresi visibilitas runtime acknowledgement
 
 **Repository:** `realsifocopypaste333/sifo-ai-model`  
