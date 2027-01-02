@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -66,6 +67,10 @@ class FlatpakControlTests(unittest.TestCase):
                 self.fail("control daemon exited before creating its socket")
             time.sleep(0.05)
         self.fail("control daemon did not create its socket")
+
+    def test_linux_pidfd_api_is_available_for_safe_process_signalling(self):
+        self.assertTrue(callable(getattr(os, "pidfd_open", None)))
+        self.assertTrue(callable(getattr(signal, "pidfd_send_signal", None)))
 
     def test_stop_signals_only_the_registered_sifo_server(self):
         self.start_child(expected_server=True)
