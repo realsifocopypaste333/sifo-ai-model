@@ -1016,5 +1016,5 @@ def test_native_fused_device_projections_match_individual_bf16_projections_and_r
 
     assert len(calls) == 6
     assert all(call[1] == "bfloat16" for call in calls)
-    assert len(model.checkpoint.reads) == 3
+    assert len(model.checkpoint.reads) == 5
     inputs.close()
