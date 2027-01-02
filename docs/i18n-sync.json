@@ -15,7 +15,7 @@
     {
       "source": "docs/ANSWER-ORCHESTRATION.md",
       "translation": "docs/id/ANSWER-ORCHESTRATION.md",
-      "source_blob_sha": "6dbf448683ba5651e37c77ceb431fe262db22c8f"
+      "source_blob_sha": "6a1234a827455ad8428e58d6208459ee3c14fef5"
     },
     {
       "source": "docs/ARCHITECTURE.md",
@@ -325,7 +325,7 @@
     {
       "source": "docs/WIKIPRO-TEMPLATES-AND-BULK-COMPOSITION.md",
       "translation": "docs/id/WIKIPRO-TEMPLATES-AND-BULK-COMPOSITION.md",
-      "source_blob_sha": "ec35a0a468a05d14a27fdf90b3073e3a6d99a4db"
+      "source_blob_sha": "a7d2994fd736f10b8014836c06c774e9143dce68"
     }
   ]
 }
