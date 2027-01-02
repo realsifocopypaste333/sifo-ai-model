@@ -182,14 +182,37 @@ class FlatpakControlTests(unittest.TestCase):
         self.daemon.wait(timeout=5)
         self.assertFalse(self.socket_path.exists())
 
-    def test_stop_refuses_to_signal_an_unrelated_process(self):
+    def test_control_daemon_refuses_to_attach_an_unrelated_process(self):
         self.start_child(expected_server=False)
-        self.start_daemon()
         result = subprocess.run(
-            [sys.executable, str(CONTROL), "stop", "--socket", str(self.socket_path)],
-            capture_output=True, text=True,
+            [sys.executable, str(CONTROL), "serve", "--socket", str(self.socket_path),
+             "--pid", str(self.child.pid)],
+            capture_output=True, text=True, timeout=5,
         )
         self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a running SIFO server", result.stderr)
+        self.assertFalse(self.socket_path.exists())
+        self.assertIsNone(self.child.poll())
+
+    def test_attach_refuses_an_unrelated_process(self):
+        self.daemon = subprocess.Popen(
+            [sys.executable, str(CONTROL), "serve", "--socket", str(self.socket_path)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        )
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not self.socket_path.exists():
+            if self.daemon.poll() is not None:
+                self.fail("reservation daemon exited before creating its socket")
+            time.sleep(0.05)
+        self.start_child(expected_server=False)
+        result = subprocess.run(
+            [sys.executable, str(CONTROL), "attach", "--socket", str(self.socket_path),
+             "--pid", str(self.child.pid)],
+            capture_output=True, text=True, timeout=5,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("not a running SIFO server", result.stderr)
+        self.assertTrue(self.socket_path.exists())
         self.assertIsNone(self.child.poll())
 
 
