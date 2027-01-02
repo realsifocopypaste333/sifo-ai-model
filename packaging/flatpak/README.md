@@ -66,6 +66,35 @@ The desktop menu includes three entries: **SIFO AI**, **SIFO AI Model Setup**, a
 
 The default `SIFO_HOME` is `$XDG_DATA_HOME/sifo`, which Flatpak maps to the app's private data directory under `~/.var/app/io.github.realsifocopypaste333.SifoAI/data/sifo`. The package does not request broad host-home access.
 
+## KDE Plasma and Linux application menu
+
+After installing the Flatpak, KDE Plasma discovers the exported desktop entries automatically. Open the Application Launcher and search for **SIFO**. The menu provides three separate actions:
+
+- **SIFO AI** — starts the native Vulkan service and opens the local Web Chat in the default browser. Keep its terminal window open while chatting.
+- **SIFO AI Model Setup** — downloads and verifies the pinned OLMo 3 model on first use. This is a one-time setup unless the model database is removed.
+- **SIFO AI Stop** — sends SIGTERM only to the SIFO server process recorded by this installation, then waits for it to exit. It does not stop unrelated Python or AI processes.
+
+These are standard desktop application entries, so they are available from KDE Plasma's launcher and other freedesktop-compatible Linux menus. They are menu launchers, not preconfigured global keyboard shortcuts.
+
+If the entries do not appear immediately after installation, log out and back in or refresh KDE's application service cache:
+
+```bash
+kbuildsycoca6 --noincremental
+```
+
+The same actions are available from a terminal:
+
+```bash
+# Start SIFO AI
+flatpak run io.github.realsifocopypaste333.SifoAI
+
+# First-run model setup
+flatpak run --command=sifo-flatpak-setup io.github.realsifocopypaste333.SifoAI
+
+# Stop SIFO AI
+flatpak run --command=sifo-flatpak-stop io.github.realsifocopypaste333.SifoAI
+```
+
 ## Vulkan and sandbox permissions
 
 The manifest grants only the permissions currently needed by the application:
