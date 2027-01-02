@@ -98,6 +98,20 @@ def test_chat_ui_exposes_stop_control_and_live_inference_details():
 
 
 
+
+def test_streamed_chat_uses_incremental_dom_updates_and_throttled_metrics():
+    assert 'let pendingLiveText="",livePaint=0,lastPaintedText="",lastMetricPaint=0' in WEB_CHAT_HTML
+    assert "target.firstChild.appendData(delta)" in WEB_CHAT_HTML
+    assert "now-lastMetricPaint>=250" in WEB_CHAT_HTML
+    assert "paintLiveText(true)" in WEB_CHAT_HTML
+    assert "panel.scrollTop=panel.scrollHeight" in WEB_CHAT_HTML
+    start = WEB_CHAT_HTML.index("function updateMessageCharacterCount(")
+    end = WEB_CHAT_HTML.index("function updateActivity(", start)
+    counter = WEB_CHAT_HTML[start:end]
+    assert ".innerText" not in counter
+    assert "textElement.textContent" in counter
+
+
 def test_chat_ui_is_english():
     assert '<html lang="en">' in WEB_CHAT_HTML
     assert "New chat" in WEB_CHAT_HTML
