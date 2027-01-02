@@ -98,7 +98,9 @@ def test_kv_append_batches_both_segments_when_ring_wraps():
     assert batch[2] == (values, cache.values, 0, 8, 4)
     assert batch[3] == (values, cache.values, 4, 0, 4)
     assert cache.length == 3
-    assert cache.start_slot == 2
+    # Retained logical positions 1..3 occupy physical slots 1, 2, 0.
+    assert cache.start_slot == 1
+    assert cache.start_position == 1
     assert cache.write_slot == 1
     assert cache.next_position == 4
 
