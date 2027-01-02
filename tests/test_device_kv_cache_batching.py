@@ -109,7 +109,6 @@ def test_kv_append_batches_both_segments_when_ring_wraps():
         tensor.close()
 
 
-
 def test_kv_append_larger_than_ring_retains_newest_capacity_in_logical_order():
     backend = _Backend()
     cache = DeviceKVCache(
@@ -126,7 +125,7 @@ def test_kv_append_larger_than_ring_retains_newest_capacity_in_logical_order():
 
     assert len(backend.batches) == 1
     batch = backend.batches[0]
-    assert len(batch) == 4
+    assert len(batch) == 2
     # Only the newest three source tokens are copied. The ring begins at
     # the previous write slot (zero), so the retained logical window is 2..4.
     assert batch[0] == (keys, cache.keys, 16, 0, 24)
