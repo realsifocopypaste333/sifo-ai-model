@@ -3,10 +3,10 @@ name: SIFO real OLMo 3 Vulkan chat
 on:
   push:
     branches:
-      - sifo-ai-native-004
+      - master
   pull_request:
     branches:
-      - sifo-ai-native-004
+      - master
   workflow_dispatch:
 
 permissions:
