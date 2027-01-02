@@ -22,6 +22,17 @@ import time
 def _server_state(pid: int) -> str:
     if pid <= 1:
         return "stopped"
+    # A signalled child remains visible in /proc as a zombie until its parent
+    # reaps it. Treat Z/X as stopped, otherwise STOP waits on its own parent.
+    try:
+        raw_stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii")
+        stat_fields = raw_stat[raw_stat.rfind(")") + 1 :].strip().split()
+        if stat_fields and stat_fields[0] in {"Z", "X"}:
+            return "stopped"
+    except (FileNotFoundError, ProcessLookupError):
+        return "stopped"
+    except OSError:
+        return "mismatch"
     try:
         raw = Path(f"/proc/{pid}/cmdline").read_bytes()
     except (FileNotFoundError, ProcessLookupError):
