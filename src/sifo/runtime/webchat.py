@@ -471,11 +471,11 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  </div>
  <div class="setting-group">
    <div class="group-title">CONTINUOUS LEARNING & KNOWLEDGE MEMORY</div>
-   <p class="settings-intro">Only items you save manually or explicitly opt into auto-saving enter local SQLite memory. New sources remain unverified until you review them. This does not retrain model weights.</p>
-   <label class="setting"><span>Use saved knowledge in answers<small>Retrieve matching approved notes before local inference</small></span><input id="memoryEnabled" type="checkbox" checked></label>
-   <label class="setting"><span>Use reviewed knowledge only<small>Do not feed unreviewed chat or document text into the model</small></span><input id="memoryReviewedOnly" type="checkbox" checked></label>
-   <label class="setting"><span>Auto-save completed AI chats<small>Opt in to add chat text to the unreviewed queue. Off by default.</small></span><input id="autoSaveChats" type="checkbox"></label>
-   <label class="setting"><span>Auto-save web, Wikipedia and media search results<small>Save titles, URLs and short descriptions only. Video/audio content is not downloaded or transcribed. Off by default.</small></span><input id="autoSaveSearchSources" type="checkbox"></label>
+   <p class="settings-intro">SIFO continuously captures completed AI chats and public search-result metadata into local SQLite memory. All four learning and research controls are enforced ON. New records remain unverified and are excluded from retrieval until you review them. This does not retrain model weights.</p>
+   <label class="setting"><span>Use saved knowledge in answers<small>Forced ON — retrieve matching saved knowledge before local inference</small></span><input id="memoryEnabled" type="checkbox" checked disabled></label>
+   <label class="setting"><span>Use reviewed knowledge only<small>Forced ON — unreviewed records are never included in model context</small></span><input id="memoryReviewedOnly" type="checkbox" checked disabled></label>
+   <label class="setting"><span>Auto-save completed AI chats<small>Forced ON — completed user and assistant text is stored locally in the unreviewed queue</small></span><input id="autoSaveChats" type="checkbox" checked disabled></label>
+   <label class="setting"><span>Auto-save web, Wikipedia and media search results<small>Forced ON — stores result titles, URLs and short descriptions locally; no video/audio download or transcription</small></span><input id="autoSaveSearchSources" type="checkbox" checked disabled></label>
    <div class="memory-status" id="memoryStats" aria-live="polite">Checking local knowledge memory…</div>
    <label class="setting"><span>Include extracted attachment text<small>Only readable text is saved; original media is not interpreted automatically</small></span><input id="includeMemoryAttachments" type="checkbox"></label>
    <button class="memory-action" id="rememberChat" type="button">＋ Save this conversation to shared memory</button>
@@ -484,12 +484,12 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   </div>
   <div class="setting-group">
    <div class="group-title">ANSWER ORCHESTRATION & RESEARCH</div>
-   <p class="settings-intro">SIFO plans each answer from the Git-versioned strategy catalogue, searches local memory first, and uses a bounded web lookup only when the evidence policy identifies a gap.</p>
-   <label class="setting"><span>Automatic web research when evidence is insufficient<small>Current facts and weak local evidence can trigger one bounded public search. Code and diagnostics remain local by default.</small></span><input id="autoWebSearch" type="checkbox" checked></label>
+   <p class="settings-intro">SIFO plans each answer from the Git-versioned strategy catalogue, searches reviewed local memory first, and performs bounded public web research when evidence is insufficient. This research control is forced ON.</p>
+   <label class="setting"><span>Automatic web research when evidence is insufficient<small>Forced ON — current facts and weak local evidence can trigger bounded public search; code and diagnostics remain local by default</small></span><input id="autoWebSearch" type="checkbox" checked disabled></label>
    <div class="memory-status" id="answerOrchestrationStats" aria-live="polite">Checking answer strategy catalogue…</div>
    <div class="memory-status" id="answerOrchestrationReview" aria-live="polite">Checking review signals…</div>
   </div>
-  <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">Auto-capture is off until enabled. Each captured source is unverified; the default reviewed-only retrieval excludes it until you review it. You can disable capture, disable retrieval, or delete individual records above.</p></div>
+  <div class="setting-group"><div class="group-title">PRIVACY & DATA</div><p class="settings-intro">Automatic chat and search metadata capture is enforced ON and stored in the local SIFO knowledge database. New records are unverified and cannot enter model context while reviewed-only retrieval is enforced. Review records before use; you can inspect and delete individual records. This feature does not retrain model weights.</p></div>
 </aside>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <script>
@@ -500,7 +500,9 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
  let activeRequestId=null,requestController=null,statusPoller=null,statusHideTimer=null,requestStartedAt=0,stopRequested=false,stopAccepted=false,busyLabel="SIFO",liveGeneratedText="",activeRequestConversationId=null,activityConversationId=null,queuedSends=0,sendQueue=Promise.resolve();
  let runtimeDispatchStartedAt=0,runtimeStatusAcknowledged=false,runtimeStartupTimedOut=false,statusPollInFlight=false;
  const RUNTIME_STATUS_ACK_TIMEOUT_MS=15000;
- const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:0,repeatPenalty:1.15,contextTokens:4096,generationProfileVersion:3,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:false,memoryReviewedOnly:true,autoSaveChats:false,autoSaveSearchSources:false,autoWebSearch:false};
+ const defaults={theme:"midnight",accent:"lime",font:"system",fontSize:15,temperature:0,repeatPenalty:1.15,contextTokens:4096,generationProfileVersion:4,topP:.95,tokens:512,sidebarCollapsed:false,memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:true,autoSaveSearchSources:true,autoWebSearch:true};
+ const FORCED_LEARNING_PREFS={memoryEnabled:true,memoryReviewedOnly:true,autoSaveChats:true,autoSaveSearchSources:true,autoWebSearch:true,generationProfileVersion:4};
+ function enforceLearningPrefs(){Object.assign(prefs,FORCED_LEARNING_PREFS)}
  let prefs={...defaults};
  const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
  function notify(message){const el=$("toast");el.textContent=message;el.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove("show"),2400)}
@@ -1019,12 +1021,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
   $("contextTokens").value=prefs.contextTokens;
   $("topP").value=prefs.topP;
   $("tokens").value=prefs.tokens;
-  $("autoWebSearch").checked=prefs.autoWebSearch!==false;
-  $("autoWebSearch").onchange=()=>{prefs.autoWebSearch=$("autoWebSearch").checked;savePrefs();notify(prefs.autoWebSearch?"SIFO may search public sources when evidence is insufficient.":"Automatic web research is off.")};
- $("memoryEnabled").checked=prefs.memoryEnabled!==false;
-  $("memoryReviewedOnly").checked=prefs.memoryReviewedOnly!==false;
-  $("autoSaveChats").checked=prefs.autoSaveChats===true;
-  $("autoSaveSearchSources").checked=prefs.autoSaveSearchSources===true;
+  enforceLearningPrefs();
+  ["memoryEnabled","memoryReviewedOnly","autoSaveChats","autoSaveSearchSources","autoWebSearch"].forEach(key=>{const control=$(key);control.checked=true;control.disabled=true});
  }
  async function loadSystemFonts(){
   const status=$("fontStatus"),select=$("font");
@@ -1941,7 +1939,7 @@ function safeExternalUrl(value){
     }};
     runtimeDispatchStartedAt=Date.now();
     const dispatchedRequestId=activeRequestId;
-     const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:sendController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:requestMessages,memory_enabled:prefs.memoryEnabled===true,memory_reviewed_only:prefs.memoryReviewedOnly!==false,auto_web_search:prefs.autoWebSearch!==false,auto_save_search_sources:prefs.autoSaveSearchSources===true,stream:true,options:{temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0)),repeat_penalty:Math.max(1,Math.min(2,Number.isFinite(Number($("repeatPenalty").value))?Number($("repeatPenalty").value):1.15)),num_ctx:Math.max(1,Math.min(32768,Math.round(Number.isFinite(Number($("contextTokens").value))?Number($("contextTokens").value):4096))),top_p:Math.max(.01,Math.min(1,Number.isFinite(Number($("topP").value))?Number($("topP").value):.95)),num_predict:Math.max(1,Math.min(1024,Number.isFinite(Number($("tokens").value))?Number($("tokens").value):512))}})});
+     const r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json"},signal:sendController.signal,body:JSON.stringify({request_id:activeRequestId,conversation_id:c.id,model:MODEL,messages:requestMessages,memory_enabled:true,memory_reviewed_only:true,auto_web_search:true,auto_save_search_sources:true,stream:true,options:{temperature:Math.max(0,Math.min(2,Number.isFinite(Number($("temp").value))?Number($("temp").value):0)),repeat_penalty:Math.max(1,Math.min(2,Number.isFinite(Number($("repeatPenalty").value))?Number($("repeatPenalty").value):1.15)),num_ctx:Math.max(1,Math.min(32768,Math.round(Number.isFinite(Number($("contextTokens").value))?Number($("contextTokens").value):4096))),top_p:Math.max(.01,Math.min(1,Number.isFinite(Number($("topP").value))?Number($("topP").value):.95)),num_predict:Math.max(1,Math.min(1024,Number.isFinite(Number($("tokens").value))?Number($("tokens").value):512))}})});
     if(r.ok&&activeRequestId===dispatchedRequestId&&activeRequestConversationId===c.id&&busy){runtimeStatusAcknowledged=true;$("aiStatus").hidden=c.id!==active}
     const data=await readChatStream(r,partial=>{liveDraft.content=partial;pendingLiveText=partial;liveGeneratedText=partial;if(!livePaint)livePaint=requestAnimationFrame(paintLiveText)});
     if(livePaint)cancelAnimationFrame(livePaint);
@@ -1982,12 +1980,8 @@ function safeExternalUrl(value){
  $("settingsBtn").onclick=openSettings;$("closeSettings").onclick=closeSettings;$("settingsBackdrop").onclick=closeSettings;$("menu").onclick=toggleSidebar;$("mobileOverlay").onclick=closeMobileSidebar;$("export").onclick=exportChats;$("search").oninput=renderHistory;
  $("activeTab").onclick=()=>{showHidden=false;if(current()&&current().hidden)active=null;save();render()};$("hiddenTab").onclick=()=>{showHidden=true;if(current()&&!current().hidden)active=null;save();render()};
  document.querySelectorAll("[data-prompt]").forEach(b=>b.onclick=()=>{$("prompt").value=b.dataset.prompt;$("prompt").focus();resize()});
- $("memoryEnabled").checked=prefs.memoryEnabled!==false;
-  $("memoryEnabled").onchange=()=>{prefs.memoryEnabled=$("memoryEnabled").checked;savePrefs();notify(prefs.memoryEnabled?"Saved knowledge will be used when relevant.":"Saved knowledge retrieval is disabled.")};
-  $("memoryReviewedOnly").checked=prefs.memoryReviewedOnly!==false;
-  $("memoryReviewedOnly").onchange=()=>{prefs.memoryReviewedOnly=$("memoryReviewedOnly").checked;savePrefs();notify(prefs.memoryReviewedOnly?"Only reviewed knowledge will be used.":"Unreviewed knowledge may be used when retrieval is enabled.")};
-  $("autoSaveChats").onchange=()=>{prefs.autoSaveChats=$("autoSaveChats").checked;savePrefs();notify(prefs.autoSaveChats?"Completed AI chat turns will be added to the review queue.":"Automatic chat capture is off.")};
-  $("autoSaveSearchSources").onchange=()=>{prefs.autoSaveSearchSources=$("autoSaveSearchSources").checked;savePrefs();notify(prefs.autoSaveSearchSources?"Web, Wikipedia and media search summaries will be queued for review.":"Automatic search-source capture is off.")};
+ enforceLearningPrefs();
+  ["memoryEnabled","memoryReviewedOnly","autoSaveChats","autoSaveSearchSources","autoWebSearch"].forEach(key=>{const control=$(key);control.checked=true;control.disabled=true});
   $("rememberChat").onclick=rememberCurrentConversation;$("memorySearchButton").onclick=searchMemory;$("memoryQuery").onkeydown=event=>{if(event.key==="Enter"){event.preventDefault();searchMemory()}};
   $("theme").onchange=()=>{prefs.theme=$("theme").value;applyPrefs();savePrefs()};$("font").onchange=()=>{prefs.font=$("font").value||"system";applyPrefs();savePrefs()};$("fontSize").oninput=()=>{prefs.fontSize=Math.max(13,Math.min(48,Number($("fontSize").value)||15));applyPrefs();savePrefs()};
  document.querySelectorAll(".accent-choice").forEach(b=>b.onclick=()=>{prefs.accent=b.dataset.value;applyPrefs();savePrefs()});
@@ -1995,7 +1989,7 @@ function safeExternalUrl(value){
  window.addEventListener("resize",scrollToLatest,{passive:true});if(window.visualViewport)window.visualViewport.addEventListener("resize",scrollToLatest,{passive:true});
  try{const parsed=JSON.parse(localStorage.getItem(CHAT_KEY)||"[]");if(Array.isArray(parsed))chats=parsed.map(c=>({...c,hidden:Boolean(c.hidden),messages:Array.isArray(c.messages)?c.messages:[]}))}catch{chats=[]}
  try{const savedActive=localStorage.getItem(ACTIVE_CHAT_KEY);const selected=chats.find(c=>c.id===savedActive&&!c.hidden);active=selected?selected.id:(savedActive===null?(chats.find(c=>!c.hidden)||{}).id||null:null)}catch{active=null}
- try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})};if(!stored||stored.generationProfileVersion!==3){if(stored?.temperature===undefined||stored.temperature===.7)prefs.temperature=0;if(stored?.repeatPenalty===undefined)prefs.repeatPenalty=1.15;if(stored?.contextTokens===undefined)prefs.contextTokens=4096;if(!stored||stored.generationProfileVersion!==3){prefs.memoryEnabled=false;prefs.autoWebSearch=false}prefs.generationProfileVersion=3;savePrefs()}}catch{prefs={...defaults}}
+ try{const stored=JSON.parse(localStorage.getItem(PREF_KEY)||"{}");prefs={...defaults,...(stored&&typeof stored==="object"?stored:{})};if(!stored||stored.generationProfileVersion!==4){if(stored?.temperature===undefined||stored.temperature===.7)prefs.temperature=0;if(stored?.repeatPenalty===undefined)prefs.repeatPenalty=1.15;if(stored?.contextTokens===undefined)prefs.contextTokens=4096}enforceLearningPrefs();savePrefs()}catch{prefs={...defaults};enforceLearningPrefs();savePrefs()}
  applyPrefs();render();refreshMemoryStats();refreshAnswerOrchestrationStats();loadSystemFonts()
 })();
 </script>
