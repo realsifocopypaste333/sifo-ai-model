@@ -85,7 +85,7 @@ jobs:
           mkdir -p artifacts
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
             flatpak-repo artifacts/sifo-ai.flatpak "$APP_ID" stable
-          sha256sum artifacts/sifo-ai.flatpak | tee artifacts/SHA256SUMS
+          (cd artifacts && sha256sum sifo-ai.flatpak > SHA256SUMS)
 
       - name: Upload GitHub Actions build artifact
         uses: actions/upload-artifact@v4
