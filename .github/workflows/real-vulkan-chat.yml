@@ -1,12 +1,9 @@
 name: SIFO real OLMo 3 Vulkan chat
 
 on:
+  # Run the mandatory software-Vulkan acceptance on every branch.
   push:
-    branches:
-      - master
   pull_request:
-    branches:
-      - master
   workflow_dispatch:
 
 permissions:
