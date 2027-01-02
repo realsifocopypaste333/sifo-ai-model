@@ -47,7 +47,7 @@ Pada layar lebar, TOC yang dikenali mengambang di kanan. Pada viewport 640 px at
 
 ## Audit format dan retry native
 
-`_verify_answer_format` pada bridge mengembalikan status struktur dan kode peringatan. Untuk WikiPro, audit memeriksa judul, lead, bentuk/posisi tabel fakta, bagian wajib, heading akhir Sources and limitations, keseimbangan fenced code, hierarki heading, wrapper TOC rata kanan, tabel TOC dua kolom, dan urutan anchor yang persis. Lolos secara struktural bukan bukti akurasi faktual atau dukungan sumber.
+`_verify_answer_format` pada bridge mengembalikan status struktur dan kode peringatan. Untuk WikiPro, audit memeriksa judul, lead, bentuk/posisi tabel fakta, bagian wajib, heading akhir sumber dan batasan (dengan label sesuai bahasa), keseimbangan fenced code, hierarki heading, wrapper TOC rata kanan, tabel TOC dua kolom, dan urutan anchor yang persis. Lolos secara struktural bukan bukti akurasi faktual atau dukungan sumber.
 
 - **Streaming (default):** token langsung diteruskan. Respons yang selesai diaudit dan `sifo.answer_format_verification` dikembalikan pada frame stream terakhir. Stream normal tidak ditahan untuk retry, dan kegagalan audit tidak menarik kembali teks yang sudah ditampilkan.
 - **Non-streaming:** respons menyertakan audit format. Satu penulisan ulang penuh hanya dapat diaktifkan untuk `/api/chat` atau `/api/generate`, dengan `stream: false`, route WikiPro, dan `SIFO_WIKIPRO_AUTO_RETRY` bernilai `1`, `true`, `yes`, atau `on`. Default `0` (nonaktif). Jika jawaban awal gagal, satu penulisan ulang dicoba. Jika retry juga gagal, permintaan mengembalikan error; jalur ini tidak otomatis menerbitkan fallback sintetis atau ekstraktif.
