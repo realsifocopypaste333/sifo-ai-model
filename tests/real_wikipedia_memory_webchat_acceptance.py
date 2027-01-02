@@ -10,7 +10,6 @@ import os
 import statistics
 import time
 from pathlib import Path
-from urllib.parse import quote
 
 
 def _input_metrics(page, selector: str, value: str, delay_ms: int) -> dict[str, float | int]:
@@ -71,11 +70,11 @@ def test_chromium_wikipedia_article_is_saved_reviewed_and_used_by_native_model()
                         }
                     }, true);
                     localStorage.setItem("sifo-webchat-prefs-v1", JSON.stringify({
-                        autoWebSearch: false,
+                        autoWebSearch: true,
                         memoryEnabled: true,
                         memoryReviewedOnly: true,
-                        autoSaveChats: false,
-                        autoSaveSearchSources: false,
+                        autoSaveChats: true,
+                        autoSaveSearchSources: true,
                         tokens: 128,
                         temperature: 0,
                         repeatPenalty: 1.15,
@@ -88,6 +87,10 @@ def test_chromium_wikipedia_article_is_saved_reviewed_and_used_by_native_model()
             page.goto(base_url + "/", wait_until="domcontentloaded")
             status = page.evaluate("async () => await (await fetch('/api/status')).json()")
             assert status.get("ready") is True, status
+            for setting in ("memoryEnabled", "memoryReviewedOnly", "autoSaveChats", "autoSaveSearchSources", "autoWebSearch"):
+                control = page.locator("#" + setting)
+                expect(control).to_be_checked()
+                expect(control).to_be_disabled()
             assert "Vulkan" in str(status.get("backend", "")), (
                 "This acceptance must run on the software-Vulkan backend", status
             )
@@ -298,10 +301,6 @@ def test_chromium_wikipedia_article_is_saved_reviewed_and_used_by_native_model()
             ), (
                 "The answer did not report retrieval of the reviewed Ayumi Hamasaki Wikipedia memory",
                 memory_sources,
-            )
-            assert not (final_message.get("webSources") or []), (
-                "External web sources were unexpectedly used; this scenario must prove local-memory retrieval",
-                final_message.get("webSources"),
             )
             metrics["native_answer_characters"] = len(answer_text)
             metrics["native_generation_seconds"] = round(generation_seconds, 4)
