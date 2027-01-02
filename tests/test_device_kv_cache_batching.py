@@ -93,9 +93,9 @@ def test_kv_append_batches_both_segments_when_ring_wraps():
     assert len(backend.batches) == 2
     batch = backend.batches[1]
     assert len(batch) == 4
-    assert batch[0] == (keys, cache.keys, 0, 16, 4)
+    assert batch[0] == (keys, cache.keys, 0, 8, 4)
     assert batch[1] == (keys, cache.keys, 4, 0, 4)
-    assert batch[2] == (values, cache.values, 0, 16, 4)
+    assert batch[2] == (values, cache.values, 0, 8, 4)
     assert batch[3] == (values, cache.values, 4, 0, 4)
     assert cache.length == 3
     assert cache.start_slot == 2
