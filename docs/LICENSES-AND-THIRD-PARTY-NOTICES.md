@@ -1,6 +1,6 @@
 # License Register and Third-Party Notices
 
-**Reviewed:** 29 December 2026  
+**Reviewed:** 2 January 2027  
 **Repository ref:** \`master\`  
 **Primary source of package declarations:** \`pyproject.toml\`  
 **Purpose:** maintain a traceable record of declared project licensing, direct Python dependencies, model provenance, system components, and unresolved licensing work.
@@ -11,7 +11,7 @@ This is technical compliance documentation, not legal advice. It is not a replac
 
 | Area | Current record | Release status |
 |---|---|---|
-| SIFO project license | Project metadata declares AGPL-3.0-or-later. | License text file missing |
+| SIFO project license | Project metadata declares AGPL-3.0-or-later; the root `LICENSE` contains the complete AGPL-3.0 text. | License text present; contributor-rights/provenance review remains a separate responsibility |
 | Third-party notices | No root NOTICE or consolidated third-party license bundle found. | Not release-complete |
 | Python dependencies | 27 direct package/build requirements are declared across build-system and optional extras. | Direct-dependency inventory only |
 | Version pinning | Most requirements are ranges/lower bounds; no lockfile or complete pinned requirements file exists. | Not reproducible from source manifest alone |
@@ -53,7 +53,7 @@ Canonical text: [GNU AGPL-3.0](https://www.gnu.org/licenses/agpl-3.0.html) · [S
 
 This page summarizes the main operational consequences only. It does not decide whether a particular combination of SIFO, an external library, a model, or a service forms a derivative/combined work under the applicable law.
 
-### Missing project license and notice files
+### Remaining project ownership and third-party notice work
 
 Before release, the project owner should:
 
