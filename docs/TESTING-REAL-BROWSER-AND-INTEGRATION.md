@@ -125,6 +125,25 @@ The companion `test_chromium_preserves_valid_wikipro_nav_repairs_broken_nav_and_
 
 These are reference tests for the current change, not permission to omit equivalent real-browser coverage from future browser-facing features.
 
+### Verified master CI run — #2693
+
+The following record is tied to the exact master commit and must not be generalized to other commits or workflows:
+
+- **Repository:** `realsifocopypaste333/sifo-ai-model`
+- **Branch / commit:** `master` / `34a3b59820ab2789fb587f1ce599e5e108064054`
+- **Workflow run:** [SIFO checks #2693](https://github.com/realsifocopypaste333/sifo-ai-model/actions/runs/53303296063)
+- **Result:** 4 jobs completed successfully: Python, OLMo 3 reference parity, Vulkan runtime smoke, and Chromium Web Chat frontend E2E.
+
+**What this run proves—and does not prove:**
+
+- The Python job completed the repository test suite and its listed validation/lint steps.
+- OLMo 3 reference parity compares the native CPU graph with the Transformers reference; it is not a real-model Web Chat acceptance run.
+- The Vulkan smoke job installs Mesa Vulkan software drivers and explicitly permits software execution. It proves the tested Vulkan shader/dispatch path ran on that CI backend; it does **not** qualify a physical AMD GPU or establish hardware acceleration.
+- `tests/webchat_browser_e2e.py` launches Chromium and exercises the production `WEB_CHAT_HTML` against a deterministic fixture HTTP server with canned responses. It is a real browser-rendering regression, but it does **not** launch the full SIFO server or perform real OLMo inference.
+- The separate `.github/workflows/real-vulkan-chat.yml` performs real OLMo 3 Vulkan inference and a Chromium Web Chat acceptance. Its automatic push and pull-request triggers are scoped to `sifo-ai-native-004`; it can also be started with `workflow_dispatch`. It is **not** part of master CI run #2693 and is not automatically triggered by a push or pull request targeting `master`.
+
+Therefore, report #2693 as **4/4 CI jobs passed**, with the scopes above. Do not describe it as proof of full production Web Chat + real-model acceptance or physical-GPU qualification. Check the dedicated workflow's own run and artifacts before making those claims.
+
 ## 9. Mandatory local Chromium verification before every handoff
 
 This is a hard requirement for every SIFO AI Model change, not an optional CI substitute:
